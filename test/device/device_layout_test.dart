@@ -57,6 +57,28 @@ void main() {
     }
   });
 
+  test('the wheel is centered under the screen with unequal side insets', () {
+    final DeviceGeometry g = layout.resolve(
+      const Size(412, 915),
+      const EdgeInsets.only(left: 30, top: 24, bottom: 24),
+    );
+
+    expect(g.screen.left, 30 + 24);
+    expect(g.screen.right, 412 - 24);
+    expect(g.wheel.center.dx, closeTo(g.screen.center.dx, 0.5));
+    expect(g.wheel.center.dx, isNot(closeTo(206, 1)));
+  });
+
+  test('diameters and wheel edges are whole points', () {
+    for (final Phone phone in allSizes) {
+      final DeviceGeometry g = layout.resolve(phone.size, phone.padding);
+
+      expect(g.wheel.width, g.wheel.width.floorToDouble(), reason: phone.name);
+      expect(g.wheel.left, g.wheel.left.floorToDouble(), reason: phone.name);
+      expect(g.wheel.top, g.wheel.top.floorToDouble(), reason: phone.name);
+    }
+  });
+
   test('a short window shrinks the wheel to keep the minimum screen', () {
     final DeviceLayout tallScreen = layout.copyWith(minScreenHeight: 600);
     final DeviceGeometry g = tallScreen.resolve(

@@ -117,12 +117,15 @@ class DeviceLayout with Diagnosticable {
     final double wheelBottom = content.bottom - wheelBottomMargin;
     final double roomForWheel =
         wheelBottom - screenTop - minScreenHeight - screenWheelGap;
-    final double diameter = math.max(
-      0,
-      math.min((right - left) * wheelWidthFraction, roomForWheel),
-    );
+    // Whole points keep the wheel's edges on pixel boundaries, so they stay
+    // crisp.
+    final double diameter = math
+        .max(0, math.min((right - left) * wheelWidthFraction, roomForWheel))
+        .floorToDouble();
+    // Centered under the screen, which may be off the window's center when
+    // the left and right safe insets differ.
     final Rect wheel = Rect.fromLTWH(
-      body.center.dx - diameter / 2,
+      ((left + right - diameter) / 2).floorToDouble(),
       wheelBottom - diameter,
       diameter,
       diameter,
