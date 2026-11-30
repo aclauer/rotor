@@ -15,14 +15,17 @@ abstract final class RotorFonts {
 @immutable
 class RotorTheme with Diagnosticable {
   const RotorTheme({
+    required this.backdropColor,
     required this.bodyGradient,
     required this.bodyBorderColor,
     required this.bodyBorderWidth,
     required this.bodyRadius,
     required this.bezelColor,
     required this.bezelRadius,
+    required this.bezelWidth,
     required this.screenBorderColor,
     required this.screenBorderRadius,
+    required this.screenBorderWidth,
     required this.screenBackground,
     required this.screenRadius,
     required this.titleBarGradient,
@@ -57,6 +60,7 @@ class RotorTheme with Diagnosticable {
 
   /// The default look: a white body with a color screen.
   static const RotorTheme classic = RotorTheme(
+    backdropColor: Color(0xFFF4F4F6),
     bodyGradient: LinearGradient(
       begin: Alignment.topCenter,
       end: Alignment.bottomCenter,
@@ -67,8 +71,10 @@ class RotorTheme with Diagnosticable {
     bodyRadius: 34,
     bezelColor: Color(0xFFD8D8DB),
     bezelRadius: 7,
+    bezelWidth: 4,
     screenBorderColor: Color(0xFF0D0D0D),
     screenBorderRadius: 5,
+    screenBorderWidth: 1,
     screenBackground: Color(0xFFFFFFFF),
     screenRadius: 4,
     titleBarGradient: LinearGradient(
@@ -178,6 +184,10 @@ class RotorTheme with Diagnosticable {
 
   // Body
 
+  /// Behind the body, when the device is centered in a window wider than
+  /// the layout allows, such as a tablet.
+  final Color backdropColor;
+
   /// Fill of the device body.
   final Gradient bodyGradient;
 
@@ -198,11 +208,17 @@ class RotorTheme with Diagnosticable {
   /// Corner radius of the frame around the screen.
   final double bezelRadius;
 
+  /// Width of the frame around the screen.
+  final double bezelWidth;
+
   /// Thin dark border just inside the bezel.
   final Color screenBorderColor;
 
   /// Corner radius of the thin dark border just inside the bezel.
   final double screenBorderRadius;
+
+  /// Width of the thin dark border just inside the bezel.
+  final double screenBorderWidth;
 
   /// Background of the screen.
   final Color screenBackground;
@@ -310,14 +326,17 @@ class RotorTheme with Diagnosticable {
 
   /// A copy of this theme with the given values replaced.
   RotorTheme copyWith({
+    Color? backdropColor,
     Gradient? bodyGradient,
     Color? bodyBorderColor,
     double? bodyBorderWidth,
     double? bodyRadius,
     Color? bezelColor,
     double? bezelRadius,
+    double? bezelWidth,
     Color? screenBorderColor,
     double? screenBorderRadius,
+    double? screenBorderWidth,
     Color? screenBackground,
     double? screenRadius,
     Gradient? titleBarGradient,
@@ -350,14 +369,17 @@ class RotorTheme with Diagnosticable {
     Color? centerButtonBorderColor,
   }) {
     return RotorTheme(
+      backdropColor: backdropColor ?? this.backdropColor,
       bodyGradient: bodyGradient ?? this.bodyGradient,
       bodyBorderColor: bodyBorderColor ?? this.bodyBorderColor,
       bodyBorderWidth: bodyBorderWidth ?? this.bodyBorderWidth,
       bodyRadius: bodyRadius ?? this.bodyRadius,
       bezelColor: bezelColor ?? this.bezelColor,
       bezelRadius: bezelRadius ?? this.bezelRadius,
+      bezelWidth: bezelWidth ?? this.bezelWidth,
       screenBorderColor: screenBorderColor ?? this.screenBorderColor,
       screenBorderRadius: screenBorderRadius ?? this.screenBorderRadius,
+      screenBorderWidth: screenBorderWidth ?? this.screenBorderWidth,
       screenBackground: screenBackground ?? this.screenBackground,
       screenRadius: screenRadius ?? this.screenRadius,
       titleBarGradient: titleBarGradient ?? this.titleBarGradient,
@@ -398,14 +420,17 @@ class RotorTheme with Diagnosticable {
   }
 
   Map<String, Object> get _props => <String, Object>{
+    'backdropColor': backdropColor,
     'bodyGradient': bodyGradient,
     'bodyBorderColor': bodyBorderColor,
     'bodyBorderWidth': bodyBorderWidth,
     'bodyRadius': bodyRadius,
     'bezelColor': bezelColor,
     'bezelRadius': bezelRadius,
+    'bezelWidth': bezelWidth,
     'screenBorderColor': screenBorderColor,
     'screenBorderRadius': screenBorderRadius,
+    'screenBorderWidth': screenBorderWidth,
     'screenBackground': screenBackground,
     'screenRadius': screenRadius,
     'titleBarGradient': titleBarGradient,
