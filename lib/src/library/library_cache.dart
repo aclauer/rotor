@@ -10,7 +10,9 @@ import 'package:rotor/src/spotify/spotify_library.dart';
 /// so going back to it doesn't load it again.
 ///
 /// [request] loads pages until the list has at least the rows asked for.
-/// Several screens can show the same list, such as Liked Songs and Songs.
+/// A list made with a `first` page Rotor already has, such as an album's
+/// tracks sent with the saved albums, starts with it and loads only the
+/// pages after it. Several screens can show the same list, such as Liked Songs and Songs.
 ///
 /// After a failure, it ignores requests for [retryGap], so a list that fails
 /// fast, such as on a phone that is offline, doesn't send Spotify a request
@@ -22,8 +24,14 @@ class CachedList<T> extends ChangeNotifier {
     this.onError,
     this.retryGap = defaultRetryGap,
     this.quotaRetryGap = defaultQuotaRetryGap,
+    SpotifyPage<T>? first,
     DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now;
+  }) : _clock = clock ?? DateTime.now {
+    if (first != null) {
+      _items.addAll(first.items);
+      _last = first;
+    }
+  }
 
   /// How long requests are ignored after a failure, by default.
   static const Duration defaultRetryGap = Duration(seconds: 2);
@@ -208,10 +216,13 @@ class LibraryCache {
       <String, CachedList<Object?>>{};
 
   /// The list for [key], made with [load] the first time it's asked for.
+  /// A new list starts with [first], if given, and loads only the pages
+  /// after it; a kept list ignores it.
   CachedList<T> list<T>(
     String key,
     Future<SpotifyPage<T>> Function() load, {
     void Function(Object error)? onError,
+    SpotifyPage<T>? first,
   }) {
     final CachedList<Object?>? cached = _lists[key];
     if (cached is CachedList<T>) {
@@ -221,6 +232,7 @@ class LibraryCache {
       load,
       onError: onError,
       retryGap: retryGap,
+      first: first,
       clock: _clock,
     );
     _lists[key] = list;

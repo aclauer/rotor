@@ -58,6 +58,35 @@ void main() {
       expect(library.pagesLoaded['savedTracks'], 3);
     });
 
+    test('starts with a first page it was given', () async {
+      int laterPages = 0;
+      final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+        () async => fail('The first page was given'),
+        first: SpotifyPage<SpotifyTrack>(
+          items: _tracks(2),
+          total: 3,
+          next: () async {
+            laterPages++;
+            return SpotifyPage<SpotifyTrack>(items: _tracks(1), total: 3);
+          },
+        ),
+      )..addListener(() {});
+      expect(list.items, hasLength(2));
+      expect(list.isComplete, isFalse);
+      expect(list.isStarted, isFalse);
+
+      list.request(2);
+      await pumpEventQueue();
+      expect(laterPages, 0);
+      expect(list.isLoading, isFalse);
+
+      list.request(3);
+      await pumpEventQueue();
+      expect(laterPages, 1);
+      expect(list.items, hasLength(3));
+      expect(list.isComplete, isTrue);
+    });
+
     test('a larger request while loading loads further', () async {
       final FakeSpotifyLibrary library = FakeSpotifyLibrary(
         savedTrackList: _tracks(40),

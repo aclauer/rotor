@@ -430,6 +430,65 @@ void main() {
     );
   });
 
+  test('saved albums keep the tracks Spotify sent with them', () async {
+    final SpotifyLibrary lib = library(<String, http.Response Function()>{
+      'me/albums?market=from_token&limit=50': () =>
+          fixture('saved_albums_with_tracks'),
+      'albums/alb040/tracks?offset=3&limit=3&market=from_token': () =>
+          fixture('album_tracks_page2'),
+      'albums/alb041/tracks?market=from_token&limit=50': () => fixture('empty'),
+    });
+    final SpotifyPage<SpotifyAlbum> albums = await lib.savedAlbums();
+    expect(requested, hasLength(1));
+
+    final SpotifyAlbum long = albums.items.first;
+    expect(long, isA<SpotifySavedAlbum>());
+    expect(long.name, 'Long Fixture');
+    expect(long.totalTracks, 4);
+    expect(long.images.single.url, 'https://i.example.test/alb040');
+    final SpotifyPage<SpotifyTrack> first =
+        (long as SpotifySavedAlbum).firstTracks;
+    expect(first.items.map((SpotifyTrack t) => t.name), <String>[
+      'First Embedded',
+      'Third Embedded',
+    ]);
+    expect(first.items.map((SpotifyTrack t) => t.position), <int>[0, 2]);
+    expect(first.skippedByReason, <SpotifySkipReason, int>{
+      SpotifySkipReason.notPlayable: 1,
+    });
+    expect(first.total, 4);
+    expect(first.items.first.album?.uri, 'spotify:album:alb040');
+    expect(
+      first.items.first.images.single.url,
+      'https://i.example.test/alb040',
+    );
+    expect(requested, hasLength(1));
+
+    // The next page asks for the market the link left out.
+    expect(first.hasNext, isTrue);
+    final SpotifyPage<SpotifyTrack> second = await first.next();
+    expect(requested, hasLength(2));
+    expect(second.items.single.name, 'Fourth Requested');
+    expect(second.items.single.position, 3);
+    expect(second.items.single.album?.id, 'alb040');
+    expect(second.hasNext, isFalse);
+
+    // An album sent without tracks loads them as any other album.
+    final SpotifyAlbum single = albums.items.last;
+    expect(single, isNot(isA<SpotifySavedAlbum>()));
+    expect((await lib.albumTracks(single)).items, isEmpty);
+    expect(requested, hasLength(3));
+  });
+
+  test('saved albums with no tracks sent load them on request', () async {
+    // The fixture's album sends an empty track list.
+    final SpotifyLibrary lib = library(<String, http.Response Function()>{
+      'me/albums?market=from_token&limit=50': () => fixture('saved_albums'),
+    });
+    final SpotifyPage<SpotifyAlbum> albums = await lib.savedAlbums();
+    expect(albums.items.single, isNot(isA<SpotifySavedAlbum>()));
+  });
+
   test('followed artists page by cursor', () async {
     final SpotifyLibrary lib = library(<String, http.Response Function()>{
       'me/following?type=artist&limit=1': () =>
