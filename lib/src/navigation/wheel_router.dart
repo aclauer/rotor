@@ -1,0 +1,165 @@
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
+
+import 'package:rotor/src/click_wheel/click_wheel.dart';
+
+/// Sends the click wheel's input to the screen on top.
+///
+/// The device shell owns one router and calls [step] and [select] from the
+/// wheel. Screens receive the input by wrapping themselves in a
+/// [WheelInput], which registers with the router together with its route.
+/// Each event goes to the input whose route is current, so a screen that is
+/// covered, or sliding out after a pop, gets nothing.
+///
+/// The router notifies its listeners when the current input or its
+/// [WheelInput.semanticsValue] may have changed, after the frame, so the
+/// shell can update the wheel's screen reader value.
+class WheelRouter extends ChangeNotifier {
+  final List<_WheelInputState> _inputs = <_WheelInputState>[];
+  bool _notifyScheduled = false;
+  bool _disposed = false;
+
+  /// The router from the closest [WheelRouterScope] above [context], or
+  /// null.
+  static WheelRouter? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<WheelRouterScope>()?.router;
+
+  _WheelInputState? get _current {
+    for (final _WheelInputState input in _inputs.reversed) {
+      if (input.isCurrent) {
+        return input;
+      }
+    }
+    return null;
+  }
+
+  /// Sends a wheel step to the current screen. Returns whether it did
+  /// something, so the wheel ticks only then. With no screen, it returns
+  /// false.
+  bool step(int direction) => _current?.widget.onStep(direction) ?? false;
+
+  /// Sends a center button press to the current screen.
+  void select() => _current?.widget.onSelect?.call();
+
+  /// The current screen's [WheelInput.semanticsValue].
+  String? get semanticsValue => _current?.widget.semanticsValue;
+
+  void _add(_WheelInputState input) {
+    _inputs.add(input);
+    _changed();
+  }
+
+  void _remove(_WheelInputState input) {
+    _inputs.remove(input);
+    _changed();
+  }
+
+  // Inputs change while the tree builds, so listeners hear about it once,
+  // after the frame.
+  void _changed() {
+    if (_notifyScheduled || _disposed) {
+      return;
+    }
+    _notifyScheduled = true;
+    SchedulerBinding.instance
+      ..addPostFrameCallback((_) {
+        _notifyScheduled = false;
+        if (!_disposed) {
+          notifyListeners();
+        }
+      })
+      ..ensureVisualUpdate();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}
+
+/// Provides a [WheelRouter] to the screens below it.
+class WheelRouterScope extends InheritedWidget {
+  const WheelRouterScope({
+    required this.router,
+    required super.child,
+    super.key,
+  });
+
+  final WheelRouter router;
+
+  @override
+  bool updateShouldNotify(WheelRouterScope oldWidget) =>
+      router != oldWidget.router;
+}
+
+/// Receives the click wheel's input while its route is the current one.
+///
+/// Wrap a screen in it. Without a [WheelRouterScope] above it, it does
+/// nothing. Outside a route, such as in a test, it counts as current.
+class WheelInput extends StatefulWidget {
+  const WheelInput({
+    required this.onStep,
+    required this.child,
+    this.onSelect,
+    this.semanticsValue,
+    super.key,
+  });
+
+  /// Called for each wheel step: +1 for clockwise, -1 for counter-clockwise.
+  /// Returns whether it did something, such as move the highlight; the
+  /// wheel ticks only then.
+  final WheelStepCallback onStep;
+
+  /// Called when the center button is pressed.
+  final VoidCallback? onSelect;
+
+  /// What a screen reader reads as the wheel's value, such as the
+  /// highlighted row.
+  final String? semanticsValue;
+
+  final Widget child;
+
+  @override
+  State<WheelInput> createState() => _WheelInputState();
+}
+
+class _WheelInputState extends State<WheelInput> {
+  WheelRouter? _router;
+  ModalRoute<Object?>? _route;
+
+  bool get isCurrent => _route?.isCurrent ?? true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Depending on the route rebuilds this when the route stops or starts
+    // being current, which may change the wheel's screen reader value.
+    _route = ModalRoute.of(context);
+    final WheelRouter? router = WheelRouter.maybeOf(context);
+    if (router != _router) {
+      _router?._remove(this);
+      _router = router;
+      _router?._add(this);
+    } else {
+      _router?._changed();
+    }
+  }
+
+  @override
+  void didUpdateWidget(WheelInput oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.semanticsValue != widget.semanticsValue) {
+      _router?._changed();
+    }
+  }
+
+  @override
+  void dispose() {
+    _router?._remove(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
