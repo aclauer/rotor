@@ -24,7 +24,7 @@ class ScreenRoute<T> extends PageRouteBuilder<T> {
           Animation<double> animation,
           Animation<double> secondaryAnimation,
         ) => screenFor(spec),
-        transitionsBuilder: _slide,
+        transitionsBuilder: slide,
       );
 
   /// What the route shows.
@@ -33,7 +33,9 @@ class ScreenRoute<T> extends PageRouteBuilder<T> {
   /// How long the slide takes.
   static const Duration duration = Duration(milliseconds: 200);
 
-  static Widget _slide(
+  /// The slide every screen opens and closes with, for routes to screens
+  /// that aren't made from a [ScreenSpec].
+  static Widget slide(
     BuildContext context,
     Animation<double> animation,
     Animation<double> secondaryAnimation,
