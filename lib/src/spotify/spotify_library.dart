@@ -73,6 +73,10 @@ class SpotifyPage<T> {
 /// A saved album that came with the first page of its tracks, as
 /// `GET /me/albums` sends them, so opening it needs no request for them.
 /// The tracks carry the album without them.
+///
+/// The saved albums list keeps every album it loaded, so each holds up to
+/// 50 tracks for the app session, unlike the detail lists, which the cache
+/// limits.
 class SpotifySavedAlbum extends SpotifyAlbum {
   SpotifySavedAlbum(SpotifyAlbum album, {required this.firstTracks})
     : super(
@@ -211,8 +215,9 @@ class SpotifyWebLibrary implements SpotifyLibrary {
   }
 
   /// The first page of [album]'s tracks from the `tracks` paging object
-  /// Spotify sends inside a saved album, or null if it's missing, empty or
-  /// not the first page, so the tracks are requested as for any album.
+  /// Spotify sends inside a saved album, or null if it's missing, empty,
+  /// not the first page, or doesn't say which tracks can play, so the
+  /// tracks are requested as for any album.
   SpotifyPage<SpotifyTrack>? _embeddedTracks(
     SpotifyAlbum album,
     Object? paging,
@@ -224,7 +229,8 @@ class SpotifyWebLibrary implements SpotifyLibrary {
     final Object? offset = paging['offset'];
     if (entries is! List<Object?> ||
         entries.isEmpty ||
-        (offset != null && offset != 0)) {
+        (offset != null && offset != 0) ||
+        !entries.every(_saysIfPlayable)) {
       return null;
     }
     final Object? href = paging['href'];
@@ -387,6 +393,16 @@ class SpotifyWebLibrary implements SpotifyLibrary {
           : null,
     );
   }
+
+  /// Whether a track entry says whether it can play: `is_playable` or
+  /// `restrictions` (Track Relinking was applied), or it's a local file.
+  /// Spotify doesn't list `GET /me/albums` among the endpoints that relink,
+  /// so without these Rotor can't hide the tracks that can't play.
+  static bool _saysIfPlayable(Object? entry) =>
+      entry is Map<String, Object?> &&
+      (entry.containsKey('is_playable') ||
+          entry['restrictions'] != null ||
+          entry['is_local'] == true);
 
   static SpotifySkipReason _trackSkipReason(Object? json) =>
       SpotifyTrack.skipReason(json) ?? SpotifySkipReason.missingId;

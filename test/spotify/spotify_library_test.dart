@@ -480,6 +480,24 @@ void main() {
     expect(requested, hasLength(3));
   });
 
+  test('embedded tracks that may not say if they can play are '
+      'requested instead', () async {
+    // Spotify doesn't relink tracks in GET /me/albums for certain, so a
+    // track without `is_playable` or `restrictions` can't be trusted.
+    final SpotifyLibrary lib = library(<String, http.Response Function()>{
+      'me/albums?market=from_token&limit=50': () =>
+          fixture('saved_albums_not_relinked'),
+      'albums/alb050/tracks?market=from_token&limit=50': () => fixture('empty'),
+    });
+    final SpotifyPage<SpotifyAlbum> albums = await lib.savedAlbums();
+    final SpotifyAlbum album = albums.items.single;
+    expect(album, isNot(isA<SpotifySavedAlbum>()));
+    expect(album.name, 'Unrelinked Fixture');
+    await lib.albumTracks(album);
+    expect(requested.last.queryParameters['market'], 'from_token');
+    expect(requested, hasLength(2));
+  });
+
   test('saved albums with no tracks sent load them on request', () async {
     // The fixture's album sends an empty track list.
     final SpotifyLibrary lib = library(<String, http.Response Function()>{
