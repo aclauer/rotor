@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import 'package:rotor/src/art/art_cache.dart';
 import 'package:rotor/src/art/art_panel.dart';
+import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/device_layout.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
@@ -263,6 +264,24 @@ void main() {
     expect(find.byKey(ArtPanel.imageKey), findsNothing);
   });
 
+  testWidgets('bytes that are not an image show the placeholder', (
+    WidgetTester tester,
+  ) async {
+    images.images[_url('junk', 300)] = Uint8List.fromList(
+      '<html></html>'.codeUnits,
+    );
+    await start(tester, <ListItem>[_row('junk')]);
+    expect(find.byKey(ArtPanel.imageKey), findsOneWidget);
+
+    // Let the decode fail.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 200)),
+    );
+    await tester.pump();
+
+    expect(find.byKey(ArtPanel.placeholderKey), findsWidgets);
+  });
+
   testWidgets('a row with no images shows the placeholder', (
     WidgetTester tester,
   ) async {
@@ -304,6 +323,37 @@ void main() {
       await rest(tester);
       expect(playback.imageRequests, hasLength(1));
       expect(_image('spotify-cover:${_playing.imageRef}'), findsOneWidget);
+    });
+
+    testWidgets('a newly opened menu shows the cover on its first frame', (
+      WidgetTester tester,
+    ) async {
+      playback.images[_playing.imageRef!] = await fakeArt(tester);
+      playback.report(_playing);
+      usePhone(tester, iPhone17Pro, devicePixelRatio: 2);
+      await tester.pumpWidget(
+        RotorApp(haptics: FakeHaptics(), playback: playback),
+      );
+      await tester.pumpAndSettle();
+
+      // Music, without letting the screen settle.
+      await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
+      await tester.pump();
+
+      final Finder music = find.byWidgetPredicate(
+        (Widget widget) => widget is ListScreen && widget.spec.title == 'Music',
+      );
+      expect(music, findsOneWidget);
+      expect(
+        find.descendant(of: music, matching: find.byKey(ArtPanel.imageKey)),
+        findsOneWidget,
+      );
+      expect(find.byKey(ArtPanel.placeholderKey), findsNothing);
+      // From memory: no new request.
+      expect(playback.imageRequests, hasLength(1));
+
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byKey(ArtPanel.placeholderKey), findsNothing);
     });
 
     testWidgets('show the placeholder when nothing is playing', (

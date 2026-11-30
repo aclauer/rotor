@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -12,12 +11,17 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 ///
 /// The image is a square as wide as the panel, centered. The panel is
 /// usually taller than wide, so above and below it the same image fills the
-/// panel, blurred and a little darker.
+/// panel, soft and a little darker: a copy decoded only [backgroundWidth]
+/// pixels wide and stretched, which looks like a heavy blur without one.
 ///
 /// - **Loading.** The first source loads at once. A new source waits for
 ///   [debounce] without another change, so spinning past rows doesn't load
 ///   each one. Until the new image arrives, the old one stays.
-/// - **Fading.** Each new image, or the placeholder, fades in over [fade].
+/// - **First image.** Until the panel has shown an image, one already in
+///   memory shows at once, with no wait and no fade, so a newly opened
+///   screen doesn't start on the placeholder.
+/// - **Fading.** Each new image after that, or the placeholder, fades in
+///   over [fade].
 /// - **Failures.** A source that can't load shows the placeholder. It's
 ///   tried again when [retry] notifies, such as when the playback state
 ///   changes, or when it's shown again later.
@@ -54,6 +58,9 @@ class ArtPanel extends StatefulWidget {
   /// The fade between images.
   static const Duration defaultFade = Duration(milliseconds: 200);
 
+  /// How many pixels wide the copy behind the square is decoded.
+  static const int backgroundWidth = 24;
+
   /// The key of the square image, for tests.
   static const Key imageKey = Key('art-panel-image');
 
@@ -73,6 +80,10 @@ class _ArtPanelState extends State<ArtPanel> {
   // The target, when it couldn't load.
   ArtSource? _failed;
   Timer? _debounce;
+  // Whether an image has been shown yet.
+  bool _hasShownImage = false;
+  // Whether the next change of image shows without a fade.
+  bool _instant = false;
 
   @override
   void initState() {
@@ -95,6 +106,11 @@ class _ArtPanelState extends State<ArtPanel> {
     _debounce = null;
     // Back to what's showing or loading before the wait ended: nothing to do.
     if (widget.source == _target) {
+      return;
+    }
+    // The first image, already in memory: no reason to wait.
+    if (!_hasShownImage && widget.source?.peek?.call() != null) {
+      _show(widget.source);
       return;
     }
     _debounce = Timer(widget.debounce, () {
@@ -126,6 +142,7 @@ class _ArtPanelState extends State<ArtPanel> {
     }
     final Uint8List? kept = source.peek?.call();
     if (kept != null) {
+      _instant = !_hasShownImage;
       _set(source, kept);
       return;
     }
@@ -152,6 +169,7 @@ class _ArtPanelState extends State<ArtPanel> {
     setState(() {
       _shown = source;
       _bytes = bytes;
+      _hasShownImage |= bytes != null;
     });
   }
 
@@ -162,66 +180,78 @@ class _ArtPanelState extends State<ArtPanel> {
     final Widget child = bytes == null || shown == null
         ? const _Placeholder(key: ArtPanel.placeholderKey)
         : _Cover(key: ValueKey<String>(shown.key), bytes: bytes);
-    return ExcludeSemantics(
-      child: ClipRect(
-        child: AnimatedSwitcher(
-          duration: widget.fade,
-          layoutBuilder: (Widget? current, List<Widget> previous) => Stack(
-            fit: StackFit.expand,
-            children: <Widget>[...previous, ?current],
+    final bool instant = _instant;
+    _instant = false;
+    // Its own layer, so moving the highlight doesn't repaint it.
+    return RepaintBoundary(
+      child: ExcludeSemantics(
+        child: ClipRect(
+          child: AnimatedSwitcher(
+            duration: instant ? Duration.zero : widget.fade,
+            layoutBuilder: (Widget? current, List<Widget> previous) => Stack(
+              fit: StackFit.expand,
+              children: <Widget>[...previous, ?current],
+            ),
+            child: child,
           ),
-          child: child,
         ),
       ),
     );
   }
 }
 
-/// The image as a centered square over a blurred copy that fills the rest.
+/// The image as a centered square over a soft, stretched copy that fills
+/// the rest.
 class _Cover extends StatelessWidget {
   const _Cover({required this.bytes, super.key});
 
   final Uint8List bytes;
 
-  /// How far the background copy is blurred.
-  static const double blur = 16;
-
   @override
   Widget build(BuildContext context) {
+    final MemoryImage image = MemoryImage(bytes);
     return Stack(
       fit: StackFit.expand,
       children: <Widget>[
-        ImageFiltered(
-          imageFilter: ui.ImageFilter.blur(
-            sigmaX: blur,
-            sigmaY: blur,
-            tileMode: TileMode.mirror,
+        Image(
+          image: ResizeImage(
+            image,
+            width: ArtPanel.backgroundWidth,
+            policy: ResizeImagePolicy.fit,
           ),
-          child: Image.memory(
-            bytes,
-            fit: BoxFit.cover,
-            gaplessPlayback: true,
-            filterQuality: FilterQuality.low,
-            excludeFromSemantics: true,
-          ),
+          fit: BoxFit.cover,
+          // A little darker, so the square stands out.
+          color: const Color(0x33000000),
+          colorBlendMode: BlendMode.srcATop,
+          gaplessPlayback: true,
+          filterQuality: FilterQuality.medium,
+          excludeFromSemantics: true,
+          errorBuilder: _placeholder,
         ),
-        const ColoredBox(color: Color(0x33000000)),
         Center(
           child: AspectRatio(
             aspectRatio: 1,
-            child: Image.memory(
-              bytes,
+            child: Image(
               key: ArtPanel.imageKey,
+              image: image,
               fit: BoxFit.cover,
               gaplessPlayback: true,
               filterQuality: FilterQuality.medium,
               excludeFromSemantics: true,
+              errorBuilder: _placeholder,
             ),
           ),
         ),
       ],
     );
   }
+
+  // Bytes that aren't an image, such as a web page, show the placeholder.
+  static Widget _placeholder(
+    BuildContext context,
+    Object error,
+    StackTrace? stack,
+  ) => const _Placeholder(key: ArtPanel.placeholderKey);
 }
 
 /// The panel with no image: a plain fill with a faint disc in the middle.

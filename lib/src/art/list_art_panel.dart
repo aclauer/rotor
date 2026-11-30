@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/art/art_panel.dart';
@@ -29,13 +30,16 @@ class ListArtPanel extends StatelessWidget {
             (constraints.maxWidth *
                     (MediaQuery.maybeDevicePixelRatioOf(context) ?? 1))
                 .ceil();
-        // Always the same widgets, so the panel keeps its image and its
-        // wait between kinds of rows.
-        return ListenableBuilder(
-          listenable: Listenable.merge(<Listenable?>[playback?.state]),
-          builder: (BuildContext context, _) => ArtPanel(
+        if (playback == null) {
+          return ArtPanel(source: _source(context, pixels, null));
+        }
+        // The same widgets for every kind of row, so the panel keeps its
+        // image and its wait between them.
+        return ValueListenableBuilder<PlaybackState>(
+          valueListenable: playback.state,
+          builder: (BuildContext context, _, _) => ArtPanel(
             source: _source(context, pixels, playback),
-            retry: playback?.state,
+            retry: playback.state,
           ),
         );
       },
@@ -54,8 +58,14 @@ class ListArtPanel extends StatelessWidget {
     return nowPlayingCover(playback);
   }
 
+  // The last cover each playback loaded, so a newly opened menu shows it
+  // on its first frame instead of fading in from the placeholder.
+  static final Expando<_LastCover> _lastCovers = Expando<_LastCover>(
+    'last cover',
+  );
+
   /// The cover of the track [playback] has loaded, or null when there's
-  /// none.
+  /// none. The last one loaded is kept, so it shows at once.
   static ArtSource? nowPlayingCover(Playback? playback) {
     final PlayerState? player = playback?.state.value.player;
     final String? ref = player != null && player.hasTrack
@@ -66,7 +76,19 @@ class ListArtPanel extends StatelessWidget {
     }
     return ArtSource(
       key: 'spotify-cover:$ref',
-      load: () => playback.fetchImage(ref),
+      load: () async {
+        final Uint8List? bytes = await playback.fetchImage(ref);
+        if (bytes != null) {
+          _lastCovers[playback] = (ref: ref, bytes: bytes);
+        }
+        return bytes;
+      },
+      peek: () {
+        final _LastCover? last = _lastCovers[playback];
+        return last != null && last.ref == ref ? last.bytes : null;
+      },
     );
   }
 }
+
+typedef _LastCover = ({String ref, Uint8List bytes});
