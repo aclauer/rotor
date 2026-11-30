@@ -6,6 +6,7 @@ import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/library_sources.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
+import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 
@@ -190,6 +191,38 @@ void main() {
       await pumpEventQueue();
       expect(library.pagesLoaded['savedTracks'], 1);
       expect(errors, isEmpty);
+    });
+
+    test('cancel shows the login ended on a screen still open', () async {
+      final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+        savedTrackList: _tracks(5),
+      )..gate = Completer<void>();
+      final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+        library.savedTracks,
+      );
+      final CachedListSource<SpotifyTrack> source =
+          CachedListSource<SpotifyTrack>(list, _row);
+      int notified = 0;
+      source
+        ..addListener(() => notified++)
+        ..request(5);
+      expect(source.value.isLoading, isTrue);
+      final int before = notified;
+
+      list.cancel();
+
+      expect(notified, greaterThan(before));
+      expect(source.value.isLoading, isFalse);
+      expect(source.value.error, isA<SpotifyNotLoggedIn>());
+      expect(source.value.errorMessage, const SpotifyNotLoggedIn().message);
+      expect(list.isErrorPermanent, isTrue);
+
+      // The page on its way changes nothing.
+      library.gate!.complete();
+      await pumpEventQueue();
+      expect(source.value.items, isEmpty);
+      expect(source.value.error, isA<SpotifyNotLoggedIn>());
+      source.dispose();
     });
 
     test('LibraryCache.clear cancels every list', () {
@@ -379,5 +412,27 @@ void main() {
     await pumpEventQueue();
     expect(list.isComplete, isTrue);
     expect(list.items, isEmpty);
+  });
+
+  test('uncached lists load each time, and clear stops them', () async {
+    final LibraryCache cache = LibraryCache();
+    int loads = 0;
+    Future<SpotifyPage<SpotifyTrack>> load() async {
+      loads++;
+      return SpotifyPage<SpotifyTrack>(items: <SpotifyTrack>[], total: 0);
+    }
+
+    final CachedList<SpotifyTrack> first = cache.uncached<SpotifyTrack>(load);
+    final CachedList<SpotifyTrack> second = cache.uncached<SpotifyTrack>(load);
+    expect(identical(first, second), isFalse);
+    expect(cache.length, 0);
+    first.request(1);
+    second.request(1);
+    await pumpEventQueue();
+    expect(loads, 2);
+
+    cache.clear();
+    expect(first.isCancelled, isTrue);
+    expect(second.isCancelled, isTrue);
   });
 }

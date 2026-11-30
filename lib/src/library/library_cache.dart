@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
+import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 
 /// One library list, loaded a page at a time and kept for the app session,
@@ -61,7 +62,7 @@ class CachedList<T> extends ChangeNotifier {
 
   /// Whether [error] can't go away by trying again: a playlist Spotify
   /// won't share, or something Spotify can't find.
-  bool get isErrorPermanent => isPermanent(_error);
+  bool get isErrorPermanent => _cancelled || isPermanent(_error);
 
   /// Whether [error] can't go away by trying again.
   static bool isPermanent(Object? error) =>
@@ -111,8 +112,20 @@ class CachedList<T> extends ChangeNotifier {
 
   /// Stops loading for good: a page on its way is dropped, and no more are
   /// asked for. For a list the cache has forgotten, such as after a logout,
-  /// so it never loads with the next login.
-  void cancel() => _cancelled = true;
+  /// so it never loads with the next login. A screen still showing it gets
+  /// a [SpotifyNotLoggedIn] error instead of "Loading…", unless it already
+  /// shows an error.
+  void cancel() {
+    if (_cancelled) {
+      return;
+    }
+    _cancelled = true;
+    _loading = false;
+    // A list that already failed, such as with the session that ended,
+    // keeps its own message.
+    _error ??= const SpotifyNotLoggedIn();
+    notifyListeners();
+  }
 
   /// Whether [cancel] was called.
   bool get isCancelled => _cancelled;
@@ -128,7 +141,7 @@ class CachedList<T> extends ChangeNotifier {
             ? await _loadFirst()
             : await last.next();
         if (_cancelled) {
-          break;
+          return;
         }
         _items.addAll(page.items);
         _last = page;
@@ -151,9 +164,13 @@ class CachedList<T> extends ChangeNotifier {
         onError?.call(error);
       }
     } finally {
-      _loading = false;
+      if (!_cancelled) {
+        _loading = false;
+      }
     }
-    notifyListeners();
+    if (!_cancelled) {
+      notifyListeners();
+    }
   }
 }
 
@@ -194,15 +211,45 @@ class LibraryCache {
     return list;
   }
 
+  // Lists made by [uncached], so [clear] stops them too. Weak, so a list is
+  // freed once its screen closes.
+  final List<WeakReference<CachedList<Object?>>> _uncached =
+      <WeakReference<CachedList<Object?>>>[];
+
+  /// A new list made with [load], like [list] but not kept: each call loads
+  /// again, for a list that must always be current, such as Recently
+  /// Played. [clear] still stops it.
+  CachedList<T> uncached<T>(
+    Future<SpotifyPage<T>> Function() load, {
+    void Function(Object error)? onError,
+  }) {
+    final CachedList<T> list = CachedList<T>(
+      load,
+      onError: onError,
+      retryGap: retryGap,
+      clock: _clock,
+    );
+    _uncached
+      ..removeWhere(
+        (WeakReference<CachedList<Object?>> ref) => ref.target == null,
+      )
+      ..add(WeakReference<CachedList<Object?>>(list));
+    return list;
+  }
+
   /// How many lists are kept, for tests.
   int get length => _lists.length;
 
-  /// Forgets every list and stops their loading. Screens still showing one
-  /// keep what it loaded until they close.
+  /// Forgets every list and stops their loading, including [uncached]
+  /// ones. Screens still showing one keep what it loaded until they close.
   void clear() {
     for (final CachedList<Object?> list in _lists.values) {
       list.cancel();
     }
     _lists.clear();
+    for (final WeakReference<CachedList<Object?>> ref in _uncached) {
+      ref.target?.cancel();
+    }
+    _uncached.clear();
   }
 }

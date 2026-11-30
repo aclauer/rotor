@@ -87,7 +87,7 @@ class SpotifyAccount extends ChangeNotifier {
       loggedIn = true;
     } on SpotifyAuthException catch (error) {
       _error = error.message;
-    } on Object {
+    } on Exception {
       _error = unexpectedError;
     } finally {
       _busy = false;
@@ -118,7 +118,7 @@ class SpotifyAccount extends ChangeNotifier {
       loggedOut = true;
     } on SpotifyAuthException catch (error) {
       _error = error.message;
-    } on Object {
+    } on Exception {
       _error = unexpectedError;
     } finally {
       _busy = false;
@@ -162,7 +162,7 @@ class SpotifyAccount extends ChangeNotifier {
   Future<void> _recheckSafely() async {
     try {
       await recheck();
-    } on Object {
+    } on Exception {
       // Keep the state as it is; the next check tries again.
     }
   }

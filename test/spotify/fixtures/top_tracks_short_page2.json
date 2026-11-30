@@ -1,0 +1,12 @@
+{
+  "href": "https://api.spotify.com/v1/me/top/tracks?time_range=medium_term&limit=3&offset=3",
+  "limit": 3,
+  "next": null,
+  "offset": 3,
+  "previous": "https://api.spotify.com/v1/me/top/tracks?time_range=medium_term&limit=3&offset=0",
+  "total": 5,
+  "items": [
+    {"type": "track", "id": "short04", "uri": "spotify:track:short04", "name": "Fourth By Offset", "duration_ms": 200000, "artists": []},
+    {"type": "track", "id": "short05", "uri": "spotify:track:short05", "name": "Fifth By Offset", "duration_ms": 200000, "artists": []}
+  ]
+}

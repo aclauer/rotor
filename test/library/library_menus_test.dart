@@ -549,12 +549,15 @@ void main() {
 
     await spotify.account.logOut();
     await tester.pump();
+    // The screen still open says the login ended instead of loading.
+    expect(_status(tester), const SpotifyNotLoggedIn().message);
     library.gate!.complete();
     library.gate = null;
     await tester.pumpAndSettle();
 
     expect(old.items, isEmpty);
     expect(old.isCancelled, isTrue);
+    expect(_status(tester), const SpotifyNotLoggedIn().message);
     // A new login loads its own list.
     await spotify.account.logIn();
     expect(spotify.savedAlbums, isNot(same(old)));
@@ -574,15 +577,20 @@ void main() {
   });
 
   group('Settings → Spotify', () {
+    // After the Haptics and Click Sound toggles.
+    final int spotifyRow = MenuTree.settings.items!.indexWhere(
+      (ListItem item) => item.title == 'Spotify',
+    );
+
     testWidgets('shows the account and logs out and in', (
       WidgetTester tester,
     ) async {
       await start(tester);
       await open(tester, 4);
       expect(_title(tester), 'Settings');
-      expect(_titles(tester), <String>['Spotify']);
+      expect(_titles(tester), <String>['Haptics', 'Click Sound', 'Spotify']);
 
-      await open(tester, 0);
+      await open(tester, spotifyRow);
       expect(_titles(tester), <String>['Test Listener', 'Log Out']);
       expect(_rows(tester).first.item.showsChevron, isFalse);
 
@@ -604,7 +612,7 @@ void main() {
       await pressMenu(tester);
 
       await open(tester, 4);
-      await open(tester, 0);
+      await open(tester, spotifyRow);
       await open(tester, 1);
       await open(tester, 0);
       await pressMenu(tester);
