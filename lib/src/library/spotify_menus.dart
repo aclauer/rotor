@@ -146,6 +146,8 @@ abstract final class SpotifyMenus {
     (RotorSpotify spotify) => CachedListSource<SpotifyPlaylist>(
       spotify.playlists,
       _playlist(spotify),
+      // The rows depend on the user's ID, which may load later.
+      remapOn: spotify.account,
     ),
   );
 
@@ -208,6 +210,9 @@ abstract final class SpotifyMenus {
               onSelect: (_) => unawaited(account.logOut()),
             ),
           ],
+          isLoading: account.isBusy,
+          error: account.isBusy ? null : account.error,
+          errorMessage: account.isBusy ? null : account.error,
         ),
         SpotifyLoginState.loggedOut => ListRows(
           items: <ListItem>[
@@ -216,8 +221,9 @@ abstract final class SpotifyMenus {
               onSelect: (_) => unawaited(account.logIn()),
             ),
           ],
-          error: account.error,
-          errorMessage: account.error,
+          isLoading: account.isBusy,
+          error: account.isBusy ? null : account.error,
+          errorMessage: account.isBusy ? null : account.error,
         ),
       },
     );
@@ -320,8 +326,8 @@ abstract final class SpotifyMenus {
   static ListItem Function(SpotifyPlaylist playlist) _playlist(
     RotorSpotify spotify,
   ) {
-    final String? userId = spotify.account.profile?.id;
     return (SpotifyPlaylist playlist) {
+      final String? userId = spotify.account.profile?.id;
       // Without the profile, Rotor can't tell, so it asks Spotify, which
       // answers 403 for a playlist it won't share.
       final bool readable = userId == null || playlist.itemsReadableBy(userId);

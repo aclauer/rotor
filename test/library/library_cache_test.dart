@@ -6,6 +6,7 @@ import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/library_sources.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
+import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 
@@ -20,6 +21,12 @@ ListItem _row(SpotifyTrack track) => ListItem(title: track.name);
 List<String> _titles(ListSource source) =>
     source.value.items.map((ListItem item) => item.title).toList();
 
+final SpotifyAlbum fakeAlbum = SpotifyAlbum(
+  id: 'gone',
+  uri: 'spotify:album:gone',
+  name: 'Gone',
+);
+
 void main() {
   group('CachedList', () {
     test('loads pages only as far as requested', () async {
@@ -29,7 +36,7 @@ void main() {
       );
       final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
         library.savedTracks,
-      );
+      )..addListener(() {});
       expect(list.isStarted, isFalse);
 
       list.request(12);
@@ -58,7 +65,7 @@ void main() {
       )..gate = Completer<void>();
       final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
         library.savedTracks,
-      );
+      )..addListener(() {});
       list
         ..request(5)
         ..request(35);
@@ -127,6 +134,151 @@ void main() {
       expect(list.isLoading, isFalse);
       expect(list.error, isA<SpotifyPlaylistNotReadable>());
     });
+  });
+
+  group('CachedList stops', () {
+    test('paging when nobody listens any more', () async {
+      final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+        savedTrackList: _tracks(100),
+        pageSize: 10,
+      );
+      final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+        library.savedTracks,
+      );
+      void listener() {}
+      // Leaves after the third page, like MENU while Songs loads.
+      late void Function() leaving;
+      leaving = () {
+        if (list.items.length >= 30) {
+          list.removeListener(leaving);
+        }
+      };
+      list
+        ..addListener(leaving)
+        ..request(CachedListSource.everything);
+      await pumpEventQueue();
+      final int pages = library.pagesLoaded['savedTracks']!;
+      expect(pages, 3);
+      expect(list.isLoading, isFalse);
+      expect(list.isComplete, isFalse);
+
+      // A small request later doesn't inherit the old "everything".
+      list
+        ..addListener(listener)
+        ..request(list.items.length + 1);
+      await pumpEventQueue();
+      expect(library.pagesLoaded['savedTracks'], pages + 1);
+    });
+
+    test('for good after cancel, dropping a page on its way', () async {
+      final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+        savedTrackList: _tracks(30),
+        pageSize: 10,
+      )..gate = Completer<void>();
+      final List<Object> errors = <Object>[];
+      final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+        library.savedTracks,
+        onError: errors.add,
+      )..addListener(() {});
+      list.request(25);
+      list.cancel();
+      library.gate!.complete();
+      await pumpEventQueue();
+
+      expect(list.items, isEmpty);
+      expect(library.pagesLoaded['savedTracks'], 1);
+      list.request(25);
+      await pumpEventQueue();
+      expect(library.pagesLoaded['savedTracks'], 1);
+      expect(errors, isEmpty);
+    });
+
+    test('cancel shows the login ended on a screen still open', () async {
+      final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+        savedTrackList: _tracks(5),
+      )..gate = Completer<void>();
+      final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+        library.savedTracks,
+      );
+      final CachedListSource<SpotifyTrack> source =
+          CachedListSource<SpotifyTrack>(list, _row);
+      int notified = 0;
+      source
+        ..addListener(() => notified++)
+        ..request(5);
+      expect(source.value.isLoading, isTrue);
+      final int before = notified;
+
+      list.cancel();
+
+      expect(notified, greaterThan(before));
+      expect(source.value.isLoading, isFalse);
+      expect(source.value.error, isA<SpotifyNotLoggedIn>());
+      expect(source.value.errorMessage, const SpotifyNotLoggedIn().message);
+      expect(list.isErrorPermanent, isTrue);
+
+      // The page on its way changes nothing.
+      library.gate!.complete();
+      await pumpEventQueue();
+      expect(source.value.items, isEmpty);
+      expect(source.value.error, isA<SpotifyNotLoggedIn>());
+      source.dispose();
+    });
+
+    test('LibraryCache.clear cancels every list', () {
+      final LibraryCache cache = LibraryCache();
+      final CachedList<SpotifyTrack> list = cache.list<SpotifyTrack>(
+        'savedTracks',
+        FakeSpotifyLibrary().savedTracks,
+      );
+      cache.clear();
+      expect(list.isCancelled, isTrue);
+    });
+  });
+
+  test('a rate limit waits as long as Spotify asked', () async {
+    DateTime now = DateTime(2026, 11, 30, 10);
+    final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+      savedTrackList: _tracks(5),
+    );
+    library.errors['savedTracks'] = const SpotifyRateLimited(
+      retryAfter: Duration(seconds: 45),
+    );
+    final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+      library.savedTracks,
+      clock: () => now,
+    )..addListener(() {});
+    list.request(5);
+    await pumpEventQueue();
+    expect(library.calls['savedTracks'], 1);
+    library.errors.clear();
+
+    now = now.add(const Duration(seconds: 44));
+    list.request(5);
+    await pumpEventQueue();
+    expect(library.calls['savedTracks'], 1);
+
+    now = now.add(const Duration(seconds: 1));
+    list.request(5);
+    await pumpEventQueue();
+    expect(library.calls['savedTracks'], 2);
+    expect(list.items, hasLength(5));
+  });
+
+  test('a 404 is never retried', () async {
+    final FakeSpotifyLibrary library = FakeSpotifyLibrary();
+    library.errors['albumTracks'] = const SpotifyApiNotFound();
+    final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+      () => library.albumTracks(fakeAlbum),
+      retryGap: Duration.zero,
+    )..addListener(() {});
+    list.request(10);
+    await pumpEventQueue();
+    library.errors.clear();
+    list.request(10);
+    await pumpEventQueue();
+    expect(library.calls['albumTracks'], 1);
+    expect(list.error, isA<SpotifyApiNotFound>());
   });
 
   group('LibraryCache', () {
