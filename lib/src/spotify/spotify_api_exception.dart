@@ -30,11 +30,24 @@ final class SpotifyApiUnauthorized extends SpotifyApiException {
     : super('Spotify did not accept the login. Please log in again.');
 }
 
-/// Spotify answered 403: the app or the user may not read this.
+/// Spotify answered 403. For an app in development mode, this can mean the
+/// account isn't on the app's user list in the Spotify dashboard.
 final class SpotifyApiForbidden extends SpotifyApiException {
-  const SpotifyApiForbidden([
-    super.message = 'Spotify does not allow Rotor to read this.',
-  ]);
+  const SpotifyApiForbidden()
+    : super(
+        'Spotify refused the request (HTTP 403). The account may not be '
+        'allowed to use this app.',
+      );
+}
+
+/// Spotify only shares the items of playlists the user owns or
+/// collaborates on, and answered 403 for another one.
+final class SpotifyPlaylistNotReadable extends SpotifyApiException {
+  const SpotifyPlaylistNotReadable()
+    : super(
+        'Spotify only shares the songs of playlists you own or '
+        'collaborate on.',
+      );
 }
 
 /// Spotify answered 404.

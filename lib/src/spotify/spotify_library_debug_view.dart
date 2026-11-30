@@ -18,8 +18,9 @@ class SpotifyLibraryDebugView extends StatefulWidget {
 
   final SpotifyLibrary library;
 
-  /// The logged-in user, to pick one of their own playlists for the
-  /// playlist-items check. Spotify only returns items of those.
+  /// The logged-in user, to pick a playlist they own or that is
+  /// collaborative for the playlist-items check. Spotify only returns the
+  /// items of those.
   final String? userId;
 
   /// How many names each category shows.
@@ -83,16 +84,16 @@ class _SpotifyLibraryDebugViewState extends State<SpotifyLibraryDebugView> {
     }
   }
 
+  /// The first playlist whose items Spotify shares with the user.
   SpotifyPlaylist? _ownPlaylist(List<SpotifyPlaylist>? playlists) {
-    if (playlists == null || playlists.isEmpty) {
-      return null;
-    }
-    for (final SpotifyPlaylist playlist in playlists) {
-      if (playlist.ownerId == widget.userId) {
+    final String userId = widget.userId ?? '';
+    for (final SpotifyPlaylist playlist
+        in playlists ?? const <SpotifyPlaylist>[]) {
+      if (playlist.itemsReadableBy(userId)) {
         return playlist;
       }
     }
-    return playlists.first;
+    return null;
   }
 
   static String _trackName(SpotifyTrack track) => track.artistNames.isEmpty
@@ -173,6 +174,8 @@ class _SpotifyLibraryDebugViewState extends State<SpotifyLibraryDebugView> {
   @override
   Widget build(BuildContext context) {
     final RotorTheme theme = RotorTheme.of(context);
+    // One request at a time: no paging while the categories load.
+    final bool canPage = !_loading && !_paging;
     final TextStyle errorStyle = theme.listTextStyle.copyWith(
       color: const Color(0xFFC62828),
     );
@@ -199,12 +202,12 @@ class _SpotifyLibraryDebugViewState extends State<SpotifyLibraryDebugView> {
           const SizedBox(height: 16),
           Center(
             child: GestureDetector(
-              onTap: _paging ? null : _pageThroughLikedSongs,
+              onTap: canPage ? _pageThroughLikedSongs : null,
               child: Semantics(
                 button: true,
-                enabled: !_paging,
+                enabled: canPage,
                 child: Opacity(
-                  opacity: _paging ? 0.5 : 1,
+                  opacity: canPage ? 1 : 0.5,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: theme.selectionGradient,

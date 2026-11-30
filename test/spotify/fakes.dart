@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:rotor/src/spotify/auth_browser.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
@@ -140,6 +142,9 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
   /// Errors thrown by the method of the same name, such as `savedShows`.
   final Map<String, Exception> errors = <String, Exception>{};
 
+  /// When set, every load waits for it to complete.
+  Completer<void>? gate;
+
   /// How many pages were loaded, by method name.
   final Map<String, int> pagesLoaded = <String, int>{};
 
@@ -148,6 +153,7 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
     List<T> all, [
     int from = 0,
   ]) async {
+    await gate?.future;
     final Exception? error = errors[method];
     if (error != null) {
       throw error;

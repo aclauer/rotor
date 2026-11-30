@@ -1,5 +1,5 @@
 {
-  "href": "https://api.spotify.com/v1/playlists/pl001/items?offset=0&limit=50",
+  "href": "https://api.spotify.com/v1/playlists/pl001/items?offset=0&limit=50&market=from_token",
   "limit": 50,
   "next": null,
   "offset": 0,
@@ -15,6 +15,7 @@
         "id": "trk010",
         "uri": "spotify:track:trk010",
         "name": "Highway Fixture",
+        "is_playable": true,
         "duration_ms": 215000,
         "artists": [{"type": "artist", "id": "art010", "uri": "spotify:artist:art010", "name": "Sample Band"}],
         "album": {
@@ -56,6 +57,7 @@
         "id": "trk011",
         "uri": "spotify:track:trk011",
         "name": "Legacy Field",
+        "is_playable": true,
         "duration_ms": 1000,
         "artists": [],
         "album": null

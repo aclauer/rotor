@@ -1,7 +1,7 @@
 {
-  "href": "https://api.spotify.com/v1/me/tracks?offset=0&limit=3",
+  "href": "https://api.spotify.com/v1/me/tracks?offset=0&limit=3&market=from_token",
   "limit": 3,
-  "next": "https://api.spotify.com/v1/me/tracks?offset=3&limit=3",
+  "next": "https://api.spotify.com/v1/me/tracks?offset=3&limit=3&market=from_token",
   "offset": 0,
   "previous": null,
   "total": 6,
@@ -13,6 +13,7 @@
         "id": "trk001",
         "uri": "spotify:track:trk001",
         "name": "Café Morning",
+        "is_playable": true,
         "duration_ms": 201000,
         "is_local": false,
         "artists": [
@@ -45,6 +46,7 @@
         "id": "trk002",
         "uri": "spotify:track:trk002",
         "name": "Second Song",
+        "is_playable": true,
         "duration_ms": 180500,
         "is_local": false,
         "artists": [

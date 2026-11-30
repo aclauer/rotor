@@ -29,8 +29,10 @@ class SpotifyWebApi {
     this.maxRateLimitRetries = 2,
     this.maxRetryAfter = const Duration(seconds: 30),
     Future<void> Function(Duration)? delay,
+    DateTime Function()? clock,
   }) : baseUrl = baseUrl ?? SpotifyConfig.apiBase,
-       _delay = delay ?? Future<void>.delayed;
+       _delay = delay ?? Future<void>.delayed,
+       _clock = clock ?? DateTime.now;
 
   final SpotifyAuth auth;
   final http.Client httpClient;
@@ -51,6 +53,7 @@ class SpotifyWebApi {
   static const Duration defaultRetryAfter = Duration(seconds: 1);
 
   final Future<void> Function(Duration) _delay;
+  final DateTime Function() _clock;
 
   /// The URL of [path] under [baseUrl], with [query].
   Uri endpoint(String path, [Map<String, String>? query]) {
@@ -111,21 +114,29 @@ class SpotifyWebApi {
           .timeout(requestTimeout);
     } on TimeoutException {
       throw const SpotifyApiUnreachable('Spotify took too long to answer.');
-    } on http.ClientException catch (error) {
-      throw SpotifyApiUnreachable('Could not reach Spotify: ${error.message}');
+    } on http.ClientException {
+      throw const SpotifyApiUnreachable('Could not reach Spotify.');
     } on IOException {
       throw const SpotifyApiUnreachable('Could not reach Spotify.');
     }
   }
 
-  static Duration _retryAfter(http.Response response) {
-    final int? seconds = int.tryParse(
-      response.headers['retry-after']?.trim() ?? '',
-    );
-    if (seconds == null || seconds < 0) {
+  /// The wait a 429 asks for: `Retry-After` in seconds or as an HTTP date,
+  /// else [defaultRetryAfter].
+  Duration _retryAfter(http.Response response) {
+    final String value = response.headers['retry-after']?.trim() ?? '';
+    final int? seconds = int.tryParse(value);
+    if (seconds != null) {
+      return seconds < 0 ? defaultRetryAfter : Duration(seconds: seconds);
+    }
+    try {
+      final Duration wait = HttpDate.parse(value).difference(_clock());
+      return wait.isNegative ? Duration.zero : wait;
+    } on FormatException {
+      return defaultRetryAfter;
+    } on HttpException {
       return defaultRetryAfter;
     }
-    return Duration(seconds: seconds);
   }
 
   /// Decodes as UTF-8 whatever the `Content-Type` says, as JSON requires.

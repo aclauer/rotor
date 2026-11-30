@@ -1,9 +1,9 @@
 {
-  "href": "https://api.spotify.com/v1/me/tracks?offset=3&limit=3",
+  "href": "https://api.spotify.com/v1/me/tracks?offset=3&limit=3&market=from_token",
   "limit": 3,
   "next": null,
   "offset": 3,
-  "previous": "https://api.spotify.com/v1/me/tracks?offset=0&limit=3",
+  "previous": "https://api.spotify.com/v1/me/tracks?offset=0&limit=3&market=from_token",
   "total": 6,
   "items": [
     {
@@ -13,6 +13,7 @@
         "id": "trk004",
         "uri": "spotify:track:trk004",
         "name": "Last Real Song",
+        "is_playable": true,
         "duration_ms": 240000,
         "is_local": false,
         "artists": [

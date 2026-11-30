@@ -1,5 +1,5 @@
 {
-  "href": "https://api.spotify.com/v1/me/albums?offset=0&limit=50",
+  "href": "https://api.spotify.com/v1/me/albums?offset=0&limit=50&market=from_token",
   "limit": 50,
   "next": null,
   "offset": 0,
@@ -20,7 +20,7 @@
         "artists": [{"type": "artist", "id": "art020", "uri": "spotify:artist:art020", "name": "Example Duo"}],
         "images": [{"url": "https://i.example.test/alb020", "width": 640, "height": 640}],
         "tracks": {
-          "href": "https://api.spotify.com/v1/albums/alb020/tracks?offset=0&limit=50",
+          "href": "https://api.spotify.com/v1/albums/alb020/tracks?offset=0&limit=50&market=from_token",
           "limit": 50,
           "next": null,
           "offset": 0,

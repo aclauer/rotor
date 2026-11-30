@@ -55,8 +55,10 @@ void main() {
   group('saved tracks', () {
     test('loads one page at a time, skipping what cannot play', () async {
       final SpotifyLibrary lib = library(<String, http.Response Function()>{
-        'me/tracks?limit=3': () => fixture('saved_tracks_page1'),
-        'me/tracks?offset=3&limit=3': () => fixture('saved_tracks_page2'),
+        'me/tracks?market=from_token&limit=3': () =>
+            fixture('saved_tracks_page1'),
+        'me/tracks?offset=3&limit=3&market=from_token': () =>
+            fixture('saved_tracks_page2'),
       }, pageSize: 3);
 
       final SpotifyPage<SpotifyTrack> first = await lib.savedTracks();
@@ -86,13 +88,15 @@ void main() {
       expect(second.items.single.images.single.width, isNull);
       expect(second.skipped, 2);
       expect(second.hasNext, isFalse);
-      expect(second.next, throwsStateError);
+      await expectLater(second.next(), throwsStateError);
     });
 
     test('andFollowing streams every page lazily', () async {
       final SpotifyLibrary lib = library(<String, http.Response Function()>{
-        'me/tracks?limit=3': () => fixture('saved_tracks_page1'),
-        'me/tracks?offset=3&limit=3': () => fixture('saved_tracks_page2'),
+        'me/tracks?market=from_token&limit=3': () =>
+            fixture('saved_tracks_page1'),
+        'me/tracks?offset=3&limit=3&market=from_token': () =>
+            fixture('saved_tracks_page2'),
       }, pageSize: 3);
       final SpotifyPage<SpotifyTrack> first = await lib.savedTracks();
       final List<SpotifyPage<SpotifyTrack>> pages = await first
@@ -104,7 +108,7 @@ void main() {
 
     test('an empty library has one empty page', () async {
       final SpotifyLibrary lib = library(<String, http.Response Function()>{
-        'me/tracks?limit=50': () => fixture('empty'),
+        'me/tracks?market=from_token&limit=50': () => fixture('empty'),
       });
       final SpotifyPage<SpotifyTrack> page = await lib.savedTracks();
       expect(page.items, isEmpty);
@@ -114,7 +118,7 @@ void main() {
 
     test('stops when a page is empty but links to another', () async {
       final SpotifyLibrary lib = library(<String, http.Response Function()>{
-        'me/tracks?limit=50': () => http.Response(
+        'me/tracks?market=from_token&limit=50': () => http.Response(
           jsonEncode(<String, Object?>{
             'total': 10,
             'items': <Object?>[],
@@ -126,9 +130,88 @@ void main() {
       expect((await lib.savedTracks()).hasNext, isFalse);
     });
 
+    http.Response linkingTo(String next) => http.Response(
+      jsonEncode(<String, Object?>{
+        'total': 100,
+        'items': <Object?>[null],
+        'next': 'https://api.spotify.com/v1/$next',
+      }),
+      200,
+    );
+
+    test('stops at a link back to the same page', () async {
+      const String self = 'me/tracks?market=from_token&limit=50';
+      final SpotifyLibrary lib = library(<String, http.Response Function()>{
+        self: () => linkingTo(self),
+      });
+      expect((await lib.savedTracks()).hasNext, isFalse);
+    });
+
+    test('stops when pages link in a cycle', () async {
+      const String a = 'me/tracks?market=from_token&limit=50';
+      const String b = 'me/tracks?offset=50&limit=50&market=from_token';
+      final SpotifyLibrary lib = library(<String, http.Response Function()>{
+        a: () => linkingTo(b),
+        b: () => linkingTo(a),
+      });
+      final List<SpotifyPage<SpotifyTrack>> pages =
+          await (await lib.savedTracks()).andFollowing().toList();
+      expect(pages, hasLength(2));
+      expect(requested, hasLength(2));
+    });
+
+    test('stops after more pages than the total allows', () async {
+      int calls = 0;
+      final SpotifyLibrary lib = library(<String, http.Response Function()>{
+        'me/tracks?market=from_token&limit=50': () => http.Response(
+          jsonEncode(<String, Object?>{
+            'total': 3,
+            'items': <Object?>[null],
+            'next': 'https://api.spotify.com/v1/me/tracks?offset=${++calls}',
+          }),
+          200,
+        ),
+        for (int i = 1; i <= 10; i++)
+          'me/tracks?offset=$i': () => http.Response(
+            jsonEncode(<String, Object?>{
+              'total': 3,
+              'items': <Object?>[null],
+              'next': 'https://api.spotify.com/v1/me/tracks?offset=${i + 1}',
+            }),
+            200,
+          ),
+      });
+      final List<SpotifyPage<SpotifyTrack>> pages =
+          await (await lib.savedTracks()).andFollowing().toList();
+      expect(pages, hasLength(3));
+    });
+
+    test('next shares one request and can retry after a failure', () async {
+      int secondPageCalls = 0;
+      final SpotifyLibrary lib = library(<String, http.Response Function()>{
+        'me/tracks?market=from_token&limit=3': () =>
+            fixture('saved_tracks_page1'),
+        'me/tracks?offset=3&limit=3&market=from_token': () =>
+            ++secondPageCalls == 1
+            ? http.Response('', 500)
+            : fixture('saved_tracks_page2'),
+      }, pageSize: 3);
+      final SpotifyPage<SpotifyTrack> first = await lib.savedTracks();
+      final Future<SpotifyPage<SpotifyTrack>> a = first.next();
+      final Future<SpotifyPage<SpotifyTrack>> b = first.next();
+      expect(identical(a, b), isTrue);
+      await expectLater(a, throwsA(isA<SpotifyApiFailed>()));
+      expect(secondPageCalls, 1);
+
+      final SpotifyPage<SpotifyTrack> second = await first.next();
+      expect(second.items.single.name, 'Last Real Song');
+      expect(await first.next(), same(second));
+      expect(secondPageCalls, 2);
+    });
+
     test('a next link off the API root is never followed', () async {
       final SpotifyLibrary lib = library(<String, http.Response Function()>{
-        'me/tracks?limit=50': () => http.Response(
+        'me/tracks?market=from_token&limit=50': () => http.Response(
           jsonEncode(<String, Object?>{
             'total': 2,
             'items': <Object?>[null],
@@ -148,7 +231,8 @@ void main() {
         <String, Object>{'total': 1, 'items': 'nope'},
       ]) {
         final SpotifyLibrary lib = library(<String, http.Response Function()>{
-          'me/tracks?limit=50': () => http.Response(jsonEncode(body), 200),
+          'me/tracks?market=from_token&limit=50': () =>
+              http.Response(jsonEncode(body), 200),
         });
         await expectLater(
           lib.savedTracks(),
@@ -160,8 +244,10 @@ void main() {
     test('a 401 on a later page refreshes the token', () async {
       int secondPageCalls = 0;
       final SpotifyLibrary lib = library(<String, http.Response Function()>{
-        'me/tracks?limit=3': () => fixture('saved_tracks_page1'),
-        'me/tracks?offset=3&limit=3': () => ++secondPageCalls == 1
+        'me/tracks?market=from_token&limit=3': () =>
+            fixture('saved_tracks_page1'),
+        'me/tracks?offset=3&limit=3&market=from_token': () =>
+            ++secondPageCalls == 1
             ? http.Response('', 401)
             : fixture('saved_tracks_page2'),
       }, pageSize: 3);
@@ -174,7 +260,7 @@ void main() {
     test('a 429 is retried', () async {
       int calls = 0;
       final SpotifyLibrary lib = library(<String, http.Response Function()>{
-        'me/tracks?limit=50': () => ++calls == 1
+        'me/tracks?market=from_token&limit=50': () => ++calls == 1
             ? http.Response(
                 '',
                 429,
@@ -209,8 +295,8 @@ void main() {
 
   test('playlist items include episodes and skip local files', () async {
     final SpotifyLibrary lib = library(<String, http.Response Function()>{
-      'playlists/pl001/items?additional_types=track%2Cepisode&limit=50': () =>
-          fixture('playlist_items'),
+      'playlists/pl001/items?additional_types=track%2Cepisode&market=from_token&limit=50':
+          () => fixture('playlist_items'),
     });
     final SpotifyPage<SpotifyTrack> page = await lib.playlistTracks('pl001');
     expect(page.items.map((SpotifyTrack t) => t.name), <String>[
@@ -228,27 +314,85 @@ void main() {
     expect(page.items.last.images, isEmpty);
   });
 
-  test('items of a playlist the user does not own are forbidden', () async {
-    final SpotifyLibrary lib = library(<String, http.Response Function()>{
-      'playlists/pl002/items?additional_types=track%2Cepisode&limit=50': () =>
-          http.Response('{"error":{"status":403,"message":"Forbidden"}}', 403),
+  group('403', () {
+    const String pl002 =
+        'playlists/pl002/items?additional_types=track%2Cepisode'
+        '&market=from_token&limit=50';
+    http.Response forbidden() =>
+        http.Response('{"error":{"status":403,"message":"Forbidden"}}', 403);
+
+    test('on playlist items means the playlist is not readable', () async {
+      final SpotifyLibrary lib = library(<String, http.Response Function()>{
+        pl002: forbidden,
+      });
+      await expectLater(
+        lib.playlistTracks('pl002'),
+        throwsA(isA<SpotifyPlaylistNotReadable>()),
+      );
     });
-    await expectLater(
-      lib.playlistTracks('pl002'),
-      throwsA(
-        isA<SpotifyApiForbidden>().having(
-          (SpotifyApiForbidden e) => e.message,
-          'message',
-          contains('own or collaborate on'),
+
+    test('on a later page of playlist items too', () async {
+      const String page2 =
+          'playlists/pl002/items?offset=1&limit=1&market=from_token';
+      final SpotifyLibrary lib = library(<String, http.Response Function()>{
+        'playlists/pl002/items?additional_types=track%2Cepisode'
+            '&market=from_token&limit=1': () => http.Response(
+          jsonEncode(<String, Object?>{
+            'total': 2,
+            'items': <Object?>[null],
+            'next': 'https://api.spotify.com/v1/$page2',
+          }),
+          200,
         ),
-      ),
+        page2: forbidden,
+      }, pageSize: 1);
+      final SpotifyPage<SpotifyTrack> first = await lib.playlistTracks('pl002');
+      await expectLater(
+        first.next(),
+        throwsA(isA<SpotifyPlaylistNotReadable>()),
+      );
+    });
+
+    test('elsewhere stays a generic Forbidden', () async {
+      final SpotifyLibrary lib = library(<String, http.Response Function()>{
+        'me/playlists?limit=50': forbidden,
+      });
+      await expectLater(
+        lib.playlists(),
+        throwsA(
+          isA<SpotifyApiForbidden>().having(
+            (SpotifyApiForbidden e) => e.message,
+            'message',
+            contains('may not be allowed'),
+          ),
+        ),
+      );
+    });
+  });
+
+  test('itemsReadableBy: owner or collaborative', () {
+    SpotifyPlaylist playlist({String? owner, bool collaborative = false}) =>
+        SpotifyPlaylist(
+          id: 'p',
+          uri: 'spotify:playlist:p',
+          name: 'P',
+          ownerId: owner,
+          collaborative: collaborative,
+        );
+    expect(playlist(owner: 'me').itemsReadableBy('me'), isTrue);
+    expect(playlist(owner: 'other').itemsReadableBy('me'), isFalse);
+    expect(
+      playlist(owner: 'other', collaborative: true).itemsReadableBy('me'),
+      isTrue,
     );
+    expect(playlist().itemsReadableBy('me'), isFalse);
   });
 
   test('saved albums and an album\'s tracks', () async {
     final SpotifyLibrary lib = library(<String, http.Response Function()>{
-      'me/albums?limit=50': () => fixture('saved_albums'),
-      'albums/alb020/tracks?limit=50': () => fixture('album_tracks'),
+      'me/albums?market=from_token&limit=50': () => fixture('saved_albums'),
+      'albums/alb020/tracks?market=from_token&limit=50': () =>
+          fixture('album_tracks'),
     });
     final SpotifyPage<SpotifyAlbum> albums = await lib.savedAlbums();
     final SpotifyAlbum album = albums.items.single;
@@ -297,7 +441,7 @@ void main() {
 
   test('models are immutable', () async {
     final SpotifyLibrary lib = library(<String, http.Response Function()>{
-      'me/albums?limit=50': () => fixture('saved_albums'),
+      'me/albums?market=from_token&limit=50': () => fixture('saved_albums'),
     });
     final SpotifyPage<SpotifyAlbum> page = await lib.savedAlbums();
     expect(page.items.clear, throwsUnsupportedError);

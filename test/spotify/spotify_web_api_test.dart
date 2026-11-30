@@ -20,6 +20,7 @@ void main() {
   late List<http.Request> requests;
   late List<Duration> waits;
   late FakeSpotifyAuth auth;
+  final DateTime now = DateTime.utc(2026, 11, 29, 12);
 
   SpotifyWebApi api(
     FutureOr<http.Response> Function(int call) respond, {
@@ -32,6 +33,7 @@ void main() {
     }),
     requestTimeout: requestTimeout,
     delay: (Duration wait) async => waits.add(wait),
+    clock: () => now,
   );
 
   setUp(() {
@@ -116,6 +118,73 @@ void main() {
     expect(waits, <Duration>[SpotifyWebApi.defaultRetryAfter]);
   });
 
+  test('a 429 with an HTTP-date Retry-After waits until then', () async {
+    final SpotifyWebApi client = api(
+      (int call) => call == 1
+          ? http.Response(
+              '',
+              429,
+              headers: <String, String>{
+                'retry-after': HttpDate.format(
+                  now.add(const Duration(seconds: 5)),
+                ),
+              },
+            )
+          : json(<String, Object>{}),
+    );
+    await client.getJson(meTracks);
+    expect(waits, <Duration>[const Duration(seconds: 5)]);
+  });
+
+  test('a Retry-After date in the past retries at once', () async {
+    final SpotifyWebApi client = api(
+      (int call) => call == 1
+          ? http.Response(
+              '',
+              429,
+              headers: <String, String>{
+                'retry-after': HttpDate.format(
+                  now.subtract(const Duration(minutes: 1)),
+                ),
+              },
+            )
+          : json(<String, Object>{}),
+    );
+    await client.getJson(meTracks);
+    expect(waits, <Duration>[Duration.zero]);
+  });
+
+  test('a far-off Retry-After date is not waited for', () async {
+    final SpotifyWebApi client = api(
+      (_) => http.Response(
+        '',
+        429,
+        headers: <String, String>{
+          'retry-after': HttpDate.format(now.add(const Duration(hours: 1))),
+        },
+      ),
+    );
+    await expectLater(
+      client.getJson(meTracks),
+      throwsA(isA<SpotifyRateLimited>()),
+    );
+    expect(waits, isEmpty);
+  });
+
+  test('an unreadable Retry-After waits one second', () async {
+    final SpotifyWebApi client = api(
+      (int call) => call == 1
+          ? http.Response(
+              '',
+              429,
+              headers: <String, String>{'retry-after': 'soon'},
+            )
+          : json(<String, Object>{}),
+    );
+    await client.getJson(meTracks);
+    expect(waits, <Duration>[SpotifyWebApi.defaultRetryAfter]);
+  });
+
   test('gives up after the retry limit', () async {
     final SpotifyWebApi client = api(
       (_) =>
@@ -193,12 +262,18 @@ void main() {
   test('maps network errors', () async {
     for (final Exception error in <Exception>[
       const SocketException('down'),
-      http.ClientException('reset'),
+      http.ClientException('platform detail'),
     ]) {
       final SpotifyWebApi client = api((_) => throw error);
       await expectLater(
         client.getJson(meTracks),
-        throwsA(isA<SpotifyApiUnreachable>()),
+        throwsA(
+          isA<SpotifyApiUnreachable>().having(
+            (SpotifyApiUnreachable e) => e.message,
+            'message',
+            'Could not reach Spotify.',
+          ),
+        ),
       );
     }
   });
@@ -211,6 +286,8 @@ void main() {
       'https://api.spotify.com/v2/me',
       'https://api.spotify.com:8443/v1/me',
       'https://user@api.spotify.com/v1/me',
+      'https://api.spotify.com.evil.com/v1/me',
+      'https://api.spotify.com/v1/../v2/me',
     ]) {
       await expectLater(
         client.getJson(Uri.parse(url)),

@@ -218,7 +218,8 @@ class SpotifyTrack {
 /// A playlist the user owns or follows.
 ///
 /// Spotify only returns the items of playlists the user owns or collaborates
-/// on; reading another playlist's items fails with 403.
+/// on; reading another playlist's items fails with 403. See
+/// [itemsReadableBy].
 class SpotifyPlaylist {
   SpotifyPlaylist({
     required this.id,
@@ -240,10 +241,16 @@ class SpotifyPlaylist {
   /// The cover, widest first. Spotify's image URLs expire within a day.
   final List<SpotifyImage> images;
 
-  /// How many items the playlist has, including ones Rotor skips.
+  /// How many items the playlist has, including ones Rotor skips. Null for
+  /// playlists the user doesn't own, which Spotify sends without a count.
   final int? totalItems;
 
   final bool collaborative;
+
+  /// Whether Spotify shares this playlist's items with [userId]: the user
+  /// owns it, or it is collaborative. A collaborative playlist the user only
+  /// follows may still be refused.
+  bool itemsReadableBy(String userId) => collaborative || ownerId == userId;
 
   static SpotifyPlaylist? tryParse(Object? json) {
     if (json is! Map<String, Object?>) {

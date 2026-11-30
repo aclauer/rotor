@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
@@ -87,6 +89,70 @@ void main() {
         .widget<Text>(find.byKey(const Key('spotify-library-paging-status')))
         .data!;
     expect(status, startsWith('5 songs + 0 skipped of 5, in 3 pages'));
+  });
+
+  testWidgets('paging is disabled while the categories load', (
+    WidgetTester tester,
+  ) async {
+    final FakeSpotifyLibrary library = fakeLibrary()..gate = Completer<void>();
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: SingleChildScrollView(
+          child: SpotifyLibraryDebugView(library: library, userId: 'me'),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Loading library...'), findsOneWidget);
+    await tester.tap(find.text('Page through liked songs'));
+    await tester.pump();
+    expect(
+      find.byKey(const Key('spotify-library-paging-status')),
+      findsNothing,
+    );
+
+    library.gate!.complete();
+    await tester.pumpAndSettle();
+    expect(library.pagesLoaded['savedTracks'], 1);
+    await tester.tap(find.text('Page through liked songs'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('spotify-library-paging-status')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('picks a collaborative playlist, or none', (
+    WidgetTester tester,
+  ) async {
+    await pumpView(
+      tester,
+      FakeSpotifyLibrary(
+        playlistList: <SpotifyPlaylist>[
+          SpotifyPlaylist(id: 'p1', uri: 'u1', name: 'Followed', ownerId: 'x'),
+          SpotifyPlaylist(
+            id: 'p2',
+            uri: 'u2',
+            name: 'Shared',
+            ownerId: 'y',
+            collaborative: true,
+          ),
+        ],
+      ),
+    );
+    expect(find.text('Items of "Shared": 0'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await pumpView(
+      tester,
+      FakeSpotifyLibrary(
+        playlistList: <SpotifyPlaylist>[
+          SpotifyPlaylist(id: 'p1', uri: 'u1', name: 'Followed', ownerId: 'x'),
+        ],
+      ),
+    );
+    expect(find.textContaining('Items of'), findsNothing);
   });
 
   testWidgets('a failing category shows its error and the rest still load', (
