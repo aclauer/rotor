@@ -253,9 +253,14 @@ abstract final class SpotifyMenus {
         _play(context, play?.call() ?? PlayRequest.track(track.uri)),
   );
 
-  /// Plays [contextUri] from [track], or the track on its own when there's
-  /// no context or Rotor doesn't know where the track sits in it.
-  static PlayRequest playFrom(String? contextUri, SpotifyTrack track) {
+  /// Plays [contextUri] (or, if Spotify refuses it, [alternativeContextUri])
+  /// from [track], or the track on its own when there's no context or Rotor
+  /// doesn't know where the track sits in it.
+  static PlayRequest playFrom(
+    String? contextUri,
+    SpotifyTrack track, {
+    String? alternativeContextUri,
+  }) {
     final int? position = track.position;
     if (contextUri == null || position == null) {
       return PlayRequest.track(track.uri);
@@ -265,12 +270,18 @@ abstract final class SpotifyMenus {
       trackUri: track.uri,
       index: position,
       trackName: track.name,
+      alternativeContextUri: alternativeContextUri,
     );
   }
 
-  /// The Spotify URI of the liked songs of user [userId].
+  /// The Spotify URI of the liked songs of user [userId]. Whether App
+  /// Remote takes it as a context isn't documented, so
+  /// [likedSongsAlternativeUri] is tried next.
   static String likedSongsUri(String userId) =>
       'spotify:user:$userId:collection';
+
+  /// The liked songs as newer Spotify apps name them.
+  static const String likedSongsAlternativeUri = 'spotify:collection:tracks';
 
   /// Starts [request] on the [Playback] above [context], if there is one.
   static void _play(BuildContext context, PlayRequest request) {
@@ -294,7 +305,11 @@ abstract final class SpotifyMenus {
         track,
         play: () {
           final String? userId = spotify.account.profile?.id;
-          return playFrom(userId == null ? null : likedSongsUri(userId), track);
+          return playFrom(
+            userId == null ? null : likedSongsUri(userId),
+            track,
+            alternativeContextUri: likedSongsAlternativeUri,
+          );
         },
       );
 
