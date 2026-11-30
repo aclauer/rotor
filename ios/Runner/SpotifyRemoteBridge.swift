@@ -183,10 +183,12 @@ final class SpotifyRemoteBridge: NSObject {
       return
     }
     startConnection(result)
-    // Ends a token connect that may still be running, so it can't finish
-    // this call. Its callbacks are ignored while waiting for Spotify.
-    remote.disconnect()
+    // Set first, so the callbacks of the token connect ended below are
+    // ignored even if they come at once.
     awaitingAuthorization = true
+    // Ends a token connect that may still be running, so it can't finish
+    // this call.
+    remote.disconnect()
     // An empty URI resumes what Spotify last played.
     let playURI = args["playUri"] as? String ?? ""
     remote.authorizeAndPlayURI(playURI) { [weak self] opened in
