@@ -42,7 +42,8 @@ Where the flavors are defined:
 Things to know:
 
 - Each flavor has its own URL scheme, so with both apps installed the login callback and the Spotify app's return to Rotor open the app that started them.
-- `flutter test` also runs with the default flavor, so `appFlavor` is `dev` in tests. Tests that depend on the redirect pass one to `SpotifyAuthService` (`redirectUri`).
+- `flutter test` also runs with the default flavor, so `appFlavor` is `dev` in tests. Tests that depend on the redirect pass one to `SpotifyAuthService` (`redirectUri`). `test/spotify/spotify_config_test.dart` checks that the iOS and Android schemes match the Dart ones.
+- Flutter's iOS deep linking is off (`FlutterDeepLinkingEnabled` is `false` in `Info.plist`), so opening a `rotor://` or `rotor-dev://` link never pushes it as a route. The scheme is only for callbacks (the login, and the Spotify app's return to Rotor); plugins, and Rotor's Spotify bridge, still receive the URL.
 - Flutter's project migrations only update `Runner.xcscheme`, so after a Flutter upgrade, check the `dev` and `prod` schemes by hand (compare them with the scheme from a fresh `flutter create`).
 - There is no CocoaPods `Podfile`; plugins come in through Swift Package Manager. If a `Podfile` is ever added, map all six configurations in its `project 'Runner', {...}` block (`Debug-dev` and `Debug-prod` to `:debug`; `Profile-*` and `Release-*` to `:release`), and give each configuration its own target xcconfig (for example `Flutter/Debug-dev.xcconfig`) that includes its Pods file, because an xcconfig `#include` can't use a variable. CocoaPods lowercases configuration names in its file names, for example `Pods-Runner.debug-dev.xcconfig`. Without this, the pods' build settings are left out; `pod install` only prints a warning.
 

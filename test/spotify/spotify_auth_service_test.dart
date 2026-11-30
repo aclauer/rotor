@@ -78,12 +78,12 @@ void main() {
   );
 
   group('redirect per flavor', () {
-    const Map<String?, String> redirects = <String?, String>{
+    const Map<String, String> redirects = <String, String>{
       'dev': 'rotor-dev://callback',
       'prod': 'rotor://callback',
     };
 
-    redirects.forEach((String? flavor, String redirect) {
+    redirects.forEach((String flavor, String redirect) {
       test('$flavor signs in through $redirect', () async {
         final FakeAuthBrowser browser = FakeAuthBrowser.approving(
           redirect: redirect,
@@ -111,7 +111,7 @@ void main() {
       expect(auth.redirectUri, SpotifyConfig.redirectUriFor(appFlavor));
     });
 
-    for (final (String? flavor, String other) in <(String?, String)>[
+    for (final (String flavor, String other) in <(String, String)>[
       ('dev', 'rotor://callback'),
       ('prod', 'rotor-dev://callback'),
     ]) {
