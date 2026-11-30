@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/library/spotify_account.dart';
@@ -111,4 +114,86 @@ void main() {
     expect(a.state, SpotifyLoginState.loggedOut);
     expect(a.session, greaterThan(session));
   });
+
+  test(
+    'an old login\'s slow profile load doesn\'t block the new one',
+    () async {
+      final List<Completer<SpotifyProfile>> loads =
+          <Completer<SpotifyProfile>>[];
+      final SpotifyAccount a = SpotifyAccount(
+        auth: auth,
+        loadProfile: () {
+          final Completer<SpotifyProfile> load = Completer<SpotifyProfile>();
+          loads.add(load);
+          return load.future;
+        },
+      );
+      await a.start();
+
+      unawaited(a.logIn());
+      await pumpEventQueue();
+      expect(loads, hasLength(1));
+      await a.logOut();
+      unawaited(a.logIn());
+      await pumpEventQueue();
+      // The new login loads its own profile.
+      expect(loads, hasLength(2));
+
+      loads.first.complete(const SpotifyProfile(id: 'old'));
+      await pumpEventQueue();
+      expect(a.profile, isNull);
+      loads.last.complete(const SpotifyProfile(id: 'new'));
+      await pumpEventQueue();
+      expect(a.profile?.id, 'new');
+    },
+  );
+
+  test('a failing logout or login doesn\'t leave the account busy', () async {
+    final _ThrowingAuth throwing = _ThrowingAuth()..loggedIn = true;
+    final SpotifyAccount a = SpotifyAccount(
+      auth: throwing,
+      loadProfile: () async => const SpotifyProfile(id: 'me'),
+    );
+    await a.start();
+
+    await a.logOut();
+    expect(a.isBusy, isFalse);
+    expect(a.error, SpotifyAccount.unexpectedError);
+    // The tokens are still stored, so it still counts as logged in.
+    expect(a.isLoggedIn, isTrue);
+
+    throwing.loggedIn = false;
+    await a.recheck();
+    await a.logIn();
+    expect(a.isBusy, isFalse);
+    expect(a.error, SpotifyAccount.unexpectedError);
+    expect(a.state, SpotifyLoginState.loggedOut);
+
+    // And the next press still works.
+    throwing.fail = false;
+    await a.logIn();
+    expect(a.isLoggedIn, isTrue);
+    expect(a.error, isNull);
+  });
+}
+
+/// A [FakeSpotifyAuth] whose secure storage fails on login and logout.
+class _ThrowingAuth extends FakeSpotifyAuth {
+  bool fail = true;
+
+  @override
+  Future<void> logIn() async {
+    if (fail) {
+      throw PlatformException(code: 'keychain');
+    }
+    await super.logIn();
+  }
+
+  @override
+  Future<void> logOut() async {
+    if (fail) {
+      throw PlatformException(code: 'keychain');
+    }
+    await super.logOut();
+  }
 }
