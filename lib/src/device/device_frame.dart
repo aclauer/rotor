@@ -65,10 +65,15 @@ class DeviceFrame extends StatelessWidget {
                   removeTop: true,
                   removeRight: true,
                   removeBottom: true,
-                  child: ScreenFrame(child: screen),
+                  // Separate layers, so a change on the screen doesn't
+                  // repaint the wheel or the body, and the other way round.
+                  child: RepaintBoundary(child: ScreenFrame(child: screen)),
                 ),
               ),
-              Positioned.fromRect(rect: geometry.wheel, child: wheel),
+              Positioned.fromRect(
+                rect: geometry.wheel,
+                child: RepaintBoundary(child: wheel),
+              ),
             ],
           ),
         );
