@@ -207,8 +207,13 @@ class SpotifyTrack {
   }
 
   /// Parses a track or episode object. Tracks from an album's track list
-  /// have no album of their own, so pass it as [album].
-  static SpotifyTrack? tryParse(Object? json, {SpotifyAlbum? album}) {
+  /// have no album of their own, so pass it as [album]; episodes from a
+  /// show's episode list have no show, so pass it as [show].
+  static SpotifyTrack? tryParse(
+    Object? json, {
+    SpotifyAlbum? album,
+    SpotifyShow? show,
+  }) {
     if (json is! Map<String, Object?> || skipReason(json) != null) {
       return null;
     }
@@ -219,17 +224,22 @@ class SpotifyTrack {
       milliseconds: _int(json['duration_ms']) ?? 0,
     );
     if (json['type'] == 'episode') {
-      final Object? show = json['show'];
-      final SpotifyArtist? showAsArtist = show is Map<String, Object?>
-          ? SpotifyArtist.tryParse(show)
-          : null;
+      final Object? showJson = json['show'];
+      final SpotifyArtist? showAsArtist =
+          (showJson is Map<String, Object?>
+              ? SpotifyArtist.tryParse(showJson)
+              : null) ??
+          (show == null
+              ? null
+              : SpotifyArtist(id: show.id, uri: show.uri, name: show.name));
+      final List<SpotifyImage> images = _images(json['images']);
       return SpotifyTrack(
         id: id,
         uri: uri,
         name: name,
         duration: duration,
         artists: <SpotifyArtist>[?showAsArtist],
-        images: _images(json['images']),
+        images: images.isEmpty && show != null ? show.images : images,
         isEpisode: true,
       );
     }

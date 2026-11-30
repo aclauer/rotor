@@ -1,0 +1,33 @@
+{
+  "href": "https://api.spotify.com/v1/shows/show001/episodes?offset=0&limit=50",
+  "limit": 50,
+  "next": null,
+  "offset": 0,
+  "previous": null,
+  "total": 3,
+  "items": [
+    {
+      "type": "episode",
+      "id": "ep101",
+      "uri": "spotify:episode:ep101",
+      "name": "Episode 120: Flaky Tests",
+      "duration_ms": 2730000,
+      "release_date": "2026-11-20",
+      "release_date_precision": "day",
+      "is_playable": true,
+      "images": [{"url": "https://i.example.test/ep101", "width": 640, "height": 640}]
+    },
+    null,
+    {
+      "type": "episode",
+      "id": "ep099",
+      "uri": "spotify:episode:ep099",
+      "name": "Episode 118: Mocks All the Way Down",
+      "duration_ms": 3600000,
+      "release_date": "2026-11-06",
+      "release_date_precision": "day",
+      "is_playable": false,
+      "images": []
+    }
+  ]
+}
