@@ -107,11 +107,6 @@ abstract final class SpotifyMenus {
   /// The row that starts the login while logged out.
   static const String logInTitle = 'Log in to Spotify';
 
-  /// Shown when a playlist's songs can't be listed: Spotify only shares the
-  /// songs of playlists the user owns or collaborates on.
-  static const String unreadablePlaylistMessage =
-      "Spotify doesn't share this playlist's songs.";
-
   /// Shown in a library list opened without a [SpotifyScope].
   static const String noSpotifyMessage = 'Not logged in to Spotify.';
 

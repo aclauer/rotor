@@ -8,9 +8,15 @@ import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
 
+/// Shown when a playlist's songs can't be listed: Spotify only shares the
+/// songs of playlists the user owns or collaborates on.
+const String unreadablePlaylistMessage =
+    "Spotify doesn't share this playlist's songs.";
+
 /// The message a list shows for a loading [error], or null for the list
 /// screen's default.
 String? libraryErrorMessage(Object error) => switch (error) {
+  SpotifyPlaylistNotReadable() => unreadablePlaylistMessage,
   SpotifyApiException(:final String message) => message,
   SpotifyAuthException(:final String message) => message,
   _ => null,
