@@ -162,14 +162,27 @@ class WheelAcceleration {
   // 0 is one row per step; n is config.levels[n - 1].
   int _level = 0;
 
+  // The speed measured at the last step, in steps per second.
+  double _lastSpeed = 0;
+
   /// The rows per step of the last [step].
   int get rowsPerStep =>
       _level == 0 ? 1 : config.levels[_level - 1].rowsPerStep;
 
+  /// Whether the wheel was turning at least as fast as the first level at the
+  /// last [step], even if that step wasn't [step]'s `enabled`.
+  bool get isFast =>
+      config.levels.isNotEmpty &&
+      _lastSpeed >= config.levels.first.stepsPerSecond;
+
   /// Records a wheel step in [direction] (+1 or -1, as from the wheel) and
   /// returns how many rows it moves, always at least 1. A [direction] of 0
   /// isn't a step: it changes nothing and returns 1.
-  int step(int direction) {
+  ///
+  /// While [enabled] is false, such as on a list too short to accelerate,
+  /// the speed is still measured ([isFast]) but the rows per step stay at 1,
+  /// so once it's enabled again they climb a level at a time from 1.
+  int step(int direction, {bool enabled = true}) {
     if (direction == 0) {
       return 1;
     }
@@ -187,6 +200,7 @@ class WheelAcceleration {
     }
 
     final double speed = _speed(now);
+    _lastSpeed = speed;
     int reach = 0;
     int hold = 0;
     for (int i = 0; i < config.levels.length; i++) {
@@ -198,7 +212,9 @@ class WheelAcceleration {
         hold = i + 1;
       }
     }
-    if (reach > _level) {
+    if (!enabled) {
+      _level = 0;
+    } else if (reach > _level) {
       _level++;
     } else if (hold < _level) {
       _level = hold;
@@ -211,6 +227,7 @@ class WheelAcceleration {
     _steps.clear();
     _direction = 0;
     _level = 0;
+    _lastSpeed = 0;
   }
 
   /// Steps per second over the remembered steps, or 0 if they span less

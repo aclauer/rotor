@@ -76,6 +76,28 @@ void main() {
     expect(spin(30, 38).last, 2);
   });
 
+  test('while disabled, it measures the speed but moves one row', () {
+    final List<int> rows = <int>[];
+    for (int i = 0; i < 30; i++) {
+      rows.add(acceleration.step(1, enabled: false));
+      now = now.add(const Duration(milliseconds: 10));
+    }
+    expect(rows, everyElement(1));
+    expect(acceleration.isFast, isTrue);
+    // Once enabled, it climbs a level at a time.
+    expect(spin(4, 100), <int>[2, 4, 8, 8]);
+  });
+
+  test('isFast follows the speed', () {
+    expect(acceleration.isFast, isFalse);
+    spin(30, 24);
+    expect(acceleration.isFast, isFalse);
+    spin(30, 35);
+    expect(acceleration.isFast, isTrue);
+    acceleration.reset();
+    expect(acceleration.isFast, isFalse);
+  });
+
   test('after a pause, the next step moves one row', () {
     expect(spin(30, 100).last, 8);
     now = now.add(const Duration(milliseconds: 200));

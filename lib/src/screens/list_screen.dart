@@ -159,15 +159,17 @@ class ListScreenState extends State<ListScreen> {
     });
   }
 
-  /// Asks for a screenful past the highlight, and while a fast spin moves
-  /// several rows per step, enough for the spin to keep going while the
+  /// Asks for a screenful past the highlight, and while the wheel turns
+  /// fast, enough for a spin at the fastest level to keep going while the
   /// next rows load. Never after an error: only a turn past the last row
   /// retries, so a failing source isn't asked again and again with no input.
   void _requestRows() {
     if (_source.value.error == null) {
-      final int rowsPerStep = _acceleration.rowsPerStep;
-      final int spin = rowsPerStep > 1
-          ? rowsPerStep * widget.acceleration.lookaheadSteps
+      // Based on the speed rather than the rows per step, so a list that is
+      // still too short to accelerate loads ahead before it qualifies.
+      final WheelAccelerationConfig config = widget.acceleration;
+      final int spin = _acceleration.isFast
+          ? config.levels.last.rowsPerStep * config.lookaheadSteps
           : 0;
       _source.request(_selected + _visibleRows + spin + 1);
     }
@@ -183,8 +185,7 @@ class ListScreenState extends State<ListScreen> {
   bool _step(int direction) {
     // Every step counts towards the wheel's speed, but only a long list
     // moves more than one row.
-    final int rows = _acceleration.step(direction);
-    return _move(direction, _isLong ? rows : 1);
+    return _move(direction, _acceleration.step(direction, enabled: _isLong));
   }
 
   // A screen reader's adjustment moves exactly one row, so the value it

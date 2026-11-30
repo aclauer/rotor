@@ -508,6 +508,41 @@ void main() {
       );
       expect(_selected(tester), lessThan(allLoaded));
     });
+
+    testWidgets('a list that becomes long mid-spin climbs a level at a time', (
+      WidgetTester tester,
+    ) async {
+      final WheelRouter router = WheelRouter();
+      addTearDown(router.dispose);
+      final PagedListSource source = PagedListSource(<ListItem>[
+        for (int i = 1; i <= 2000; i++) ListItem(title: 'Song $i'),
+      ], delay: const Duration(milliseconds: 50));
+      await tester.pumpWidget(
+        _bare(
+          ListSpec.source(title: 'Songs', source: (_) => source),
+          router: router,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(source.value.items, hasLength(50));
+
+      // 60 steps per second, recording how far each step moved.
+      final List<int> moves = <int>[];
+      for (int i = 0; i < 60; i++) {
+        final int before = _selected(tester);
+        router.step(1);
+        moves.add(_selected(tester) - before);
+        await tester.pump(const Duration(microseconds: 16667));
+      }
+      // The list passed 100 loaded rows during the spin, loaded early
+      // because the wheel was fast; only then did the rows per step climb,
+      // one level at a time.
+      final int first = moves.indexWhere((int m) => m > 1);
+      expect(first, greaterThan(0));
+      expect(moves.take(first), everyElement(1));
+      expect(moves.sublist(first, first + 4), <int>[2, 4, 8, 8]);
+      expect(source.requests.reduce(math.max), greaterThan(250));
+    });
   });
 
   testWidgets('rows come from an async source', (WidgetTester tester) async {
