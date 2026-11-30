@@ -27,6 +27,7 @@ SpotifyiOS (App Remote SDK) → the Spotify app
   - `track(uri)`: one track or episode on its own.
   - `inContext(contextUri, trackUri, index)`: a playlist, album or collection from the track at `index`.
   - `context(uri)`: a whole playlist.
+  - `shuffle(contextUri, alternativeContextUri, fallbackTrackUri)`: a whole playlist or collection with shuffle on. See [Shuffle Songs](#shuffle-songs).
 - **`SpotifyRemote`** is a thin wrapper over the SDK. All the logic lives in `SpotifyPlayback`, which is unit-tested on a fake remote. `MethodChannelSpotifyRemote` turns bridge errors into `SpotifyRemoteException`s. Where there's no bridge (Android, and tests), every call fails as `unavailable`, so no platform check is needed.
 
 ## Connecting
@@ -71,6 +72,19 @@ While connecting, the bar at the bottom of the screen says "Connecting to Spotif
   - If Spotify refuses the context, Rotor tries the alternative context, if any, then plays the selected track on its own.
   - A lost connection ends the check and leaves playback as it is.
 
+## Shuffle Songs
+
+Main → Shuffle Songs plays a `PlayRequest.shuffle` of Liked Songs (see [Menus](menus.md#shuffle-songs)). `SpotifyPlayback` runs it as one command:
+
+1. It connects as for any selection. If it has to switch to Spotify, Spotify starts the collection then.
+2. It turns shuffle on (`playerAPI.setShuffle(_:callback:)`, the bridge's `setShuffle`). If Spotify refuses, nothing plays and the error shows.
+3. It plays the collection with `playerAPI.play(_:callback:)`, also after a switch, since that start came before shuffle was on. Shuffle goes first so Spotify starts at a random song; played first, the collection would start at the most recently liked song and only shuffle after it.
+4. If Spotify refuses the collection (`contextFailed` or `requestFailed`), it tries `spotify:collection:tracks`, then the fallback track, with shuffle still on. Debug builds log each refusal. If every one is refused, it shows "Spotify couldn't play that."
+
+It's one request rather than a separate shuffle command, so it connects once, switches to Spotify at most once, replaces a selection still waiting like any other, and fails with one message. Shuffle stays on in Spotify afterwards, as it would on the hardware.
+
+Unlike a song in a context, there's no start check: Spotify picks the first song, so there's no track to wait for.
+
 ## Wheel buttons
 
 `PlaybackButtons` (`lib/src/playback/playback_buttons.dart`) is the one place the buttons are wired. `DeviceShell` uses it on every screen:
@@ -110,8 +124,8 @@ Android has no App Remote bridge. Without one, playing shows "Spotify isn't avai
 
 ## Tests
 
-- `test/playback/spotify_playback_test.dart` covers `SpotifyPlayback` on a `FakeSpotifyRemote`: connecting with the token, the switch to Spotify, the connect timeout, not installed, no bridge, no Client ID, declining, coming back without approving, Premium, the newest selection while connecting, dropping commands after a failed connection, dispose, an unexpected error, reconnecting and a disconnect during a command, the context checks and fallbacks (including the second Liked Songs URI), the buttons, the order of commands, seeking, the receipt time and the cover cache.
-- `test/playback/spotify_remote_test.dart` covers the channel calls, their arguments, the answers, the error codes and a missing bridge.
+- `test/playback/spotify_playback_test.dart` covers `SpotifyPlayback` on a `FakeSpotifyRemote`: connecting with the token, the switch to Spotify, the connect timeout, not installed, no bridge, no Client ID, declining, coming back without approving, Premium, the newest selection while connecting, dropping commands after a failed connection, dispose, an unexpected error, reconnecting and a disconnect during a command, the context checks and fallbacks (including the second Liked Songs URI), shuffling (the order, after a switch, the fallbacks, a refused shuffle, Premium), the buttons, the order of commands, seeking, the receipt time and the cover cache.
+- `test/playback/spotify_remote_test.dart` covers the channel calls (including `setShuffle`), their arguments, the answers, the error codes and a missing bridge.
 - `test/playback/playback_wiring_test.dart` covers ⏯ ⏮ ⏭ on any screen, the error bar and the connecting message. It has a golden image of the bar (`test/playback/goldens/`).
 - `test/library/library_menus_test.dart` covers what each selection plays, with a `FakePlayback` (`test/support/fake_playback.dart`).
 - The Swift bridge can only be tested on a phone with Spotify.

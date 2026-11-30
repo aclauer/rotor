@@ -53,7 +53,8 @@ The Web API's `GET /tracks/{id}` could also give a cover URL, but it needs Rotor
 
 - **The main menu** shows Now Playing as its last row only while Spotify has a track loaded, playing or paused, also after a disconnect. `MenuTree.main` is a `ListSpec.source` over `MenuTree.mainItems`, and `NowPlayingGateSource` leaves out rows that open a `NowPlayingSpec` while there's no track. If the row goes while it's highlighted, the highlight moves to the new last row.
 - **After a selection.** Selecting a song, an episode or a followed playlist plays it and then opens Now Playing, like the hardware (`playAndOpenNowPlaying`, which `SpotifyMenus` uses for every play). It opens only if the play didn't fail and the list is still the screen on top. If the play fails, the list stays and the error shows in the error bar.
-- A play of one track or a whole playlist can end before Spotify reports it, so the screen is opened with that URI (`NowPlayingSpec.startingUri`) and shows nothing until Spotify reports it as the track or context, for up to `startWait` (2 s), rather than the track before. A song in a context was already checked to start.
+- **Shuffle Songs** on the main menu opens it the same way once the liked songs start; if they don't, the main menu stays. See [Menus](menus.md#shuffle-songs).
+- A play of one track, a whole playlist or a shuffle can end before Spotify reports it, so the screen is opened with that URI (`NowPlayingSpec.startingUri`, for a shuffle its first context URI) and shows nothing until Spotify reports it as the track or context, for up to `startWait` (2 s), rather than the track before. A song in a context was already checked to start.
 
 ## Tests
 

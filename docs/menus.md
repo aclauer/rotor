@@ -10,16 +10,15 @@
 
 The menus are data, in `lib/src/menu/`:
 
-- `ScreenSpec` is what a screen shows: a `ListSpec` (a list), a `ClockSpec` (the clock), the `NowPlayingSpec` (see [Now Playing](now-playing.md)) or an `EmptySpec` (a title bar only, for items that don't do anything yet).
+- `ScreenSpec` is what a screen shows: a `ListSpec` (a list), a `ClockSpec` (the clock), the `NowPlayingSpec` (see [Now Playing](now-playing.md)) or an `EmptySpec` (a title bar only, for an item that doesn't do anything yet; the menus have none now).
 - A `ListItem` is one row: a title, optional detail text on the right (such as a count), and the `ScreenSpec` it `opens`, or an `onSelect` action that runs in place instead (such as Log In). It shows a chevron when it opens something and has no `onSelect`, unless `showsChevron` says otherwise. A row whose `toggles` names a setting shows On or Off as its detail, and the center button changes it (see [Feedback and settings](feedback-and-settings.md#the-settings-menu)). Detail text longer than 45% of the row ends with an ellipsis, so the title always has room. `StaticListSource` leaves `hidden` items out; other sources leave out their own.
 - `MenuTree` (`menu_tree.dart`) is the whole tree:
-  - Main (`mainItems`): Music, Podcasts, Stats, Extras, Settings, Shuffle Songs, and Now Playing, which shows only while Spotify has a track loaded (`NowPlayingGateSource`). Shuffle Songs has no chevron.
+  - Main (`mainItems`): Music, Podcasts, Stats, Extras, Settings, Shuffle Songs, and Now Playing, which shows only while Spotify has a track loaded (`NowPlayingGateSource`). Shuffle Songs has no chevron: it plays, through its `onSelect`. See [Shuffle Songs](#shuffle-songs).
   - Music: Playlists, Artists, Albums, Songs, Liked Songs, Search (`musicItems`), once logged in to Spotify. See [Spotify library menus](#spotify-library-menus). Search opens the [search screen](#search), which isn't a list, through its `onSelect`, with a chevron.
   - Podcasts: the saved shows, once logged in.
   - Settings: Haptics and Click Sound, both toggles, then Spotify.
   - Extras: Clock, which opens the [clock](#clock-screen).
   - Stats (`StatsMenu` in `lib/src/stats/stats_menu.dart`): see [Stats](#stats).
-  - Everything else opens an `EmptySpec` with the item's name.
 - `screenFor(spec)` (`lib/src/screens/screen_route.dart`) turns a spec into its screen, and `ScreenRoute` opens it with a short slide from the right.
 
 To reorder or add a menu item, change `MenuTree`. No screen code changes.
@@ -133,6 +132,14 @@ The Spotify parts of the menus live in `lib/src/library/`.
 - **Errors.** `CachedListSource` follows the `ListSource` contract, with the Spotify exception's message as the `errorMessage`. A playlist Spotify won't share and a 404 aren't retried. After any other failure, requests are ignored for 2 seconds (`CachedList.retryGap`, with an injectable clock), or for as long as Spotify asked after a rate limit (`SpotifyRateLimited.retryAfter`), if that's longer. Then the next request tries again.
 - **Selecting a song or an episode** plays it in Spotify: a playlist or album from that song, Liked Songs from that song (also from Songs), or an episode on its own. See [Playback](playback.md#playing-a-selection). Once it starts, Now Playing opens over the list, as it does for a followed playlist; if it fails, the list stays. See [Now Playing](now-playing.md#getting-there).
 
+## Shuffle Songs
+
+Main → Shuffle Songs shuffle-plays all of the liked songs in Spotify and opens Now Playing, like the classic hardware (`SpotifyMenus.shuffleSongs`).
+
+- **What it plays.** `SpotifyMenus.shuffleLikedSongs` makes a `PlayRequest.shuffle` of the Liked Songs collection, by the same two URIs a liked song plays in (`spotify:user:<id>:collection`, then `spotify:collection:tracks`). Without the profile, only `spotify:collection:tracks`. Its fallback track is a random liked song among those loaded so far (from Music → Liked Songs or Songs), if any; nothing is loaded just for it. See [Playback](playback.md#shuffle-songs) for the order of the commands.
+- **Afterwards.** Once it starts, Now Playing opens over the main menu, as after a selection, and MENU comes back to the main menu. If it fails, the main menu stays and the error shows in the error bar. See [Now Playing](now-playing.md#getting-there).
+- **Logged out** (also while the login is still being checked, or without Spotify), it opens a Shuffle Songs screen (`SpotifyMenus.shuffleSongsGate`) behind the same login gate as Music: one Log in to Spotify row. Once logged in, the screen shows a Shuffle Songs row that shuffle-plays. Playing doesn't need Rotor's login, but the rest of the app's music sits behind it, and the collection URI needs the user's ID.
+
 ## Search
 
 Music → Search opens `SearchScreen` (`lib/src/search/search_screen.dart`) on its own `SearchRoute`, with the same slide as other screens (`ScreenRoute.slide`). It uses the phone keyboard (an owner decision, though the classic iPod had none), so it's the one screen with a text field: a rounded field with a magnifier and a "Search" placeholder, in the list's text styles, below the title bar.
@@ -165,10 +172,10 @@ The trade-off: while typing, the wheel is under the keyboard, so the user reache
 
 ## Tests
 
-- `test/navigation/navigation_test.dart` drives the whole app with simulated wheel turns and taps: every menu item opens and MENU comes back, one tick per move and none at the ends, steps reach only the screen on top, MENU and the Android back gesture at the root, and the screen reader adjustments.
+- `test/navigation/navigation_test.dart` drives the whole app with simulated wheel turns and taps: every menu item opens and MENU comes back, one tick per move and none at the ends, steps reach only the screen on top, MENU and the Android back gesture at the root, and the screen reader adjustments. Empty screens are checked on a small test tree, since the menus have none.
 - `test/screens/clock_screen_test.dart` checks the clock at a fixed time, in other locales and in 12 and 24 hours, the update at each minute boundary and on resume, that the timer is cancelled when the screen closes, and that the wheel does nothing but MENU. It has golden images of the clock (`test/screens/goldens/`).
 - `test/settings/settings_screen_test.dart` checks the Settings toggles; see [Feedback and settings](feedback-and-settings.md#tests).
 - `test/stats/stats_menu_test.dart` drives the Stats menus with a fake `SpotifyStats` and `SpotifyAuth`: logging in from the Log in row, the ranked lists and recently played times, paging, errors and the retry gap, caching, and a lost login, with golden images of a top tracks list, Recently Played and the logged-out row (`test/stats/goldens/`). `test/spotify/spotify_stats_test.dart` checks the Web API requests and parsing against made-up JSON fixtures.
 - `test/screens/list_screen_test.dart` checks scrolling a long list, acceleration (fast and slow spins, stopping at either end, which lists accelerate, the main menu, screen reader adjustments, and a list loaded in pages), async sources, the art panel and the rows, and has golden images of the Music menu and of a long list scrolled down (`test/screens/goldens/`). Golden images are made on Linux only; see [Device layout](device-layout.md#golden-images).
-- `test/library/` checks the Spotify menus on a fake library and login: logging in and out, every library list and what it opens, followed playlists, paging, the cache, errors and the retry gap. It also checks what selecting each kind of row plays, on a `FakePlayback`. It has golden images of the logged-out Music menu, Liked Songs and the message for a playlist Spotify won't share (`test/library/goldens/`).
+- `test/library/` checks the Spotify menus on a fake library and login: logging in and out, every library list and what it opens, followed playlists, paging, the cache, errors and the retry gap. It also checks what selecting each kind of row plays, on a `FakePlayback`. `shuffle_songs_test.dart` checks Shuffle Songs: the request, the fallback track, no profile, Now Playing opening, an error, and logged out. It has golden images of the logged-out Music menu, Liked Songs and the message for a playlist Spotify won't share (`test/library/goldens/`).
 - `test/search/` checks search on a fake catalog (`fake_search.dart`) with fake time: the debounce, the minimum length, the Search key, the rows and counts, paging, opening each kind, errors and retries, the cache, logging out, and the wheel, MENU, back gesture and keyboard together, including that the keyboard never covers the rows. It has golden images of the results and of Songs (`test/search/goldens/`). `test/spotify/spotify_search_test.dart` checks the requests and parsing of `GET /search`.
