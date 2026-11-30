@@ -67,6 +67,7 @@ class _DeviceShellState extends State<DeviceShell> {
             centerButtonFraction: layout.centerButtonFraction,
             semanticsValue: _router.semanticsValue,
             onStep: _router.step,
+            onAdjust: _router.adjust,
             onCenter: _router.select,
             onMenu: _menu,
             child: face,
