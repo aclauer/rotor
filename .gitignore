@@ -76,5 +76,8 @@ CLAUDE.local.md
 # Claude Code project instructions (kept local)
 CLAUDE.md
 
+# Golden test failure images
+failures/
+
 # Build-time settings such as the Spotify Client ID (never committed)
 dart_defines*.json

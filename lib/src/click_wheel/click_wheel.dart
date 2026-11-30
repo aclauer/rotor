@@ -230,11 +230,100 @@ class _ClickWheelState extends State<ClickWheel> {
                   },
                 ),
           },
-          child:
-              widget.child ??
-              _DebugRing(centerButtonFraction: widget.centerButtonFraction),
+          child: Stack(
+            fit: StackFit.expand,
+            children: <Widget>[
+              ExcludeSemantics(
+                child:
+                    widget.child ??
+                    _DebugRing(
+                      centerButtonFraction: widget.centerButtonFraction,
+                    ),
+              ),
+              _ButtonSemantics(
+                centerButtonFraction: widget.centerButtonFraction,
+                onMenu: widget.onMenu,
+                onPrevious: widget.onPrevious,
+                onNext: widget.onNext,
+                onPlayPause: widget.onPlayPause,
+                onCenter: widget.onCenter,
+              ),
+            ],
+          ),
         ),
       ),
+    );
+  }
+}
+
+/// Screen reader buttons over the wheel's five buttons.
+///
+/// The wheel's look ([ClickWheel.child]) is hidden from screen readers, and
+/// these nodes stand in for its labels. Each covers its button's part of the
+/// ring and activates the same callback as a tap. They don't take part in
+/// hit testing, so touches still reach the wheel.
+class _ButtonSemantics extends StatelessWidget {
+  const _ButtonSemantics({
+    required this.centerButtonFraction,
+    required this.onMenu,
+    required this.onPrevious,
+    required this.onNext,
+    required this.onPlayPause,
+    required this.onCenter,
+  });
+
+  final double centerButtonFraction;
+  final VoidCallback? onMenu;
+  final VoidCallback? onPrevious;
+  final VoidCallback? onNext;
+  final VoidCallback? onPlayPause;
+  final VoidCallback? onCenter;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final Size size = constraints.biggest;
+        final Offset center = size.center(Offset.zero);
+        final double radius = size.shortestSide / 2;
+        final double centerRadius = radius * centerButtonFraction;
+        // A square in the middle of the ring, on each side of the center.
+        final double ring = radius - centerRadius;
+        final double middle = (radius + centerRadius) / 2;
+        Rect ringButton(Offset direction) => Rect.fromCenter(
+          center: center + direction * middle,
+          width: ring,
+          height: ring,
+        );
+
+        Widget button(Rect rect, String label, VoidCallback? onTap) {
+          return Positioned.fromRect(
+            rect: rect,
+            child: Semantics(
+              container: true,
+              button: true,
+              enabled: onTap != null,
+              label: label,
+              onTap: onTap,
+              child: const SizedBox.expand(),
+            ),
+          );
+        }
+
+        return Stack(
+          children: <Widget>[
+            button(ringButton(const Offset(0, -1)), 'Menu', onMenu),
+            button(ringButton(const Offset(-1, 0)), 'Previous', onPrevious),
+            button(ringButton(const Offset(1, 0)), 'Next', onNext),
+            button(ringButton(const Offset(0, 1)), 'Play/Pause', onPlayPause),
+            button(
+              Rect.fromCircle(center: center, radius: centerRadius),
+              'Select',
+              onCenter,
+            ),
+          ],
+        );
+      },
     );
   }
 }

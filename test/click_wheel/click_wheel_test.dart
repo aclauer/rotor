@@ -587,4 +587,98 @@ void main() {
 
     expect(find.text('MENU'), findsOneWidget);
   });
+
+  group('semantics', () {
+    testWidgets('labels the five buttons and hides the look', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(_Harness().build());
+
+      for (final String label in <String>[
+        'Menu',
+        'Previous',
+        'Next',
+        'Play/Pause',
+        'Select',
+      ]) {
+        expect(find.bySemanticsLabel(label), findsOneWidget, reason: label);
+      }
+      // The debug ring's text labels are not read out twice.
+      expect(find.bySemanticsLabel('MENU'), findsNothing);
+      handle.dispose();
+    });
+
+    testWidgets('places each label over its button', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(_Harness().build());
+      final Offset center = tester.getCenter(find.byType(ClickWheel));
+      Offset at(String label) => tester.getCenter(find.bySemanticsLabel(label));
+
+      // Ring middle: (150 + 150 * 0.38) / 2 = 103.5 from the center.
+      expect(
+        at('Menu'),
+        offsetMoreOrLessEquals(center + const Offset(0, -103.5)),
+      );
+      expect(
+        at('Next'),
+        offsetMoreOrLessEquals(center + const Offset(103.5, 0)),
+      );
+      expect(
+        at('Play/Pause'),
+        offsetMoreOrLessEquals(center + const Offset(0, 103.5)),
+      );
+      expect(
+        at('Previous'),
+        offsetMoreOrLessEquals(center + const Offset(-103.5, 0)),
+      );
+      expect(at('Select'), offsetMoreOrLessEquals(center));
+      handle.dispose();
+    });
+
+    testWidgets('a screen reader tap calls the button callback', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      final _Harness harness = _Harness();
+      await tester.pumpWidget(harness.build());
+
+      for (final String label in <String>[
+        'Menu',
+        'Previous',
+        'Next',
+        'Play/Pause',
+        'Select',
+      ]) {
+        tester.semantics.tap(find.semantics.byLabel(label));
+      }
+
+      expect(harness.taps, <String>[
+        'menu',
+        'previous',
+        'next',
+        'playPause',
+        'center',
+      ]);
+      expect(harness.haptics.ticks, 0);
+      handle.dispose();
+    });
+
+    testWidgets('touches over the labels still reach the wheel', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      final _Harness harness = _Harness();
+      await tester.pumpWidget(harness.build());
+      final Offset center = tester.getCenter(find.byType(ClickWheel));
+
+      await tester.tapAt(center + const Offset(0, -103.5));
+      await tester.tapAt(center);
+
+      expect(harness.taps, <String>['menu', 'center']);
+      handle.dispose();
+    });
+  });
 }
