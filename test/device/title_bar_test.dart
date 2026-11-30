@@ -18,6 +18,7 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 import '../support/fake_battery.dart';
 import '../support/fake_haptics.dart';
 import '../support/fake_playback.dart';
+import '../support/golden_comparator.dart';
 import '../support/phones.dart';
 
 PlayerState _player({
@@ -298,6 +299,36 @@ void main() {
       expect(source.reads, 2);
     });
 
+    testWidgets('stops the timer while the app is hidden', (
+      WidgetTester tester,
+    ) async {
+      final FakeBatterySource source = FakeBatterySource(
+        const BatteryReading(level: 90),
+      );
+      final BatteryMonitor monitor = BatteryMonitor(source)..start();
+      addTearDown(monitor.dispose);
+      await tester.pump();
+      expect(monitor.isTimerRunning, isTrue);
+
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.hidden)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      expect(monitor.isTimerRunning, isFalse);
+      await tester.pump(const Duration(minutes: 10));
+      expect(source.reads, 1, reason: 'no reads in the background');
+
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.hidden)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      expect(monitor.isTimerRunning, isTrue);
+      await tester.pump();
+      expect(source.reads, 2, reason: 'one read on resume');
+      await tester.pump(const Duration(seconds: 60));
+      expect(source.reads, 3, reason: 'the timer runs again');
+    });
+
     testWidgets('a slow read never replaces a newer one', (
       WidgetTester tester,
     ) async {
@@ -449,5 +480,52 @@ void main() {
         closeTo(tester.getRect(find.byType(TitleBar)).center.dx, 0.5),
       );
     });
+  });
+
+  group('golden', () {
+    useThresholdGoldenComparator();
+
+    testWidgets(
+      'Title bar paused and charging',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        tester.view
+          ..physicalSize = const Size(200, 40) * 4
+          ..devicePixelRatio = 4;
+        addTearDown(tester.view.reset);
+        final FakePlayback playback = FakePlayback()
+          ..report(_player(paused: true));
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: RotorThemeScope(
+              theme: RotorTheme.classic,
+              child: PlaybackScope(
+                playback: playback,
+                child: BatteryScope(
+                  battery: ValueNotifier<BatteryReading?>(
+                    const BatteryReading(level: 73, charging: true),
+                  ),
+                  child: const Center(
+                    child: RepaintBoundary(
+                      child: SizedBox(
+                        width: 160,
+                        child: TitleBar(title: 'Music'),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await expectLater(
+          find.byType(TitleBar),
+          matchesGoldenFile('goldens/title_bar_paused_charging.png'),
+        );
+      },
+    );
   });
 }

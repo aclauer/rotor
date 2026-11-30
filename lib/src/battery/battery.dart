@@ -44,7 +44,8 @@ abstract interface class BatterySource {
 /// [BatterySource].
 ///
 /// It reads the source when started, on each of the source's [changes],
-/// every [refreshInterval], and when the app comes back to the foreground.
+/// every [refreshInterval] while the app is visible, and when the app comes
+/// back to the foreground.
 /// Its value is null until the first reading, and while the source reports
 /// no battery.
 class BatteryMonitor extends ChangeNotifier
@@ -62,6 +63,7 @@ class BatteryMonitor extends ChangeNotifier
   StreamSubscription<void>? _changes;
   AppLifecycleListener? _lifecycle;
   int _reads = 0;
+  bool _started = false;
   bool _disposed = false;
 
   @override
@@ -69,11 +71,31 @@ class BatteryMonitor extends ChangeNotifier
 
   /// Starts reading the battery. Call once.
   void start() {
-    assert(_timer == null, 'BatteryMonitor.start was called twice');
+    assert(!_started, 'BatteryMonitor.start was called twice');
+    _started = true;
     _changes = source.changes.listen((_) => unawaited(refresh()));
-    _timer = Timer.periodic(refreshInterval, (_) => unawaited(refresh()));
-    _lifecycle = AppLifecycleListener(onResume: () => unawaited(refresh()));
+    _startTimer();
+    _lifecycle = AppLifecycleListener(
+      // No reads while the app is hidden; the read on resume catches up.
+      onHide: _stopTimer,
+      onShow: _startTimer,
+      onResume: () => unawaited(refresh()),
+    );
     unawaited(refresh());
+  }
+
+  /// Whether the refresh timer is running: only while the app is visible.
+  @visibleForTesting
+  bool get isTimerRunning => _timer?.isActive ?? false;
+
+  void _startTimer() {
+    _timer?.cancel();
+    _timer = Timer.periodic(refreshInterval, (_) => unawaited(refresh()));
+  }
+
+  void _stopTimer() {
+    _timer?.cancel();
+    _timer = null;
   }
 
   /// Reads the battery now. A read that finishes after a newer one has

@@ -123,6 +123,26 @@ void main() {
     }
 
     testWidgets(
+      'Classic device idle on an iPhone 17 Pro',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        // As on first launch or in the Simulator: nothing loaded and no
+        // battery, so both sides of the title bar are empty.
+        usePhone(tester, iPhone17Pro, devicePixelRatio: 2);
+        await tester.pumpWidget(RotorApp(haptics: FakeHaptics()));
+        await tester.pump();
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile(
+            'goldens/classic_device_idle_iphone_17_pro_402x874.png',
+          ),
+        );
+      },
+    );
+
+    testWidgets(
       'Classic device on an Android tablet',
       skip: !kGoldensSupported,
       tags: kGoldenTag,
