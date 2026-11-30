@@ -71,6 +71,9 @@ class FakeSpotifyAuth implements SpotifyAuth {
   int logInCalls = 0;
   int logOutCalls = 0;
 
+  /// How many [accessToken] calls asked for a refresh.
+  int forceRefreshCalls = 0;
+
   @override
   Future<bool> isLoggedIn() async => loggedIn;
 
@@ -87,6 +90,9 @@ class FakeSpotifyAuth implements SpotifyAuth {
 
   @override
   Future<String> accessToken({bool forceRefresh = false}) async {
+    if (forceRefresh) {
+      forceRefreshCalls++;
+    }
     final SpotifyAuthException? error = accessTokenError;
     if (error != null) {
       throw error;
@@ -94,7 +100,9 @@ class FakeSpotifyAuth implements SpotifyAuth {
     if (!loggedIn) {
       throw const SpotifyNotLoggedIn();
     }
-    return 'fake-access-token';
+    return forceRefreshCalls == 0
+        ? 'fake-access-token'
+        : 'fake-access-token-$forceRefreshCalls';
   }
 
   @override
