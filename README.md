@@ -40,9 +40,9 @@ Where the flavors are defined:
 
 Things to know:
 
-- Both flavors share the `rotor` URL scheme for the login callback.
+- Both flavors share the `rotor` URL scheme for the login callback. On Android, with both apps installed, the system may ask which app should open the callback; giving each flavor its own scheme fixes this.
 - Flutter's project migrations only update `Runner.xcscheme`, so after a Flutter upgrade, check the `dev` and `prod` schemes by hand (compare them with the scheme from a fresh `flutter create`).
-- There is no CocoaPods `Podfile`; plugins come in through Swift Package Manager. If a `Podfile` is ever added, map all six configurations in its `project 'Runner', {...}` block (`Debug-dev` and `Debug-prod` to `:debug`; `Profile-*` and `Release-*` to `:release`), and make sure each configuration includes its own `Pods-Runner.<configuration>.xcconfig`. Otherwise the pods' build settings are silently left out.
+- There is no CocoaPods `Podfile`; plugins come in through Swift Package Manager. If a `Podfile` is ever added, map all six configurations in its `project 'Runner', {...}` block (`Debug-dev` and `Debug-prod` to `:debug`; `Profile-*` and `Release-*` to `:release`), and give each configuration its own target xcconfig (for example `Flutter/Debug-dev.xcconfig`) that includes its Pods file, because an xcconfig `#include` can't use a variable. CocoaPods lowercases configuration names in its file names, for example `Pods-Runner.debug-dev.xcconfig`. Without this, the pods' build settings are left out; `pod install` only prints a warning.
 
 ### On an iPhone
 
