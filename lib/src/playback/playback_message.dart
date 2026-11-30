@@ -6,10 +6,12 @@ import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
 /// Shows [child], with each playback error's message in a bar along the
-/// bottom for [duration].
+/// bottom for [duration], and [connectingMessage] while Rotor connects to
+/// Spotify.
 ///
-/// The bar looks like the title bar. A new error replaces the one shown.
-/// Without a [PlaybackScope] above it, it only shows [child].
+/// The bar looks like the title bar. A new error replaces the one shown, and
+/// an error shows over [connectingMessage]. Without a [PlaybackScope] above
+/// it, it only shows [child].
 class PlaybackMessage extends StatefulWidget {
   const PlaybackMessage({
     required this.child,
@@ -19,6 +21,9 @@ class PlaybackMessage extends StatefulWidget {
 
   /// How long a message shows, by default.
   static const Duration defaultDuration = Duration(seconds: 4);
+
+  /// Shown while connecting to Spotify.
+  static const String connectingMessage = 'Connecting to Spotify…';
 
   final Widget child;
 
@@ -40,11 +45,22 @@ class _PlaybackMessageState extends State<PlaybackMessage> {
     super.didChangeDependencies();
     final Playback? playback = PlaybackScope.maybeOf(context);
     if (playback != _playback) {
+      _playback?.state.removeListener(_stateChanged);
       _playback = playback;
       unawaited(_errors?.cancel());
       _errors = playback?.errors.listen(_show);
+      playback?.state.addListener(_stateChanged);
     }
   }
+
+  void _stateChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  bool get _connecting =>
+      _playback?.state.value.connection == PlaybackConnection.connecting;
 
   void _show(PlaybackError error) {
     _timer?.cancel();
@@ -58,6 +74,7 @@ class _PlaybackMessageState extends State<PlaybackMessage> {
 
   @override
   void dispose() {
+    _playback?.state.removeListener(_stateChanged);
     _timer?.cancel();
     unawaited(_errors?.cancel());
     super.dispose();
@@ -65,7 +82,8 @@ class _PlaybackMessageState extends State<PlaybackMessage> {
 
   @override
   Widget build(BuildContext context) {
-    final String? message = _message;
+    final String? message =
+        _message ?? (_connecting ? PlaybackMessage.connectingMessage : null);
     return Stack(
       fit: StackFit.passthrough,
       children: <Widget>[

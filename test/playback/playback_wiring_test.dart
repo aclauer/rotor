@@ -118,6 +118,27 @@ void main() {
       expect(find.text('Playing needs Spotify Premium.'), findsNothing);
     });
 
+    testWidgets('connecting shows a message until it ends', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+
+      playback.setConnection(PlaybackConnection.connecting);
+      await tester.pump();
+      expect(find.text(PlaybackMessage.connectingMessage), findsOneWidget);
+
+      // An error shows over it.
+      playback.error = const ConnectionCancelled();
+      await _next(tester);
+      expect(find.text(PlaybackMessage.connectingMessage), findsNothing);
+      expect(find.text("Spotify didn't connect."), findsOneWidget);
+
+      playback.setConnection(PlaybackConnection.connected);
+      await tester.pump(PlaybackMessage.defaultDuration);
+      expect(find.text("Spotify didn't connect."), findsNothing);
+      expect(find.text(PlaybackMessage.connectingMessage), findsNothing);
+    });
+
     testWidgets('the wheel keeps working while one shows', (
       WidgetTester tester,
     ) async {

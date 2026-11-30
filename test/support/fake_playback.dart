@@ -36,6 +36,11 @@ class FakePlayback implements Playback {
   @override
   Stream<PlaybackError> get errors => _errors.stream;
 
+  /// Sets the connection, such as [PlaybackConnection.connecting].
+  void setConnection(PlaybackConnection connection) {
+    _state.value = _state.value.copyWith(connection: connection);
+  }
+
   /// Reports [player] as Spotify's new player state.
   void report(PlayerState player) {
     _state.value = _state.value.copyWith(
