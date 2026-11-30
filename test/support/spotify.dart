@@ -1,3 +1,4 @@
+import 'package:rotor/src/art/art_cache.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
@@ -21,6 +22,7 @@ RotorSpotify fakeSpotify({
   SpotifyLibrary? library,
   SpotifySearch? search,
   SpotifyStats? stats,
+  ArtCache? art,
   Future<SpotifyProfile> Function()? loadProfile,
   DateTime Function()? clock,
 }) {
@@ -34,6 +36,7 @@ RotorSpotify fakeSpotify({
     library: library ?? FakeSpotifyLibrary(),
     search: search,
     stats: stats ?? FakeSpotifyStats(),
+    art: art,
     clock: clock,
   );
 }

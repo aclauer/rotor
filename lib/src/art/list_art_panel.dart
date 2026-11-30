@@ -26,7 +26,8 @@ class ListArtPanel extends StatelessWidget {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final int pixels =
-            (constraints.maxWidth * MediaQuery.devicePixelRatioOf(context))
+            (constraints.maxWidth *
+                    (MediaQuery.maybeDevicePixelRatioOf(context) ?? 1))
                 .ceil();
         // Always the same widgets, so the panel keeps its image and its
         // wait between kinds of rows.
