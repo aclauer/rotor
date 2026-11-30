@@ -16,7 +16,7 @@ The menus are data, in `lib/src/menu/`:
   - Main (`mainItems`): Music, Podcasts, Stats, Extras, Settings, Shuffle Songs, and Now Playing, which shows only while Spotify has a track loaded (`NowPlayingGateSource`). Shuffle Songs has no chevron: it plays, through its `onSelect`. See [Shuffle Songs](#shuffle-songs).
   - Music: Playlists, Artists, Albums, Songs, Liked Songs, Search (`musicItems`), once logged in to Spotify. See [Spotify library menus](#spotify-library-menus). Search opens the [search screen](#search), which isn't a list, through its `onSelect`, with a chevron.
   - Podcasts: the saved shows, once logged in.
-  - Settings: Haptics and Click Sound, both toggles, then Spotify.
+  - Settings: Haptics, Click Sound and Large Text, all toggles, then Spotify.
   - Extras: Clock, which opens the [clock](#clock-screen).
   - Stats (`StatsMenu` in `lib/src/stats/stats_menu.dart`): see [Stats](#stats).
 - `screenFor(spec)` (`lib/src/screens/screen_route.dart`) turns a spec into its screen, and `ScreenRoute` opens it with a short slide from the right.
@@ -65,7 +65,7 @@ Main → Stats (`StatsMenu` in `lib/src/stats/stats_menu.dart`) is built like th
 `ListScreen` (`lib/src/screens/list_screen.dart`) shows:
 
 - the title bar with the spec's title
-- one row per item, `listRowHeight` tall, with the title on the left in `listTextStyle`, and the detail text in `listDetailTextStyle` and the chevron on the right
+- one row per item, `listRowHeight` tall (taller with Large Text, see [Feedback and settings](feedback-and-settings.md#large-text)), with the title on the left in `listTextStyle`, and the detail text in `listDetailTextStyle` and the chevron on the right
 - the highlighted row filled with `selectionGradient`, its title in `listSelectedTextStyle`, and its detail and chevron in `selectionForegroundColor`
 
 Scrolling:
