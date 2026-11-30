@@ -1,19 +1,27 @@
 import 'package:flutter/widgets.dart';
 
+import 'package:rotor/src/theme/rotor_theme.dart';
+
 /// The root widget of Rotor.
 class RotorApp extends StatelessWidget {
-  const RotorApp({super.key});
+  const RotorApp({this.theme = RotorTheme.classic, super.key});
 
-  static const Color _background = Color(0xFFFFFFFF);
+  /// The look of the app. Widgets below read it with [RotorTheme.of].
+  final RotorTheme theme;
 
   @override
   Widget build(BuildContext context) {
-    return WidgetsApp(
-      title: 'Rotor',
-      color: _background,
-      debugShowCheckedModeBanner: false,
-      builder: (BuildContext context, Widget? child) =>
-          const PlaceholderScreen(),
+    return RotorThemeScope(
+      theme: theme,
+      child: WidgetsApp(
+        title: 'Rotor',
+        color: theme.screenBackground,
+        debugShowCheckedModeBanner: false,
+        builder: (BuildContext context, Widget? child) => DefaultTextStyle(
+          style: theme.listTextStyle,
+          child: const PlaceholderScreen(),
+        ),
+      ),
     );
   }
 }
@@ -24,9 +32,9 @@ class PlaceholderScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const ColoredBox(
-      color: RotorApp._background,
-      child: SizedBox.expand(),
+    return ColoredBox(
+      color: RotorTheme.of(context).screenBackground,
+      child: const SizedBox.expand(),
     );
   }
 }
