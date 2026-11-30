@@ -379,6 +379,40 @@ void main() {
       expect(_status(tester), 'Could not reach Spotify.');
     });
 
+    testWidgets('turning past a failed list retries at most every 2 s', (
+      WidgetTester tester,
+    ) async {
+      DateTime now = DateTime(2026, 11, 30, 9);
+      usePhone(tester, iPhone17Pro);
+      library = _library();
+      library.errors['savedTracks'] = const SpotifyApiUnreachable(
+        'Could not reach Spotify.',
+      );
+      await tester.pumpWidget(
+        RotorApp(
+          haptics: FakeHaptics(),
+          spotify: fakeSpotify(library: library, clock: () => now),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await open(tester, 0);
+      await open(tester, 4);
+      expect(_status(tester), 'Could not reach Spotify.');
+      expect(library.calls['savedTracks'], 1);
+
+      // A full turn moments later: no requests.
+      await turnWheel(tester, 24);
+      expect(library.calls['savedTracks'], 1);
+      expect(_status(tester), 'Could not reach Spotify.');
+
+      // Two seconds after the failure, the next turn retries.
+      library.errors.clear();
+      now = now.add(const Duration(seconds: 2));
+      await turnWheel(tester, 1);
+      expect(library.calls['savedTracks'], 2);
+      expect(_titles(tester), <String>['Zebra', 'apple', 'Mango']);
+    });
+
     testWidgets('a session that ended switches the menus to logged out', (
       WidgetTester tester,
     ) async {

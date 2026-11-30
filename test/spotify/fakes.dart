@@ -152,6 +152,9 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
   /// When set, every load waits for it to complete.
   Completer<void>? gate;
 
+  /// How many pages were asked for, including failed ones, by method name.
+  final Map<String, int> calls = <String, int>{};
+
   /// How many pages were loaded, by method name.
   final Map<String, int> pagesLoaded = <String, int>{};
 
@@ -161,6 +164,7 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
     int from = 0,
   ]) async {
     await gate?.future;
+    calls[method] = (calls[method] ?? 0) + 1;
     final Exception? error = errors[method];
     if (error != null) {
       throw error;

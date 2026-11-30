@@ -52,7 +52,15 @@ class CachedListSource<T> extends ChangeNotifier implements ListSource {
   ListRows get value => _value;
 
   @override
-  void request(int count) => list.request(sort == null ? count : everything);
+  void request(int count) {
+    list.request(sort == null ? count : everything);
+    if (list.error != null && !list.isLoading && !list.isErrorPermanent) {
+      // The list ignored the retry, as it failed moments ago. The list
+      // screen retries once per rows value, so a new value with the same
+      // rows lets a later turn try again.
+      _value = _rows();
+    }
+  }
 
   void _changed() {
     _value = _rows();
