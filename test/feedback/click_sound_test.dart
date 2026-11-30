@@ -177,6 +177,18 @@ void main() {
         );
       });
 
+      test('a clock that goes backwards never silences the click', () async {
+        voices.loaded.complete();
+        await sound.load();
+        now = const Duration(seconds: 5);
+        await sound.play();
+
+        now = const Duration(seconds: 1);
+        await sound.play();
+
+        expect(voices.plays, 2);
+      });
+
       test('plays nothing after dispose', () async {
         voices.loaded.complete();
         await sound.load();
