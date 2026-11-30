@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/device/title_bar.dart';
+import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/library_sources.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
@@ -379,6 +382,62 @@ void main() {
       expect(_status(tester), 'Could not reach Spotify.');
     });
 
+    testWidgets('a failed list behind the login retries after the gap too', (
+      WidgetTester tester,
+    ) async {
+      DateTime now = DateTime(2026, 11, 30, 9);
+      usePhone(tester, iPhone17Pro);
+      library = _library();
+      library.errors['savedShows'] = const SpotifyApiUnreachable(
+        'Could not reach Spotify.',
+      );
+      await tester.pumpWidget(
+        RotorApp(
+          haptics: FakeHaptics(),
+          spotify: fakeSpotify(library: library, clock: () => now),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await open(tester, 1);
+      expect(_status(tester), 'Could not reach Spotify.');
+
+      // Within the gap: ignored.
+      await turnWheel(tester, 1);
+      expect(library.calls['savedShows'], 1);
+
+      library.errors.clear();
+      now = now.add(const Duration(seconds: 3));
+      await turnWheel(tester, 2);
+      expect(library.calls['savedShows'], 2);
+      expect(_titles(tester), <String>['The Fixture Hour']);
+    });
+
+    testWidgets('leaving Songs stops loading its pages', (
+      WidgetTester tester,
+    ) async {
+      final FakeSpotifyLibrary big = FakeSpotifyLibrary(
+        savedTrackList: <SpotifyTrack>[
+          for (int i = 1; i <= 500; i++) fakeTrack('Song $i'),
+        ],
+        pageSize: 10,
+      );
+      await start(tester, withLibrary: big);
+      await open(tester, 0);
+      await turnWheel(tester, 3);
+      big.gate = Completer<void>();
+      await pressCenter(tester);
+      expect(_title(tester), 'Songs');
+
+      // MENU while the first page is on its way.
+      await pressMenu(tester);
+      big.gate!.complete();
+      big.gate = null;
+      await tester.pumpAndSettle();
+
+      expect(_title(tester), 'Music');
+      expect(big.pagesLoaded['savedTracks'], 1);
+    });
+
     testWidgets('turning past a failed list retries at most every 2 s', (
       WidgetTester tester,
     ) async {
@@ -427,6 +486,78 @@ void main() {
       expect(_title(tester), 'Music');
       expect(_titles(tester), <String>[SpotifyMenus.logInTitle]);
     });
+  });
+
+  testWidgets('a login in progress shows Loading… under the row', (
+    WidgetTester tester,
+  ) async {
+    final _SlowAuth slow = _SlowAuth();
+    usePhone(tester, iPhone17Pro);
+    await tester.pumpWidget(
+      RotorApp(
+        haptics: FakeHaptics(),
+        spotify: fakeSpotify(auth: slow, library: _library()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await pressCenter(tester);
+
+    await pressCenter(tester);
+    expect(_titles(tester), <String>[SpotifyMenus.logInTitle]);
+    expect(_status(tester), ListScreen.loadingMessage);
+    // Pressing again while it runs starts nothing more.
+    await pressCenter(tester);
+
+    slow.done.complete();
+    await tester.pumpAndSettle();
+    expect(slow.logInCalls, 1);
+    expect(_titles(tester), MenuTree.musicItems.map((ListItem i) => i.title));
+  });
+
+  testWidgets('playlist counts appear once the profile loads', (
+    WidgetTester tester,
+  ) async {
+    final Completer<SpotifyProfile> profile = Completer<SpotifyProfile>();
+    await start(tester, loadProfile: () => profile.future);
+    await open(tester, 0);
+    await open(tester, 0);
+    expect(_details(tester), <String?>[null, null]);
+
+    profile.complete(fakeProfile);
+    await tester.pumpAndSettle();
+
+    expect(_details(tester), <String?>['2', null]);
+    // And the followed playlist now opens without a request.
+    await open(tester, 1);
+    expect(_status(tester), unreadablePlaylistMessage);
+    expect(library.calls['playlistTracks'], isNull);
+  });
+
+  testWidgets('a list that finishes loading after a logout isn\'t kept', (
+    WidgetTester tester,
+  ) async {
+    usePhone(tester, iPhone17Pro);
+    library = _library()..gate = Completer<void>();
+    final RotorSpotify spotify = fakeSpotify(library: library);
+    await tester.pumpWidget(RotorApp(haptics: FakeHaptics(), spotify: spotify));
+    await tester.pump();
+    await pressCenter(tester);
+    await turnWheel(tester, 2);
+    await pressCenter(tester);
+    expect(_title(tester), 'Albums');
+    final CachedList<SpotifyAlbum> old = spotify.savedAlbums;
+
+    await spotify.account.logOut();
+    await tester.pump();
+    library.gate!.complete();
+    library.gate = null;
+    await tester.pumpAndSettle();
+
+    expect(old.items, isEmpty);
+    expect(old.isCancelled, isTrue);
+    // A new login loads its own list.
+    await spotify.account.logIn();
+    expect(spotify.savedAlbums, isNot(same(old)));
   });
 
   testWidgets('Podcasts list saved shows, then episodes with their length', (
@@ -590,4 +721,16 @@ void main() {
       },
     );
   });
+}
+
+/// A [FakeSpotifyAuth] whose login waits for [done].
+class _SlowAuth extends FakeSpotifyAuth {
+  final Completer<void> done = Completer<void>();
+
+  @override
+  Future<void> logIn() async {
+    logInCalls++;
+    await done.future;
+    loggedIn = true;
+  }
 }

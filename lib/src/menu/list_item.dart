@@ -149,15 +149,19 @@ class ListRows {
 ///   [ListRows.isLoading], keeping the rows it had.
 /// - [request] after an error retries, if it asks for more rows than the
 ///   source has, unless the error can't go away by trying again (such as a
-///   playlist Spotify won't share). A source may also ignore requests for a
-///   short while after a failure. The list screen calls it after an error
-///   only when the user turns past the last row, once per error.
+///   playlist Spotify won't share).
+/// - It may ignore requests for a short while after a failure. The list
+///   screen calls [request] after an error only when the user turns past
+///   the last row, and only once per [value]. So a source that ignores a
+///   retry gives the screen a new [value] with the same rows and notifies
+///   its listeners, and a later turn can try again.
 /// - It may notify listeners at any time, including from inside [request].
 abstract interface class ListSource implements ValueListenable<ListRows> {
   /// Asks for at least the first [count] rows. A source that already has
   /// them, has no more, or is already loading them does nothing. After an
-  /// error, it tries again, unless trying again can't help. Called often: once per highlight move, and
-  /// when a turn reaches the last row loaded so far.
+  /// error, it tries again, unless trying again can't help. Called often:
+  /// once per highlight move, and when a turn reaches the last row loaded
+  /// so far.
   void request(int count);
 
   /// Stops loading and frees resources. The source isn't used again.
