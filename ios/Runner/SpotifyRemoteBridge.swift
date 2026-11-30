@@ -18,7 +18,13 @@ import UIKit
 ///   opens the redirect URI with a token, which arrives here through
 ///   `scene(_:openURLContexts:)`; the bridge then connects with it.
 ///
-/// Both answer once the connection is made or has failed.
+/// Both answer once the connection is made or has failed. `authorize`
+/// answers whether it really switched to Spotify (false when the bridge was
+/// already connected).
+///
+/// When Rotor goes to the background, the bridge disconnects, as Spotify's
+/// SDK asks, unless it is waiting for Spotify's return. The next command
+/// from Dart connects again.
 final class SpotifyRemoteBridge: NSObject {
   static let shared = SpotifyRemoteBridge()
 
@@ -171,7 +177,15 @@ final class SpotifyRemoteBridge: NSObject {
       result(FlutterError(code: "notInstalled", message: "Spotify isn't installed.", details: nil))
       return
     }
+    if remote.isConnected {
+      // A token connect that Dart gave up on made it after all.
+      result(false)
+      return
+    }
     startConnection(result)
+    // Ends a token connect that may still be running, so it can't finish
+    // this call. Its callbacks are ignored while waiting for Spotify.
+    remote.disconnect()
     awaitingAuthorization = true
     // An empty URI resumes what Spotify last played.
     let playURI = args["playUri"] as? String ?? ""
@@ -240,10 +254,12 @@ final class SpotifyRemoteBridge: NSObject {
     pendingConnection = result
   }
 
+  /// Answers the waiting `connect` or `authorize` call: with [error], or as
+  /// connected (`authorize` answers true: it switched to Spotify).
   private func finishConnection(error: FlutterError?) {
     guard let result = pendingConnection else { return }
     pendingConnection = nil
-    result(error)
+    result(error ?? true)
   }
 
   private func argumentError(_ name: String) -> FlutterError {
@@ -257,6 +273,10 @@ final class SpotifyRemoteBridge: NSObject {
   private static func requestError(_ error: Error) -> FlutterError {
     let nsError = error as NSError
     let code: String
+    guard nsError.domain == SPTAppRemoteErrorDomain else {
+      return FlutterError(
+        code: "requestFailed", message: nsError.localizedDescription, details: nil)
+    }
     switch nsError.code {
     case SPTAppRemoteErrorCode.connectionTerminatedError.rawValue:
       code = "connectionLost"
@@ -303,13 +323,21 @@ final class SpotifyRemoteBridge: NSObject {
 // MARK: - SPTAppRemoteDelegate
 
 extension SpotifyRemoteBridge: SPTAppRemoteDelegate {
+  // Callbacks from a remote the bridge replaced are ignored.
+
   func appRemoteDidEstablishConnection(_ appRemote: SPTAppRemote) {
+    guard appRemote === self.appRemote else { return }
     appRemote.playerAPI?.delegate = self
     appRemote.playerAPI?.subscribe(toPlayerState: { _, _ in })
-    finishConnection(error: nil)
+    // While waiting for Spotify's return, the return finishes `authorize`.
+    if !awaitingAuthorization {
+      finishConnection(error: nil)
+    }
   }
 
   func appRemote(_ appRemote: SPTAppRemote, didFailConnectionAttemptWithError error: Error?) {
+    // While waiting for Spotify's return, this is the old token connect.
+    guard appRemote === self.appRemote, !awaitingAuthorization else { return }
     finishConnection(error: FlutterError(
       code: "connectionFailed",
       message: error?.localizedDescription ?? "Couldn't connect to Spotify.",
@@ -317,6 +345,7 @@ extension SpotifyRemoteBridge: SPTAppRemoteDelegate {
   }
 
   func appRemote(_ appRemote: SPTAppRemote, didDisconnectWithError error: Error?) {
+    guard appRemote === self.appRemote else { return }
     var event: [String: Any] = ["event": "disconnected"]
     if let error = error {
       event["message"] = error.localizedDescription
@@ -365,7 +394,10 @@ extension SpotifyRemoteBridge: FlutterSceneLifeCycleDelegate {
     }
     awaitingAuthorization = false
     let parameters = remote.authorizationParameters(from: url)
-    if let token = parameters?[SPTAppRemoteAccessTokenKey] {
+    if remote.isConnected {
+      // Already connected: nothing more to do.
+      finishConnection(error: nil)
+    } else if let token = parameters?[SPTAppRemoteAccessTokenKey] {
       remote.connectionParameters.accessToken = token
       remote.connect()
     } else {
@@ -376,5 +408,15 @@ extension SpotifyRemoteBridge: FlutterSceneLifeCycleDelegate {
         details: nil))
     }
     return true
+  }
+
+  /// Disconnects when Rotor goes to the background, as Spotify's SDK asks,
+  /// unless Rotor is waiting for Spotify's return (switching to Spotify
+  /// passes through here). Not in `sceneWillResignActive`, which the switch
+  /// also passes through. Dart hears about it and connects again on the next
+  /// command.
+  func sceneDidEnterBackground(_ scene: UIScene) {
+    guard !awaitingAuthorization, let remote = appRemote, remote.isConnected else { return }
+    remote.disconnect()
   }
 }
