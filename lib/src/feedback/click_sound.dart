@@ -38,6 +38,9 @@ class SilentClickSound implements ClickSound {
 /// - within [minInterval] of the last click, so several steps from one
 ///   touch move don't play on top of each other as one loud clack. The
 ///   haptic tick still plays once per step.
+///
+/// If loading fails, the failure is reported once and the click stays off
+/// until the next launch; steps still tick.
 class AudioClickSound implements ClickSound {
   AudioClickSound({
     @visibleForTesting ClickVoices? voices,
@@ -74,7 +77,8 @@ class AudioClickSound implements ClickSound {
   }
 
   /// Sets up the audio session and loads the sound. Clicks before it
-  /// finishes are dropped. [play] starts it if it hasn't been started.
+  /// finishes are dropped. [play] starts it if it hasn't been started. It
+  /// runs once: after a failure, clicks stay off until the next launch.
   Future<void> load() => _loaded ??= _load();
 
   Future<bool> _load() async {
@@ -96,7 +100,8 @@ class AudioClickSound implements ClickSound {
     }
     final Duration now = _clock();
     final Duration? last = _lastClick;
-    if (last != null && now - last < minInterval) {
+    // A clock that went backwards (it shouldn't) never silences the click.
+    if (last != null && now >= last && now - last < minInterval) {
       return;
     }
     _lastClick = now;
