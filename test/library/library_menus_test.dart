@@ -549,12 +549,15 @@ void main() {
 
     await spotify.account.logOut();
     await tester.pump();
+    // The screen still open says the login ended instead of loading.
+    expect(_status(tester), const SpotifyNotLoggedIn().message);
     library.gate!.complete();
     library.gate = null;
     await tester.pumpAndSettle();
 
     expect(old.items, isEmpty);
     expect(old.isCancelled, isTrue);
+    expect(_status(tester), const SpotifyNotLoggedIn().message);
     // A new login loads its own list.
     await spotify.account.logIn();
     expect(spotify.savedAlbums, isNot(same(old)));
