@@ -88,6 +88,10 @@ The device (body, screen and click wheel) is placed by a `DeviceLayout` (`lib/sr
 
 The screens are routes on one `Navigator` inside the device, and the click wheel drives them: turning moves the highlight, the center button opens the highlighted item, and MENU or the Android back gesture goes back. The menus are data (`MenuTree` in `lib/src/menu/menu_tree.dart`), and list rows can come from any `ListSource`. See [Menus and navigation](docs/menus.md). Music and Podcasts show the Spotify library once logged in; logged out, they offer "Log in to Spotify", and Settings → Spotify logs in and out (see [Spotify library menus](docs/menus.md#spotify-library-menus)).
 
+## Click sound and settings
+
+Each wheel step that moves plays a haptic tick and a soft click, which mixes with Spotify's audio without pausing or ducking it. Settings → Haptics and Click Sound turn them off, and the choices persist across launches. The click is synthesized by `tool/click_sound.dart`. See [Feedback and settings](docs/feedback-and-settings.md).
+
 ## Spotify login
 
 Rotor signs in with Spotify's Authorization Code flow with PKCE (`lib/src/spotify/`). It never uses a client secret. The sign-in page opens in the system auth session (`ASWebAuthenticationSession` on iOS, Custom Tabs on Android), Spotify redirects to `rotor://callback`, and the tokens are kept in the iOS Keychain (on Android, encrypted with a Keystore key) and refreshed automatically.
@@ -129,6 +133,16 @@ Endpoints used: `GET /me/playlists`, `GET /playlists/{id}/items`, `GET /me/track
 
 Once logged in, the login debug entry point (`lib/main_spotify_login.dart`) shows each category's count and first few names, and can page through every liked song.
 
+## Spotify stats
+
+`SpotifyStats` (`lib/src/spotify/spotify_stats.dart`) loads the user's top tracks and top artists for about 4 weeks, 6 months and 1 year (`GET /me/top/{tracks|artists}` with `time_range=short_term|medium_term|long_term`), and the recently played songs (`GET /me/player/recently-played`). `SpotifyWebStats` is built on the same `SpotifyWebApi`, so it shares its token refresh, rate-limit retries and errors.
+
+- The menus call the long-term range "All Time", but Spotify describes it as about the last year of data, including new data as it comes in.
+- Top lists load 50 at a time with Spotify's `next` link. Each item is a `SpotifyRanked`, which keeps its place in Spotify's ranking (from the page's `offset`), so a skipped entry or a short page doesn't shift the ranks after it.
+- Recently Played is one request: Spotify keeps only the last 50 plays, and no podcast episodes. Each `SpotifyPlay` has the track and when it was played.
+
+The app shows them under Main → Stats; see [Menus and navigation](docs/menus.md#stats).
+
 ## Fonts
 
 Rotor bundles [Source Sans 3](https://github.com/adobe-fonts/source-sans) by Adobe, under the SIL Open Font License 1.1 (`assets/fonts/source_sans_3/OFL.txt`). The license is added to the app's license list at startup.
@@ -138,3 +152,4 @@ Rotor bundles [Source Sans 3](https://github.com/adobe-fonts/source-sans) by Ado
 - [Click wheel](docs/click-wheel.md): how touches become steps, haptic ticks and button taps
 - [Device layout](docs/device-layout.md): how the body, screen and wheel are drawn and scaled to the window
 - [Menus and navigation](docs/menus.md): the menu tree, the list screen, and how wheel input reaches the screen on top
+- [Feedback and settings](docs/feedback-and-settings.md): the click sound, its audio session, and the Settings toggles

@@ -6,7 +6,7 @@ The click wheel lives in `lib/src/click_wheel/`.
 
 - `WheelStepper` (pure Dart) turns touch points, relative to the wheel's center, into signed steps. Clockwise is +1 and counter-clockwise is -1.
 - `ClickWheel` is the widget. It reports steps through `onStep`, and taps through `onMenu` (top), `onNext` (right), `onPlayPause` (bottom), `onPrevious` (left) and `onCenter`.
-- `Haptics` (`lib/src/haptics/`) plays the tick. `SystemHaptics` uses `HapticFeedback.selectionClick`. Tests use `FakeHaptics` from `test/support/`, which counts ticks.
+- `Haptics` (`lib/src/haptics/`) plays the tick. `SystemHaptics` uses `HapticFeedback.selectionClick`. Tests use `FakeHaptics` from `test/support/`, which counts ticks. In the app, the wheel's `Haptics` is a `WheelFeedback`, which plays the tick and the click sound as the settings allow (see [Feedback and settings](feedback-and-settings.md)).
 
 ## Steps
 

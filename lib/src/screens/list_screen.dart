@@ -6,10 +6,12 @@ import 'package:flutter/widgets.dart';
 import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/click_wheel/wheel_acceleration.dart';
 import 'package:rotor/src/device/device_layout.dart';
+import 'package:rotor/src/feedback/wheel_feedback.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/navigation/wheel_router.dart';
 import 'package:rotor/src/screens/screen_page.dart';
 import 'package:rotor/src/screens/screen_route.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
 /// A list screen: the title bar, then one row per item, with the
@@ -19,7 +21,9 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// past the first or last row does nothing and returns false, so it doesn't
 /// tick. The list jumps by whole rows to keep the highlight in view, and
 /// shows only whole rows, however tall the screen is. The center button
-/// opens the highlighted item's [ListItem.opens].
+/// opens the highlighted item's [ListItem.opens], or, on a row that
+/// [ListItem.toggles] a setting, turns the setting the other way and plays
+/// one tick.
 ///
 /// On a list longer than [WheelAccelerationConfig.minListScreens] screenfuls,
 /// a fast spin moves several rows per step (see [WheelAcceleration]), still
@@ -226,6 +230,11 @@ class ListScreenState extends State<ListScreen> {
       return;
     }
     final ListItem item = _items[_selected];
+    final BoolSetting? setting = item.toggles;
+    if (setting != null) {
+      _toggle(setting);
+      return;
+    }
     final void Function(BuildContext context)? onSelect = item.onSelect;
     if (onSelect != null) {
       onSelect(context);
@@ -236,6 +245,20 @@ class ListScreenState extends State<ListScreen> {
       return;
     }
     unawaited(Navigator.of(context).push(ScreenRoute<void>(spec)));
+  }
+
+  /// Turns [setting] the other way, then plays one tick, which follows the
+  /// new value: turning the click sound on plays a click.
+  void _toggle(BoolSetting setting) {
+    final RotorSettings? settings = RotorSettings.maybeRead(context);
+    if (settings == null) {
+      return;
+    }
+    settings.toggle(setting);
+    final WheelFeedback? feedback = WheelFeedback.maybeOf(context);
+    if (feedback != null) {
+      unawaited(feedback.tick());
+    }
   }
 
   /// Scrolls just far enough that the highlighted row is fully visible, and
@@ -269,6 +292,13 @@ class ListScreenState extends State<ListScreen> {
     final ListRows rows = _source.value;
     final List<ListItem> items = rows.items;
     final Widget? art = layout.showsArtPanel ? widget.artPanel : null;
+    final RotorSettings? settings = RotorSettings.maybeOf(context);
+    String spoken(ListItem item) {
+      final String? detail = item.detailFor(settings);
+      return item.toggles != null && detail != null
+          ? '${item.title}, $detail'
+          : item.title;
+    }
 
     return WheelInput(
       onStep: _step,
@@ -276,11 +306,11 @@ class ListScreenState extends State<ListScreen> {
       onSelect: _open,
       semanticsValue: _selected < items.length
           ? WheelSemanticsValue(
-              items[_selected].title,
+              spoken(items[_selected]),
               increased: _selected + 1 < items.length
-                  ? items[_selected + 1].title
+                  ? spoken(items[_selected + 1])
                   : null,
-              decreased: _selected > 0 ? items[_selected - 1].title : null,
+              decreased: _selected > 0 ? spoken(items[_selected - 1]) : null,
             )
           : null,
       child: ScreenPage(
@@ -406,6 +436,7 @@ class ListRow extends StatelessWidget {
     final TextStyle detailStyle = selected
         ? theme.listDetailTextStyle.copyWith(color: foreground)
         : theme.listDetailTextStyle;
+    final String? detail = item.detailFor(RotorSettings.maybeOf(context));
 
     return Semantics(
       selected: selected,
@@ -429,7 +460,7 @@ class ListRow extends StatelessWidget {
                   style: titleStyle,
                 ),
               ),
-              if (item.detail != null)
+              if (detail != null)
                 Padding(
                   padding: const EdgeInsets.only(left: 6),
                   child: ConstrainedBox(
@@ -437,7 +468,7 @@ class ListRow extends StatelessWidget {
                       maxWidth: constraints.maxWidth * detailMaxFraction,
                     ),
                     child: Text(
-                      item.detail!,
+                      detail,
                       maxLines: 1,
                       softWrap: false,
                       overflow: TextOverflow.ellipsis,

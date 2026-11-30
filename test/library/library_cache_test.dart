@@ -413,4 +413,26 @@ void main() {
     expect(list.isComplete, isTrue);
     expect(list.items, isEmpty);
   });
+
+  test('uncached lists load each time, and clear stops them', () async {
+    final LibraryCache cache = LibraryCache();
+    int loads = 0;
+    Future<SpotifyPage<SpotifyTrack>> load() async {
+      loads++;
+      return SpotifyPage<SpotifyTrack>(items: <SpotifyTrack>[], total: 0);
+    }
+
+    final CachedList<SpotifyTrack> first = cache.uncached<SpotifyTrack>(load);
+    final CachedList<SpotifyTrack> second = cache.uncached<SpotifyTrack>(load);
+    expect(identical(first, second), isFalse);
+    expect(cache.length, 0);
+    first.request(1);
+    second.request(1);
+    await pumpEventQueue();
+    expect(loads, 2);
+
+    cache.clear();
+    expect(first.isCancelled, isTrue);
+    expect(second.isCancelled, isTrue);
+  });
 }
