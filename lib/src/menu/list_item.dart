@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
 /// What a screen shows. Selecting a [ListItem] opens one.
 ///
@@ -18,8 +19,9 @@ sealed class ScreenSpec {
 /// The rows come from a [ListSource]. A fixed list, such as a menu, uses
 /// [ListSpec.new] with [items]. A list loaded later, such as a Spotify
 /// library, uses [ListSpec.source] with a function that makes the source.
-/// The list screen calls it once when it opens and disposes the source when
-/// it closes.
+/// The list screen calls it once when it opens, with its own context so the
+/// function can find what it needs above the screen, and disposes the source
+/// when it closes.
 final class ListSpec extends ScreenSpec {
   /// A list of fixed [items].
   const ListSpec({required super.title, required List<ListItem> this.items})
@@ -28,16 +30,17 @@ final class ListSpec extends ScreenSpec {
   /// A list whose rows come from the source [source] makes.
   const ListSpec.source({
     required super.title,
-    required ListSource Function() this._source,
+    required ListSource Function(BuildContext context) this._source,
   }) : items = null;
 
   /// The fixed items, including hidden ones, or null for a [ListSpec.source].
   final List<ListItem>? items;
 
-  final ListSource Function()? _source;
+  final ListSource Function(BuildContext context)? _source;
 
-  /// Makes a new source for the list's rows.
-  ListSource createSource() => _source?.call() ?? StaticListSource(items!);
+  /// Makes a new source for the list's rows, for the screen at [context].
+  ListSource createSource(BuildContext context) =>
+      _source?.call(context) ?? StaticListSource(items!);
 }
 
 /// A screen with a title bar and nothing else, for menu items that don't
@@ -53,6 +56,7 @@ class ListItem {
     required this.title,
     this.detail,
     this.opens,
+    this.onSelect,
     this._showsChevron,
     this.hidden = false,
   });
@@ -68,12 +72,17 @@ class ListItem {
   /// nothing.
   final ScreenSpec? opens;
 
+  /// Called with the list screen's context when the center button is
+  /// pressed on the row, instead of opening [opens]. For rows that do
+  /// something in place, such as Log In.
+  final void Function(BuildContext context)? onSelect;
+
   final bool? _showsChevron;
 
   /// Whether the row ends with a chevron. Defaults to whether it [opens] a
-  /// screen. Rows that will start playback, such as Shuffle Songs, have
-  /// none.
-  bool get showsChevron => _showsChevron ?? opens != null;
+  /// screen. Rows that will start playback, such as Shuffle Songs, and rows
+  /// with an [onSelect], have none.
+  bool get showsChevron => _showsChevron ?? (opens != null && onSelect == null);
 
   /// Whether the row is left out of the list. Used for Now Playing, which
   /// isn't shown until playback exists. [StaticListSource] leaves hidden
@@ -145,7 +154,7 @@ class ListRows {
 abstract interface class ListSource implements ValueListenable<ListRows> {
   /// Asks for at least the first [count] rows. A source that already has
   /// them, has no more, or is already loading them does nothing. After an
-  /// error, it tries again. Called often: once per highlight move, and
+  /// error, it tries again, unless trying again can't help. Called often: once per highlight move, and
   /// when a turn reaches the last row loaded so far.
   void request(int count);
 
