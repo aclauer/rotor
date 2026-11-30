@@ -51,7 +51,7 @@ Future<void> main() async {
     auth: auth,
     clientId: SpotifyConfig.clientId,
     redirectUri: SpotifyConfig.redirectUri,
-    appResumed: SpotifyPlayback.appResumes(),
+    appLifecycle: SpotifyPlayback.appLifecycleStates(),
   );
   unawaited(account.start());
   final AudioClickSound clickSound = AudioClickSound();
