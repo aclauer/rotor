@@ -22,25 +22,22 @@ sealed class ScreenSpec {
 /// it closes.
 final class ListSpec extends ScreenSpec {
   /// A list of fixed [items].
-  const ListSpec({required super.title, required List<ListItem> items})
-    : _items = items,
-      _source = null;
+  const ListSpec({required super.title, required List<ListItem> this.items})
+    : _source = null;
 
   /// A list whose rows come from the source [source] makes.
   const ListSpec.source({
     required super.title,
-    required ListSource Function() source,
-  }) : _items = null,
-       _source = source;
-
-  final List<ListItem>? _items;
-  final ListSource Function()? _source;
+    required ListSource Function() this._source,
+  }) : items = null;
 
   /// The fixed items, including hidden ones, or null for a [ListSpec.source].
-  List<ListItem>? get items => _items;
+  final List<ListItem>? items;
+
+  final ListSource Function()? _source;
 
   /// Makes a new source for the list's rows.
-  ListSource createSource() => _source?.call() ?? StaticListSource(_items!);
+  ListSource createSource() => _source?.call() ?? StaticListSource(items!);
 }
 
 /// A screen with a title bar and nothing else, for menu items that don't
@@ -56,9 +53,9 @@ class ListItem {
     required this.title,
     this.detail,
     this.opens,
-    bool? showsChevron,
+    this._showsChevron,
     this.hidden = false,
-  }) : _showsChevron = showsChevron;
+  });
 
   /// The text on the left of the row.
   final String title;
