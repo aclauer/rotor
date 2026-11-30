@@ -1,0 +1,30 @@
+# Click wheel
+
+The click wheel lives in `lib/src/click_wheel/`.
+
+## Pieces
+
+- `WheelStepper` (pure Dart) turns touch points, relative to the wheel's center, into signed steps. Clockwise is +1 and counter-clockwise is -1.
+- `ClickWheel` is the widget. It reports steps through `onStep`, and taps through `onMenu` (top), `onNext` (right), `onPlayPause` (bottom), `onPrevious` (left) and `onCenter`.
+- `Haptics` (`lib/src/haptics/`) plays the tick. `SystemHaptics` uses `HapticFeedback.selectionClick`. Tests use `FakeHaptics` from `test/support/`, which counts ticks.
+
+## Steps
+
+- Each touch sample is converted to an angle. The change from the previous sample is wrapped into (-180°, 180°], so crossing the left side of the wheel is a small move, not a jump of 360°.
+- Detents sit every `degreesPerStep` (default 15°, so 24 steps per turn), and the touch-down point is the middle of one.
+- A step fires when the finger passes the halfway line to the next detent by more than `hysteresisDegrees` (default 3°). The first step fires after 10.5°, and later steps every 15°. Going back fires after twice the hysteresis past the line (about 6° just after a step), so reversing is quick, but a finger wobbling on a line doesn't tick repeatedly.
+- A fast move between two samples can produce several steps at once. `onStep` is still called once per step.
+- While the finger is closer to the center than half the center button's radius, its angle isn't reliable, so tracking pauses. It resumes, without producing steps for the jump, when the finger moves back out.
+
+## Haptics
+
+`onStep` returns whether the step did something. The wheel ticks only when it returns `true`, so a step that can't move the selection (for example at the end of a list) is silent. There is exactly one tick per accepted step and none between steps.
+
+## Touch areas
+
+- The wheel is square, but only the circle inside it responds to touches. Touches in the corners pass through to whatever is behind it.
+- The center button is a circle with a radius of `centerButtonFraction` (default 0.38) of the wheel's radius.
+- The ring is split into four 90° quadrants for the buttons. A touch that starts in the ring and moves less than the touch slop is a tap on the quadrant it started in. Any step, or any longer movement, makes it a drag instead.
+- A touch that starts on the center button is a center tap and never scrolls.
+- Once a drag has started in the ring, it keeps scrolling if the finger slips outside the wheel.
+- Only the first finger on the wheel counts. Other fingers are ignored until it lifts.

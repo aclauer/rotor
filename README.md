@@ -22,3 +22,7 @@ dart format .
 flutter analyze
 flutter test
 ```
+
+## Docs
+
+- [Click wheel](docs/click-wheel.md): how touches become steps, haptic ticks and button taps
