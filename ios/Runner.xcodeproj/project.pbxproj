@@ -727,7 +727,7 @@
 				FE8C42DDD658B042EF716D8E /* Profile-prod */,
 			);
 			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = "Release-prod";
+			defaultConfigurationName = "Release-dev";
 		};
 		97C147051CF9000F007C117D /* Build configuration list for PBXNativeTarget "Runner" */ = {
 			isa = XCConfigurationList;
@@ -740,7 +740,7 @@
 				213A4ADD8779B698987E9CBE /* Profile-prod */,
 			);
 			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = "Release-prod";
+			defaultConfigurationName = "Release-dev";
 		};
 /* End XCConfigurationList section */
 
