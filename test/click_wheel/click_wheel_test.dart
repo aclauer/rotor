@@ -433,6 +433,98 @@ void main() {
       expect(harness.haptics.ticks, 12);
     });
 
+    testWidgets('extra fingers do not reach parents or the list', (
+      WidgetTester tester,
+    ) async {
+      final _Harness harness = _Harness();
+      final ScrollController controller = ScrollController();
+      addTearDown(controller.dispose);
+      int parentTaps = 0;
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: GestureDetector(
+            onTap: () => parentTaps++,
+            child: ListView(
+              controller: controller,
+              children: <Widget>[
+                Center(child: wheel(harness)),
+                const SizedBox(height: 2000),
+              ],
+            ),
+          ),
+        ),
+      );
+      final Offset center = tester.getCenter(find.byType(ClickWheel));
+
+      // The first finger turns 60° clockwise while a second finger drags up
+      // the left side of the ring and a third taps the top.
+      final TestGesture first = await tester.startGesture(_pointAt(center, 0));
+      final TestGesture second = await tester.startGesture(
+        _pointAt(center, 180, 120),
+      );
+      for (int degrees = 1; degrees <= 60; degrees++) {
+        await first.moveTo(_pointAt(center, degrees.toDouble()));
+        await second.moveBy(const Offset(0, -2));
+      }
+      final TestGesture third = await tester.startGesture(
+        _pointAt(center, -90, 120),
+      );
+      await third.up();
+      await second.up();
+      await first.up();
+      await tester.pumpAndSettle();
+
+      expect(controller.offset, 0);
+      expect(parentTaps, 0);
+      expect(harness.steps, <int>[1, 1, 1, 1]);
+      expect(harness.haptics.ticks, 4);
+      expect(harness.taps, isEmpty);
+
+      // A new touch after all fingers lift works normally.
+      await tester.tapAt(_pointAt(center, -90, 120));
+      await _turn(tester, from: 0, by: -30);
+
+      expect(harness.taps, <String>['menu']);
+      expect(harness.steps, <int>[1, 1, 1, 1, -1, -1]);
+      expect(controller.offset, 0);
+      expect(parentTaps, 0);
+    });
+
+    testWidgets('a new touch drives the wheel after the first finger lifts', (
+      WidgetTester tester,
+    ) async {
+      final _Harness harness = _Harness();
+      await tester.pumpWidget(harness.build());
+      final Offset center = tester.getCenter(find.byType(ClickWheel));
+
+      final TestGesture first = await tester.startGesture(_pointAt(center, 0));
+      final TestGesture second = await tester.startGesture(
+        _pointAt(center, 180),
+      );
+      // The first finger lifts without moving: a tap on the next zone.
+      await first.up();
+      expect(harness.taps, <String>['next']);
+
+      // The second finger was never the primary, so it still does nothing.
+      for (int degrees = 1; degrees <= 60; degrees++) {
+        await second.moveTo(_pointAt(center, 180 + degrees.toDouble()));
+      }
+      expect(harness.steps, isEmpty);
+
+      // A third finger becomes the primary while the second is still down.
+      final TestGesture third = await tester.startGesture(_pointAt(center, 0));
+      for (int degrees = 1; degrees <= 30; degrees++) {
+        await third.moveTo(_pointAt(center, degrees.toDouble()));
+      }
+      await third.up();
+      await second.up();
+
+      expect(harness.steps, <int>[1, 1]);
+      expect(harness.haptics.ticks, 2);
+      expect(harness.taps, <String>['next']);
+    });
+
     testWidgets('a cancelled touch stops stepping', (
       WidgetTester tester,
     ) async {

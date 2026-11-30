@@ -240,10 +240,12 @@ class _ClickWheelState extends State<ClickWheel> {
 
 /// Claims every touch that lands inside the wheel.
 ///
-/// The wheel owns any touch on it, so the recognizer accepts the gesture as
-/// soon as a finger lands, and parent tap detectors and scrollables lose.
-/// It tracks one finger at a time and reports its events only once it has
-/// won the arena. If another recognizer wins instead, it reports a cancel.
+/// The wheel owns any touch on it, so the recognizer accepts each finger as
+/// soon as it lands, and parent tap detectors and scrollables lose. The first
+/// finger (the primary) drives steps and taps, and its events are reported
+/// only once it has won the arena. Extra fingers are claimed too, so they
+/// can't reach parents, but their events are ignored. If another recognizer
+/// wins the primary finger instead, it reports a cancel.
 class _WheelGestureRecognizer extends OneSequenceGestureRecognizer {
   _WheelGestureRecognizer({super.debugOwner});
 
@@ -253,23 +255,25 @@ class _WheelGestureRecognizer extends OneSequenceGestureRecognizer {
   ValueChanged<PointerUpEvent>? onUp;
   VoidCallback? onCancel;
 
+  /// The finger that drives the wheel, or null when none is down.
   int? _pointer;
   bool _accepted = false;
   PointerDownEvent? _pendingDown;
 
   @override
   bool isPointerAllowed(PointerDownEvent event) =>
-      _pointer == null &&
       super.isPointerAllowed(event) &&
       (isInside?.call(event.localPosition) ?? false);
 
   @override
   void addAllowedPointer(PointerDownEvent event) {
     super.addAllowedPointer(event);
-    _pointer = event.pointer;
-    _accepted = false;
-    _pendingDown = event;
-    resolve(GestureDisposition.accepted);
+    if (_pointer == null) {
+      _pointer = event.pointer;
+      _accepted = false;
+      _pendingDown = event;
+    }
+    resolvePointer(event.pointer, GestureDisposition.accepted);
   }
 
   @override
@@ -287,46 +291,46 @@ class _WheelGestureRecognizer extends OneSequenceGestureRecognizer {
 
   @override
   void rejectGesture(int pointer) {
-    if (pointer != _pointer) {
-      return;
+    if (pointer == _pointer) {
+      _finishPrimary(cancelled: true);
     }
-    _finish(cancelled: true);
     stopTrackingPointer(pointer);
   }
 
   @override
   void handleEvent(PointerEvent event) {
-    if (event.pointer != _pointer) {
-      return;
-    }
+    final bool isPrimary = event.pointer == _pointer;
     if (event is PointerMoveEvent) {
-      if (_accepted) {
+      if (isPrimary && _accepted) {
         onMove?.call(event);
       }
     } else if (event is PointerUpEvent) {
-      if (_accepted) {
-        onUp?.call(event);
+      if (isPrimary) {
+        if (_accepted) {
+          onUp?.call(event);
+        }
+        _finishPrimary(cancelled: false);
       }
-      _finish(cancelled: false);
       stopTrackingPointer(event.pointer);
     } else if (event is PointerCancelEvent) {
-      _finish(cancelled: true);
+      if (isPrimary) {
+        _finishPrimary(cancelled: true);
+      }
       stopTrackingPointer(event.pointer);
     }
   }
 
-  void _finish({required bool cancelled}) {
+  void _finishPrimary({required bool cancelled}) {
     if (cancelled && _accepted) {
       onCancel?.call();
     }
+    _pointer = null;
     _accepted = false;
     _pendingDown = null;
   }
 
   @override
-  void didStopTrackingLastPointer(int pointer) {
-    _pointer = null;
-  }
+  void didStopTrackingLastPointer(int pointer) {}
 
   @override
   String get debugDescription => 'click wheel';
