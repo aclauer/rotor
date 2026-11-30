@@ -159,21 +159,42 @@ class ListScreenState extends State<ListScreen> {
     });
   }
 
-  /// Asks for a screenful past the highlight. Never after an error: only a
-  /// turn past the last row retries, so a failing source isn't asked again
-  /// and again with no input.
+  /// Asks for a screenful past the highlight, and while a fast spin moves
+  /// several rows per step, enough for the spin to keep going while the
+  /// next rows load. Never after an error: only a turn past the last row
+  /// retries, so a failing source isn't asked again and again with no input.
   void _requestRows() {
     if (_source.value.error == null) {
-      _source.request(_selected + _visibleRows + 1);
+      final int rowsPerStep = _acceleration.rowsPerStep;
+      final int spin = rowsPerStep > 1
+          ? rowsPerStep * widget.acceleration.lookaheadSteps
+          : 0;
+      _source.request(_selected + _visibleRows + spin + 1);
     }
+  }
+
+  // Whether the list is long enough to accelerate.
+  bool get _isLong {
+    final WheelAccelerationConfig config = widget.acceleration;
+    return _items.length > config.minRows &&
+        _items.length > _visibleRows * config.minListScreens;
   }
 
   bool _step(int direction) {
     // Every step counts towards the wheel's speed, but only a long list
     // moves more than one row.
     final int rows = _acceleration.step(direction);
-    final bool long =
-        _items.length > _visibleRows * widget.acceleration.minListScreens;
+    return _move(direction, _isLong ? rows : 1);
+  }
+
+  // A screen reader's adjustment moves exactly one row, so the value it
+  // announced next is right, and it never counts towards the wheel's speed.
+  bool _adjust(int direction) {
+    _acceleration.reset();
+    return _move(direction, 1);
+  }
+
+  bool _move(int direction, int rows) {
     final int next = _selected + direction;
     if (next < 0) {
       return false;
@@ -192,7 +213,7 @@ class ListScreenState extends State<ListScreen> {
       }
       return false;
     }
-    final int target = long ? _selected + direction * rows : next;
+    final int target = _selected + direction * rows;
     setState(() => _selected = target.clamp(0, _items.length - 1));
     _reveal();
     _requestRows();
@@ -250,6 +271,7 @@ class ListScreenState extends State<ListScreen> {
 
     return WheelInput(
       onStep: _step,
+      onAdjust: _adjust,
       onSelect: _open,
       semanticsValue: _selected < items.length
           ? WheelSemanticsValue(
