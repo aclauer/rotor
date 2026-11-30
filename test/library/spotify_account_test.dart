@@ -175,6 +175,25 @@ void main() {
     expect(a.isLoggedIn, isTrue);
     expect(a.error, isNull);
   });
+
+  test('a real error in login propagates, but still clears busy', () async {
+    final SpotifyAccount a = SpotifyAccount(
+      auth: _BuggyAuth(),
+      loadProfile: () async => const SpotifyProfile(id: 'me'),
+    );
+    await a.start();
+
+    await expectLater(a.logIn(), throwsStateError);
+
+    expect(a.isBusy, isFalse);
+    expect(a.error, isNull);
+  });
+}
+
+/// A [FakeSpotifyAuth] whose login hits a bug, not an exception.
+class _BuggyAuth extends FakeSpotifyAuth {
+  @override
+  Future<void> logIn() async => throw StateError('bug');
 }
 
 /// A [FakeSpotifyAuth] whose secure storage fails on login and logout.
