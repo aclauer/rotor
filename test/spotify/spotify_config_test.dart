@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rotor/src/spotify/spotify_config.dart';
@@ -20,11 +22,14 @@ void main() {
       );
     });
 
-    test('no flavor or an unknown one falls back to rotor', () {
+    test('no flavor falls back to rotor', () {
       expect(SpotifyConfig.redirectUriFor(null).toString(), 'rotor://callback');
+    });
+
+    test('an unknown flavor asserts in debug builds', () {
       expect(
-        SpotifyConfig.redirectUriFor('staging').toString(),
-        'rotor://callback',
+        () => SpotifyConfig.callbackSchemeFor('staging'),
+        throwsAssertionError,
       );
     });
 
@@ -43,5 +48,46 @@ void main() {
         expect(uri.hasQuery, isFalse);
       }
     });
+  });
+
+  group('native schemes match', () {
+    String single(Iterable<RegExpMatch> matches, String what) {
+      final List<RegExpMatch> all = matches.toList();
+      expect(all, hasLength(1), reason: 'expected one $what');
+      return all.single.group(1)!;
+    }
+
+    for (final (String flavor, String xcconfig) in <(String, String)>[
+      ('dev', 'Dev'),
+      ('prod', 'Prod'),
+    ]) {
+      test('iOS $xcconfig.xcconfig sets the $flavor scheme', () {
+        final String text = File('ios/Flutter/$xcconfig.xcconfig')
+            .readAsStringSync();
+        final String scheme = single(
+          RegExp(
+            r'^\s*APP_URL_SCHEME\s*=\s*(\S+)\s*$',
+            multiLine: true,
+          ).allMatches(text),
+          'APP_URL_SCHEME',
+        );
+        expect(scheme, SpotifyConfig.callbackSchemeFor(flavor));
+      });
+
+      test('Android sets the $flavor scheme', () {
+        final String text = File('android/app/build.gradle.kts')
+            .readAsStringSync();
+        final String block = single(
+          RegExp('create\\("$flavor"\\) \\{([^}]*)\\}').allMatches(text),
+          '$flavor flavor block',
+        );
+        final String scheme = single(
+          RegExp(r'manifestPlaceholders\["appUrlScheme"\]\s*=\s*"([^"]+)"')
+              .allMatches(block),
+          'appUrlScheme in $flavor',
+        );
+        expect(scheme, SpotifyConfig.callbackSchemeFor(flavor));
+      });
+    }
   });
 }

@@ -20,12 +20,19 @@ abstract final class SpotifyConfig {
   /// The URL scheme Spotify redirects to after sign-in for [flavor].
   ///
   /// Rotor Dev (`dev`) uses `rotor-dev` and Rotor (`prod`) uses `rotor`, so
-  /// each app gets its own callback when both are installed. Any other
-  /// flavor, or none (as in tests), uses `rotor`. Keep this in sync with
-  /// `APP_URL_SCHEME` in `ios/Flutter/*.xcconfig` and `appUrlScheme` in
-  /// `android/app/build.gradle.kts`.
-  static String callbackSchemeFor(String? flavor) =>
-      flavor == 'dev' ? 'rotor-dev' : 'rotor';
+  /// each app gets its own callback when both are installed. No flavor (a
+  /// build that doesn't go through the Flutter tool) uses `rotor`, and so
+  /// does an unknown flavor in release builds; debug builds assert instead,
+  /// so a new flavor doesn't silently share Rotor's scheme. Keep this in sync
+  /// with `APP_URL_SCHEME` in `ios/Flutter/*.xcconfig` and `appUrlScheme` in
+  /// `android/app/build.gradle.kts` (checked by `spotify_config_test.dart`).
+  static String callbackSchemeFor(String? flavor) {
+    assert(
+      flavor == null || flavor == 'dev' || flavor == 'prod',
+      'Add a callback scheme for flavor $flavor',
+    );
+    return flavor == 'dev' ? 'rotor-dev' : 'rotor';
+  }
 
   /// The redirect URI for [flavor]: `<scheme>://callback`.
   static Uri redirectUriFor(String? flavor) =>
