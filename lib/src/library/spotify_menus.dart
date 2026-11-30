@@ -34,7 +34,7 @@ class RotorSpotify {
   /// The listening stats behind Main → Stats.
   final SpotifyStats stats;
 
-  /// The current time, for retry gaps and Recently Played times.
+  /// The current time, for Recently Played times.
   final DateTime Function() clock;
 
   /// The lists loaded so far.
@@ -100,15 +100,11 @@ class RotorSpotify {
 
   /// The recently played songs, as a new list each time, never cached, so
   /// opening Recently Played always shows the latest plays.
-  CachedList<SpotifyPlay> recentlyPlayed() => CachedList<SpotifyPlay>(
-    () async {
-      final List<SpotifyPlay> plays = await stats.recentlyPlayed();
-      return SpotifyPage<SpotifyPlay>(items: plays, total: plays.length);
-    },
-    onError: _loadFailed,
-    retryGap: cache.retryGap,
-    clock: clock,
-  );
+  CachedList<SpotifyPlay> recentlyPlayed() =>
+      cache.uncached<SpotifyPlay>(() async {
+        final List<SpotifyPlay> plays = await stats.recentlyPlayed();
+        return SpotifyPage<SpotifyPlay>(items: plays, total: plays.length);
+      }, onError: _loadFailed);
 }
 
 /// Provides [RotorSpotify] to the screens below it.

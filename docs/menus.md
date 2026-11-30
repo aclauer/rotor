@@ -58,7 +58,7 @@ Main → Stats (`StatsMenu` in `lib/src/stats/stats_menu.dart`) is built like th
 - **Top Tracks** and **Top Artists:** 4 Weeks, 6 Months and All Time (the `SpotifyTimeRange` labels; All Time is Spotify's long-term range, about the last year of data), each a ranked list. Rows start with the rank (`1. Title`); song rows show the artists on the right.
 - **Recently Played:** the last songs, newest first, with how long ago each played on the right: "Now", "5m ago", "2h ago", "3d ago" or "2w ago" (`StatsMenu.timeAgo`, using `RotorSpotify.clock`).
 - Selecting a song or an artist does nothing yet.
-- **Loading.** The lists are `CachedListSource`s, so they page, show errors and wait out the retry gap like the library lists, and a login that ended switches the menus to logged out. Top lists are kept in the `LibraryCache` for the session, by type and range. Recently Played is never cached: each time it opens, it loads again, so it's always current.
+- **Loading.** The lists are `CachedListSource`s, so they page, show errors and wait out the retry gap like the library lists, and a login that ended switches the menus to logged out. Top lists are kept in the `LibraryCache` for the session, by type and range. Recently Played is never kept: each time it opens, `LibraryCache.uncached` makes a new list that loads again, so it's always current, and logging out or in still stops it.
 
 ## List screen
 
