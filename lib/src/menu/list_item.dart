@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'package:rotor/src/settings/rotor_settings.dart';
+
 /// What a screen shows. Selecting a [ListItem] opens one.
 ///
 /// Screens are data: [ListSpec] is a list screen and [EmptySpec] is an empty
@@ -55,7 +57,11 @@ class ListItem {
     this.opens,
     this._showsChevron,
     this.hidden = false,
-  });
+    this.toggles,
+  }) : assert(
+         toggles == null || (opens == null && detail == null),
+         'A toggle row shows its setting as its detail and opens nothing.',
+       );
 
   /// The text on the left of the row.
   final String title;
@@ -79,6 +85,24 @@ class ListItem {
   /// isn't shown until playback exists. [StaticListSource] leaves hidden
   /// rows out; a source made for [ListSpec.source] leaves out its own.
   final bool hidden;
+
+  /// The on/off setting the row changes, or null. The row shows the
+  /// setting as its detail text, On or Off, and the center button turns it
+  /// the other way, with one tick.
+  final BoolSetting? toggles;
+
+  /// The detail text to show: On or Off for a row that [toggles] a setting
+  /// (nothing without [settings]), and [detail] for any other row.
+  String? detailFor(RotorSettings? settings) {
+    final BoolSetting? setting = toggles;
+    if (setting == null) {
+      return detail;
+    }
+    if (settings == null) {
+      return null;
+    }
+    return settings[setting] ? 'On' : 'Off';
+  }
 }
 
 /// The rows of a list at one moment.

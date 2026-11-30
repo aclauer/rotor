@@ -1,4 +1,5 @@
 import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
 
 /// Rotor's menus, from the main menu down.
 ///
@@ -48,6 +49,16 @@ abstract final class MenuTree {
     ],
   );
 
+  /// Settings. Each row is a setting: toggles show On or Off, and the
+  /// center button changes them.
+  static const ListSpec settings = ListSpec(
+    title: 'Settings',
+    items: <ListItem>[
+      ListItem(title: 'Haptics', toggles: BoolSetting.haptics),
+      ListItem(title: 'Click Sound', toggles: BoolSetting.clickSound),
+    ],
+  );
+
   /// The main menu, the first screen.
   static const ListSpec main = ListSpec(
     title: 'Rotor',
@@ -62,10 +73,7 @@ abstract final class MenuTree {
         opens: EmptySpec(title: 'Stats'),
       ),
       ListItem(title: 'Extras', opens: extras),
-      ListItem(
-        title: 'Settings',
-        opens: EmptySpec(title: 'Settings'),
-      ),
+      ListItem(title: 'Settings', opens: settings),
       // Starts playback, so no chevron.
       ListItem(
         title: 'Shuffle Songs',

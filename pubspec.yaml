@@ -27,6 +27,8 @@ flutter:
   default-flavor: dev
   assets:
     - assets/fonts/source_sans_3/OFL.txt
+    # Made by tool/click_sound.dart.
+    - assets/sounds/click.wav
   fonts:
     - family: Source Sans 3
       fonts:
