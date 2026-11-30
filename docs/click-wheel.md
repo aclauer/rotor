@@ -36,7 +36,11 @@ The click wheel lives in `lib/src/click_wheel/`.
 
 ## Screen readers
 
-The wheel's look is hidden from screen readers. Instead, the wheel puts a button over each part of the ring, labeled Menu, Previous, Next, Play/Pause and Select (the center button). A screen reader tap on one calls the same callback as a real tap, with no haptic tick. These buttons don't take part in hit testing, so touches still reach the wheel.
+The wheel's look is hidden from screen readers. Instead:
+
+- The wheel is an adjustable control labeled Click wheel. A screen reader's increase calls `onStep(1)` and decrease calls `onStep(-1)`, so a list can be scrolled without a drag. Its value is `ClickWheel.semanticsValue`: the app sets it to the highlighted row, and the rows a step away as the increased and decreased values.
+- Inside it, a button over each part of the ring is labeled Menu, Previous, Next, Play/Pause and Select (the center button). A screen reader tap on one calls the same callback as a real tap.
+- Screen reader actions play no haptic tick. These nodes don't take part in hit testing, so touches still reach the wheel.
 
 ## Size and position
 
