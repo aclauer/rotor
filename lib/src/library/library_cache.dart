@@ -14,22 +14,32 @@ import 'package:rotor/src/spotify/spotify_library.dart';
 ///
 /// After a failure, it ignores requests for [retryGap], so a list that fails
 /// fast, such as on a phone that is offline, doesn't send Spotify a request
-/// for every wheel step past its end.
+/// for every wheel step past its end. After Spotify says the quota is used
+/// up ([SpotifyQuotaExceeded]), it waits [quotaRetryGap] instead.
 class CachedList<T> extends ChangeNotifier {
   CachedList(
     this._loadFirst, {
     this.onError,
     this.retryGap = defaultRetryGap,
+    this.quotaRetryGap = defaultQuotaRetryGap,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
   /// How long requests are ignored after a failure, by default.
   static const Duration defaultRetryGap = Duration(seconds: 2);
 
+  /// How long requests are ignored after [SpotifyQuotaExceeded], by
+  /// default.
+  static const Duration defaultQuotaRetryGap = Duration(seconds: 60);
+
   final Future<SpotifyPage<T>> Function() _loadFirst;
 
   /// How long requests are ignored after a failure.
   final Duration retryGap;
+
+  /// How long requests are ignored after [SpotifyQuotaExceeded]: a quota
+  /// isn't back in a moment, so trying every few seconds only uses it up.
+  final Duration quotaRetryGap;
 
   final DateTime Function() _clock;
   DateTime? _failedAt;
@@ -101,13 +111,19 @@ class CachedList<T> extends ChangeNotifier {
     _load();
   }
 
-  /// How long requests are ignored after [error]: [retryGap], or longer
-  /// when Spotify asked to wait longer after a rate limit.
+  /// How long requests are ignored after [error]: [retryGap], or
+  /// [quotaRetryGap] after [SpotifyQuotaExceeded], or longer when Spotify
+  /// asked to wait longer.
   Duration retryGapAfter(Object error) {
-    final Duration? retryAfter = error is SpotifyRateLimited
-        ? error.retryAfter
-        : null;
-    return retryAfter != null && retryAfter > retryGap ? retryAfter : retryGap;
+    final (Duration gap, Duration? retryAfter) = switch (error) {
+      SpotifyQuotaExceeded(:final Duration? retryAfter) => (
+        quotaRetryGap,
+        retryAfter,
+      ),
+      SpotifyRateLimited(:final Duration? retryAfter) => (retryGap, retryAfter),
+      _ => (retryGap, null),
+    };
+    return retryAfter != null && retryAfter > gap ? retryAfter : gap;
   }
 
   /// Stops loading for good: a page on its way is dropped, and no more are

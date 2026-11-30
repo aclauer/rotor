@@ -265,6 +265,72 @@ void main() {
     expect(list.items, hasLength(5));
   });
 
+  group('a used-up quota', () {
+    test('is not retried until the quota gap passes', () async {
+      DateTime now = DateTime(2026, 11, 30, 10);
+      final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+        savedTrackList: _tracks(5),
+      );
+      library.errors['savedTracks'] = const SpotifyQuotaExceeded();
+      final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+        library.savedTracks,
+        clock: () => now,
+      )..addListener(() {});
+      list.request(5);
+      await pumpEventQueue();
+      expect(library.calls['savedTracks'], 1);
+      expect(list.error, isA<SpotifyQuotaExceeded>());
+      expect(list.isErrorPermanent, isFalse);
+      library.errors.clear();
+
+      // Well past the usual 2 s gap, but within the quota gap.
+      now = now.add(const Duration(seconds: 59));
+      list.request(5);
+      await pumpEventQueue();
+      expect(library.calls['savedTracks'], 1);
+
+      now = now.add(const Duration(seconds: 1));
+      list.request(5);
+      await pumpEventQueue();
+      expect(library.calls['savedTracks'], 2);
+      expect(list.items, hasLength(5));
+    });
+
+    test('waits longer when Spotify asks', () {
+      final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+        FakeSpotifyLibrary().savedTracks,
+        quotaRetryGap: const Duration(seconds: 30),
+      );
+      expect(
+        list.retryGapAfter(const SpotifyQuotaExceeded()),
+        const Duration(seconds: 30),
+      );
+      expect(
+        list.retryGapAfter(
+          const SpotifyQuotaExceeded(retryAfter: Duration(seconds: 10)),
+        ),
+        const Duration(seconds: 30),
+      );
+      expect(
+        list.retryGapAfter(
+          const SpotifyQuotaExceeded(retryAfter: Duration(minutes: 5)),
+        ),
+        const Duration(minutes: 5),
+      );
+      expect(
+        list.retryGapAfter(const SpotifyApiUnreachable('offline')),
+        CachedList.defaultRetryGap,
+      );
+    });
+
+    test('shows its message', () {
+      expect(
+        libraryErrorMessage(const SpotifyQuotaExceeded()),
+        const SpotifyQuotaExceeded().message,
+      );
+    });
+  });
+
   test('a 404 is never retried', () async {
     final FakeSpotifyLibrary library = FakeSpotifyLibrary();
     library.errors['albumTracks'] = const SpotifyApiNotFound();

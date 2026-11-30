@@ -220,6 +220,89 @@ void main() {
     expect(waits, isEmpty);
   });
 
+  group('a 429 for a used-up quota', () {
+    final Map<String, Object> quotaBody = <String, Object>{
+      'error': <String, Object>{
+        'status': 429,
+        'message': 'Too many requests',
+        'reason': 'QUOTA_EXCEEDED',
+      },
+    };
+
+    test('fails at once without retrying', () async {
+      final SpotifyWebApi client = api(
+        (int call) =>
+            call == 1 ? json(quotaBody, 429) : json(<String, bool>{'ok': true}),
+      );
+      await expectLater(
+        client.getJson(meTracks),
+        throwsA(
+          isA<SpotifyQuotaExceeded>().having(
+            (SpotifyQuotaExceeded e) => e.retryAfter,
+            'retryAfter',
+            isNull,
+          ),
+        ),
+      );
+      expect(requests, hasLength(1));
+      expect(waits, isEmpty);
+    });
+
+    test('keeps the Retry-After it was sent', () async {
+      final SpotifyWebApi client = api(
+        (_) => http.Response.bytes(
+          utf8.encode(jsonEncode(quotaBody)),
+          429,
+          headers: <String, String>{'retry-after': '5'},
+        ),
+      );
+      await expectLater(
+        client.getJson(meTracks),
+        throwsA(
+          isA<SpotifyQuotaExceeded>().having(
+            (SpotifyQuotaExceeded e) => e.retryAfter,
+            'retryAfter',
+            const Duration(seconds: 5),
+          ),
+        ),
+      );
+      expect(requests, hasLength(1));
+      expect(waits, isEmpty);
+    });
+
+    test('other 429 bodies are still rate limits', () async {
+      for (final Object body in <Object>[
+        <String, Object>{
+          'error': <String, Object>{'status': 429, 'message': 'Slow down'},
+        },
+        <String, Object>{
+          'error': <String, Object>{'status': 429, 'reason': 'OTHER'},
+        },
+        <String, Object>{'reason': 'QUOTA_EXCEEDED'},
+        <Object>['QUOTA_EXCEEDED'],
+      ]) {
+        requests.clear();
+        waits.clear();
+        final SpotifyWebApi client = api(
+          (int call) =>
+              call == 1 ? json(body, 429) : json(<String, bool>{'ok': true}),
+        );
+        expect(await client.getJson(meTracks), <String, bool>{'ok': true});
+        expect(waits, <Duration>[SpotifyWebApi.defaultRetryAfter]);
+      }
+      // A body that isn't JSON.
+      requests.clear();
+      waits.clear();
+      final SpotifyWebApi client = api(
+        (int call) => call == 1
+            ? http.Response('<html>busy</html>', 429)
+            : json(<String, bool>{'ok': true}),
+      );
+      expect(await client.getJson(meTracks), <String, bool>{'ok': true});
+      expect(waits, hasLength(1));
+    });
+  });
+
   test('maps error statuses to typed errors', () async {
     for (final (int status, Matcher matcher) in <(int, Matcher)>[
       (403, isA<SpotifyApiForbidden>()),
