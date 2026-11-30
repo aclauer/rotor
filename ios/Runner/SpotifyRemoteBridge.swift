@@ -90,6 +90,14 @@ final class SpotifyRemoteBridge: NSObject {
       withPlayer(result) { player, done in player.skip(toNext: done) }
     case "skipPrevious":
       withPlayer(result) { player, done in player.skip(toPrevious: done) }
+    case "seekTo":
+      guard let position = args["positionMs"] as? Int else {
+        result(argumentError("positionMs"))
+        return
+      }
+      withPlayer(result) { player, done in player.seek(toPosition: position, callback: done) }
+    case "fetchImage":
+      fetchImage(args, result: result)
     case "getPlayerState":
       withPlayer(result, answer: { state in
         (state as? SPTAppRemotePlayerState).map(Self.playerStateMap)
@@ -210,6 +218,37 @@ final class SpotifyRemoteBridge: NSObject {
     }
   }
 
+  /// Answers with the image for `imageId` as PNG bytes, about `size` pixels
+  /// square.
+  private func fetchImage(_ args: [String: Any], result: @escaping FlutterResult) {
+    guard let imageID = args["imageId"] as? String, !imageID.isEmpty else {
+      result(argumentError("imageId"))
+      return
+    }
+    guard let images = connectedRemote?.imageAPI else {
+      result(notConnectedError())
+      return
+    }
+    let side = CGFloat(args["size"] as? Int ?? 300)
+    images.fetchImage(
+      forItem: ImageReference(imageID), with: CGSize(width: side, height: side)
+    ) { image, error in
+      guard let image = image as? UIImage else {
+        result(Self.requestError(error ?? NSError(domain: "rotor", code: 0)))
+        return
+      }
+      // Encoding takes a moment: not on the main thread.
+      DispatchQueue.global(qos: .userInitiated).async {
+        guard let png = image.pngData() else {
+          result(FlutterError(
+            code: "requestFailed", message: "Couldn't encode the image.", details: nil))
+          return
+        }
+        result(FlutterStandardTypedData(bytes: png))
+      }
+    }
+  }
+
   /// Runs [command] on the player and answers [result] with [answer] of what
   /// the SDK returns (nothing by default), or with its error.
   private func withPlayer(
@@ -284,6 +323,8 @@ final class SpotifyRemoteBridge: NSObject {
       "isEpisode": track.isEpisode,
       "contextUri": state.contextURI.absoluteString,
       "contextTitle": state.contextTitle,
+      "playbackSpeed": state.playbackSpeed,
+      "canSeek": state.playbackRestrictions.canSeek,
     ]
   }
 
@@ -297,6 +338,16 @@ final class SpotifyRemoteBridge: NSObject {
     } else {
       DispatchQueue.main.async(execute: work)
     }
+  }
+}
+
+/// An image identifier from a player state, in the form the SDK's image API
+/// takes.
+private final class ImageReference: NSObject, SPTAppRemoteImageRepresentable {
+  let imageIdentifier: String
+
+  init(_ imageIdentifier: String) {
+    self.imageIdentifier = imageIdentifier
   }
 }
 
