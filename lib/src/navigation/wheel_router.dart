@@ -96,7 +96,8 @@ class WheelRouterScope extends InheritedWidget {
 /// Receives the click wheel's input while its route is the current one.
 ///
 /// Wrap a screen in it. Without a [WheelRouterScope] above it, it does
-/// nothing. Outside a route, such as in a test, it counts as current.
+/// nothing. The router it finds when it's first built is the one it uses
+/// for its whole life. Outside a route, such as in a test, it counts as current.
 class WheelInput extends StatefulWidget {
   const WheelInput({
     required this.onStep,
@@ -126,6 +127,7 @@ class WheelInput extends StatefulWidget {
 
 class _WheelInputState extends State<WheelInput> {
   WheelRouter? _router;
+  bool _registered = false;
   ModalRoute<Object?>? _route;
 
   bool get isCurrent => _route?.isCurrent ?? true;
@@ -136,10 +138,10 @@ class _WheelInputState extends State<WheelInput> {
     // Depending on the route rebuilds this when the route stops or starts
     // being current, which may change the wheel's screen reader value.
     _route = ModalRoute.of(context);
-    final WheelRouter? router = WheelRouter.maybeOf(context);
-    if (router != _router) {
-      _router?._remove(this);
-      _router = router;
+    if (!_registered) {
+      // The router is fixed for the input's life, so it's looked up once.
+      _registered = true;
+      _router = WheelRouter.maybeOf(context);
       _router?._add(this);
     } else {
       _router?._changed();
