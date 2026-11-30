@@ -15,9 +15,13 @@ Offset wheelPoint(WidgetTester tester, double degrees) {
 }
 
 /// Turns a finger around the wheel by [steps] steps of 15°: positive is
-/// clockwise. Moves 1° at a time, then lifts the finger and lets the screen
-/// settle.
-Future<void> turnWheel(WidgetTester tester, int steps) async {
+/// clockwise. Moves 1° at a time, then lifts the finger and, unless
+/// [settle] is false, lets the screen settle.
+Future<void> turnWheel(
+  WidgetTester tester,
+  int steps, {
+  bool settle = true,
+}) async {
   // From the right side, so the turn starts in the Next quadrant, away from
   // MENU.
   const double start = 0;
@@ -29,7 +33,9 @@ Future<void> turnWheel(WidgetTester tester, int steps) async {
     await gesture.moveTo(wheelPoint(tester, start + i * degrees.sign * 1.0));
   }
   await gesture.up();
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  }
 }
 
 /// Taps MENU at the top of the ring and lets the screen settle.

@@ -1,7 +1,9 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/menu/menu_tree.dart';
@@ -29,14 +31,16 @@ List<ListRow> _rows(WidgetTester tester) =>
 List<ListItem> _visible(ListSpec spec) =>
     spec.items!.where((ListItem item) => !item.hidden).toList();
 
-/// Records the platform calls that would close the app.
-List<String> _recordSystemPops(WidgetTester tester) {
-  final List<String> calls = <String>[];
+/// Records the `SystemNavigator` calls: `pop` closes the app, and
+/// `setFrameworkHandlesBack` tells Android whether a back gesture (including
+/// the predictive one) goes to the app or closes it.
+List<MethodCall> _recordSystemNavigator(WidgetTester tester) {
+  final List<MethodCall> calls = <MethodCall>[];
   tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
     SystemChannels.platform,
     (MethodCall call) async {
-      if (call.method == 'SystemNavigator.pop') {
-        calls.add(call.method);
+      if (call.method.startsWith('SystemNavigator.')) {
+        calls.add(call);
       }
       return null;
     },
@@ -49,6 +53,20 @@ List<String> _recordSystemPops(WidgetTester tester) {
   );
   return calls;
 }
+
+/// The `SystemNavigator.pop` calls in [calls].
+Iterable<MethodCall> _pops(List<MethodCall> calls) =>
+    calls.where((MethodCall call) => call.method == 'SystemNavigator.pop');
+
+/// Whether the framework last told Android it handles the back gesture.
+bool? _frameworkHandlesBack(List<MethodCall> calls) =>
+    calls
+            .lastWhere(
+              (MethodCall call) =>
+                  call.method == 'SystemNavigator.setFrameworkHandlesBack',
+            )
+            .arguments
+        as bool?;
 
 /// Sends the Android back gesture, as the platform does.
 Future<void> _systemBack(WidgetTester tester) async {
@@ -177,7 +195,16 @@ void main() {
     }
   });
 
-  testWidgets('the menus match the tree', (WidgetTester tester) async {
+  test('the menus match the tree', () {
+    expect(MenuTree.main.items!.map((ListItem item) => item.title), <String>[
+      'Music',
+      'Podcasts',
+      'Stats',
+      'Extras',
+      'Settings',
+      'Shuffle Songs',
+      'Now Playing',
+    ]);
     expect(MenuTree.music.items!.map((ListItem item) => item.title), <String>[
       'Playlists',
       'Artists',
@@ -223,10 +250,47 @@ void main() {
     expect(_selected(tester), 0);
   });
 
+  testWidgets('steps during a slide go to the screen coming in', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await pressCenter(tester);
+    await turnWheel(tester, 1);
+    expect(_title(tester), 'Music');
+    expect(haptics.ticks, 1);
+
+    // 80 ms into going back, both lists are on screen; a step moves the
+    // main menu underneath, not Music sliding out.
+    await tester.tapAt(wheelPoint(tester, -90));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(find.byType(ListScreen), findsNWidgets(2));
+    await turnWheel(tester, 1, settle: false);
+    expect(haptics.ticks, 2);
+    await tester.pumpAndSettle();
+    expect(_title(tester), 'Rotor');
+    expect(_selected(tester), 1);
+
+    // 80 ms into opening Podcasts, the empty screen sliding in gets the
+    // steps: nothing moves and nothing ticks.
+    await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(find.byType(EmptyScreen), findsOneWidget);
+    expect(find.byType(ListScreen), findsOneWidget);
+    await turnWheel(tester, 2, settle: false);
+    expect(haptics.ticks, 2);
+    await tester.pumpAndSettle();
+    expect(_title(tester), 'Podcasts');
+
+    await pressMenu(tester);
+    expect(_selected(tester), 1);
+  });
+
   testWidgets('MENU does nothing on the main menu', (
     WidgetTester tester,
   ) async {
-    final List<String> systemPops = _recordSystemPops(tester);
+    final List<MethodCall> calls = _recordSystemNavigator(tester);
     await start(tester);
     await turnWheel(tester, 2);
 
@@ -234,32 +298,40 @@ void main() {
 
     expect(_title(tester), 'Rotor');
     expect(_selected(tester), 2);
-    expect(systemPops, isEmpty);
+    expect(_pops(calls), isEmpty);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the Android back gesture goes back like MENU', (
-    WidgetTester tester,
-  ) async {
-    final List<String> systemPops = _recordSystemPops(tester);
-    await start(tester);
-    await pressCenter(tester);
-    await turnWheel(tester, 1);
-    await pressCenter(tester);
-    expect(_title(tester), 'Artists');
+  testWidgets(
+    'the Android back gesture goes back like MENU',
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    (WidgetTester tester) async {
+      final List<MethodCall> calls = _recordSystemNavigator(tester);
+      // WidgetsApp tells Android who handles back only while resumed.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await start(tester);
+      // The framework handles back even on the main menu, so the predictive
+      // back gesture (Android 13+) doesn't close the app.
+      expect(_frameworkHandlesBack(calls), isTrue);
+      await pressCenter(tester);
+      await turnWheel(tester, 1);
+      await pressCenter(tester);
+      expect(_title(tester), 'Artists');
 
-    await _systemBack(tester);
-    expect(_title(tester), 'Music');
-    expect(_selected(tester), 1);
+      await _systemBack(tester);
+      expect(_title(tester), 'Music');
+      expect(_selected(tester), 1);
 
-    await _systemBack(tester);
-    expect(_title(tester), 'Rotor');
+      await _systemBack(tester);
+      expect(_title(tester), 'Rotor');
 
-    // At the root, back doesn't close the app.
-    await _systemBack(tester);
-    expect(_title(tester), 'Rotor');
-    expect(systemPops, isEmpty);
-  });
+      // At the root, back doesn't close the app.
+      await _systemBack(tester);
+      expect(_title(tester), 'Rotor');
+      expect(_pops(calls), isEmpty);
+      expect(_frameworkHandlesBack(calls), isTrue);
+    },
+  );
 
   testWidgets('a screen reader adjusts the wheel to move the highlight', (
     WidgetTester tester,
