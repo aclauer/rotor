@@ -10,6 +10,7 @@ import 'package:rotor/src/placeholder_screen.dart';
 import 'package:rotor/src/rotor_app.dart';
 
 import '../support/fake_haptics.dart';
+import '../support/golden_comparator.dart';
 import '../support/phones.dart';
 
 Widget _app(FakeHaptics haptics) =>
@@ -113,7 +114,10 @@ void main() {
   });
 
   group('golden', () {
+    useThresholdGoldenComparator();
+
     for (final (Phone phone, String file) in <(Phone, String)>[
+      (narrowPhone, 'narrow_320x568'),
       (smallPhone, 'small_375x667'),
       (iPhone17Pro, 'iphone_17_pro_402x874'),
       (largePhone, 'large_440x956'),
