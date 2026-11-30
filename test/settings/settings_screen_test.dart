@@ -54,6 +54,7 @@ void main() {
     WidgetTester tester, {
     Phone phone = iPhone17Pro,
     double devicePixelRatio = 3,
+    bool settle = true,
   }) async {
     usePhone(tester, phone, devicePixelRatio: devicePixelRatio);
     haptics = FakeHaptics();
@@ -65,7 +66,9 @@ void main() {
         settings: RotorSettings(store),
       ),
     );
-    await tester.pumpAndSettle();
+    if (settle) {
+      await tester.pumpAndSettle();
+    }
   }
 
   /// Opens Settings from the main menu.
@@ -235,10 +238,16 @@ void main() {
 
       // A new app on the same store, as after a relaunch.
       await tester.pumpWidget(const SizedBox());
-      await launch(tester);
+      await launch(tester, settle: false);
 
-      // The main menu is large from the first frame.
-      expect(rowHeight(tester), RotorTheme.classic.largeText().listRowHeight);
+      // The main menu is large from the very first frame, not a frame later.
+      final RotorTheme large = RotorTheme.classic.largeText();
+      expect(rowHeight(tester), large.listRowHeight);
+      expect(
+        tester.getSize(find.byType(TitleBar)).height,
+        large.titleBarHeight,
+      );
+      await tester.pumpAndSettle();
       await openSettings(tester);
       expect(_detail(tester, 'Large Text'), 'On');
     });
