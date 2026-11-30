@@ -2,6 +2,8 @@ import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/now_playing/now_playing_menu.dart';
+import 'package:rotor/src/playback/playback.dart';
 
 /// Rotor's menus, from the main menu down.
 ///
@@ -79,29 +81,28 @@ abstract final class MenuTree {
   );
 
   /// The main menu, the first screen.
-  static const ListSpec main = ListSpec(
-    title: 'Rotor',
-    items: <ListItem>[
-      ListItem(title: 'Music', opens: music),
-      ListItem(title: 'Podcasts', opens: podcasts),
-      ListItem(
-        title: 'Stats',
-        opens: EmptySpec(title: 'Stats'),
-      ),
-      ListItem(title: 'Extras', opens: extras),
-      ListItem(title: 'Settings', opens: settings),
-      // Starts playback, so no chevron.
-      ListItem(
-        title: 'Shuffle Songs',
-        opens: EmptySpec(title: 'Shuffle Songs'),
-        showsChevron: false,
-      ),
-      // Shown only while something is playing, which needs playback.
-      ListItem(
-        title: 'Now Playing',
-        opens: EmptySpec(title: 'Now Playing'),
-        hidden: true,
-      ),
-    ],
-  );
+  static const ListSpec main = ListSpec.source(title: 'Rotor', source: _main);
+
+  /// The rows of [main]. Now Playing shows only while a track is loaded.
+  static const List<ListItem> mainItems = <ListItem>[
+    ListItem(title: 'Music', opens: music),
+    ListItem(title: 'Podcasts', opens: podcasts),
+    ListItem(
+      title: 'Stats',
+      opens: EmptySpec(title: 'Stats'),
+    ),
+    ListItem(title: 'Extras', opens: extras),
+    ListItem(title: 'Settings', opens: settings),
+    // Starts playback, so no chevron.
+    ListItem(
+      title: 'Shuffle Songs',
+      opens: EmptySpec(title: 'Shuffle Songs'),
+      showsChevron: false,
+    ),
+    // Shown only while a track is loaded.
+    ListItem(title: 'Now Playing', opens: NowPlayingSpec()),
+  ];
+
+  static ListSource _main(BuildContext context) =>
+      NowPlayingGateSource(mainItems, PlaybackScope.maybeOf(context));
 }
