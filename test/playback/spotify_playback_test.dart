@@ -1685,6 +1685,21 @@ void main() {
       expect(remote.calls.last, 'seekTo 1530000');
     });
 
+    test('another track starting while settling isn\'t sought', () async {
+      remote.stateAfterPlay = (_) => episodeAt(Duration.zero);
+
+      final Future<void> done = playback.play(
+        const PlayRequest.track(episode, resumeAt: resumeAt),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      // As from the lock screen, Control Center or headphones.
+      remote.report(_state('spotify:track:next'));
+      await done;
+
+      expect(remote.calls.last, 'play $episode');
+      expect(remote.calls, isNot(contains(startsWith('seekTo'))));
+    });
+
     test('a lost connection while settling leaves it as it is', () async {
       remote.stateAfterPlay = (_) => episodeAt(Duration.zero);
 

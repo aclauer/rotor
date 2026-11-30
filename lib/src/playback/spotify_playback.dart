@@ -320,6 +320,9 @@ class SpotifyPlayback implements Playback {
         player.position + resumeTolerance < resumeAt;
 
     PlayerState? player = episode();
+    // [_statesSent] when Rotor read the episode's state itself, which
+    // doesn't go to the player state, or null.
+    int? readAt;
     if (player == null) {
       final bool timedOut = await _waitForEpisode(
         uri,
@@ -334,6 +337,7 @@ class SpotifyPlayback implements Playback {
         try {
           final PlayerState? read = await _remote.playerState();
           player = read?.trackUri == uri ? read : null;
+          readAt = _statesSent;
         } on SpotifyRemoteException {
           player = null;
         }
@@ -351,6 +355,13 @@ class SpotifyPlayback implements Playback {
     }
     player = episode() ?? player;
     if (!player.canSeek || !behind(player)) {
+      return;
+    }
+    // Another track may have started meanwhile, such as from the lock
+    // screen or headphones: never seek it to the episode's resume point.
+    final bool stillEpisode =
+        _state.value.player?.trackUri == uri || readAt == _statesSent;
+    if (!stillEpisode) {
       return;
     }
     try {
