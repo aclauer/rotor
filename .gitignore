@@ -56,3 +56,6 @@ Streaming_History*.json
 .claude/settings.local.json
 CLAUDE.local.md
 .rotor/
+
+# Claude Code project instructions (kept local)
+CLAUDE.md
