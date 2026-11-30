@@ -257,15 +257,18 @@ class _DebugRing extends StatelessWidget {
         centerButtonFraction: centerButtonFraction,
         color: _line,
       ),
-      child: const Padding(
-        padding: EdgeInsets.all(12),
-        child: Stack(
-          children: <Widget>[
-            Align(alignment: Alignment.topCenter, child: Text('MENU')),
-            Align(alignment: Alignment.centerRight, child: Text('>>|')),
-            Align(alignment: Alignment.bottomCenter, child: Text('>||')),
-            Align(alignment: Alignment.centerLeft, child: Text('|<<')),
-          ],
+      child: const DefaultTextStyle(
+        style: TextStyle(color: _line, fontSize: 14),
+        child: Padding(
+          padding: EdgeInsets.all(12),
+          child: Stack(
+            children: <Widget>[
+              Align(alignment: Alignment.topCenter, child: Text('MENU')),
+              Align(alignment: Alignment.centerRight, child: Text('>>|')),
+              Align(alignment: Alignment.bottomCenter, child: Text('>||')),
+              Align(alignment: Alignment.centerLeft, child: Text('|<<')),
+            ],
+          ),
         ),
       ),
     );
