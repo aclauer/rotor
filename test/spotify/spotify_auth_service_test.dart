@@ -1,0 +1,339 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:rotor/src/spotify/pkce.dart';
+import 'package:rotor/src/spotify/spotify_auth.dart';
+import 'package:rotor/src/spotify/spotify_auth_service.dart';
+import 'package:rotor/src/spotify/spotify_config.dart';
+import 'package:rotor/src/spotify/spotify_tokens.dart';
+
+import 'fakes.dart';
+
+const String clientId = 'test-client-id';
+
+http.Response tokenResponse({
+  String access = 'access-new',
+  String? refresh = 'refresh-new',
+  int expiresIn = 3600,
+}) => http.Response(
+  jsonEncode(<String, Object>{
+    'access_token': access,
+    'token_type': 'Bearer',
+    'expires_in': expiresIn,
+    'scope': 'user-library-read',
+    'refresh_token': ?refresh,
+  }),
+  200,
+  headers: <String, String>{'content-type': 'application/json'},
+);
+
+http.Response errorResponse(String error, {int status = 400}) => http.Response(
+  jsonEncode(<String, String>{
+    'error': error,
+    'error_description': 'Refresh token revoked',
+  }),
+  status,
+);
+
+void main() {
+  final DateTime now = DateTime.utc(2026, 6, 1, 12);
+  late InMemoryTokenStore store;
+  late List<http.Request> requests;
+
+  setUp(() {
+    store = InMemoryTokenStore();
+    requests = <http.Request>[];
+  });
+
+  SpotifyAuthService service({
+    required FutureOr<http.Response> Function(http.Request) handler,
+    FakeAuthBrowser? browser,
+    String id = clientId,
+  }) => SpotifyAuthService(
+    clientId: id,
+    httpClient: MockClient((http.Request request) async {
+      requests.add(request);
+      return handler(request);
+    }),
+    tokenStore: store,
+    browser: browser ?? FakeAuthBrowser.approving(),
+    clock: () => now,
+  );
+
+  SpotifyTokens storedTokens({required DateTime expiresAt}) => SpotifyTokens(
+    accessToken: 'access-old',
+    refreshToken: 'refresh-old',
+    expiresAt: expiresAt,
+  );
+
+  group('authorize URL', () {
+    test('has every PKCE and OAuth parameter', () async {
+      final FakeAuthBrowser browser = FakeAuthBrowser.approving();
+      await service(handler: (_) => tokenResponse(), browser: browser).logIn();
+
+      final Uri url = browser.lastUrl!;
+      expect(url.scheme, 'https');
+      expect(url.host, 'accounts.spotify.com');
+      expect(url.path, '/authorize');
+      final Map<String, String> query = url.queryParameters;
+      expect(query['client_id'], clientId);
+      expect(query['response_type'], 'code');
+      expect(query['redirect_uri'], 'rotor://callback');
+      expect(query['code_challenge_method'], 'S256');
+      expect(query['code_challenge'], matches(RegExp(r'^[A-Za-z0-9\-_]{43}$')));
+      expect(query['state'], isNotEmpty);
+      expect(query['scope']!.split(' '), SpotifyScopes.all);
+      expect(query, isNot(contains('client_secret')));
+      expect(browser.lastCallbackScheme, 'rotor');
+    });
+
+    test('the challenge matches the verifier sent in the exchange', () async {
+      final FakeAuthBrowser browser = FakeAuthBrowser.approving();
+      await service(handler: (_) => tokenResponse(), browser: browser).logIn();
+
+      final String verifier = requests.single.bodyFields['code_verifier']!;
+      expect(
+        browser.lastUrl!.queryParameters['code_challenge'],
+        Pkce.challengeFor(verifier),
+      );
+    });
+
+    test(
+      'scopes cover library, playlists, follows, top, recent and playback',
+      () {
+        expect(
+          SpotifyScopes.all,
+          containsAll(<String>[
+            'user-library-read',
+            'playlist-read-private',
+            'playlist-read-collaborative',
+            'user-follow-read',
+            'user-top-read',
+            'user-read-recently-played',
+            'user-read-playback-state',
+            'user-modify-playback-state',
+          ]),
+        );
+      },
+    );
+  });
+
+  group('logIn', () {
+    test('exchanges the code and stores the tokens', () async {
+      final SpotifyAuthService auth = service(handler: (_) => tokenResponse());
+      await auth.logIn();
+
+      final http.Request request = requests.single;
+      expect(request.method, 'POST');
+      expect(request.url, SpotifyConfig.tokenEndpoint);
+      expect(
+        request.headers['content-type'],
+        startsWith('application/x-www-form-urlencoded'),
+      );
+      expect(request.bodyFields, <String, String>{
+        'grant_type': 'authorization_code',
+        'code': 'auth-code',
+        'redirect_uri': 'rotor://callback',
+        'client_id': clientId,
+        'code_verifier': request.bodyFields['code_verifier']!,
+      });
+      expect(request.headers, isNot(contains('authorization')));
+
+      expect(store.tokens!.accessToken, 'access-new');
+      expect(store.tokens!.refreshToken, 'refresh-new');
+      expect(store.tokens!.expiresAt, now.add(const Duration(hours: 1)));
+      expect(await auth.isLoggedIn(), isTrue);
+      expect(await auth.accessToken(), 'access-new');
+    });
+
+    test('a cancelled login stores nothing', () async {
+      final SpotifyAuthService auth = service(
+        handler: (_) => tokenResponse(),
+        browser: FakeAuthBrowser.cancelled(),
+      );
+      await expectLater(auth.logIn(), throwsA(isA<SpotifyLoginCancelled>()));
+      expect(requests, isEmpty);
+      expect(store.tokens, isNull);
+      expect(await auth.isLoggedIn(), isFalse);
+    });
+
+    test('a declined consent counts as cancelled', () async {
+      final SpotifyAuthService auth = service(
+        handler: (_) => tokenResponse(),
+        browser: FakeAuthBrowser(
+          (Uri url) => Uri.parse('rotor://callback').replace(
+            queryParameters: <String, String>{
+              'error': 'access_denied',
+              'state': url.queryParameters['state']!,
+            },
+          ),
+        ),
+      );
+      await expectLater(auth.logIn(), throwsA(isA<SpotifyLoginCancelled>()));
+      expect(requests, isEmpty);
+    });
+
+    test('a state mismatch is rejected before the exchange', () async {
+      final SpotifyAuthService auth = service(
+        handler: (_) => tokenResponse(),
+        browser: FakeAuthBrowser(
+          (_) => Uri.parse('rotor://callback?code=evil&state=forged'),
+        ),
+      );
+      await expectLater(auth.logIn(), throwsA(isA<SpotifyStateMismatch>()));
+      expect(requests, isEmpty);
+      expect(store.tokens, isNull);
+    });
+
+    test('a missing state is rejected', () async {
+      final SpotifyAuthService auth = service(
+        handler: (_) => tokenResponse(),
+        browser: FakeAuthBrowser((_) => Uri.parse('rotor://callback?code=x')),
+      );
+      await expectLater(auth.logIn(), throwsA(isA<SpotifyStateMismatch>()));
+      expect(requests, isEmpty);
+    });
+
+    test('a failed exchange stores nothing', () async {
+      final SpotifyAuthService auth = service(
+        handler: (_) => errorResponse('invalid_grant'),
+      );
+      await expectLater(auth.logIn(), throwsA(isA<SpotifyAuthFailed>()));
+      expect(store.tokens, isNull);
+    });
+
+    test('a network error is reported', () async {
+      final SpotifyAuthService auth = service(
+        handler: (_) => throw http.ClientException('offline'),
+      );
+      await expectLater(auth.logIn(), throwsA(isA<SpotifyAuthFailed>()));
+    });
+
+    test('a missing Client ID fails clearly', () async {
+      final FakeAuthBrowser browser = FakeAuthBrowser.approving();
+      final SpotifyAuthService auth = service(
+        handler: (_) => tokenResponse(),
+        browser: browser,
+        id: '',
+      );
+      await expectLater(
+        auth.logIn(),
+        throwsA(
+          isA<SpotifyConfigMissing>().having(
+            (SpotifyConfigMissing e) => e.message,
+            'message',
+            contains('SPOTIFY_CLIENT_ID'),
+          ),
+        ),
+      );
+      expect(browser.lastUrl, isNull);
+    });
+  });
+
+  group('accessToken', () {
+    test('throws when not logged in', () async {
+      final SpotifyAuthService auth = service(handler: (_) => tokenResponse());
+      await expectLater(auth.accessToken(), throwsA(isA<SpotifyNotLoggedIn>()));
+    });
+
+    test('returns the stored token while it is valid', () async {
+      store.tokens = storedTokens(expiresAt: now.add(const Duration(hours: 1)));
+      final SpotifyAuthService auth = service(handler: (_) => tokenResponse());
+      expect(await auth.accessToken(), 'access-old');
+      expect(requests, isEmpty);
+    });
+
+    test('refreshes a token that is about to expire', () async {
+      store.tokens = storedTokens(
+        expiresAt: now.add(const Duration(minutes: 2)),
+      );
+      final SpotifyAuthService auth = service(handler: (_) => tokenResponse());
+      expect(await auth.accessToken(), 'access-new');
+
+      expect(requests.single.bodyFields, <String, String>{
+        'grant_type': 'refresh_token',
+        'refresh_token': 'refresh-old',
+        'client_id': clientId,
+      });
+      expect(store.tokens!.accessToken, 'access-new');
+      expect(store.tokens!.refreshToken, 'refresh-new');
+    });
+
+    test('keeps the old refresh token when Spotify sends none', () async {
+      store.tokens = storedTokens(expiresAt: now);
+      final SpotifyAuthService auth = service(
+        handler: (_) => tokenResponse(refresh: null),
+      );
+      await auth.accessToken();
+      expect(store.tokens!.refreshToken, 'refresh-old');
+    });
+
+    test('forceRefresh refreshes a valid token', () async {
+      store.tokens = storedTokens(expiresAt: now.add(const Duration(hours: 1)));
+      final SpotifyAuthService auth = service(handler: (_) => tokenResponse());
+      expect(await auth.accessToken(forceRefresh: true), 'access-new');
+      expect(requests, hasLength(1));
+    });
+
+    test('concurrent callers share one refresh', () async {
+      store.tokens = storedTokens(expiresAt: now);
+      final SpotifyAuthService auth = service(handler: (_) => tokenResponse());
+      final List<String> tokens = await Future.wait(<Future<String>>[
+        auth.accessToken(),
+        auth.accessToken(),
+        auth.accessToken(),
+      ]);
+      expect(tokens, everyElement('access-new'));
+      expect(requests, hasLength(1));
+    });
+
+    test('an expired or revoked refresh token logs out', () async {
+      store.tokens = storedTokens(expiresAt: now);
+      final SpotifyAuthService auth = service(
+        handler: (_) => errorResponse('invalid_grant'),
+      );
+      await expectLater(
+        auth.accessToken(),
+        throwsA(isA<SpotifySessionExpired>()),
+      );
+      expect(store.tokens, isNull);
+      expect(await auth.isLoggedIn(), isFalse);
+    });
+
+    test('a server error keeps the tokens for a later retry', () async {
+      store.tokens = storedTokens(expiresAt: now);
+      final SpotifyAuthService auth = service(
+        handler: (_) => http.Response('oops', 503),
+      );
+      await expectLater(auth.accessToken(), throwsA(isA<SpotifyAuthFailed>()));
+      expect(store.tokens, isNotNull);
+    });
+  });
+
+  group('logOut', () {
+    test('clears the stored tokens', () async {
+      store.tokens = storedTokens(expiresAt: now.add(const Duration(hours: 1)));
+      final SpotifyAuthService auth = service(handler: (_) => tokenResponse());
+      expect(await auth.isLoggedIn(), isTrue);
+      await auth.logOut();
+      expect(store.tokens, isNull);
+      expect(await auth.isLoggedIn(), isFalse);
+      await expectLater(auth.accessToken(), throwsA(isA<SpotifyNotLoggedIn>()));
+    });
+
+    test('a refresh finishing after logout does not restore tokens', () async {
+      store.tokens = storedTokens(expiresAt: now);
+      final Completer<http.Response> pending = Completer<http.Response>();
+      final SpotifyAuthService auth = service(handler: (_) => pending.future);
+      final Future<String> token = auth.accessToken();
+      await pumpEventQueue();
+      await auth.logOut();
+      pending.complete(tokenResponse());
+      await expectLater(token, throwsA(isA<SpotifyNotLoggedIn>()));
+      expect(store.tokens, isNull);
+    });
+  });
+}
