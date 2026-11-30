@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:rotor/src/device/device_layout.dart';
 import 'package:rotor/src/device/transport_icons.dart';
 import 'package:rotor/src/device/wheel_face.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
@@ -71,8 +72,10 @@ void main() {
       ),
     );
 
+    // At the mockup's 112 pt radius, MENU is the theme's size.
     final Text menu = tester.widget(find.text('MENU'));
-    expect(menu.style, RotorTheme.classic.wheelLabelStyle);
+    expect(menu.style!.fontSize, RotorTheme.classic.wheelLabelStyle.fontSize);
+    expect(menu.style!.color, RotorTheme.classic.wheelLabelStyle.color);
     final CustomPaint paint = tester.widget(
       find.descendant(
         of: find.byType(WheelFace),
@@ -83,5 +86,66 @@ void main() {
         paint.painter! as TransportIconsPainter;
     expect(painter.color, red);
     expect(painter.radius, 112);
+  });
+
+  testWidgets('WheelFace scales MENU with the wheel and ignores text size', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      const MediaQuery(
+        data: MediaQueryData(textScaler: TextScaler.linear(2)),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox.square(dimension: 448, child: WheelFace()),
+          ),
+        ),
+      ),
+    );
+
+    final Text menu = tester.widget(find.text('MENU'));
+    expect(
+      menu.style!.fontSize,
+      RotorTheme.classic.wheelLabelStyle.fontSize! * 2,
+    );
+    expect(
+      menu.style!.letterSpacing,
+      RotorTheme.classic.wheelLabelStyle.letterSpacing! * 2,
+    );
+    expect(menu.textScaler, TextScaler.noScaling);
+  });
+
+  testWidgets('WheelFace draws the center button from the layout', (
+    WidgetTester tester,
+  ) async {
+    Future<double> buttonWidth(DeviceLayout layout) async {
+      await tester.pumpWidget(
+        DeviceLayoutScope(
+          layout: layout,
+          child: const Directionality(
+            textDirection: TextDirection.ltr,
+            child: Center(
+              child: SizedBox.square(dimension: 200, child: WheelFace()),
+            ),
+          ),
+        ),
+      );
+      return tester
+          .getSize(
+            find.descendant(
+              of: find.byType(Center).last,
+              matching: find.byType(SizedBox),
+            ),
+          )
+          .width;
+    }
+
+    expect(await buttonWidth(DeviceLayout.classic), closeTo(200 * 0.38, 0.001));
+    expect(
+      await buttonWidth(
+        DeviceLayout.classic.copyWith(centerButtonFraction: 0.3),
+      ),
+      closeTo(200 * 0.3, 0.001),
+    );
   });
 }

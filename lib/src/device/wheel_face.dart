@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import 'package:rotor/src/device/device_layout.dart';
 import 'package:rotor/src/device/transport_icons.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
@@ -14,22 +15,33 @@ const double _playPauseDistance = 0.768;
 /// The look of the Classic click wheel: a ring with MENU and the transport
 /// icons, around a center button.
 ///
-/// Pass it as [ClickWheel.child], with the same [centerButtonFraction] as the
-/// wheel, so the drawn button matches the button's touch area. It fills the
-/// wheel's square and takes every color from the [RotorTheme].
+/// Pass it as [ClickWheel.child]. It fills the wheel's square and takes
+/// every color from the [RotorTheme]. The labels and icons scale with the
+/// wheel's radius.
 class WheelFace extends StatelessWidget {
-  const WheelFace({super.key, this.centerButtonFraction = 0.38})
-    : assert(centerButtonFraction > 0 && centerButtonFraction < 1);
+  const WheelFace({super.key, this.centerButtonFraction})
+    : assert(
+        centerButtonFraction == null ||
+            (centerButtonFraction > 0 && centerButtonFraction < 1),
+      );
 
   /// The center button's radius as a fraction of the wheel's radius.
-  final double centerButtonFraction;
+  ///
+  /// Defaults to [DeviceLayout.centerButtonFraction] from
+  /// [DeviceLayout.of], the same value the app gives [ClickWheel], so the
+  /// drawn button matches the button's touch area.
+  final double? centerButtonFraction;
 
   @override
   Widget build(BuildContext context) {
     final RotorTheme theme = RotorTheme.of(context);
+    final double fraction =
+        centerButtonFraction ?? DeviceLayout.of(context).centerButtonFraction;
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final double radius = constraints.biggest.shortestSide / 2;
+        final double scale = radius / _referenceRadius;
+        final TextStyle label = theme.wheelLabelStyle;
         return Stack(
           fit: StackFit.expand,
           children: <Widget>[
@@ -45,7 +57,7 @@ class WheelFace extends StatelessWidget {
             ),
             Center(
               child: SizedBox.square(
-                dimension: 2 * radius * centerButtonFraction,
+                dimension: 2 * radius * fraction,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
@@ -69,9 +81,15 @@ class WheelFace extends StatelessWidget {
                   textAlign: TextAlign.center,
                   maxLines: 1,
                   softWrap: false,
-                  // Printed on the hardware: it doesn't follow the text size.
+                  // Printed on the hardware: it scales with the wheel, like
+                  // the icons, and doesn't follow the text size setting.
                   textScaler: TextScaler.noScaling,
-                  style: theme.wheelLabelStyle,
+                  style: label.copyWith(
+                    fontSize: (label.fontSize ?? 13) * scale,
+                    letterSpacing: label.letterSpacing == null
+                        ? null
+                        : label.letterSpacing! * scale,
+                  ),
                 ),
               ),
             ),

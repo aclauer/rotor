@@ -71,7 +71,7 @@ class _PlaceholderScreenState extends State<PlaceholderScreen> {
         onNext: () => _press('next'),
         onPlayPause: () => _press('play/pause'),
         onCenter: () => _press('center'),
-        child: WheelFace(centerButtonFraction: layout.centerButtonFraction),
+        child: const WheelFace(),
       ),
     );
   }
