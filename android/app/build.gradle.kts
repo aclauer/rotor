@@ -22,6 +22,23 @@ android {
         versionName = flutter.versionName
     }
 
+    // Two side-by-side apps: "dev" (Rotor Dev) for test builds, "prod" (Rotor).
+    buildFeatures {
+        resValues = true
+    }
+    flavorDimensions += "app"
+    productFlavors {
+        create("dev") {
+            dimension = "app"
+            applicationIdSuffix = ".dev"
+            resValue("string", "app_name", "Rotor Dev")
+        }
+        create("prod") {
+            dimension = "app"
+            resValue("string", "app_name", "Rotor")
+        }
+    }
+
     buildTypes {
         release {
             // Debug keys until release signing is set up.
