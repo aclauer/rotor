@@ -131,6 +131,28 @@ void main() {
       expect(failing.calls['savedTracks'], 2);
     });
 
+    test('warming waits for a load already running', () async {
+      final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+        savedTrackList: _tracks(30),
+        pageSize: 10,
+      )..gate = Completer<void>();
+      final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+        library.savedTracks,
+      )..addListener(() {});
+      list.request(15);
+      bool warmed = false;
+      unawaited(list.warm().then((bool ok) => warmed = ok));
+      await pumpEventQueue();
+      expect(warmed, isFalse);
+
+      library.gate!.complete();
+      await pumpEventQueue();
+      expect(warmed, isTrue);
+      expect(list.items, hasLength(20));
+      // It didn't load a page of its own.
+      expect(library.calls['savedTracks'], 2);
+    });
+
     test('a larger request while loading loads further', () async {
       final FakeSpotifyLibrary library = FakeSpotifyLibrary(
         savedTrackList: _tracks(40),
@@ -476,6 +498,67 @@ void main() {
         expect(cache.contains('album:shown'), isFalse);
         expect(cache.contains('album:c'), isFalse);
         expect(cache.contains('album:d'), isTrue);
+      });
+
+      test('keeps a list still loading, so clear cancels it', () async {
+        final FakeSpotifyLibrary slow = FakeSpotifyLibrary(
+          savedTrackList: _tracks(3),
+        )..gate = Completer<void>();
+        final LibraryCache cache = LibraryCache(maxDetailLists: 1);
+        final CachedList<SpotifyTrack> loading = cache.list<SpotifyTrack>(
+          'album:loading',
+          slow.savedTracks,
+        );
+        // Opened and closed while its page loads.
+        final CachedListSource<SpotifyTrack> screen =
+            CachedListSource<SpotifyTrack>(loading, _row)..request(3);
+        screen.dispose();
+        expect(loading.isLoading, isTrue);
+
+        album(cache, 'b');
+        expect(cache.contains('album:loading'), isTrue);
+        // Opening it again uses the same list, with no second request.
+        expect(
+          cache.list<SpotifyTrack>('album:loading', slow.savedTracks),
+          same(loading),
+        );
+
+        cache.clear();
+        slow.gate!.complete();
+        await pumpEventQueue();
+        expect(loading.isCancelled, isTrue);
+        expect(loading.items, isEmpty);
+        expect(slow.calls['savedTracks'], 1);
+      });
+
+      test('forgets a list once it has loaded', () async {
+        final FakeSpotifyLibrary slow = FakeSpotifyLibrary(
+          savedTrackList: _tracks(3),
+        )..gate = Completer<void>();
+        final LibraryCache cache = LibraryCache(maxDetailLists: 1);
+        cache.list<SpotifyTrack>('album:a', slow.savedTracks).request(3);
+        album(cache, 'b');
+        expect(cache.contains('album:a'), isTrue);
+        slow.gate!.complete();
+        await pumpEventQueue();
+        album(cache, 'c');
+        expect(cache.contains('album:a'), isFalse);
+        expect(cache.contains('album:b'), isFalse);
+        expect(cache.contains('album:c'), isTrue);
+      });
+
+      test('passes the gaps to its lists', () {
+        final LibraryCache cache = LibraryCache(
+          retryGap: const Duration(seconds: 5),
+          quotaRetryGap: const Duration(minutes: 2),
+        );
+        final CachedList<SpotifyTrack> list = album(cache, 'a');
+        expect(list.retryGap, const Duration(seconds: 5));
+        expect(list.quotaRetryGap, const Duration(minutes: 2));
+        expect(
+          cache.uncached<SpotifyTrack>(library.savedTracks).quotaRetryGap,
+          const Duration(minutes: 2),
+        );
       });
 
       test('the top lists are always kept', () {

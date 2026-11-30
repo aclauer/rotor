@@ -12,7 +12,8 @@ import 'package:rotor/src/spotify/spotify_library.dart';
 /// [request] loads pages until the list has at least the rows asked for.
 /// A list made with a `first` page Rotor already has, such as an album's
 /// tracks sent with the saved albums, starts with it and loads only the
-/// pages after it. Several screens can show the same list, such as Liked Songs and Songs.
+/// pages after it. Several screens can show the same list, such as Liked
+/// Songs and Songs.
 ///
 /// After a failure, it ignores requests for [retryGap], so a list that fails
 /// fast, such as on a phone that is offline, doesn't send Spotify a request
@@ -116,8 +117,11 @@ class CachedList<T> extends ChangeNotifier {
         _clock().difference(failedAt) < retryGapAfter(error)) {
       return;
     }
-    _load();
+    _current = _load();
   }
+
+  // The load running or last run, for [warm] to wait for.
+  Future<void>? _current;
 
   /// Loads the first page ahead of time, so the list opens at once later,
   /// unless it was already asked for or has items. Completes when the page
@@ -127,12 +131,22 @@ class CachedList<T> extends ChangeNotifier {
   /// is dropped after [onError] hears about it, so a screen opened later
   /// loads the list as usual instead of showing an error it didn't cause.
   /// A [request] made while it loads takes over, as for any load.
+  ///
+  /// While another load runs, such as a screen's, it waits for that load
+  /// instead, so a caller warming several lists sends one request at a time.
   Future<bool> warm() async {
-    if (_started || _cancelled || _loading || _last != null) {
+    if (_cancelled) {
+      return false;
+    }
+    if (_loading) {
+      await _current;
+      return !_cancelled && _error == null;
+    }
+    if (_started || _last != null) {
       return true;
     }
     _wanted = 1;
-    await _load();
+    await (_current = _load());
     return !_cancelled && _last != null;
   }
 
@@ -228,11 +242,12 @@ class CachedList<T> extends ChangeNotifier {
 /// A key with a colon, such as `album:<id>`, names a detail list: the songs
 /// of one album or playlist, an artist's albums, and so on. Those add up in
 /// a long session, so the cache keeps only the [maxDetailLists] used most
-/// recently, and forgets older ones that no screen shows. The top lists,
-/// such as `playlists`, are always kept.
+/// recently, and forgets older ones that no screen shows and that aren't
+/// loading. The main library lists, such as `playlists`, are always kept.
 class LibraryCache {
   LibraryCache({
     this.retryGap = CachedList.defaultRetryGap,
+    this.quotaRetryGap = CachedList.defaultQuotaRetryGap,
     this.maxDetailLists = defaultMaxDetailLists,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
@@ -242,6 +257,9 @@ class LibraryCache {
 
   /// How long each list ignores requests after a failure.
   final Duration retryGap;
+
+  /// How long each list ignores requests after [SpotifyQuotaExceeded].
+  final Duration quotaRetryGap;
 
   /// How many detail lists are kept, besides the ones a screen shows.
   final int maxDetailLists;
@@ -274,6 +292,7 @@ class LibraryCache {
       load,
       onError: onError,
       retryGap: retryGap,
+      quotaRetryGap: quotaRetryGap,
       first: first,
       clock: _clock,
     );
@@ -286,8 +305,9 @@ class LibraryCache {
 
   /// Forgets the least recently used detail lists that no screen shows,
   /// until at most [maxDetailLists] are kept. The newest is never forgotten,
-  /// as it's about to be shown. A list being loaded stops after its page,
-  /// as nobody listens.
+  /// as it's about to be shown. Nor is a list still loading: it stays, so
+  /// [clear] still cancels it and opening it again doesn't load it twice,
+  /// and it goes on a later call once its page is in.
   void _forgetOldDetails() {
     final List<String> details = _lists.keys.where(isDetailKey).toList();
     int excess = details.length - maxDetailLists;
@@ -295,7 +315,8 @@ class LibraryCache {
       if (excess <= 0) {
         break;
       }
-      if (!_lists[key]!.isShown) {
+      final CachedList<Object?> list = _lists[key]!;
+      if (!list.isShown && !list.isLoading) {
         _lists.remove(key);
         excess--;
       }
@@ -322,6 +343,7 @@ class LibraryCache {
       load,
       onError: onError,
       retryGap: retryGap,
+      quotaRetryGap: quotaRetryGap,
       clock: _clock,
     );
     _uncached

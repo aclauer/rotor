@@ -204,6 +204,62 @@ void main() {
     expect(spotify.playlists.items, hasLength(2));
   });
 
+  test('logging out and in while a page loads warms the new login', () async {
+    auth = FakeSpotifyAuth(loggedIn: true);
+    library = _RecordingLibrary()..hold = Completer<void>();
+    foreground = ValueNotifier<bool>(true);
+    spotify = fakeSpotify(auth: auth, library: library);
+    warmer = LibraryWarmer(
+      spotify: spotify,
+      foreground: foreground,
+      startDelay: Duration.zero,
+    )..start();
+    await pumpEventQueue();
+    expect(library.started, <String>['playlists']);
+
+    await spotify.account.logOut();
+    await spotify.account.logIn();
+    await pumpEventQueue();
+    // Still waiting for the old login's page.
+    expect(library.started, <String>['playlists']);
+
+    library.hold!.complete();
+    library.hold = null;
+    await pumpEventQueue();
+    expect(library.started, <String>['playlists', ...all]);
+    expect(library.maxInFlight, 1);
+    expect(spotify.playlists.items, hasLength(2));
+    expect(spotify.savedAlbums.items, hasLength(2));
+  });
+
+  test('waits for a screen\'s request before the next list', () async {
+    auth = FakeSpotifyAuth(loggedIn: true);
+    library = _RecordingLibrary();
+    foreground = ValueNotifier<bool>(true);
+    spotify = fakeSpotify(auth: auth, library: library);
+    await pumpEventQueue();
+    // Playlists is opened and its page is still loading.
+    library.hold = Completer<void>();
+    spotify.playlists
+      ..addListener(() {})
+      ..request(1);
+    await pumpEventQueue();
+    warmer = LibraryWarmer(
+      spotify: spotify,
+      foreground: foreground,
+      startDelay: Duration.zero,
+    )..start();
+    await pumpEventQueue();
+    expect(library.started, <String>['playlists']);
+
+    library.hold!.complete();
+    library.hold = null;
+    await pumpEventQueue();
+    expect(library.started, all);
+    expect(library.maxInFlight, 1);
+    expect(library.pagesLoaded['playlists'], 1);
+  });
+
   test('skips a list that is already open', () async {
     auth = FakeSpotifyAuth(loggedIn: true);
     library = _RecordingLibrary();
