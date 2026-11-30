@@ -12,6 +12,7 @@ import 'package:rotor/src/navigation/wheel_router.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/screens/screen_page.dart';
 import 'package:rotor/src/screens/screen_route.dart';
+import 'package:rotor/src/search/search_cache.dart';
 import 'package:rotor/src/search/search_source.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
@@ -127,6 +128,7 @@ class SearchScreenState extends State<SearchScreen> {
     _query.addListener(_queryChanged);
     _focus.addListener(_focusChanged);
     _spotify?.account.addListener(_accountChanged);
+    _text.addListener(_fieldChanged);
   }
 
   @override
@@ -181,11 +183,34 @@ class SearchScreenState extends State<SearchScreen> {
 
   List<ListItem> get _items => _source.value.items;
 
-  void _textChanged(String text) {
+  // The text last searched for or debounced, so selection changes and the
+  // end of an input method's composition that didn't change it are ignored.
+  String? _handledText;
+
+  /// What [text] searches for: empty when it's too short.
+  static String _queryFor(String text) {
+    final String query = SearchCache.normalize(text);
+    return query.characters.length < SearchScreen.minQueryLength ? '' : query;
+  }
+
+  void _fieldChanged() {
+    final TextEditingValue value = _text.value;
+    if (value.composing.isValid) {
+      // An input method, such as for Chinese or Japanese, is still
+      // composing: wait until the text is committed.
+      _debounce?.cancel();
+      _debounce = null;
+      _handledText = null;
+      return;
+    }
+    if (value.text == _handledText) {
+      return;
+    }
+    _handledText = value.text;
     _debounce?.cancel();
     _debounce = null;
-    final String query = text.trim();
-    if (query.characters.length < SearchScreen.minQueryLength) {
+    final String query = _queryFor(value.text);
+    if (query.isEmpty) {
       _query.value = '';
       return;
     }
@@ -195,10 +220,15 @@ class SearchScreenState extends State<SearchScreen> {
   void _submitted(String text) {
     _debounce?.cancel();
     _debounce = null;
-    final String query = text.trim();
-    _query.value = query.characters.length < SearchScreen.minQueryLength
-        ? ''
-        : query;
+    _handledText = text;
+    final String query = _queryFor(text);
+    if (query.isNotEmpty && query == _query.value) {
+      // The same search again, such as after an error: retry, subject to
+      // the retry gap, as a turn past the last row does.
+      _source.request(_visibleRows);
+    } else {
+      _query.value = query;
+    }
     _focus.unfocus();
   }
 
@@ -302,6 +332,13 @@ class SearchScreenState extends State<SearchScreen> {
     }
   }
 
+  /// What a screen reader reads for a row: its title and count, such as
+  /// "Songs, 10+".
+  static String _spoken(ListItem item) {
+    final String? detail = item.detail;
+    return detail == null ? item.title : '${item.title}, $detail';
+  }
+
   // The line after the rows, or null.
   String? get _status {
     final ListRows rows = _source.value;
@@ -340,11 +377,11 @@ class SearchScreenState extends State<SearchScreen> {
         onSelect: _open,
         semanticsValue: _selected < items.length
             ? WheelSemanticsValue(
-                items[_selected].title,
+                _spoken(items[_selected]),
                 increased: _selected + 1 < items.length
-                    ? items[_selected + 1].title
+                    ? _spoken(items[_selected + 1])
                     : null,
-                decreased: _selected > 0 ? items[_selected - 1].title : null,
+                decreased: _selected > 0 ? _spoken(items[_selected - 1]) : null,
               )
             : null,
         child: ScreenPage(
@@ -358,7 +395,6 @@ class SearchScreenState extends State<SearchScreen> {
                   controller: _text,
                   focusNode: _focus,
                   onTap: _tapField,
-                  onChanged: _textChanged,
                   onSubmitted: _submitted,
                 ),
               Expanded(
@@ -413,7 +449,6 @@ class _SearchField extends StatelessWidget {
     required this.controller,
     required this.focusNode,
     required this.onTap,
-    required this.onChanged,
     required this.onSubmitted,
   });
 
@@ -421,7 +456,6 @@ class _SearchField extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
   final VoidCallback onTap;
-  final ValueChanged<String> onChanged;
   final ValueChanged<String> onSubmitted;
 
   // The space around the field.
@@ -440,66 +474,77 @@ class _SearchField extends StatelessWidget {
 
     return Padding(
       padding: _margin,
-      child: GestureDetector(
-        key: SearchScreen.fieldKey,
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          height: height,
-          decoration: BoxDecoration(
-            color: theme.screenBackground,
-            border: Border.all(color: hintColor),
-            borderRadius: BorderRadius.circular(height / 2),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Row(
-            children: <Widget>[
-              SizedBox(
-                width: 10,
-                height: 10,
-                child: CustomPaint(painter: _MagnifierPainter(hintColor)),
-              ),
-              const SizedBox(width: 5),
-              Expanded(
-                child: Stack(
-                  alignment: Alignment.centerLeft,
-                  children: <Widget>[
-                    ListenableBuilder(
-                      listenable: controller,
-                      builder: (BuildContext context, Widget? child) =>
-                          controller.text.isEmpty
-                          ? child!
-                          : const SizedBox.shrink(),
-                      child: Text(
-                        SearchScreen.placeholder,
-                        maxLines: 1,
-                        textScaler: TextScaler.noScaling,
-                        style: theme.listTextStyle.copyWith(color: hintColor),
-                      ),
-                    ),
-                    EditableText(
-                      key: editableKey,
-                      controller: controller,
-                      focusNode: focusNode,
-                      autofocus: true,
-                      style: theme.listTextStyle,
-                      cursorColor: textColor,
-                      backgroundCursorColor: hintColor,
-                      selectionColor: selectionColor,
-                      cursorWidth: 1.5,
-                      maxLines: 1,
-                      textScaler: TextScaler.noScaling,
-                      keyboardType: TextInputType.text,
-                      textInputAction: TextInputAction.search,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      onChanged: onChanged,
-                      onSubmitted: onSubmitted,
-                    ),
-                  ],
+      // One node for screen readers: the tap, the label and the field.
+      child: MergeSemantics(
+        child: GestureDetector(
+          key: SearchScreen.fieldKey,
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Container(
+            height: height,
+            decoration: BoxDecoration(
+              color: theme.screenBackground,
+              border: Border.all(color: hintColor),
+              borderRadius: BorderRadius.circular(height / 2),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: <Widget>[
+                SizedBox(
+                  width: 10,
+                  height: 10,
+                  child: CustomPaint(painter: _MagnifierPainter(hintColor)),
                 ),
-              ),
-            ],
+                const SizedBox(width: 5),
+                Expanded(
+                  // One labeled text field for screen readers: the
+                  // placeholder disappears once there's text.
+                  child: Semantics(
+                    label: SearchScreen.placeholder,
+                    child: Stack(
+                      alignment: Alignment.centerLeft,
+                      children: <Widget>[
+                        ListenableBuilder(
+                          listenable: controller,
+                          builder: (BuildContext context, Widget? child) =>
+                              controller.text.isEmpty
+                              ? child!
+                              : const SizedBox.shrink(),
+                          child: ExcludeSemantics(
+                            child: Text(
+                              SearchScreen.placeholder,
+                              maxLines: 1,
+                              textScaler: TextScaler.noScaling,
+                              style: theme.listTextStyle.copyWith(
+                                color: hintColor,
+                              ),
+                            ),
+                          ),
+                        ),
+                        EditableText(
+                          key: editableKey,
+                          controller: controller,
+                          focusNode: focusNode,
+                          autofocus: true,
+                          style: theme.listTextStyle,
+                          cursorColor: textColor,
+                          backgroundCursorColor: hintColor,
+                          selectionColor: selectionColor,
+                          cursorWidth: 1.5,
+                          maxLines: 1,
+                          textScaler: TextScaler.noScaling,
+                          keyboardType: TextInputType.text,
+                          textInputAction: TextInputAction.search,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          onSubmitted: onSubmitted,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

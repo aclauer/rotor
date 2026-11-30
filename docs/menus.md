@@ -112,9 +112,9 @@ The Spotify parts of the menus live in `lib/src/library/`.
 
 Music → Search opens `SearchScreen` (`lib/src/search/search_screen.dart`) on its own `SearchRoute`, with the same slide as other screens (`ScreenRoute.slide`). It uses the phone keyboard (an owner decision, though the classic iPod had none), so it's the one screen with a text field: a rounded field with a magnifier and a "Search" placeholder, in the list's text styles, below the title bar.
 
-**Typing.** The field has focus when the screen opens, so the keyboard comes up. A search starts once typing pauses for 350 ms (`SearchScreen.debounce`), with at least 2 characters after trimming (`minQueryLength`). Shorter text clears the results at once. The keyboard's Search key searches without waiting and hides the keyboard.
+**Typing.** The field has focus when the screen opens, so the keyboard comes up. A search starts once typing pauses for 350 ms (`SearchScreen.debounce`), with at least 2 characters after trimming (`minQueryLength`). Shorter text clears the results at once. The keyboard's Search key searches without waiting and hides the keyboard; on the same query, such as after an error, it tries again (subject to the retry gap). While an input method composes, such as for Chinese or Japanese, nothing is searched until the text is committed.
 
-**Results.** One row per kind that has results, in the order Songs, Albums, Artists, Playlists, with the count on the right: what loaded so far, with a `+` while Spotify has more pages ("10+"), since Spotify's totals for a search are estimates. Kinds with no results are left out; a search with none says "No results". While searching, "Loading…" shows below the rows; an error shows its message there, and a turn past the last row retries, once per error, as on list screens.
+**Results.** One row per kind that has results, in the order Songs, Albums, Artists, Playlists, with the count on the right: what loaded so far, with a `+` while Spotify has more pages ("10+"), since Spotify's totals for a search are estimates. Kinds with no results are left out; a search with none says "No results". A screen reader reads each row with its count ("Songs, 10+"), and the field as one text field labeled "Search". While searching, "Loading…" shows below the rows; an error shows its message there, and a turn past the last row retries, once per error, as on list screens.
 
 A row per kind, rather than one list with section headers, because:
 
@@ -128,7 +128,8 @@ A row per kind, rather than one list with section headers, because:
 
 - The wheel still drives the screen while the field has focus: turning moves the highlight and hides the keyboard, since a turn means the user is done typing and the keyboard covers the wheel. Tapping the field brings the keyboard back, keeping the results and the highlight.
 - The center button opens the highlighted row, also with the keyboard up.
-- MENU and the back gesture first hide the keyboard (a `PopScope` that allows popping only while the keyboard is down), then go back. With a hardware keyboard, there's no on-screen keyboard to hide, so MENU goes straight back.
+- MENU first hides the keyboard (a `PopScope` that allows popping only while the keyboard is down), then goes back. On Android the back gesture hides it too (the keyboard handles it), leaving the field focused; tapping the field brings the keyboard back.
+- The keyboard counts as up when the field has focus and the keyboard takes space at the bottom of the window. With a hardware keyboard, or an iPad's floating or split keyboard, which take none, MENU goes straight back, which closes the keyboard anyway.
 - The keyboard never covers the rows: the screen measures how much of its rows' box the keyboard covers and shows only the whole rows above it, scrolling to keep the highlight in view.
 
 The trade-off: while typing, the wheel is under the keyboard, so the user reaches it after hiding the keyboard with the Search key or by going back.

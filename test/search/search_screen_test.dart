@@ -4,11 +4,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/library/library_sources.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/menu/menu_tree.dart';
+import 'package:rotor/src/navigation/wheel_router.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/search/search_screen.dart';
@@ -256,6 +258,62 @@ void main() {
       expect(search.queries, <String>['mock']);
     });
 
+    testWidgets('an older search finishing late never shows', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      search.gate = Completer<void>();
+      await type(tester, 'mock');
+      expect(search.queries, <String>['mock']);
+
+      await type(tester, 'mix');
+      expect(search.queries, <String>['mock', 'mix']);
+      search.gate!.complete();
+      await tester.pumpAndSettle();
+
+      expect(_titles(tester), <String>['Playlists']);
+      expect(_details(tester), <String>['1']);
+      expect(_search(tester).query, 'mix');
+    });
+
+    testWidgets('waits while an input method composes', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      await tester.showKeyboard(find.byType(EditableText));
+
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'mo',
+          selection: TextSelection.collapsed(offset: 2),
+          composing: TextRange(start: 0, end: 2),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(search.queries, isEmpty);
+
+      // Committing the same text searches it.
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'mo',
+          selection: TextSelection.collapsed(offset: 2),
+        ),
+      );
+      await tester.pump(SearchScreen.debounce);
+      await tester.pumpAndSettle();
+      expect(search.queries, <String>['mo']);
+
+      // Moving the cursor doesn't search again.
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'mo',
+          selection: TextSelection.collapsed(offset: 0),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(search.queries, <String>['mo']);
+    });
+
     testWidgets('shows Loading… while searching', (WidgetTester tester) async {
       await openSearch(tester);
       search.gate = Completer<void>();
@@ -458,6 +516,77 @@ void main() {
     });
   });
 
+  testWidgets('the Search key retries the same search after an error', (
+    WidgetTester tester,
+  ) async {
+    await openSearch(tester);
+    search.error = const SpotifyApiUnreachable('Could not reach Spotify.');
+    await type(tester, 'mock');
+    expect(_status(tester), 'Could not reach Spotify.');
+
+    search.error = null;
+    now = now.add(const Duration(seconds: 3));
+    await tester.showKeyboard(find.byType(EditableText));
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+
+    expect(search.queries, <String>['mock', 'mock']);
+    expect(_status(tester), isNull);
+    expect(_titles(tester), <String>[
+      'Songs',
+      'Albums',
+      'Artists',
+      'Playlists',
+    ]);
+  });
+
+  group('screen readers', () {
+    testWidgets('the field is labeled, once', (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await openSearch(tester);
+
+      final Object field = tester.getSemantics(find.byType(EditableText));
+      expect(
+        field,
+        isSemantics(
+          label: SearchScreen.placeholder,
+          isTextField: true,
+          isFocused: true,
+          hasTapAction: true,
+        ),
+      );
+      // The tap, the label and the field are one node.
+      expect(
+        tester.getSemantics(find.byKey(SearchScreen.fieldKey)),
+        same(field),
+      );
+      // The placeholder isn't read on its own.
+      expect(
+        find.ancestor(
+          of: _placeholder,
+          matching: find.byType(ExcludeSemantics),
+        ),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('the wheel reads the rows with their counts', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      await type(tester, 'mock');
+      await turnWheel(tester, 1);
+
+      final WheelSemanticsValue? value = WheelRouter.maybeOf(
+        tester.element(find.byType(SearchScreen)),
+      )?.semanticsValue;
+      expect(value?.value, 'Albums, 1');
+      expect(value?.decreased, 'Songs, 10+');
+      expect(value?.increased, 'Artists, 1');
+    });
+  });
+
   group('wheel and keyboard', () {
     testWidgets('turning moves the highlight and hides the keyboard', (
       WidgetTester tester,
@@ -562,7 +691,7 @@ void main() {
     ) async {
       await openSearch(tester, phone: smallPhone);
       final Rect rows = tester.getRect(find.byKey(SearchScreen.rowsKey));
-      // A keyboard whose top is 2 rows' height above the rows' box bottom.
+      // A keyboard whose top is 3 rows and 5 points below the rows' top.
       final double keyboardTop = rows.top + 3 * 22 + 5;
       showKeyboard(tester, smallPhone.size.height - keyboardTop);
       await type(tester, 'mock');
