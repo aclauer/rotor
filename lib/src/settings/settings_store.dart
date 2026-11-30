@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Where settings are saved between launches.
@@ -54,4 +56,23 @@ class SharedPreferencesSettingsStore implements SettingsStore {
   @override
   Future<void> setBool(String key, bool value) =>
       _preferences.setBool(key, value);
+}
+
+/// Opens the device's store for [keys]. If it can't be opened, reports the
+/// error and returns a [MemorySettingsStore], so the app still starts, with
+/// the defaults.
+Future<SettingsStore> openSettingsStore(Set<String> keys) async {
+  try {
+    return await SharedPreferencesSettingsStore.open(keys);
+  } on Object catch (error, stack) {
+    FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: error,
+        stack: stack,
+        library: 'rotor settings',
+        context: ErrorDescription('while opening the settings store'),
+      ),
+    );
+    return MemorySettingsStore();
+  }
 }
