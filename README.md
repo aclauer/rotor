@@ -47,6 +47,21 @@ To try the login on a device, run the debug entry point:
 flutter run -t lib/main_spotify_login.dart --dart-define-from-file=dart_defines.json
 ```
 
+## Spotify library
+
+`SpotifyLibrary` (`lib/src/spotify/spotify_library.dart`) loads the user's playlists and their items, liked songs, saved albums and their tracks, followed artists and saved podcasts from the Spotify Web API. `SpotifyWebLibrary` is the real implementation, built on `SpotifyWebApi` (`lib/src/spotify/spotify_web_api.dart`), which:
+
+- gets the access token from `SpotifyAuth`, and after a 401 refreshes it and retries once
+- waits for `Retry-After` after a 429 and retries, up to twice and only for waits of 30 seconds or less
+- fails after 15 seconds, and reports failures as `SpotifyApiException`s (`lib/src/spotify/spotify_api_exception.dart`)
+- only sends the token to `https://api.spotify.com/v1/`
+
+Every call returns the first `SpotifyPage` of up to 50 items; `page.next()` loads the following page only when it's needed, and `page.andFollowing()` streams every page. Nothing is cached. The models (`lib/src/spotify/spotify_models.dart`) are immutable and hold only what menus and Now Playing need. Null items, local files and unplayable tracks are skipped and counted in `page.skipped`, while `page.total` is Spotify's own count.
+
+Endpoints used: `GET /me/playlists`, `GET /playlists/{id}/items`, `GET /me/tracks`, `GET /me/albums`, `GET /albums/{id}/tracks`, `GET /me/following?type=artist` and `GET /me/shows`. Spotify only returns the items of playlists the user owns or collaborates on; for other playlists `playlistTracks` throws `SpotifyApiForbidden`.
+
+Once logged in, the login debug entry point (`lib/main_spotify_login.dart`) shows each category's count and first few names, and can page through every liked song.
+
 ## Fonts
 
 Rotor bundles [Source Sans 3](https://github.com/adobe-fonts/source-sans) by Adobe, under the SIL Open Font License 1.1 (`assets/fonts/source_sans_3/OFL.txt`). The license is added to the app's license list at startup.
