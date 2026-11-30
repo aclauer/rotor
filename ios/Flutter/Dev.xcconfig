@@ -1,3 +1,6 @@
 // Rotor Dev: the test-build app, installed beside Rotor.
 PRODUCT_BUNDLE_IDENTIFIER = com.andrewlauer.rotor.dev
 APP_DISPLAY_NAME = Rotor Dev
+// Login and App Remote callback scheme (rotor-dev://callback). Must match
+// SpotifyConfig.callbackSchemeFor in lib/src/spotify/spotify_config.dart.
+APP_URL_SCHEME = rotor-dev

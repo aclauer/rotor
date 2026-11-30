@@ -22,9 +22,11 @@ class SpotifyAuthService implements SpotifyAuth {
     this.browser = const SystemAuthBrowser(),
     this.scopes = SpotifyScopes.all,
     this.requestTimeout = SpotifyConfig.requestTimeout,
+    Uri? redirectUri,
     DateTime Function()? clock,
     Random? random,
-  }) : _http = httpClient,
+  }) : redirectUri = redirectUri ?? SpotifyConfig.redirectUri,
+       _http = httpClient,
        _store = tokenStore,
        _clock = clock ?? DateTime.now,
        _random = random ?? Random.secure();
@@ -54,6 +56,10 @@ class SpotifyAuthService implements SpotifyAuth {
   /// How long a token request may take before it fails.
   final Duration requestTimeout;
 
+  /// Where Spotify sends the user back after sign-in. Defaults to the one
+  /// for this build's flavor, [SpotifyConfig.redirectUri].
+  final Uri redirectUri;
+
   final http.Client _http;
   final TokenStore _store;
   final DateTime Function() _clock;
@@ -73,7 +79,7 @@ class SpotifyAuthService implements SpotifyAuth {
         queryParameters: <String, String>{
           'client_id': clientId,
           'response_type': 'code',
-          'redirect_uri': SpotifyConfig.redirectUri,
+          'redirect_uri': redirectUri.toString(),
           'code_challenge_method': 'S256',
           'code_challenge': codeChallenge,
           'state': state,
@@ -91,7 +97,7 @@ class SpotifyAuthService implements SpotifyAuth {
     final String state = Pkce.generateState(random: _random);
     final Uri callback = await browser.authenticate(
       authorizeUrl(codeChallenge: Pkce.challengeFor(verifier), state: state),
-      callbackScheme: SpotifyConfig.callbackScheme,
+      callbackScheme: redirectUri.scheme,
     );
 
     if (!_isRedirectUri(callback)) {
@@ -118,7 +124,7 @@ class SpotifyAuthService implements SpotifyAuth {
       tokens = await _requestTokens(<String, String>{
         'grant_type': 'authorization_code',
         'code': code,
-        'redirect_uri': SpotifyConfig.redirectUri,
+        'redirect_uri': redirectUri.toString(),
         'client_id': clientId,
         'code_verifier': verifier,
       });
@@ -261,12 +267,11 @@ class SpotifyAuthService implements SpotifyAuth {
     }
   }
 
-  /// Whether [callback] is [SpotifyConfig.redirectUri] plus a query. The
-  /// system session only matches the scheme, so check the rest here.
-  static bool _isRedirectUri(Uri callback) {
-    final Uri expected = Uri.parse(SpotifyConfig.redirectUri);
-    return callback.scheme == expected.scheme &&
-        callback.host == expected.host &&
+  /// Whether [callback] is [redirectUri] plus a query. The system session
+  /// only matches the scheme, so check the rest here.
+  bool _isRedirectUri(Uri callback) {
+    return callback.scheme == redirectUri.scheme &&
+        callback.host == redirectUri.host &&
         (callback.path.isEmpty || callback.path == '/');
   }
 
