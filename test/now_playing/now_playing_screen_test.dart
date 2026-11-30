@@ -54,6 +54,19 @@ PlayerState _songWith({
   canSeek: canSeek,
 );
 
+/// A podcast episode, as App Remote reports one: the show as the artist.
+const PlayerState _episode = PlayerState(
+  trackUri: 'spotify:episode:flaky',
+  trackName: 'Episode 120: Flaky Tests',
+  artistName: 'The Fixture Hour',
+  albumName: 'The Fixture Hour',
+  imageRef: 'spotify:image:fixture',
+  position: Duration(minutes: 25, seconds: 30),
+  duration: Duration(hours: 1, minutes: 2, seconds: 3),
+  isPaused: true,
+  isEpisode: true,
+);
+
 /// No track loaded, as Spotify reports it.
 const PlayerState _nothing = PlayerState(
   trackUri: '',
@@ -570,6 +583,75 @@ void main() {
     });
   });
 
+  group('an episode', () {
+    PlayerState episodeWith({
+      String artistName = 'The Fixture Hour',
+      String albumName = 'The Fixture Hour',
+      bool isEpisode = true,
+    }) => PlayerState(
+      trackUri: _episode.trackUri,
+      trackName: _episode.trackName,
+      artistName: artistName,
+      albumName: albumName,
+      position: _episode.position,
+      duration: _episode.duration,
+      isPaused: true,
+      isEpisode: isEpisode,
+    );
+
+    test('shows the show in place of the artist, without repeating it', () {
+      expect(NowPlayingScreen.labelsOf(_episode), (
+        artist: 'The Fixture Hour',
+        album: '',
+      ));
+      // Anything else App Remote names, such as a publisher, shows below.
+      expect(
+        NowPlayingScreen.labelsOf(episodeWith(albumName: 'Fixture Media')),
+        (artist: 'The Fixture Hour', album: 'Fixture Media'),
+      );
+      // Without an artist, the album stands in for the show.
+      expect(NowPlayingScreen.labelsOf(episodeWith(artistName: '')), (
+        artist: 'The Fixture Hour',
+        album: '',
+      ));
+      // A song keeps its artist and album, even when they match.
+      expect(
+        NowPlayingScreen.labelsOf(
+          episodeWith(albumName: 'The Fixture Hour', isEpisode: false),
+        ),
+        (artist: 'The Fixture Hour', album: 'The Fixture Hour'),
+      );
+    });
+
+    testWidgets('shows its title and show, and the times past an hour', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester, _episode);
+
+      expect(find.text('Episode 120: Flaky Tests'), findsOneWidget);
+      expect(find.text('The Fixture Hour'), findsOneWidget);
+      expect(_elapsed(tester), '25:30');
+      expect(_remaining(tester), '-36:33');
+    });
+
+    testWidgets('scrubs a long episode in bigger steps', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester, _episode);
+
+      await turnWheel(tester, 2, settle: false);
+      await tester.pump(NowPlayingScreen.seekDelay);
+
+      // 1:02:03 in at most 120 steps: 32 s each.
+      expect(playback.seeks, <Duration>[
+        const Duration(minutes: 25, seconds: 30 + 64),
+      ]);
+      await tester.pump(NowPlayingScreen.scrubIdle);
+    });
+  });
+
   testWidgets('⏯ ⏮ ⏭ work on Now Playing', (WidgetTester tester) async {
     await start(tester);
     await open(tester);
@@ -591,7 +673,11 @@ void main() {
 
       await open(tester);
 
-      expect(playback.imageRequests, <String>[_song.imageRef!]);
+      // The main menu's art panel asks first, then Now Playing.
+      expect(playback.imageRequests, <String>[
+        _song.imageRef!,
+        _song.imageRef!,
+      ]);
       expect(find.byKey(AlbumArt.imageKey), findsOneWidget);
     });
 
@@ -611,7 +697,8 @@ void main() {
     ) async {
       await start(tester);
       await open(tester);
-      expect(playback.imageRequests, hasLength(1));
+      // The main menu's art panel and Now Playing.
+      expect(playback.imageRequests, hasLength(2));
       playback.images[_song.imageRef!] = await _fakeArt(tester);
 
       playback.setConnection(PlaybackConnection.connected);
@@ -619,7 +706,8 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(playback.imageRequests, hasLength(2));
+      // Both again.
+      expect(playback.imageRequests, hasLength(4));
       expect(find.byKey(AlbumArt.imageKey), findsOneWidget);
     });
 
@@ -898,6 +986,26 @@ void main() {
         await expectLater(
           find.byType(RotorApp),
           matchesGoldenFile('goldens/now_playing_iphone_17_pro_402x874.png'),
+        );
+      },
+    );
+
+    testWidgets(
+      'Classic Now Playing of an episode on an iPhone 17 Pro',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        await start(tester, devicePixelRatio: 2);
+        final Uint8List art = await _fakeArt(tester);
+        playback.images[_episode.imageRef!] = art;
+        await open(tester, _episode);
+        await showArt(tester, art);
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile(
+            'goldens/now_playing_episode_iphone_17_pro_402x874.png',
+          ),
         );
       },
     );

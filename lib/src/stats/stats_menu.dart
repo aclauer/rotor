@@ -121,6 +121,7 @@ abstract final class StatsMenu {
     title: '${ranked.rank}. ${ranked.item.name}',
     detail: _orNull(ranked.item.artistNames),
     onSelect: SpotifyMenus.trackRow(ranked.item).onSelect,
+    art: SpotifyArt(ranked.item.images),
   );
 
   /// A Top Artists row: "1. Name". Selecting it opens the artist's albums,
@@ -134,6 +135,7 @@ abstract final class StatsMenu {
     return (SpotifyRanked<SpotifyArtist> ranked) => ListItem(
       title: '${ranked.rank}. ${ranked.item.name}',
       opens: row(ranked.item).opens,
+      art: SpotifyArt(ranked.item.images),
     );
   }
 
@@ -144,6 +146,7 @@ abstract final class StatsMenu {
     title: play.track.name,
     detail: timeAgo(play.playedAt, now),
     onSelect: SpotifyMenus.trackRow(play.track).onSelect,
+    art: SpotifyArt(play.track.images),
   );
 
   /// A short time since [time] for a list row: "Now" under a minute, then

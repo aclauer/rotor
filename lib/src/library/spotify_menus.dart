@@ -3,6 +3,8 @@ import 'dart:math';
 
 import 'package:flutter/widgets.dart';
 
+import 'package:rotor/src/art/art_cache.dart';
+import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/library_sources.dart';
 import 'package:rotor/src/library/spotify_account.dart';
@@ -28,6 +30,7 @@ class RotorSpotify {
     required this.library,
     required this.stats,
     this.search,
+    this.art,
     DateTime Function()? clock,
   }) : clock = clock ?? DateTime.now,
        cache = LibraryCache(clock: clock),
@@ -46,6 +49,10 @@ class RotorSpotify {
 
   /// The lists loaded so far.
   final LibraryCache cache;
+
+  /// The images of library rows for the art panel, or null to show the
+  /// placeholder instead (see [SpotifyArt]).
+  final ArtCache? art;
 
   /// Searches the Spotify catalog, or null where search isn't set up.
   final SpotifySearch? search;
@@ -114,8 +121,14 @@ class RotorSpotify {
   CachedList<SpotifyShow> get savedShows =>
       _list('savedShows', library.savedShows);
 
+  /// A show's episodes, as a new list each time, never cached, so opening
+  /// a show shows how far the user got in each episode now, also after
+  /// listening to one.
   CachedList<SpotifyTrack> showEpisodes(SpotifyShow show) =>
-      _list('show:${show.id}', () => library.showEpisodes(show));
+      cache.uncached<SpotifyTrack>(
+        () => library.showEpisodes(show),
+        onError: _loadFailed,
+      );
 
   /// Top tracks over [range], kept for the session like the library.
   CachedList<SpotifyRanked<SpotifyTrack>> topTracks(SpotifyTimeRange range) =>
@@ -132,6 +145,30 @@ class RotorSpotify {
         final List<SpotifyPlay> plays = await stats.recentlyPlayed();
         return SpotifyPage<SpotifyPlay>(items: plays, total: plays.length);
       }, onError: _loadFailed);
+}
+
+/// The art of a Spotify item's row: the smallest of its [images] at least
+/// as wide as the panel, loaded through [RotorSpotify.art]. With no images,
+/// or no [SpotifyScope] or [RotorSpotify.art] above, the placeholder.
+class SpotifyArt implements ItemArt {
+  SpotifyArt(this.images);
+
+  final List<SpotifyImage> images;
+
+  @override
+  ArtSource? sourceFor(BuildContext context, int pixels) {
+    final ArtCache? cache = SpotifyScope.maybeOf(context)?.art;
+    final SpotifyImage? image = SpotifyImage.pick(images, size: pixels);
+    if (cache == null || image == null) {
+      return null;
+    }
+    final String url = image.url;
+    return ArtSource(
+      key: url,
+      load: () => cache.load(url),
+      peek: () => cache.peek(url),
+    );
+  }
 }
 
 /// Provides [RotorSpotify] to the screens below it.
@@ -357,20 +394,54 @@ abstract final class SpotifyMenus {
     return a.artistNames.toLowerCase().compareTo(b.artistNames.toLowerCase());
   }
 
-  /// The row of a song or episode: the artist, or an episode's length, on
-  /// the right. Selecting it plays what [play] returns, by default the
-  /// track on its own.
+  /// The row of a song or episode: the artist, or an episode's
+  /// [episodeDetail], on the right. Selecting it plays what [play] returns,
+  /// by default the track on its own, an episode from where the user left
+  /// off.
   static ListItem trackRow(
     SpotifyTrack track, {
     PlayRequest Function()? play,
   }) => ListItem(
     title: track.name,
+    art: SpotifyArt(track.images),
     detail: track.isEpisode
-        ? formatDuration(track.duration)
+        ? episodeDetail(track)
         : _nonEmpty(track.artistNames),
-    onSelect: (BuildContext context) =>
-        _play(context, play?.call() ?? PlayRequest.track(track.uri)),
+    onSelect: (BuildContext context) => _play(
+      context,
+      play?.call() ??
+          PlayRequest.track(track.uri, resumeAt: track.resumePoint?.resumeAt),
+    ),
   );
+
+  /// How far the user got in an episode, for its row: "Played" once played
+  /// to the end, the time left once started ("12 min left",
+  /// "1 hr 5 min left"), else its length ("45:30").
+  static String episodeDetail(SpotifyTrack track) {
+    final SpotifyResumePoint? resume = track.resumePoint;
+    if (resume == null) {
+      return formatDuration(track.duration);
+    }
+    if (resume.fullyPlayed) {
+      return 'Played';
+    }
+    if (resume.position <= Duration.zero) {
+      return formatDuration(track.duration);
+    }
+    return timeLeft(track.duration - resume.position);
+  }
+
+  /// [left] in whole minutes, rounded up so a few seconds left still shows:
+  /// "12 min left", "1 hr left", "1 hr 5 min left".
+  static String timeLeft(Duration left) {
+    final int minutes = max(1, (left.inSeconds / 60).ceil());
+    final int hours = minutes ~/ 60;
+    final int rest = minutes % 60;
+    if (hours == 0) {
+      return '$rest min left';
+    }
+    return rest == 0 ? '$hours hr left' : '$hours hr $rest min left';
+  }
 
   /// Plays [contextUri] (or, if Spotify refuses it, [alternativeContextUri])
   /// from [track], or the track on its own when there's no context or Rotor
@@ -382,7 +453,10 @@ abstract final class SpotifyMenus {
   }) {
     final int? position = track.position;
     if (contextUri == null || position == null) {
-      return PlayRequest.track(track.uri);
+      return PlayRequest.track(
+        track.uri,
+        resumeAt: track.resumePoint?.resumeAt,
+      );
     }
     return PlayRequest.inContext(
       contextUri: contextUri,
@@ -390,6 +464,7 @@ abstract final class SpotifyMenus {
       index: position,
       trackName: track.name,
       alternativeContextUri: alternativeContextUri,
+      resumeAt: track.resumePoint?.resumeAt,
     );
   }
 
@@ -469,6 +544,7 @@ abstract final class SpotifyMenus {
       final int? count = userId != null ? playlist.totalItems : null;
       return ListItem(
         title: playlist.name,
+        art: SpotifyArt(playlist.images),
         detail: count?.toString(),
         opens: ListSpec.source(
           title: playlist.name,
@@ -503,6 +579,7 @@ abstract final class SpotifyMenus {
   /// [unreadablePlaylistMessage] instead of the songs.
   static ListItem unreadablePlaylist(SpotifyPlaylist playlist) => ListItem(
     title: playlist.name,
+    art: SpotifyArt(playlist.images),
     onSelect: (BuildContext context) =>
         _play(context, PlayRequest.context(playlist.uri)),
   );
@@ -512,6 +589,7 @@ abstract final class SpotifyMenus {
   ) =>
       (SpotifyArtist artist) => ListItem(
         title: artist.name,
+        art: SpotifyArt(artist.images),
         opens: ListSpec.source(
           title: artist.name,
           source: (_) => CachedListSource<SpotifyAlbum>(
@@ -527,6 +605,7 @@ abstract final class SpotifyMenus {
   }) =>
       (SpotifyAlbum album) => ListItem(
         title: album.name,
+        art: SpotifyArt(album.images),
         detail: detail(album),
         opens: ListSpec.source(
           title: album.name,
@@ -540,6 +619,7 @@ abstract final class SpotifyMenus {
   static ListItem Function(SpotifyShow show) _show(RotorSpotify spotify) =>
       (SpotifyShow show) => ListItem(
         title: show.name,
+        art: SpotifyArt(show.images),
         opens: ListSpec.source(
           title: show.name,
           source: (_) => CachedListSource<SpotifyTrack>(
