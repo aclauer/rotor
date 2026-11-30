@@ -36,7 +36,8 @@ class RotorApp extends StatefulWidget {
     super.key,
   });
 
-  /// The look of the app. Widgets below read it with [RotorTheme.of].
+  /// The look of the app. Widgets below read it with [RotorTheme.of]. With
+  /// the Large Text setting on, they read [RotorTheme.largeText] of it.
   final RotorTheme theme;
 
   /// Where the screen and wheel sit. Widgets below read it with
@@ -131,8 +132,14 @@ class _RotorAppState extends State<RotorApp> {
     final RotorTheme theme = widget.theme;
     final RotorSpotify? spotify = widget.spotify;
     final Playback? playback = widget.playback;
-    Widget app = RotorThemeScope(
-      theme: theme,
+    // The Large Text setting swaps in a bigger theme, so every screen gets
+    // it through RotorTheme.of.
+    Widget app = ListenableBuilder(
+      listenable: _settings,
+      builder: (BuildContext context, Widget? child) => RotorThemeScope(
+        theme: _settings[BoolSetting.largeText] ? theme.largeText() : theme,
+        child: child!,
+      ),
       child: DeviceLayoutScope(
         layout: widget.layout,
         child: RotorSettingsScope(
@@ -162,7 +169,7 @@ class _RotorAppState extends State<RotorApp> {
                       ),
               builder: (BuildContext context, Widget? navigator) =>
                   DefaultTextStyle(
-                    style: theme.listTextStyle,
+                    style: RotorTheme.of(context).listTextStyle,
                     child: DeviceShell(
                       navigatorKey: _navigatorKey,
                       haptics: _feedback,
