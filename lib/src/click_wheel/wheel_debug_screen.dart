@@ -1,7 +1,21 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/haptics/haptics.dart';
+import 'package:rotor/src/theme/rotor_theme.dart';
+
+/// The wheel's diameter as a fraction of the screen width inside the side
+/// padding. 2/3 is a size that a thumb can turn comfortably.
+const double kDebugWheelWidthFraction = 2 / 3;
+
+/// The gap between the bottom of the wheel and the bottom of the safe area,
+/// so turning near the bottom doesn't trigger the home indicator gesture.
+const double kDebugWheelBottomMargin = 28;
+
+/// The padding on each side of the screen.
+const double _sidePadding = 24;
 
 /// A bare screen for trying the click wheel: a step counter, the last button
 /// pressed and a debug ring.
@@ -27,49 +41,58 @@ class _WheelDebugScreenState extends State<WheelDebugScreen> {
     setState(() => _lastButton = button);
   }
 
-  static const TextStyle _textStyle = TextStyle(
-    color: Color(0xFF000000),
-    fontSize: 18,
-  );
-
   @override
   Widget build(BuildContext context) {
+    final RotorTheme theme = RotorTheme.of(context);
     return DefaultTextStyle(
-      style: _textStyle,
+      style: theme.listTextStyle,
       child: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            children: <Widget>[
-              Expanded(
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text('Steps: $_position', key: const Key('wheel-steps')),
-                      Text(
-                        'Button: $_lastButton',
-                        key: const Key('wheel-button'),
+          padding: const EdgeInsets.symmetric(horizontal: _sidePadding),
+          child: LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) {
+              final double diameter = math.max(
+                0,
+                math.min(
+                  constraints.maxWidth * kDebugWheelWidthFraction,
+                  constraints.maxHeight - kDebugWheelBottomMargin,
+                ),
+              );
+              return Column(
+                children: <Widget>[
+                  Expanded(
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Text(
+                            'Steps: $_position',
+                            key: const Key('wheel-steps'),
+                          ),
+                          Text(
+                            'Button: $_lastButton',
+                            key: const Key('wheel-button'),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
-              Expanded(
-                flex: 2,
-                child: Center(
-                  child: ClickWheel(
-                    haptics: widget.haptics,
-                    onStep: _handleStep,
-                    onMenu: () => _press('MENU'),
-                    onPrevious: () => _press('previous'),
-                    onNext: () => _press('next'),
-                    onPlayPause: () => _press('play/pause'),
-                    onCenter: () => _press('center'),
+                  SizedBox.square(
+                    dimension: diameter,
+                    child: ClickWheel(
+                      haptics: widget.haptics,
+                      onStep: _handleStep,
+                      onMenu: () => _press('MENU'),
+                      onPrevious: () => _press('previous'),
+                      onNext: () => _press('next'),
+                      onPlayPause: () => _press('play/pause'),
+                      onCenter: () => _press('center'),
+                    ),
                   ),
-                ),
-              ),
-            ],
+                  const SizedBox(height: kDebugWheelBottomMargin),
+                ],
+              );
+            },
           ),
         ),
       ),

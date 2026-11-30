@@ -29,3 +29,9 @@ The click wheel lives in `lib/src/click_wheel/`.
 - Once a drag has started in the ring, it keeps scrolling if the finger slips outside the wheel.
 - Only the first finger on the wheel drives steps and taps. Other fingers that land inside the circle are claimed too, so they never reach parents or scrollables, but they are ignored. Once the first finger lifts or is cancelled, the next finger to land takes over. A finger that was already down stays ignored.
 - The wheel claims any touch that lands inside its circle in the gesture arena as soon as the finger lands. Parent tap detectors don't fire for wheel taps, and an enclosing scrollable doesn't scroll while the ring turns. If another recognizer wins the touch anyway, or the touch is cancelled, the wheel stops at once, with no more steps, ticks or taps from that touch.
+
+## Debug screen
+
+`WheelDebugScreen` (`lib/src/click_wheel/wheel_debug_screen.dart`) shows a step counter, the last button pressed and the wheel, for trying the ticks on a phone. The debug ring takes its colors from the `RotorTheme`.
+- The wheel's diameter is `kDebugWheelWidthFraction` (2/3) of the screen width inside the 24 pt side padding. That's about 236 pt on a 402 pt-wide phone.
+- It's horizontally centered near the bottom of the screen, where a thumb reaches, `kDebugWheelBottomMargin` (28 pt) above the bottom safe area. The margin keeps turns near the bottom from triggering the home indicator gesture.
