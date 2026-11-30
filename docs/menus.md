@@ -11,10 +11,12 @@
 The menus are data, in `lib/src/menu/`:
 
 - `ScreenSpec` is what a screen shows: a `ListSpec` (a list) or an `EmptySpec` (a title bar only, for items that don't do anything yet).
-- A `ListItem` is one row: a title, optional detail text on the right (such as a count), and the `ScreenSpec` it `opens`, or an `onSelect` action that runs in place instead (such as logging in). It shows a chevron when it opens something and has no `onSelect`, unless `showsChevron` says otherwise. Detail text longer than 45% of the row ends with an ellipsis, so the title always has room. `StaticListSource` leaves `hidden` items out; other sources leave out their own.
+- A `ListItem` is one row: a title, optional detail text on the right (such as a count), and the `ScreenSpec` it `opens`, or an `onSelect` action that runs in place instead (such as Log In). It shows a chevron when it opens something and has no `onSelect`, unless `showsChevron` says otherwise. Detail text longer than 45% of the row ends with an ellipsis, so the title always has room. `StaticListSource` leaves `hidden` items out; other sources leave out their own.
 - `MenuTree` (`menu_tree.dart`) is the whole tree:
   - Main: Music, Podcasts, Stats, Extras, Settings, Shuffle Songs, and Now Playing, which is hidden for now. Shuffle Songs has no chevron.
-  - Music: Playlists, Artists, Albums, Songs, Liked Songs, Search.
+  - Music: Playlists, Artists, Albums, Songs, Liked Songs, Search (`musicItems`), once logged in to Spotify. See [Spotify library menus](#spotify-library-menus).
+  - Podcasts: the saved shows, once logged in.
+  - Settings: Spotify.
   - Extras: Clock.
   - Stats (`StatsMenu` in `lib/src/stats/stats_menu.dart`): see [Stats](#stats).
   - Everything else opens an `EmptySpec` with the item's name.
@@ -24,7 +26,7 @@ To reorder or add a menu item, change `MenuTree`. No screen code changes.
 
 ## List data
 
-A `ListSpec` either holds fixed `items` (`ListSpec.new`) or a function that makes a `ListSource` (`ListSpec.source`). The function gets the list screen's context, so a source in the const menu tree can find what it needs above the screens, such as the Spotify login.
+A `ListSpec` either holds fixed `items` (`ListSpec.new`) or a function that makes a `ListSource` (`ListSpec.source`). The function gets the list screen's `BuildContext`, so it can find what it needs above the screen, such as the `SpotifyScope`; in the const `MenuTree` it's a static function.
 
 - A `ListSource` is a `ValueListenable<ListRows>`. `ListRows` holds the rows loaded so far, whether more are loading, and, if loading failed, the error and an optional `errorMessage` for the user (such as "This playlist can't be opened").
 - The list screen makes the source when it opens, listens to it, and disposes it when it closes. A route keeps its spec; if the screen gets a new spec anyway (a hot reload after editing `MenuTree`), it disposes the old source and starts over with a new one.
@@ -35,7 +37,7 @@ The rules a source follows:
 
 - Its rows never include hidden items.
 - When loading fails, it sets `error` and clears `isLoading`, keeping the rows it had.
-- A `request` after an error, for more rows than it has, tries again. The screen never asks after an error by itself: only a turn past the last row retries, once per error.
+- A `request` after an error, for more rows than it has, tries again, unless trying again can't help (such as a playlist Spotify won't share). The screen never asks after an error by itself: only a turn past the last row retries, once per error. A source may also ignore requests for a short while after a failure, so a list that fails fast doesn't send a request on every step: the Spotify lists wait 2 seconds.
 - It may notify its listeners at any time, including from inside `request`.
 
 What the screen shows:
@@ -92,8 +94,33 @@ The shell owns a `WheelRouter` (`lib/src/navigation/wheel_router.dart`).
 - MENU calls `Navigator.maybePop`, which is also what the Android back gesture does, so the two always behave the same. A screen that needs to handle going back itself can use a `PopScope`, and both MENU and back follow it.
 - The root route is wrapped in `PopScope(canPop: false)`. On the main menu, MENU and the back gesture do nothing, and the back gesture doesn't close the app.
 
+## Spotify library menus
+
+The Spotify parts of the menus live in `lib/src/library/`.
+
+- `RotorSpotify` holds the `SpotifyAccount` (logged in or out, the profile, and the last login error), the `SpotifyLibrary`, and a `LibraryCache`. `RotorApp(spotify: …)` provides it to the screens in a `SpotifyScope`; `main.dart` builds the real one and starts the account. Without one, the menus act as logged out.
+- `SpotifyMenus` has the functions `MenuTree` passes to `ListSpec.source`, and makes the rows:
+
+| Menu | Rows | Detail | Opens |
+|---|---|---|---|
+| Music, Podcasts (logged out) | Log in to Spotify | | starts the login; a failed login's message shows below the row |
+| Playlists | the user's playlists | song count, only for playlists whose songs Rotor can list | the songs |
+| Artists | followed artists | | their albums, singles and compilations (year), then the songs |
+| Albums | saved albums | artist | the songs |
+| Songs | liked songs, A–Z by title, then artist, ignoring case | artist | |
+| Liked Songs | liked songs, most recently saved first | artist | |
+| Podcasts | saved shows | | the episodes (length) |
+| Settings → Spotify | the account's name and Log Out, or Log In | | |
+
+- **Logging in and out.** `LoginGateSource` shows the logged-out rows, or the logged-in source, which it makes again for each login. Logging out from Settings → Spotify, or a Spotify request failing because the login ended (`SpotifySessionExpired`, `SpotifyNotLoggedIn`), switches the menus to logged out.
+- **Playlists Spotify won't share.** Spotify only lists the songs of playlists the user owns or collaborates on. Opening another one shows "Spotify doesn't share this playlist's songs." without a request when the owner says so (`SpotifyMenus.unreadablePlaylist`, the one place that handles them), or after Spotify answers 403 when the profile isn't loaded.
+- **Caching.** Each list is a `CachedList`, loaded a page at a time as far as the screen asks and kept for the app session, so going back to a list doesn't load it again. Liked Songs and Songs share one list; Songs loads every page and then sorts. Logging in or out clears the cache.
+- **Errors.** `CachedListSource` follows the `ListSource` contract, with the Spotify exception's message as the `errorMessage`. A playlist Spotify won't share and a 404 aren't retried. After any other failure, requests are ignored for 2 seconds (`CachedList.retryGap`, with an injectable clock), and the next one tries again. The list screen retries once per rows value, so an ignored retry gives the screen a new value with the same rows, and a later turn can try again.
+- Selecting a song or an episode does nothing yet.
+
 ## Tests
 
 - `test/navigation/navigation_test.dart` drives the whole app with simulated wheel turns and taps: every menu item opens and MENU comes back, one tick per move and none at the ends, steps reach only the screen on top, MENU and the Android back gesture at the root, and the screen reader adjustments.
 - `test/stats/stats_menu_test.dart` drives the Stats menus with a fake `SpotifyStats` and `SpotifyAuth`: logging in from the Log in row, the ranked lists and recently played times, paging, errors and a lost login, with golden images of a top tracks list, Recently Played and the logged-out row (`test/stats/goldens/`). `test/spotify/spotify_stats_test.dart` checks the Web API requests and parsing against made-up JSON fixtures.
 - `test/screens/list_screen_test.dart` checks scrolling a long list, async sources, the art panel and the rows, and has golden images of the Music menu and of a long list scrolled down (`test/screens/goldens/`). Golden images are made on Linux only; see [Device layout](device-layout.md#golden-images).
+- `test/library/` checks the Spotify menus on a fake library and login: logging in and out, every library list and what it opens, the followed-playlist message, paging, the cache, errors and the retry gap. It has golden images of the logged-out Music menu, Liked Songs and the followed-playlist message (`test/library/goldens/`).

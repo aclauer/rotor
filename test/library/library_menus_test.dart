@@ -1,0 +1,593 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:rotor/src/device/title_bar.dart';
+import 'package:rotor/src/library/library_sources.dart';
+import 'package:rotor/src/library/spotify_menus.dart';
+import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/menu/menu_tree.dart';
+import 'package:rotor/src/rotor_app.dart';
+import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/spotify/spotify_api_exception.dart';
+import 'package:rotor/src/spotify/spotify_auth.dart';
+import 'package:rotor/src/spotify/spotify_models.dart';
+import 'package:rotor/src/spotify/spotify_profile.dart';
+
+import '../spotify/fakes.dart';
+import '../support/fake_haptics.dart';
+import '../support/golden_comparator.dart';
+import '../support/phones.dart';
+import '../support/spotify.dart';
+import '../support/wheel.dart';
+
+String _title(WidgetTester tester) =>
+    tester.widget<TitleBar>(find.byType(TitleBar)).title;
+
+int _selected(WidgetTester tester) =>
+    tester.state<ListScreenState>(find.byType(ListScreen).last).selectedIndex;
+
+List<ListRow> _rows(WidgetTester tester) =>
+    tester.widgetList<ListRow>(find.byType(ListRow)).toList();
+
+List<String> _titles(WidgetTester tester) =>
+    _rows(tester).map((ListRow row) => row.item.title).toList();
+
+List<String?> _details(WidgetTester tester) =>
+    _rows(tester).map((ListRow row) => row.item.detail).toList();
+
+String? _status(WidgetTester tester) {
+  final Finder status = find.byKey(ListScreen.statusKey);
+  return status.evaluate().isEmpty ? null : tester.widget<Text>(status).data;
+}
+
+final SpotifyArtist _artist = SpotifyArtist(
+  id: 'art1',
+  uri: 'spotify:artist:art1',
+  name: 'The Fakes',
+);
+
+final SpotifyAlbum _album = SpotifyAlbum(
+  id: 'alb1',
+  uri: 'spotify:album:alb1',
+  name: 'Stubs',
+  artists: <SpotifyArtist>[_artist],
+  releaseDate: '2019-05-01',
+);
+
+final SpotifyShow _show = SpotifyShow(
+  id: 'show1',
+  uri: 'spotify:show:show1',
+  name: 'The Fixture Hour',
+);
+
+final SpotifyPlaylist _own = SpotifyPlaylist(
+  id: 'own',
+  uri: 'spotify:playlist:own',
+  name: 'Road Trip',
+  ownerId: 'me',
+  totalItems: 2,
+);
+
+final SpotifyPlaylist _followed = SpotifyPlaylist(
+  id: 'followed',
+  uri: 'spotify:playlist:followed',
+  name: 'Top Hits',
+  ownerId: 'spotify',
+  totalItems: 50,
+);
+
+SpotifyTrack _episode(String name, Duration duration) => SpotifyTrack(
+  id: name,
+  uri: 'spotify:episode:$name',
+  name: name,
+  duration: duration,
+  artists: <SpotifyArtist>[
+    SpotifyArtist(id: _show.id, uri: _show.uri, name: _show.name),
+  ],
+  isEpisode: true,
+);
+
+FakeSpotifyLibrary _library({int pageSize = 50}) => FakeSpotifyLibrary(
+  pageSize: pageSize,
+  playlistList: <SpotifyPlaylist>[_own, _followed],
+  playlistItems: <String, List<SpotifyTrack>>{
+    'own': <SpotifyTrack>[
+      fakeTrack('Highway', artist: 'Driver'),
+      fakeTrack('Exit 12', artist: 'Ramp'),
+    ],
+  },
+  savedTrackList: <SpotifyTrack>[
+    fakeTrack('Zebra', artist: 'Zed'),
+    fakeTrack('apple', artist: 'Ann'),
+    fakeTrack('Mango', artist: 'Max'),
+  ],
+  savedAlbumList: <SpotifyAlbum>[_album],
+  albumTrackLists: <String, List<SpotifyTrack>>{
+    'alb1': <SpotifyTrack>[fakeTrack('Mocked', artist: 'The Fakes')],
+  },
+  artistList: <SpotifyArtist>[_artist],
+  artistAlbumLists: <String, List<SpotifyAlbum>>{
+    'art1': <SpotifyAlbum>[_album],
+  },
+  showList: <SpotifyShow>[_show],
+  showEpisodeLists: <String, List<SpotifyTrack>>{
+    'show1': <SpotifyTrack>[
+      _episode('Episode 2', const Duration(minutes: 45, seconds: 30)),
+      _episode('Episode 1', const Duration(hours: 1, minutes: 2, seconds: 3)),
+    ],
+  },
+);
+
+void main() {
+  late FakeHaptics haptics;
+  late FakeSpotifyAuth auth;
+  late FakeSpotifyLibrary library;
+
+  Future<void> start(
+    WidgetTester tester, {
+    bool loggedIn = true,
+    FakeSpotifyLibrary? withLibrary,
+    Future<SpotifyProfile> Function()? loadProfile,
+  }) async {
+    usePhone(tester, iPhone17Pro);
+    haptics = FakeHaptics();
+    auth = FakeSpotifyAuth(loggedIn: loggedIn);
+    library = withLibrary ?? _library();
+    await tester.pumpWidget(
+      RotorApp(
+        haptics: haptics,
+        spotify: fakeSpotify(
+          auth: auth,
+          library: library,
+          loadProfile: loadProfile,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  /// Highlights row [index] of the list on top and presses the center
+  /// button.
+  Future<void> open(WidgetTester tester, int index) async {
+    await turnWheel(tester, index - _selected(tester));
+    await pressCenter(tester);
+  }
+
+  group('logged out', () {
+    testWidgets('Music and Podcasts offer only the login', (
+      WidgetTester tester,
+    ) async {
+      await start(tester, loggedIn: false);
+
+      await open(tester, 0);
+      expect(_title(tester), 'Music');
+      expect(_titles(tester), <String>[SpotifyMenus.logInTitle]);
+      expect(_rows(tester).single.item.showsChevron, isFalse);
+
+      await pressMenu(tester);
+      await open(tester, 1);
+      expect(_title(tester), 'Podcasts');
+      expect(_titles(tester), <String>[SpotifyMenus.logInTitle]);
+      expect(library.pagesLoaded, isEmpty);
+    });
+
+    testWidgets('logging in from Music shows the library in place', (
+      WidgetTester tester,
+    ) async {
+      await start(tester, loggedIn: false);
+      await open(tester, 0);
+
+      await pressCenter(tester);
+
+      expect(auth.logInCalls, 1);
+      expect(_title(tester), 'Music');
+      expect(
+        _titles(tester),
+        MenuTree.musicItems.map((ListItem item) => item.title),
+      );
+      expect(_selected(tester), 0);
+    });
+
+    testWidgets('a failed login shows its message below the row', (
+      WidgetTester tester,
+    ) async {
+      await start(tester, loggedIn: false);
+      auth.logInError = const SpotifyLoginCancelled();
+      await open(tester, 1);
+
+      await pressCenter(tester);
+
+      expect(_titles(tester), <String>[SpotifyMenus.logInTitle]);
+      expect(_status(tester), 'Login was cancelled.');
+
+      // Trying again clears it.
+      await pressCenter(tester);
+      expect(_status(tester), isNull);
+      expect(_titles(tester), <String>['The Fixture Hour']);
+    });
+  });
+
+  group('Music', () {
+    testWidgets('Playlists list the songs of the user\'s own playlists', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester, 0);
+      await open(tester, 0);
+
+      expect(_title(tester), 'Playlists');
+      expect(_titles(tester), <String>['Road Trip', 'Top Hits']);
+      // Only the playlist whose songs Rotor can list is counted.
+      expect(_details(tester), <String?>['2', null]);
+      expect(
+        _rows(tester).map((ListRow row) => row.item.showsChevron),
+        everyElement(isTrue),
+      );
+
+      await open(tester, 0);
+      expect(_title(tester), 'Road Trip');
+      expect(_titles(tester), <String>['Highway', 'Exit 12']);
+      expect(_details(tester), <String?>['Driver', 'Ramp']);
+    });
+
+    testWidgets('a followed playlist shows a message without a request', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester, 0);
+      await open(tester, 0);
+
+      await open(tester, 1);
+
+      expect(_title(tester), 'Top Hits');
+      expect(_rows(tester), isEmpty);
+      expect(_status(tester), unreadablePlaylistMessage);
+      expect(library.pagesLoaded['playlistTracks'], isNull);
+
+      // Turning past it doesn't ask again.
+      await turnWheel(tester, 3);
+      expect(library.pagesLoaded['playlistTracks'], isNull);
+    });
+
+    testWidgets('without the profile, a 403 shows the same message', (
+      WidgetTester tester,
+    ) async {
+      await start(tester, loadProfile: () async => throw Exception('offline'));
+      library.errors['playlistTracks'] = const SpotifyPlaylistNotReadable();
+      await open(tester, 0);
+      await open(tester, 0);
+      // Without the profile, nothing is counted.
+      expect(_details(tester), <String?>[null, null]);
+
+      await open(tester, 1);
+
+      expect(_status(tester), unreadablePlaylistMessage);
+    });
+
+    testWidgets('Artists list albums with their year, then songs', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester, 0);
+      await open(tester, 1);
+      expect(_titles(tester), <String>['The Fakes']);
+
+      await open(tester, 0);
+      expect(_title(tester), 'The Fakes');
+      expect(_titles(tester), <String>['Stubs']);
+      expect(_details(tester), <String?>['2019']);
+
+      await open(tester, 0);
+      expect(_title(tester), 'Stubs');
+      expect(_titles(tester), <String>['Mocked']);
+    });
+
+    testWidgets('Albums list saved albums with their artist, then songs', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester, 0);
+      await open(tester, 2);
+      expect(_titles(tester), <String>['Stubs']);
+      expect(_details(tester), <String?>['The Fakes']);
+
+      await open(tester, 0);
+      expect(_titles(tester), <String>['Mocked']);
+      expect(_details(tester), <String?>['The Fakes']);
+    });
+
+    testWidgets('Songs are A–Z and Liked Songs in Spotify\'s order', (
+      WidgetTester tester,
+    ) async {
+      await start(tester, withLibrary: _library(pageSize: 1));
+      await open(tester, 0);
+      await open(tester, 3);
+      expect(_title(tester), 'Songs');
+      expect(_titles(tester), <String>['apple', 'Mango', 'Zebra']);
+      expect(_details(tester), <String?>['Ann', 'Max', 'Zed']);
+      expect(library.pagesLoaded['savedTracks'], 3);
+
+      await pressMenu(tester);
+      await open(tester, 4);
+      expect(_title(tester), 'Liked Songs');
+      expect(_titles(tester), <String>['Zebra', 'apple', 'Mango']);
+      // The same list, already loaded.
+      expect(library.pagesLoaded['savedTracks'], 3);
+    });
+
+    testWidgets('going back and forth doesn\'t load a list again', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester, 0);
+      await open(tester, 0);
+      await open(tester, 0);
+      await pressMenu(tester);
+      await pressMenu(tester);
+      await open(tester, 0);
+      await open(tester, 0);
+
+      expect(_titles(tester), <String>['Highway', 'Exit 12']);
+      expect(library.pagesLoaded['playlists'], 1);
+      expect(library.pagesLoaded['playlistTracks'], 1);
+    });
+
+    testWidgets('selecting a song does nothing', (WidgetTester tester) async {
+      await start(tester);
+      await open(tester, 0);
+      await open(tester, 4);
+      final int ticks = haptics.ticks;
+
+      await pressCenter(tester);
+
+      expect(_title(tester), 'Liked Songs');
+      expect(haptics.ticks, ticks);
+      expect(find.byType(ListScreen, skipOffstage: false), findsNWidgets(3));
+    });
+
+    testWidgets('long lists load a page at a time as they scroll', (
+      WidgetTester tester,
+    ) async {
+      await start(
+        tester,
+        withLibrary: FakeSpotifyLibrary(
+          savedTrackList: <SpotifyTrack>[
+            for (int i = 1; i <= 200; i++) fakeTrack('Song $i'),
+          ],
+          pageSize: 20,
+        ),
+      );
+      await open(tester, 0);
+      await open(tester, 4);
+      final int first = library.pagesLoaded['savedTracks']!;
+      expect(first, lessThan(4));
+
+      await turnWheel(tester, 60);
+      expect(_selected(tester), 60);
+      expect(library.pagesLoaded['savedTracks'], greaterThan(first));
+      expect(library.pagesLoaded['savedTracks'], lessThan(10));
+    });
+
+    testWidgets('a load error shows its message', (WidgetTester tester) async {
+      await start(tester);
+      library.errors['savedAlbums'] = const SpotifyApiUnreachable(
+        'Could not reach Spotify.',
+      );
+      await open(tester, 0);
+      await open(tester, 2);
+
+      expect(_status(tester), 'Could not reach Spotify.');
+    });
+
+    testWidgets('turning past a failed list retries at most every 2 s', (
+      WidgetTester tester,
+    ) async {
+      DateTime now = DateTime(2026, 11, 30, 9);
+      usePhone(tester, iPhone17Pro);
+      library = _library();
+      library.errors['savedTracks'] = const SpotifyApiUnreachable(
+        'Could not reach Spotify.',
+      );
+      await tester.pumpWidget(
+        RotorApp(
+          haptics: FakeHaptics(),
+          spotify: fakeSpotify(library: library, clock: () => now),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await open(tester, 0);
+      await open(tester, 4);
+      expect(_status(tester), 'Could not reach Spotify.');
+      expect(library.calls['savedTracks'], 1);
+
+      // A full turn moments later: no requests.
+      await turnWheel(tester, 24);
+      expect(library.calls['savedTracks'], 1);
+      expect(_status(tester), 'Could not reach Spotify.');
+
+      // Two seconds after the failure, the next turn retries.
+      library.errors.clear();
+      now = now.add(const Duration(seconds: 2));
+      await turnWheel(tester, 1);
+      expect(library.calls['savedTracks'], 2);
+      expect(_titles(tester), <String>['Zebra', 'apple', 'Mango']);
+    });
+
+    testWidgets('a session that ended switches the menus to logged out', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      library.errors['followedArtists'] = const SpotifySessionExpired();
+      await open(tester, 0);
+      auth.loggedIn = false;
+      await open(tester, 1);
+
+      expect(_status(tester), const SpotifySessionExpired().message);
+      await pressMenu(tester);
+      expect(_title(tester), 'Music');
+      expect(_titles(tester), <String>[SpotifyMenus.logInTitle]);
+    });
+  });
+
+  testWidgets('Podcasts list saved shows, then episodes with their length', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await open(tester, 1);
+    expect(_titles(tester), <String>['The Fixture Hour']);
+
+    await open(tester, 0);
+    expect(_title(tester), 'The Fixture Hour');
+    expect(_titles(tester), <String>['Episode 2', 'Episode 1']);
+    expect(_details(tester), <String?>['45:30', '1:02:03']);
+  });
+
+  group('Settings → Spotify', () {
+    testWidgets('shows the account and logs out and in', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester, 4);
+      expect(_title(tester), 'Settings');
+      expect(_titles(tester), <String>['Spotify']);
+
+      await open(tester, 0);
+      expect(_titles(tester), <String>['Test Listener', 'Log Out']);
+      expect(_rows(tester).first.item.showsChevron, isFalse);
+
+      await open(tester, 1);
+      expect(auth.logOutCalls, 1);
+      expect(_titles(tester), <String>['Log In']);
+
+      await open(tester, 0);
+      expect(auth.logInCalls, 1);
+      expect(_titles(tester), <String>['Test Listener', 'Log Out']);
+    });
+
+    testWidgets('logging out empties the cache', (WidgetTester tester) async {
+      await start(tester);
+      await open(tester, 0);
+      await open(tester, 0);
+      expect(library.pagesLoaded['playlists'], 1);
+      await pressMenu(tester);
+      await pressMenu(tester);
+
+      await open(tester, 4);
+      await open(tester, 0);
+      await open(tester, 1);
+      await open(tester, 0);
+      await pressMenu(tester);
+      await pressMenu(tester);
+
+      await open(tester, 0);
+      await open(tester, 0);
+      expect(library.pagesLoaded['playlists'], 2);
+    });
+  });
+
+  testWidgets('without Spotify, the menus act as logged out', (
+    WidgetTester tester,
+  ) async {
+    usePhone(tester, iPhone17Pro);
+    await tester.pumpWidget(RotorApp(haptics: FakeHaptics()));
+    await pressCenter(tester);
+
+    expect(_titles(tester), <String>[SpotifyMenus.logInTitle]);
+    await pressCenter(tester);
+    expect(_title(tester), 'Music');
+    expect(tester.takeException(), isNull);
+  });
+
+  group('golden', () {
+    useThresholdGoldenComparator();
+
+    Future<void> startGolden(
+      WidgetTester tester,
+      Phone phone, {
+      bool loggedIn = true,
+      FakeSpotifyLibrary? withLibrary,
+    }) async {
+      usePhone(tester, phone, devicePixelRatio: 2);
+      await tester.pumpWidget(
+        RotorApp(
+          haptics: FakeHaptics(),
+          spotify: fakeSpotify(
+            auth: FakeSpotifyAuth(loggedIn: loggedIn),
+            library: withLibrary ?? _library(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      'Classic Music menu logged out on an iPhone 17 Pro',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        await startGolden(tester, iPhone17Pro, loggedIn: false);
+        await pressCenter(tester);
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile(
+            'goldens/music_logged_out_iphone_17_pro_402x874.png',
+          ),
+        );
+      },
+    );
+
+    testWidgets(
+      'Classic Liked Songs with artists on a small phone',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        await startGolden(
+          tester,
+          smallPhone,
+          withLibrary: FakeSpotifyLibrary(
+            savedTrackList: <SpotifyTrack>[
+              fakeTrack('Highway', artist: 'Driver'),
+              fakeTrack(
+                'A Song With a Rather Long Title',
+                artist: 'Somebody, Somebody Else and Their Orchestra',
+              ),
+              fakeTrack('Exit 12', artist: 'Ramp'),
+              for (int i = 1; i <= 20; i++)
+                fakeTrack('Track $i', artist: 'Artist $i'),
+            ],
+          ),
+        );
+        await pressCenter(tester);
+        await turnWheel(tester, 4);
+        await pressCenter(tester);
+        await turnWheel(tester, 1);
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile('goldens/liked_songs_small_375x667.png'),
+        );
+      },
+    );
+
+    testWidgets(
+      'Classic followed playlist message on an iPhone 17 Pro',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        await startGolden(tester, iPhone17Pro);
+        await pressCenter(tester);
+        await pressCenter(tester);
+        await turnWheel(tester, 1);
+        await pressCenter(tester);
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile(
+            'goldens/followed_playlist_iphone_17_pro_402x874.png',
+          ),
+        );
+      },
+    );
+  });
+}

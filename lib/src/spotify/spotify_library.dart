@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_web_api.dart';
@@ -96,6 +98,14 @@ abstract interface class SpotifyLibrary {
 
   /// Saved podcasts.
   Future<SpotifyPage<SpotifyShow>> savedShows();
+
+  /// The albums, singles and compilations of [artist], without the ones it
+  /// only appears on.
+  Future<SpotifyPage<SpotifyAlbum>> artistAlbums(SpotifyArtist artist);
+
+  /// The episodes of [show], newest first. Each episode carries the show's
+  /// name as its artist.
+  Future<SpotifyPage<SpotifyTrack>> showEpisodes(SpotifyShow show);
 }
 
 /// [SpotifyLibrary] backed by the Web API.
@@ -104,6 +114,9 @@ class SpotifyWebLibrary implements SpotifyLibrary {
 
   /// The largest page Spotify returns for these endpoints.
   static const int maxPageSize = 50;
+
+  /// The largest page Spotify returns for an artist's albums.
+  static const int maxArtistAlbumsPageSize = 10;
 
   final SpotifyWebApi api;
 
@@ -168,6 +181,26 @@ class SpotifyWebLibrary implements SpotifyLibrary {
     (Object? item) => _field(item, 'show', SpotifyShow.tryParse),
   );
 
+  @override
+  Future<SpotifyPage<SpotifyAlbum>> artistAlbums(SpotifyArtist artist) =>
+      _first(
+        'artists/${Uri.encodeComponent(artist.id)}/albums',
+        SpotifyAlbum.tryParse,
+        query: <String, String>{
+          'include_groups': 'album,single,compilation',
+          'market': _fromToken,
+        },
+        maxLimit: maxArtistAlbumsPageSize,
+      );
+
+  @override
+  Future<SpotifyPage<SpotifyTrack>> showEpisodes(SpotifyShow show) => _first(
+    'shows/${Uri.encodeComponent(show.id)}/episodes',
+    (Object? item) => SpotifyTrack.tryParse(item, show: show),
+    query: <String, String>{'market': _fromToken},
+    skipReason: _trackSkipReason,
+  );
+
   /// The user's country. Spotify only says whether a track can play
   /// (`is_playable`) when a market is given.
   static const String _fromToken = 'from_token';
@@ -179,8 +212,12 @@ class SpotifyWebLibrary implements SpotifyLibrary {
     String? wrappedIn,
     SpotifyApiException? onForbidden,
     SpotifySkipReason Function(Object? item)? skipReason,
+    int maxLimit = maxPageSize,
   }) => _load(
-    api.endpoint(path, <String, String>{...query, 'limit': '$pageSize'}),
+    api.endpoint(path, <String, String>{
+      ...query,
+      'limit': '${math.min(pageSize, maxLimit)}',
+    }),
     _Listing<T>(
       parse,
       wrappedIn: wrappedIn,
