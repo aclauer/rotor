@@ -75,7 +75,7 @@ The shell owns a `WheelRouter` (`lib/src/navigation/wheel_router.dart`).
 - **Steps.** Clockwise (+1) moves the highlight down. The step callback returns whether the highlight moved, so the wheel plays exactly one tick per move, and none at the top or bottom of a list or on a screen with nothing to move.
 - **Center button.** Runs the highlighted item's `onSelect`, or else opens its `opens` spec. A row with neither does nothing.
 - **Screen readers.** A `WheelInput` also gives the wheel's screen reader value: the highlighted row, with the rows above and below as the decreased and increased values. The router tells the shell after the frame, and the shell updates the wheel.
-- Previous, Next and Play/Pause do nothing yet.
+- **Previous, Next and Play/Pause** go to `PlaybackButtons`, not to the screen, so they work the same on every screen. See [Playback](playback.md#wheel-buttons).
 
 ## Going back
 
@@ -92,7 +92,7 @@ The Spotify parts of the menus live in `lib/src/library/`.
 | Menu | Rows | Detail | Opens |
 |---|---|---|---|
 | Music, Podcasts (logged out) | Log in to Spotify | | starts the login; a failed login's message shows below the row |
-| Playlists | the user's playlists | song count, only for playlists whose songs Rotor can list | the songs |
+| Playlists | the user's playlists | song count, only for playlists whose songs Rotor can list | the songs; a playlist whose songs Spotify won't share plays as a whole |
 | Artists | followed artists | | their albums, singles and compilations (year), then the songs |
 | Albums | saved albums | artist | the songs |
 | Songs | liked songs, A–Z by title, then artist, ignoring case | artist | |
@@ -101,13 +101,13 @@ The Spotify parts of the menus live in `lib/src/library/`.
 | Settings → Spotify | the account's name and Log Out, or Log In | | |
 
 - **Logging in and out.** `LoginGateSource` shows the logged-out rows, or the logged-in source, which it makes again for each login. Logging out from Settings → Spotify, or a Spotify request failing because the login ended (`SpotifySessionExpired`, `SpotifyNotLoggedIn`), switches the menus to logged out.
-- **Playlists Spotify won't share.** Spotify only lists the songs of playlists the user owns or collaborates on. Opening another one shows "Spotify doesn't share this playlist's songs." without a request when the owner says so (`SpotifyMenus.unreadablePlaylist`, the one place that handles them), or after Spotify answers 403 when the profile isn't loaded.
+- **Playlists Spotify won't share.** Spotify only lists the songs of playlists the user owns or collaborates on. When the owner says Rotor can't list a playlist's songs, its row has no chevron, and selecting it plays the whole playlist without a request (`SpotifyMenus.unreadablePlaylist`, the one place that handles them). Without the profile, Rotor can't tell, so it opens the playlist, and Spotify's 403 shows "Spotify doesn't share this playlist's songs."
 - **Caching.** Each list is a `CachedList`, loaded a page at a time as far as the screen asks and kept for the app session, so going back to a list doesn't load it again. Liked Songs and Songs share one list; Songs loads every page and then sorts. Logging in or out clears the cache.
 - **Errors.** `CachedListSource` follows the `ListSource` contract, with the Spotify exception's message as the `errorMessage`. A playlist Spotify won't share and a 404 aren't retried. After any other failure, requests are ignored for 2 seconds (`CachedList.retryGap`, with an injectable clock), and the next one tries again. The list screen retries once per rows value, so an ignored retry gives the screen a new value with the same rows, and a later turn can try again.
-- Selecting a song or an episode does nothing yet.
+- **Selecting a song or an episode** plays it in Spotify: a playlist or album from that song, Liked Songs from that song (also from Songs), or an episode on its own. See [Playback](playback.md#playing-a-selection).
 
 ## Tests
 
 - `test/navigation/navigation_test.dart` drives the whole app with simulated wheel turns and taps: every menu item opens and MENU comes back, one tick per move and none at the ends, steps reach only the screen on top, MENU and the Android back gesture at the root, and the screen reader adjustments.
 - `test/screens/list_screen_test.dart` checks scrolling a long list, async sources, the art panel and the rows, and has golden images of the Music menu and of a long list scrolled down (`test/screens/goldens/`). Golden images are made on Linux only; see [Device layout](device-layout.md#golden-images).
-- `test/library/` checks the Spotify menus on a fake library and login: logging in and out, every library list and what it opens, the followed-playlist message, paging, the cache, errors and the retry gap. It has golden images of the logged-out Music menu, Liked Songs and the followed-playlist message (`test/library/goldens/`).
+- `test/library/` checks the Spotify menus on a fake library and login: logging in and out, every library list and what it opens, followed playlists, paging, the cache, errors and the retry gap. It also checks what selecting each kind of row plays, on a `FakePlayback`. It has golden images of the logged-out Music menu, Liked Songs and the message for a playlist Spotify won't share (`test/library/goldens/`).

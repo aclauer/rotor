@@ -5,7 +5,7 @@ A click-wheel music player for iOS and Android that plays your Spotify library.
 ## Requirements
 
 - Flutter (stable), at the version pinned in `pubspec.yaml`
-- Xcode with the iOS platform installed, for iOS builds (iOS 17.0 or later)
+- Xcode with the iOS platform installed, for iOS builds (iOS 17.0 or later). The first iOS build fetches Spotify's iOS SDK from GitHub through Swift Package Manager (see [Spotify playback](#spotify-playback)).
 - Android SDK, for Android builds (Android 8.0, API 26, or later)
 
 ## Build and run
@@ -41,7 +41,7 @@ Where the flavors are defined:
 
 Things to know:
 
-- Each flavor has its own URL scheme, so with both apps installed the login callback (and later the Spotify app's return to Rotor) opens the app that started it.
+- Each flavor has its own URL scheme, so with both apps installed the login callback and the Spotify app's return to Rotor open the app that started them.
 - `flutter test` also runs with the default flavor, so `appFlavor` is `dev` in tests. Tests that depend on the redirect pass one to `SpotifyAuthService` (`redirectUri`).
 - Flutter's project migrations only update `Runner.xcscheme`, so after a Flutter upgrade, check the `dev` and `prod` schemes by hand (compare them with the scheme from a fresh `flutter create`).
 - There is no CocoaPods `Podfile`; plugins come in through Swift Package Manager. If a `Podfile` is ever added, map all six configurations in its `project 'Runner', {...}` block (`Debug-dev` and `Debug-prod` to `:debug`; `Profile-*` and `Release-*` to `:release`), and give each configuration its own target xcconfig (for example `Flutter/Debug-dev.xcconfig`) that includes its Pods file, because an xcconfig `#include` can't use a variable. CocoaPods lowercases configuration names in its file names, for example `Pods-Runner.debug-dev.xcconfig`. Without this, the pods' build settings are left out; `pod install` only prints a warning.
@@ -131,6 +131,16 @@ Endpoints used: `GET /me/playlists`, `GET /playlists/{id}/items`, `GET /me/track
 
 Once logged in, the login debug entry point (`lib/main_spotify_login.dart`) shows each category's count and first few names, and can page through every liked song.
 
+## Spotify playback
+
+Rotor controls the Spotify app through Spotify's App Remote SDK; Spotify plays the audio. Selecting a song plays it in its playlist or album (liked songs in Liked Songs), selecting a followed playlist plays it as a whole, and the wheel's ⏯ ⏮ ⏭ pause and resume, go back and skip. It needs the Spotify app and a Premium account, so it can only be tried on a phone; in the simulator it shows "Spotify isn't installed."
+
+- The UI uses the `Playback` interface (`lib/src/playback/playback.dart`), whose `SpotifyPlayback` connects with the login's own token, or by switching to the Spotify app, which returns to the flavor's callback URI.
+- On iOS, a small Swift bridge (`ios/Runner/SpotifyRemoteBridge.swift`) talks to Spotify's official SDK, `SpotifyiOS` 5.0.1, which comes in as a Swift package from `github.com/spotify/ios-sdk`. Nothing from the SDK is committed.
+- On Android, there's no App Remote yet: playing shows "Spotify isn't available on this device."
+
+See [Playback](docs/playback.md).
+
 ## Fonts
 
 Rotor bundles [Source Sans 3](https://github.com/adobe-fonts/source-sans) by Adobe, under the SIL Open Font License 1.1 (`assets/fonts/source_sans_3/OFL.txt`). The license is added to the app's license list at startup.
@@ -140,3 +150,4 @@ Rotor bundles [Source Sans 3](https://github.com/adobe-fonts/source-sans) by Ado
 - [Click wheel](docs/click-wheel.md): how touches become steps, haptic ticks and button taps
 - [Device layout](docs/device-layout.md): how the body, screen and wheel are drawn and scaled to the window
 - [Menus and navigation](docs/menus.md): the menu tree, the list screen, and how wheel input reaches the screen on top
+- [Playback](docs/playback.md): connecting to the Spotify app, playing selections, the wheel's playback buttons and playback errors
