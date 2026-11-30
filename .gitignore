@@ -75,3 +75,6 @@ CLAUDE.local.md
 
 # Claude Code project instructions (kept local)
 CLAUDE.md
+
+# Golden test failure images
+failures/
