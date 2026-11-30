@@ -15,6 +15,59 @@ flutter pub get
 flutter run
 ```
 
+## Build variants
+
+Rotor has two flavors that install side by side as separate apps, so test builds never replace the everyday app.
+
+| Flavor | App name | Bundle ID / application ID |
+|---|---|---|
+| `dev` (default) | Rotor Dev | `com.andrewlauer.rotor.dev` |
+| `prod` | Rotor | `com.andrewlauer.rotor` |
+
+`dev` is the default (`default-flavor` in `pubspec.yaml`), so `flutter run` and `flutter build` without `--flavor` make Rotor Dev. Pass `--flavor prod` for Rotor.
+
+```sh
+flutter run                    # Rotor Dev
+flutter run --flavor prod      # Rotor
+flutter build ios --simulator --flavor dev
+flutter build apk --debug --flavor prod
+```
+
+Where the flavors are defined:
+
+- iOS: the `dev` and `prod` schemes use the `*-dev` and `*-prod` build configurations. `ios/Flutter/Dev.xcconfig` and `ios/Flutter/Prod.xcconfig` set the bundle ID and the app name.
+- Android: the `dev` and `prod` product flavors in `android/app/build.gradle.kts` set the application ID and the app name.
+
+Things to know:
+
+- Both flavors share the `rotor` URL scheme for the login callback. On Android, with both apps installed, the system may ask which app should open the callback; giving each flavor its own scheme fixes this.
+- Flutter's project migrations only update `Runner.xcscheme`, so after a Flutter upgrade, check the `dev` and `prod` schemes by hand (compare them with the scheme from a fresh `flutter create`).
+- There is no CocoaPods `Podfile`; plugins come in through Swift Package Manager. If a `Podfile` is ever added, map all six configurations in its `project 'Runner', {...}` block (`Debug-dev` and `Debug-prod` to `:debug`; `Profile-*` and `Release-*` to `:release`), and give each configuration its own target xcconfig (for example `Flutter/Debug-dev.xcconfig`) that includes its Pods file, because an xcconfig `#include` can't use a variable. CocoaPods lowercases configuration names in its file names, for example `Pods-Runner.debug-dev.xcconfig`. Without this, the pods' build settings are left out; `pod install` only prints a warning.
+
+### On an iPhone
+
+No signing team is committed. Pass yours through environment variables; a free Apple ID's Personal Team works, and Xcode registers each bundle ID the first time it is built:
+
+```sh
+export FLUTTER_XCODE_DEVELOPMENT_TEAM=<your team ID>
+export FLUTTER_XCODE_CODE_SIGN_STYLE=Automatic
+
+flutter build ios --release --flavor dev     # or --flavor prod
+xcrun devicectl device install app --device <device ID> build/ios/iphoneos/Runner.app
+```
+
+Both flavors build to `build/ios/iphoneos/Runner.app`, so install right after each build. `xcrun devicectl list devices` shows the device ID. `xcrun devicectl device install app` updates the app in place; `flutter install` uninstalls it first. For a debug session on the phone, use `flutter run -d <device ID>` (add `--flavor prod` for Rotor).
+
+### On an Android phone
+
+```sh
+flutter build apk --release --flavor dev
+adb install -r build/app/outputs/flutter-apk/app-dev-release.apk
+
+flutter build apk --release --flavor prod
+adb install -r build/app/outputs/flutter-apk/app-prod-release.apk
+```
+
 ## Checks
 
 ```sh
@@ -43,7 +96,7 @@ The Client ID from the Spotify developer dashboard is passed at build time and i
 
 and build with `--dart-define-from-file=dart_defines.json`, or pass it directly with `--dart-define=SPOTIFY_CLIENT_ID=your-client-id`. Without it, login fails with an error saying the Client ID is missing.
 
-In the dashboard app, add the redirect URI `rotor://callback` and the app's bundle ID or package name.
+In the dashboard app, add the redirect URI `rotor://callback` and the app's bundle ID or package name: `com.andrewlauer.rotor.dev` for Rotor Dev and `com.andrewlauer.rotor` for Rotor (see [Build variants](#build-variants)).
 
 To try the login on a device, run the debug entry point:
 
