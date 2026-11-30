@@ -1,0 +1,20 @@
+{
+  "tracks": {
+    "href": "https://api.spotify.com/v1/search?offset=2&limit=2&query=mock&type=track&market=from_token",
+    "limit": 2,
+    "next": null,
+    "offset": 2,
+    "previous": "https://api.spotify.com/v1/search?offset=0&limit=2&query=mock&type=track&market=from_token",
+    "total": 3,
+    "items": [
+      {
+        "type": "track",
+        "id": "trk102",
+        "uri": "spotify:track:trk102",
+        "name": "Last Mock",
+        "duration_ms": 200000,
+        "artists": [{"id": "art100", "uri": "spotify:artist:art100", "name": "The Mockers"}]
+      }
+    ]
+  }
+}
