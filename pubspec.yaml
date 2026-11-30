@@ -15,3 +15,15 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+
+flutter:
+  assets:
+    - assets/fonts/source_sans_3/OFL.txt
+  fonts:
+    - family: Source Sans 3
+      fonts:
+        - asset: assets/fonts/source_sans_3/SourceSans3-Regular.ttf
+        - asset: assets/fonts/source_sans_3/SourceSans3-Semibold.ttf
+          weight: 600
+        - asset: assets/fonts/source_sans_3/SourceSans3-Bold.ttf
+          weight: 700
