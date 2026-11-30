@@ -1,0 +1,418 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
+
+import 'package:rotor/src/click_wheel/wheel_stepper.dart';
+import 'package:rotor/src/haptics/haptics.dart';
+import 'package:rotor/src/theme/rotor_theme.dart';
+
+/// Called for each wheel step: +1 for clockwise, -1 for counter-clockwise.
+///
+/// Returns whether the step did something, such as moving the selection.
+/// The wheel plays a haptic tick only when it returns `true`, so a step at
+/// the end of a list can return `false` and stay silent.
+typedef WheelStepCallback = bool Function(int direction);
+
+/// A round click wheel: a touch ring around a center button.
+///
+/// Turning a finger around the ring calls [onStep] once per step and plays
+/// one haptic tick for each step that [onStep] accepts. Tapping the ring
+/// calls the callback for the quadrant tapped: [onMenu] (top), [onNext]
+/// (right), [onPlayPause] (bottom) or [onPrevious] (left). Tapping the center
+/// button calls [onCenter].
+///
+/// The wheel is square and only responds inside its circle; touches in the
+/// corners pass through to whatever is behind it.
+class ClickWheel extends StatefulWidget {
+  const ClickWheel({
+    super.key,
+    this.onStep,
+    this.onMenu,
+    this.onPrevious,
+    this.onNext,
+    this.onPlayPause,
+    this.onCenter,
+    this.haptics = const SystemHaptics(),
+    this.degreesPerStep = 15,
+    this.hysteresisDegrees = 3,
+    this.centerButtonFraction = 0.38,
+    this.child,
+  }) : assert(centerButtonFraction > 0 && centerButtonFraction < 1);
+
+  final WheelStepCallback? onStep;
+  final VoidCallback? onMenu;
+  final VoidCallback? onPrevious;
+  final VoidCallback? onNext;
+  final VoidCallback? onPlayPause;
+  final VoidCallback? onCenter;
+
+  /// Plays the tick for each accepted step.
+  final Haptics haptics;
+
+  /// See [WheelStepper.degreesPerStep].
+  final double degreesPerStep;
+
+  /// See [WheelStepper.hysteresisDegrees].
+  final double hysteresisDegrees;
+
+  /// The center button's radius as a fraction of the wheel's radius.
+  final double centerButtonFraction;
+
+  /// What the wheel looks like. Defaults to a plain debug ring.
+  final Widget? child;
+
+  @override
+  State<ClickWheel> createState() => _ClickWheelState();
+}
+
+enum _Zone { menu, next, playPause, previous, center }
+
+class _ClickWheelState extends State<ClickWheel> {
+  late WheelStepper _stepper = _createStepper();
+
+  int? _pointer;
+  Offset _downPosition = Offset.zero;
+  _Zone? _downZone;
+  bool _isTap = false;
+
+  WheelStepper _createStepper() => WheelStepper(
+    degreesPerStep: widget.degreesPerStep,
+    hysteresisDegrees: widget.hysteresisDegrees,
+  );
+
+  @override
+  void didUpdateWidget(ClickWheel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.degreesPerStep != widget.degreesPerStep ||
+        oldWidget.hysteresisDegrees != widget.hysteresisDegrees) {
+      _stepper.end();
+      _stepper = _createStepper();
+      _reset();
+    }
+  }
+
+  double get _radius => context.size!.shortestSide / 2;
+
+  double get _centerRadius => _radius * widget.centerButtonFraction;
+
+  Offset _fromCenter(Offset localPosition) =>
+      localPosition - context.size!.center(Offset.zero);
+
+  _Zone _zoneAt(Offset fromCenter) {
+    if (fromCenter.distance <= _centerRadius) {
+      return _Zone.center;
+    }
+    final double degrees = fromCenter.direction * 180 / math.pi;
+    if (degrees > -135 && degrees <= -45) {
+      return _Zone.menu;
+    }
+    if (degrees > -45 && degrees <= 45) {
+      return _Zone.next;
+    }
+    if (degrees > 45 && degrees <= 135) {
+      return _Zone.playPause;
+    }
+    return _Zone.previous;
+  }
+
+  void _handleDown(PointerDownEvent event) {
+    if (_pointer != null) {
+      return;
+    }
+    final Offset fromCenter = _fromCenter(event.localPosition);
+    if (fromCenter.distance > _radius) {
+      return;
+    }
+    _pointer = event.pointer;
+    _downPosition = event.localPosition;
+    _downZone = _zoneAt(fromCenter);
+    _isTap = true;
+    if (_downZone != _Zone.center) {
+      _stepper.start(fromCenter.dx, fromCenter.dy);
+    }
+  }
+
+  void _handleMove(PointerMoveEvent event) {
+    if (event.pointer != _pointer) {
+      return;
+    }
+    // Until the touch leaves the slop it may still be a tap, so it doesn't
+    // step. The stepper still holds the touch-down angle, so the first update
+    // after the slop catches up with any steps owed.
+    if (_isTap) {
+      if ((event.localPosition - _downPosition).distance <= kTouchSlop) {
+        return;
+      }
+      _isTap = false;
+    }
+    if (!_stepper.isActive) {
+      return;
+    }
+    final Offset fromCenter = _fromCenter(event.localPosition);
+    if (fromCenter.distance < _centerRadius / 2) {
+      _stepper.pause();
+      return;
+    }
+    _emitSteps(_stepper.update(fromCenter.dx, fromCenter.dy));
+  }
+
+  void _emitSteps(int steps) {
+    if (steps == 0) {
+      return;
+    }
+    final int direction = steps.sign;
+    for (int i = 0; i < steps.abs(); i++) {
+      final bool accepted = widget.onStep?.call(direction) ?? false;
+      if (accepted) {
+        unawaited(widget.haptics.tick());
+      }
+    }
+  }
+
+  void _handleUp(PointerUpEvent event) {
+    if (event.pointer != _pointer) {
+      return;
+    }
+    if (_isTap) {
+      switch (_downZone) {
+        case _Zone.menu:
+          widget.onMenu?.call();
+        case _Zone.next:
+          widget.onNext?.call();
+        case _Zone.playPause:
+          widget.onPlayPause?.call();
+        case _Zone.previous:
+          widget.onPrevious?.call();
+        case _Zone.center:
+          widget.onCenter?.call();
+        case null:
+          break;
+      }
+    }
+    _reset();
+  }
+
+  void _handleCancel() {
+    _reset();
+  }
+
+  bool _isInside(Offset localPosition) =>
+      _fromCenter(localPosition).distance <= _radius;
+
+  void _reset() {
+    _stepper.end();
+    _pointer = null;
+    _downZone = null;
+    _isTap = false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AspectRatio(
+      aspectRatio: 1,
+      child: _CircleHitArea(
+        child: RawGestureDetector(
+          behavior: HitTestBehavior.opaque,
+          gestures: <Type, GestureRecognizerFactory<GestureRecognizer>>{
+            _WheelGestureRecognizer:
+                GestureRecognizerFactoryWithHandlers<_WheelGestureRecognizer>(
+                  () => _WheelGestureRecognizer(debugOwner: this),
+                  (_WheelGestureRecognizer recognizer) {
+                    recognizer
+                      ..isInside = _isInside
+                      ..onDown = _handleDown
+                      ..onMove = _handleMove
+                      ..onUp = _handleUp
+                      ..onCancel = _handleCancel;
+                  },
+                ),
+          },
+          child:
+              widget.child ??
+              _DebugRing(centerButtonFraction: widget.centerButtonFraction),
+        ),
+      ),
+    );
+  }
+}
+
+/// Claims every touch that lands inside the wheel.
+///
+/// The wheel owns any touch on it, so the recognizer accepts each finger as
+/// soon as it lands, and parent tap detectors and scrollables lose. The first
+/// finger (the primary) drives steps and taps, and its events are reported
+/// only once it has won the arena. Extra fingers are claimed too, so they
+/// can't reach parents, but their events are ignored. If another recognizer
+/// wins the primary finger instead, it reports a cancel.
+class _WheelGestureRecognizer extends OneSequenceGestureRecognizer {
+  _WheelGestureRecognizer({super.debugOwner});
+
+  bool Function(Offset localPosition)? isInside;
+  ValueChanged<PointerDownEvent>? onDown;
+  ValueChanged<PointerMoveEvent>? onMove;
+  ValueChanged<PointerUpEvent>? onUp;
+  VoidCallback? onCancel;
+
+  /// The finger that drives the wheel, or null when none is down.
+  int? _pointer;
+  bool _accepted = false;
+  PointerDownEvent? _pendingDown;
+
+  @override
+  bool isPointerAllowed(PointerDownEvent event) =>
+      super.isPointerAllowed(event) &&
+      (isInside?.call(event.localPosition) ?? false);
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    if (_pointer == null) {
+      _pointer = event.pointer;
+      _accepted = false;
+      _pendingDown = event;
+    }
+    resolvePointer(event.pointer, GestureDisposition.accepted);
+  }
+
+  @override
+  void acceptGesture(int pointer) {
+    if (pointer != _pointer || _accepted) {
+      return;
+    }
+    _accepted = true;
+    final PointerDownEvent? down = _pendingDown;
+    _pendingDown = null;
+    if (down != null) {
+      onDown?.call(down);
+    }
+  }
+
+  @override
+  void rejectGesture(int pointer) {
+    if (pointer == _pointer) {
+      _finishPrimary(cancelled: true);
+    }
+    stopTrackingPointer(pointer);
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    final bool isPrimary = event.pointer == _pointer;
+    if (event is PointerMoveEvent) {
+      if (isPrimary && _accepted) {
+        onMove?.call(event);
+      }
+    } else if (event is PointerUpEvent) {
+      if (isPrimary) {
+        if (_accepted) {
+          onUp?.call(event);
+        }
+        _finishPrimary(cancelled: false);
+      }
+      stopTrackingPointer(event.pointer);
+    } else if (event is PointerCancelEvent) {
+      if (isPrimary) {
+        _finishPrimary(cancelled: true);
+      }
+      stopTrackingPointer(event.pointer);
+    }
+  }
+
+  void _finishPrimary({required bool cancelled}) {
+    if (cancelled && _accepted) {
+      onCancel?.call();
+    }
+    _pointer = null;
+    _accepted = false;
+    _pendingDown = null;
+  }
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {}
+
+  @override
+  String get debugDescription => 'click wheel';
+}
+
+/// Limits hit-testing of its child to the largest circle that fits inside it.
+class _CircleHitArea extends SingleChildRenderObjectWidget {
+  const _CircleHitArea({super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderCircleHitArea();
+}
+
+class _RenderCircleHitArea extends RenderProxyBox {
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    final double radius = size.shortestSide / 2;
+    if ((position - size.center(Offset.zero)).distance > radius) {
+      return false;
+    }
+    return super.hitTest(result, position: position);
+  }
+}
+
+/// A plain outline of the wheel, for development only.
+class _DebugRing extends StatelessWidget {
+  const _DebugRing({required this.centerButtonFraction});
+
+  final double centerButtonFraction;
+
+  @override
+  Widget build(BuildContext context) {
+    final RotorTheme theme = RotorTheme.of(context);
+    return CustomPaint(
+      painter: _DebugRingPainter(
+        centerButtonFraction: centerButtonFraction,
+        color: theme.wheelBorderColor,
+      ),
+      child: DefaultTextStyle(
+        style: theme.wheelLabelStyle,
+        child: const Padding(
+          padding: EdgeInsets.all(12),
+          child: Stack(
+            children: <Widget>[
+              Align(alignment: Alignment.topCenter, child: Text('MENU')),
+              Align(alignment: Alignment.centerRight, child: Text('>>|')),
+              Align(alignment: Alignment.bottomCenter, child: Text('>||')),
+              Align(alignment: Alignment.centerLeft, child: Text('|<<')),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DebugRingPainter extends CustomPainter {
+  const _DebugRingPainter({
+    required this.centerButtonFraction,
+    required this.color,
+  });
+
+  final double centerButtonFraction;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Paint paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    final Offset center = size.center(Offset.zero);
+    final double radius = size.shortestSide / 2 - 1;
+    canvas
+      ..drawCircle(center, radius, paint)
+      ..drawCircle(center, radius * centerButtonFraction, paint);
+  }
+
+  @override
+  bool shouldRepaint(_DebugRingPainter oldDelegate) =>
+      oldDelegate.centerButtonFraction != centerButtonFraction ||
+      oldDelegate.color != color;
+}

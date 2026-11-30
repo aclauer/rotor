@@ -30,3 +30,7 @@ Every color, gradient, font and size comes from a `RotorTheme` (`lib/src/theme/r
 ## Fonts
 
 Rotor bundles [Source Sans 3](https://github.com/adobe-fonts/source-sans) by Adobe, under the SIL Open Font License 1.1 (`assets/fonts/source_sans_3/OFL.txt`). The license is added to the app's license list at startup.
+
+## Docs
+
+- [Click wheel](docs/click-wheel.md): how touches become steps, haptic ticks and button taps

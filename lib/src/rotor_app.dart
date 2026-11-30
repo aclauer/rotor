@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import 'package:rotor/src/click_wheel/wheel_debug_screen.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
 /// The root widget of Rotor.
@@ -26,7 +27,7 @@ class RotorApp extends StatelessWidget {
   }
 }
 
-/// A blank screen shown until the real interface exists.
+/// A screen shown until the real interface exists, with a click wheel to try.
 class PlaceholderScreen extends StatelessWidget {
   const PlaceholderScreen({super.key});
 
@@ -34,7 +35,7 @@ class PlaceholderScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return ColoredBox(
       color: RotorTheme.of(context).screenBackground,
-      child: const SizedBox.expand(),
+      child: const WheelDebugScreen(),
     );
   }
 }
