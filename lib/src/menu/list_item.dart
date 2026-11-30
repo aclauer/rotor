@@ -2,8 +2,8 @@ import 'package:flutter/foundation.dart';
 
 /// What a screen shows. Selecting a [ListItem] opens one.
 ///
-/// Screens are data: [ListSpec] is a list screen and [EmptySpec] is an empty
-/// placeholder. `screenFor` in `lib/src/screens/screen_route.dart` turns a
+/// Screens are data: [ListSpec] is a list screen, [ClockSpec] is the clock
+/// and [EmptySpec] is an empty placeholder. `screenFor` in `lib/src/screens/screen_route.dart` turns a
 /// spec into a widget.
 @immutable
 sealed class ScreenSpec {
@@ -44,6 +44,15 @@ final class ListSpec extends ScreenSpec {
 /// do anything yet.
 final class EmptySpec extends ScreenSpec {
   const EmptySpec({required super.title});
+}
+
+/// The Clock screen: the time, large, with the date below it.
+final class ClockSpec extends ScreenSpec {
+  const ClockSpec({this.now = DateTime.now}) : super(title: 'Clock');
+
+  /// Where the screen reads the time. Tests and golden images pass a fixed
+  /// time.
+  final DateTime Function() now;
 }
 
 /// One row of a list screen.

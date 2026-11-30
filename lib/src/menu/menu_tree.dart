@@ -40,12 +40,7 @@ abstract final class MenuTree {
   /// Extras: small tools.
   static const ListSpec extras = ListSpec(
     title: 'Extras',
-    items: <ListItem>[
-      ListItem(
-        title: 'Clock',
-        opens: EmptySpec(title: 'Clock'),
-      ),
-    ],
+    items: <ListItem>[ListItem(title: 'Clock', opens: ClockSpec())],
   );
 
   /// The main menu, the first screen.
