@@ -10,7 +10,7 @@ const TextStyle _redText = TextStyle(color: _red);
 
 /// The number of tokens in [RotorTheme]. Update it, and add a case to
 /// [_fieldChanges], when adding a token.
-const int _tokenCount = 38;
+const int _tokenCount = 41;
 
 typedef _FieldChange = ({
   String name,
@@ -23,6 +23,14 @@ typedef _FieldChange = ({
 /// One case per field: change only that field, read it back, and set it back
 /// to its Classic value.
 final List<_FieldChange> _fieldChanges = <_FieldChange>[
+  (
+    name: 'backdropColor',
+    change: (RotorTheme t) => t.copyWith(backdropColor: _red),
+    read: (RotorTheme t) => t.backdropColor,
+    value: _red,
+    reset: (RotorTheme t) =>
+        t.copyWith(backdropColor: RotorTheme.classic.backdropColor),
+  ),
   (
     name: 'bodyGradient',
     change: (RotorTheme t) => t.copyWith(bodyGradient: _redGradient),
@@ -54,6 +62,22 @@ final List<_FieldChange> _fieldChanges = <_FieldChange>[
     value: 9.0,
     reset: (RotorTheme t) =>
         t.copyWith(bodyRadius: RotorTheme.classic.bodyRadius),
+  ),
+  (
+    name: 'bezelWidth',
+    change: (RotorTheme t) => t.copyWith(bezelWidth: 9),
+    read: (RotorTheme t) => t.bezelWidth,
+    value: 9.0,
+    reset: (RotorTheme t) =>
+        t.copyWith(bezelWidth: RotorTheme.classic.bezelWidth),
+  ),
+  (
+    name: 'screenBorderWidth',
+    change: (RotorTheme t) => t.copyWith(screenBorderWidth: 9),
+    read: (RotorTheme t) => t.screenBorderWidth,
+    value: 9.0,
+    reset: (RotorTheme t) =>
+        t.copyWith(screenBorderWidth: RotorTheme.classic.screenBorderWidth),
   ),
   (
     name: 'bezelColor',
@@ -404,6 +428,7 @@ void main() {
       );
 
       // Body
+      expect(classic.backdropColor, const Color(0xFFF4F4F6));
       expect(classic.bodyGradient, _vertical(white, const Color(0xFFE6E6E8)));
       expect(classic.bodyBorderColor, const Color(0xFFC9C9CC));
       expect(classic.bodyBorderWidth, 1.5);
@@ -412,8 +437,10 @@ void main() {
       // Bezel and screen
       expect(classic.bezelColor, const Color(0xFFD8D8DB));
       expect(classic.bezelRadius, 7);
+      expect(classic.bezelWidth, 4);
       expect(classic.screenBorderColor, const Color(0xFF0D0D0D));
       expect(classic.screenBorderRadius, 5);
+      expect(classic.screenBorderWidth, 1);
       expect(classic.screenBackground, white);
       expect(classic.screenRadius, 4);
 
