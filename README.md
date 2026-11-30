@@ -143,7 +143,7 @@ Once logged in, the login debug entry point (`lib/main_spotify_login.dart`) show
 
 `SpotifyStats` (`lib/src/spotify/spotify_stats.dart`) loads the user's top tracks and top artists for about 4 weeks, 6 months and 1 year (`GET /me/top/{tracks|artists}` with `time_range=short_term|medium_term|long_term`), and the recently played songs (`GET /me/player/recently-played`). `SpotifyWebStats` is built on the same `SpotifyWebApi`, so it shares its token refresh, rate-limit retries and errors.
 
-- The menus call the long-term range "All Time", but Spotify describes it as about the last year of data, including new data as it comes in.
+- The menus call the long-term range "1 Year", since Spotify describes it as about the last year of data, including new data as it comes in.
 - Top lists load 50 at a time with Spotify's `next` link. Each item is a `SpotifyRanked`, which keeps its place in Spotify's ranking (from the page's `offset`), so a skipped entry or a short page doesn't shift the ranks after it.
 - Recently Played is one request: Spotify keeps only the last 50 plays, and no podcast episodes. Each `SpotifyPlay` has the track and when it was played.
 
