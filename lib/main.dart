@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 
+import 'package:rotor/src/art/art_cache.dart';
 import 'package:rotor/src/feedback/click_sound.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
@@ -43,6 +44,7 @@ Future<void> main() async {
     library: SpotifyWebLibrary(api),
     search: SpotifyWebSearch(api),
     stats: SpotifyWebStats(api),
+    art: ArtCache.http(httpClient),
   );
   // Where there's no Spotify bridge (Android), every command fails
   // with "Spotify isn't available on this device."

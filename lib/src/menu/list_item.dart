@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 
 /// What a screen shows. Selecting a [ListItem] opens one.
@@ -82,6 +83,7 @@ class ListItem {
     this._showsChevron,
     this.hidden = false,
     this.toggles,
+    this.art,
   }) : assert(
          toggles == null ||
              (opens == null && detail == null && onSelect == null),
@@ -121,6 +123,11 @@ class ListItem {
   /// setting as its detail text, On or Off, and the center button turns it
   /// the other way, with one tick.
   final BoolSetting? toggles;
+
+  /// The row's image for the art panel, such as an album cover, or null
+  /// for a menu row, which shows what's playing instead. See
+  /// `ListArtPanel`.
+  final ItemArt? art;
 
   /// The detail text to show: On or Off for a row that [toggles] a setting
   /// (nothing without [settings]), and [detail] for any other row.

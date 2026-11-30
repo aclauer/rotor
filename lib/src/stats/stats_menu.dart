@@ -115,16 +115,22 @@ abstract final class StatsMenu {
   static ListItem trackRow(SpotifyRanked<SpotifyTrack> ranked) => ListItem(
     title: '${ranked.rank}. ${ranked.item.name}',
     detail: _orNull(ranked.item.artistNames),
+    art: SpotifyArt(ranked.item.images),
   );
 
   /// A Top Artists row: "1. Name". Selecting it does nothing yet.
-  static ListItem artistRow(SpotifyRanked<SpotifyArtist> ranked) =>
-      ListItem(title: '${ranked.rank}. ${ranked.item.name}');
+  static ListItem artistRow(SpotifyRanked<SpotifyArtist> ranked) => ListItem(
+    title: '${ranked.rank}. ${ranked.item.name}',
+    art: SpotifyArt(ranked.item.images),
+  );
 
   /// A Recently Played row: the song, with how long ago it played. Selecting
   /// it does nothing yet.
-  static ListItem playRow(SpotifyPlay play, DateTime now) =>
-      ListItem(title: play.track.name, detail: timeAgo(play.playedAt, now));
+  static ListItem playRow(SpotifyPlay play, DateTime now) => ListItem(
+    title: play.track.name,
+    detail: timeAgo(play.playedAt, now),
+    art: SpotifyArt(play.track.images),
+  );
 
   /// A short time since [time] for a list row: "Now" under a minute, then
   /// "5m ago", "2h ago", "3d ago" and "2w ago".
