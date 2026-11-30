@@ -38,13 +38,12 @@ void main() {
 
   setUp(() => requested = <Uri>[]);
 
-  test('asks for every kind at once, with the page size', () async {
-    final SpotifySearchResults results = await search(
-      <String, http.Response Function()>{
-        'search?q=mock+song&type=track%2Calbum%2Cartist%2Cplaylist&limit=2':
-            () => fixture('search'),
-      },
-    ).search('mock song');
+  test('asks for every kind at once, with the market and the page size', () async {
+    final SpotifySearchResults
+    results = await search(<String, http.Response Function()>{
+      'search?q=mock+song&type=track%2Calbum%2Cartist%2Cplaylist&market=from_token&limit=2':
+          () => fixture('search'),
+    }).search('mock song');
 
     expect(requested, hasLength(1));
     expect(
@@ -79,9 +78,9 @@ void main() {
 
   test('loads the next page of one kind by offset', () async {
     final SpotifySearch searcher = search(<String, http.Response Function()>{
-      'search?q=mock&type=track%2Calbum%2Cartist%2Cplaylist&limit=2': () =>
-          fixture('search'),
-      'search?q=mock&type=track&limit=2&offset=2': () =>
+      'search?q=mock&type=track%2Calbum%2Cartist%2Cplaylist&market=from_token&limit=2':
+          () => fixture('search'),
+      'search?q=mock&type=track&market=from_token&limit=2&offset=2': () =>
           fixture('search_tracks_page2'),
     });
 
@@ -99,8 +98,8 @@ void main() {
     final String nulls = List<String>.filled(1001, 'null').join(',');
     const String empty = '{"items": [], "total": 0, "next": null}';
     final SpotifySearch searcher = search(<String, http.Response Function()>{
-      'search?q=x&type=track%2Calbum%2Cartist%2Cplaylist&limit=2': () =>
-          http.Response(
+      'search?q=x&type=track%2Calbum%2Cartist%2Cplaylist&market=from_token&limit=2':
+          () => http.Response(
             '{"tracks": {"items": [$nulls], "total": 5000, "next": "more"},'
             ' "albums": $empty, "artists": $empty, "playlists": $empty}',
             200,
@@ -112,8 +111,8 @@ void main() {
 
   test('fails on a response without a kind it asked for', () async {
     final SpotifySearch searcher = search(<String, http.Response Function()>{
-      'search?q=x&type=track%2Calbum%2Cartist%2Cplaylist&limit=2': () =>
-          http.Response('{"tracks": {"items": [], "total": 0}}', 200),
+      'search?q=x&type=track%2Calbum%2Cartist%2Cplaylist&market=from_token&limit=2':
+          () => http.Response('{"tracks": {"items": [], "total": 0}}', 200),
     });
     await expectLater(
       searcher.search('x'),
@@ -123,8 +122,8 @@ void main() {
 
   test('passes Spotify errors on', () async {
     final SpotifySearch searcher = search(<String, http.Response Function()>{
-      'search?q=x&type=track%2Calbum%2Cartist%2Cplaylist&limit=2': () =>
-          http.Response('', 500),
+      'search?q=x&type=track%2Calbum%2Cartist%2Cplaylist&market=from_token&limit=2':
+          () => http.Response('', 500),
     });
     await expectLater(searcher.search('x'), throwsA(isA<SpotifyApiFailed>()));
   });
