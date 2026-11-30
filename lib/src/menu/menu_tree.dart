@@ -1,4 +1,5 @@
 import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/stats/stats_menu.dart';
 
 /// Rotor's menus, from the main menu down.
 ///
@@ -57,10 +58,7 @@ abstract final class MenuTree {
         title: 'Podcasts',
         opens: EmptySpec(title: 'Podcasts'),
       ),
-      ListItem(
-        title: 'Stats',
-        opens: EmptySpec(title: 'Stats'),
-      ),
+      ListItem(title: 'Stats', opens: StatsMenu.stats),
       ListItem(title: 'Extras', opens: extras),
       ListItem(
         title: 'Settings',

@@ -168,7 +168,8 @@ void main() {
       expect(_title(tester), main[i].title);
 
       final ScreenSpec opened = main[i].opens!;
-      if (opened is ListSpec) {
+      // Lists that load their rows, such as Stats, have their own tests.
+      if (opened is ListSpec && opened.items != null) {
         final List<ListItem> children = _visible(opened);
         expect(
           _rows(tester).map((ListRow row) => row.item.title),
@@ -185,7 +186,7 @@ void main() {
           // Coming back keeps the highlight where it was.
           expect(_selected(tester), j);
         }
-      } else {
+      } else if (opened is EmptySpec) {
         expect(find.byType(EmptyScreen), findsOneWidget);
       }
 
