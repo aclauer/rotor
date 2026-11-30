@@ -243,14 +243,16 @@ sealed class PlayRequest {
   const factory PlayRequest.track(String uri) = PlayTrack;
 
   /// A playlist, album or collection ([contextUri]) from the track at
-  /// [index], its place in Spotify's list. If Spotify can't, the track plays
-  /// on its own. [trackName] helps recognize the track when Spotify plays it
+  /// [index], its place in Spotify's list. If Spotify refuses the context,
+  /// [alternativeContextUri] is tried, if given, and then the track plays on
+  /// its own. [trackName] helps recognize the track when Spotify plays it
   /// under another URI (a relinked track).
   const factory PlayRequest.inContext({
     required String contextUri,
     required String trackUri,
     required int index,
     String? trackName,
+    String? alternativeContextUri,
   }) = PlayInContext;
 
   /// A whole playlist or album from the start.
@@ -284,12 +286,17 @@ final class PlayInContext extends PlayRequest {
     required this.trackUri,
     required this.index,
     this.trackName,
+    this.alternativeContextUri,
   });
 
   final String contextUri;
   final String trackUri;
   final int index;
   final String? trackName;
+
+  /// Another URI for the same context, tried if Spotify refuses
+  /// [contextUri].
+  final String? alternativeContextUri;
 
   @override
   String get startUri => trackUri;
@@ -300,10 +307,17 @@ final class PlayInContext extends PlayRequest {
       other.contextUri == contextUri &&
       other.trackUri == trackUri &&
       other.index == index &&
-      other.trackName == trackName;
+      other.trackName == trackName &&
+      other.alternativeContextUri == alternativeContextUri;
 
   @override
-  int get hashCode => Object.hash(contextUri, trackUri, index, trackName);
+  int get hashCode => Object.hash(
+    contextUri,
+    trackUri,
+    index,
+    trackName,
+    alternativeContextUri,
+  );
 
   @override
   String toString() =>

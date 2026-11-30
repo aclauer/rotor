@@ -26,8 +26,9 @@ abstract interface class SpotifyRemote {
 
   /// Switches to the Spotify app, which starts [playUri] (or what it last
   /// played, for an empty URI) and returns to Rotor at [redirectUri] with a
-  /// token. Completes once connected with it.
-  Future<void> authorize({
+  /// token. Completes once connected with it, with whether it switched:
+  /// false when the bridge turned out to be connected already.
+  Future<bool> authorize({
     required String clientId,
     required Uri redirectUri,
     required String playUri,
@@ -36,6 +37,9 @@ abstract interface class SpotifyRemote {
   /// Stops waiting for [authorize]'s return, which then fails as
   /// [SpotifyRemoteError.cancelled]. Does nothing when nothing waits.
   Future<void> cancelAuthorization();
+
+  /// Ends the connection, if any.
+  Future<void> disconnect();
 
   /// Plays a track, episode, playlist or album URI.
   Future<void> play(String uri);
@@ -208,18 +212,23 @@ class MethodChannelSpotifyRemote implements SpotifyRemote {
   });
 
   @override
-  Future<void> authorize({
+  Future<bool> authorize({
     required String clientId,
     required Uri redirectUri,
     required String playUri,
-  }) => _call<void>('authorize', <String, Object?>{
-    'clientId': clientId,
-    'redirectUri': redirectUri.toString(),
-    'playUri': playUri,
-  });
+  }) async =>
+      await _call<bool>('authorize', <String, Object?>{
+        'clientId': clientId,
+        'redirectUri': redirectUri.toString(),
+        'playUri': playUri,
+      }) ??
+      true;
 
   @override
   Future<void> cancelAuthorization() => _call<void>('cancelAuthorization');
+
+  @override
+  Future<void> disconnect() => _call<void>('disconnect');
 
   @override
   Future<void> play(String uri) =>

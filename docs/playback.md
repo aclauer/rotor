@@ -35,16 +35,21 @@ Every command connects first if it isn't connected:
 
 1. If Spotify isn't installed, it fails with "Spotify isn't installed."
 2. It connects with Rotor's own access token from the login (`SpotifyAuth.accessToken()`). The login asks for the `app-remote-control` scope, so the user doesn't sign in twice. This doesn't leave Rotor, but only works while the Spotify app is running.
-3. If that fails (Spotify isn't running, the token is refused, Rotor isn't logged in, or no answer within 15 seconds), it switches to the Spotify app with `authorizeAndPlayURI`:
-   - Spotify starts what was asked for (or what it last played, for ⏯ ⏮ ⏭).
+3. If that fails (Spotify isn't running, the token is refused, Rotor isn't logged in, or no answer within 5 seconds, `connectTimeout`, as when Spotify is suspended), it switches to the Spotify app with `authorizeAndPlayURI`:
+   - The bridge first ends any token connect still running, so it can't finish this one.
+   - Spotify starts what was asked for (or what it last played, for ⏯ ⏮ ⏭). Rotor doesn't send a track or a whole playlist again after that, so it doesn't restart.
    - It returns to Rotor at the flavor's redirect URI (`SpotifyConfig.redirectUri`: `rotor-dev://callback` or `rotor://callback`) with a token of its own.
    - The bridge connects with that token.
    - If the user comes back to Rotor without Spotify returning, Rotor stops waiting 3 seconds later (`authorizationGrace`) with "Spotify didn't connect."
 4. Once connected, it asks whether the account can choose what to play (Premium), and reads the player state.
 
+While connecting, the bar at the bottom of the screen says "Connecting to Spotify…".
+
+**Several presses while connecting.** A selection that hasn't started yet is replaced by a newer one, so only the newest plays, as long as nothing was queued after it. A button pressed between two selections keeps its place: select A, ⏭, select B runs as A, ⏭, B. If connecting fails, the commands that queued up behind it are dropped: one failure shows one message and doesn't switch to Spotify again. The next press tries again.
+
 **The return to Rotor.** The bridge registers as a plugin scene delegate (`FlutterPluginRegistrar.addSceneDelegate`), so `FlutterSceneDelegate` passes it `scene(_:openURLContexts:)`. It only takes a URL while it waits for Spotify, and only one with the redirect's scheme and host; it leaves any other URL for other plugins. The login uses the system auth session, which never comes through here. `Info.plist` lists `spotify` under `LSApplicationQueriesSchemes`, which the SDK needs to tell whether Spotify is installed.
 
-**Disconnects.** Spotify drops the connection, for example after Rotor has been in the background for a while. The state goes back to `disconnected` without a message, and the next command connects again. A command that finds the connection gone reconnects and retries once. If that fails too, it shows "Lost the connection to Spotify."
+**Disconnects.** The bridge disconnects when Rotor goes to the background (`sceneDidEnterBackground`), as Spotify's SDK asks, unless it is waiting for Spotify's return. Spotify can also drop the connection itself. The state goes back to `disconnected` without a message, and the next command connects again. A command that finds the connection gone reconnects and retries once. If that fails too, it shows "Lost the connection to Spotify."
 
 ## Playing a selection
 
@@ -54,13 +59,17 @@ Every command connects first if it isn't connected:
 |---|---|
 | A song in a playlist | the playlist from that song |
 | A song in an album | the album from that song |
-| A song in Liked Songs or Songs | Liked Songs (`spotify:user:<id>:collection`) from that song, in saved order, also from Songs (which is A–Z) |
+| A song in Liked Songs or Songs | Liked Songs from that song, in saved order, also from Songs (which is A–Z). Rotor tries `spotify:user:<id>:collection`, then `spotify:collection:tracks`, since it isn't documented which one App Remote takes; debug builds log a refused one |
 | A podcast episode | the episode on its own (in a playlist, the playlist from it) |
 | A playlist Spotify won't share the songs of | the whole playlist (`SpotifyMenus.unreadablePlaylist`) |
 
 - **The index** is the track's `SpotifyTrack.position`: its place in the Web API list, counting the entries Rotor skips (local files, unplayable tracks). It should match Spotify's own index.
 - **Without a position or a user ID** (no profile loaded), the song plays on its own.
-- **Checking the start.** `inContext` uses `contentAPI.fetchContentItem(forURI:)` and `playerAPI.play(_:skipToTrackIndex:)`. Then Rotor waits up to 3 seconds (`startCheckTimeout`) for Spotify to report the selected track, matched by URI or, for relinked tracks, by name. If Spotify refuses the context (for example, a collection it can't play this way), or starts another track, Rotor plays the selected track on its own.
+- **Checking the start.** `inContext` uses `contentAPI.fetchContentItem(forURI:)` and `playerAPI.play(_:skipToTrackIndex:)`. Then Rotor watches the player states, from before the command, for the selected track, matched by URI or, for relinked tracks, by name.
+  - If Spotify reports another track of the same context (not the one that played before), its index differs, and Rotor plays the selected track on its own right away.
+  - If nothing decides within 3 seconds (`startCheckTimeout`), Rotor reads the player state once and decides from that.
+  - If Spotify refuses the context, Rotor tries the alternative context, if any, then plays the selected track on its own.
+  - A lost connection ends the check and leaves playback as it is.
 
 ## Wheel buttons
 
@@ -72,11 +81,11 @@ Every command connects first if it isn't connected:
 
 On Now Playing, the wheel scrubs with `seek`; see [Now Playing](now-playing.md#the-wheel).
 
-Commands run one at a time, in order.
+Commands run one at a time, in order. A command never fails: an unexpected error shows as "Spotify couldn't play that." and the next command still runs.
 
 ## Errors
 
-`PlaybackMessage` (in `DeviceShell`, over the screen) shows each `PlaybackError`'s message in a bar along the bottom of the screen for 4 seconds. The bar looks like the title bar. A new error replaces the one shown, and the wheel keeps working.
+`PlaybackMessage` (in `DeviceShell`, over the screen) shows each `PlaybackError`'s message in a bar along the bottom of the screen for 4 seconds, and "Connecting to Spotify…" while connecting. The bar looks like the title bar. A new error replaces the one shown, an error shows over the connecting message, and the wheel keeps working.
 
 | Error | Message |
 |---|---|
@@ -86,12 +95,12 @@ Commands run one at a time, in order.
 | `ConnectionFailed` | Couldn't connect to Spotify. |
 | `ConnectionCancelled` (declined in Spotify, or came back without approving) | Spotify didn't connect. |
 | `ConnectionLost` | Lost the connection to Spotify. |
-| `PlayRefused` | Spotify couldn't play that. |
+| `PlayRefused` (also any unexpected error) | Spotify couldn't play that. |
 | `PlaybackNotSetUp` (no Client ID) | the login's "No Spotify Client ID…" message |
 
 ## The iOS SDK
 
-The bridge uses Spotify's official iOS SDK, `SpotifyiOS`, as a Swift package from `https://github.com/spotify/ios-sdk`, pinned to exactly 5.0.1 in `Runner.xcodeproj`. `Package.resolved` is committed. Xcode fetches it on the first build, so iOS builds need network access to GitHub once. Nothing from the SDK is committed.
+The bridge uses Spotify's official iOS SDK, `SpotifyiOS`, as a Swift package from `https://github.com/spotify/ios-sdk`, pinned to exactly 5.0.1 in `Runner.xcodeproj`. `Package.resolved` is committed twice, in `ios/Runner.xcworkspace/xcshareddata/swiftpm/` (which Flutter builds through) and in `ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/`. When the SDK version changes, update both. Xcode fetches it on the first build, so iOS builds need network access to GitHub once. Nothing from the SDK is committed.
 
 Rotor doesn't use the `spotify_sdk` package from pub.dev. Its published iOS package ships an empty `SpotifyiOS.xcframework`, which is filled in only by a CocoaPods step, so it can't build with Swift Package Manager.
 
@@ -101,8 +110,8 @@ There's no App Remote on Android yet. Without a bridge, playing shows "Spotify i
 
 ## Tests
 
-- `test/playback/spotify_playback_test.dart` covers `SpotifyPlayback` on a `FakeSpotifyRemote`: connecting with the token, the switch to Spotify, not installed, no bridge, no Client ID, declining, coming back without approving, Premium, reconnecting, the context checks and fallbacks, the buttons, the order of commands, seeking, the receipt time and the cover cache.
+- `test/playback/spotify_playback_test.dart` covers `SpotifyPlayback` on a `FakeSpotifyRemote`: connecting with the token, the switch to Spotify, the connect timeout, not installed, no bridge, no Client ID, declining, coming back without approving, Premium, the newest selection while connecting, dropping commands after a failed connection, dispose, an unexpected error, reconnecting and a disconnect during a command, the context checks and fallbacks (including the second Liked Songs URI), the buttons, the order of commands, seeking, the receipt time and the cover cache.
 - `test/playback/spotify_remote_test.dart` covers the channel calls, their arguments, the answers, the error codes and a missing bridge.
-- `test/playback/playback_wiring_test.dart` covers ⏯ ⏮ ⏭ on any screen and the error bar. It has a golden image of the bar (`test/playback/goldens/`).
+- `test/playback/playback_wiring_test.dart` covers ⏯ ⏮ ⏭ on any screen, the error bar and the connecting message. It has a golden image of the bar (`test/playback/goldens/`).
 - `test/library/library_menus_test.dart` covers what each selection plays, with a `FakePlayback` (`test/support/fake_playback.dart`).
 - The Swift bridge can only be tested on a phone with Spotify.

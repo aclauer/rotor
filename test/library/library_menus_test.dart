@@ -403,6 +403,7 @@ void main() {
         trackUri: 'spotify:track:Mango',
         index: 2,
         trackName: 'Mango',
+        alternativeContextUri: 'spotify:collection:tracks',
       );
       expect(playback.requests, <PlayRequest>[mango, mango]);
     });

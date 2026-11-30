@@ -16,18 +16,24 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 /// 2. With Rotor's own access token from the login ([SpotifyAuth]), which
 ///    has the `app-remote-control` scope, it connects without leaving Rotor.
 ///    This only works while the Spotify app is running.
-/// 3. Otherwise (no login, Spotify not running, or the token refused), it
-///    switches to Spotify, which starts what was asked for and returns to
-///    Rotor with a token of its own. If the user comes back to Rotor without
-///    Spotify returning, Rotor stops waiting [authorizationGrace] later and
-///    fails with [ConnectionCancelled].
+/// 3. Otherwise (no login, Spotify not running, the token refused, or no
+///    answer within [connectTimeout]), it switches to Spotify, which starts
+///    what was asked for and returns to Rotor with a token of its own. If
+///    the user comes back to Rotor without Spotify returning, Rotor stops
+///    waiting [authorizationGrace] later and fails with
+///    [ConnectionCancelled].
 ///
 /// **Commands** run one at a time, in order. A command that finds the
-/// connection gone connects again and retries once.
+/// connection gone connects again and retries once. While a selection waits
+/// to start, a newer one replaces it. When connecting fails, the commands
+/// that queued up behind it are dropped, so one failure shows one message
+/// and doesn't switch to Spotify again.
 ///
 /// **Playing in a context** ([PlayInContext]) plays the context from the
-/// track's index. If Spotify refuses the context, or doesn't report the
-/// track within [startCheckTimeout], the track plays on its own instead.
+/// track's index. If Spotify refuses the context, it tries the
+/// [PlayInContext.alternativeContextUri], if any. If Spotify starts another
+/// track of the context, or doesn't report the track within
+/// [startCheckTimeout], the track plays on its own instead.
 ///
 /// **Cover images** ([fetchImage]) come from the Spotify app, only while
 /// connected, outside the command queue. The last [imageCacheSize] are kept.
@@ -38,7 +44,7 @@ class SpotifyPlayback implements Playback {
     required this.clientId,
     required this.redirectUri,
     this._appResumed,
-    this.connectTimeout = const Duration(seconds: 15),
+    this.connectTimeout = const Duration(seconds: 5),
     this.authorizationGrace = const Duration(seconds: 3),
     this.startCheckTimeout = const Duration(seconds: 3),
   });
@@ -89,6 +95,17 @@ class SpotifyPlayback implements Playback {
   bool _canPlayOnDemand = true;
   bool _disposed = false;
 
+  /// How many connections have failed. A command queued before a failure
+  /// is dropped.
+  int _failedConnections = 0;
+
+  /// How many commands were queued so far.
+  int _queuedCommands = 0;
+
+  /// The last selection queued, while it can still be replaced: it hasn't
+  /// started, and nothing was queued after it.
+  _PendingPlay? _replaceablePlay;
+
   @override
   ValueListenable<PlaybackState> get state => _state;
 
@@ -108,27 +125,51 @@ class SpotifyPlayback implements Playback {
   }
 
   @override
-  Future<void> play(PlayRequest request) => _enqueue(
-    () => _withConnection(request.startUri, (bool switched) async {
-      if (!_canPlayOnDemand) {
-        throw const PremiumRequired();
-      }
-      switch (request) {
-        case PlayTrack(:final String uri):
-          await _remote.play(uri);
-        case PlayContext(:final String uri):
-          await _remote.play(uri);
-        case PlayInContext():
-          await _playInContext(request);
-      }
-    }),
-  );
+  Future<void> play(PlayRequest request) {
+    // A newer selection replaces one that hasn't started yet, such as while
+    // connecting, as long as nothing was queued after it. Behind a button
+    // press, it queues, so the press keeps its place.
+    final _PendingPlay? waiting = _replaceablePlay;
+    if (waiting != null &&
+        !waiting.taken &&
+        waiting.queuedAt == _queuedCommands) {
+      waiting.request = request;
+      return waiting.done;
+    }
+    final _PendingPlay pending = _PendingPlay(request);
+    pending.done = _enqueue(() => _playPending(pending));
+    pending.queuedAt = _queuedCommands;
+    _replaceablePlay = pending;
+    return pending.done;
+  }
+
+  Future<void> _playPending(_PendingPlay pending) =>
+      _withConnection(() => pending.request.startUri, (String? started) async {
+        // Taken once connected, so the newest selection plays.
+        pending.taken = true;
+        if (identical(_replaceablePlay, pending)) {
+          _replaceablePlay = null;
+        }
+        final PlayRequest request = pending.request;
+        if (!_canPlayOnDemand) {
+          throw const PremiumRequired();
+        }
+        switch (request) {
+          case PlayTrack(:final String uri) || PlayContext(:final String uri):
+            // After a switch, Spotify may have started it already.
+            if (started != uri) {
+              await _remote.play(uri);
+            }
+          case PlayInContext():
+            await _playInContext(request);
+        }
+      });
 
   @override
   Future<void> togglePlayPause() => _enqueue(
     // An empty URI: Spotify resumes what it last played.
-    () => _withConnection('', (bool switched) async {
-      if (switched) {
+    () => _withConnection(() => '', (String? started) async {
+      if (started != null) {
         // Spotify resumed when it opened.
         return;
       }
@@ -142,18 +183,20 @@ class SpotifyPlayback implements Playback {
   );
 
   @override
-  Future<void> skipNext() =>
-      _enqueue(() => _withConnection('', (_) => _remote.skipNext()));
+  Future<void> skipNext() => _enqueue(
+    () => _withConnection(() => '', (String? _) => _remote.skipNext()),
+  );
 
   @override
-  Future<void> skipPrevious() =>
-      _enqueue(() => _withConnection('', (_) => _remote.skipPrevious()));
+  Future<void> skipPrevious() => _enqueue(
+    () => _withConnection(() => '', (String? _) => _remote.skipPrevious()),
+  );
 
   @override
   Future<void> seek(Duration position) => _enqueue(
     () => _withConnection(
-      '',
-      (_) => _remote.seekTo(
+      () => '',
+      (String? _) => _remote.seekTo(
         position.inMilliseconds < 0 ? 0 : position.inMilliseconds,
       ),
     ),
@@ -190,40 +233,63 @@ class SpotifyPlayback implements Playback {
     return image;
   }
 
-  /// Stops listening to Spotify. The playback isn't used again.
+  /// Stops listening to Spotify, stops waiting for it, and disconnects. The
+  /// playback isn't used again.
   void dispose() {
+    if (_disposed) {
+      return;
+    }
     _disposed = true;
     unawaited(_events?.cancel());
+    unawaited(_remote.cancelAuthorization().catchError((Object _) {}));
+    unawaited(_remote.disconnect().catchError((Object _) {}));
     _state.dispose();
     unawaited(_playerStates.close());
     unawaited(_errors.close());
   }
 
+  /// Runs [command] after the ones before it. Never fails: a
+  /// [PlaybackError] goes to [errors], and anything else shows as
+  /// [PlayRefused]. A command queued before a connection failed is dropped.
   Future<void> _enqueue(Future<void> Function() command) {
+    final int failedConnections = _failedConnections;
+    _queuedCommands++;
     final Future<void> done = _tail.then((_) async {
+      if (_disposed || _failedConnections != failedConnections) {
+        return;
+      }
       try {
         await command();
       } on PlaybackError catch (error) {
-        if (!_disposed) {
-          _errors.add(error);
-        }
+        _report(error);
+      } on Object catch (error, stack) {
+        debugPrint('Playback command failed: $error\n$stack');
+        _report(const PlayRefused());
       }
     });
-    _tail = done;
-    return done;
+    // [done] never fails, but keep the queue going whatever happens.
+    _tail = done.catchError((Object _) {});
+    return _tail;
   }
 
-  /// Connects if needed, then runs [command] with whether connecting
-  /// switched to the Spotify app. If the connection turns out to be gone,
-  /// connects again and runs it once more.
+  void _report(PlaybackError error) {
+    if (!_disposed) {
+      _errors.add(error);
+    }
+  }
+
+  /// Connects if needed, then runs [command] with what Spotify started if
+  /// connecting switched to the Spotify app, or null. If the connection
+  /// turns out to be gone, connects again and runs it once more. [startUri] is what Spotify
+  /// should start if Rotor switches to it.
   Future<void> _withConnection(
-    String startUri,
-    Future<void> Function(bool switched) command,
+    String Function() startUri,
+    Future<void> Function(String? started) command,
   ) async {
     for (int attempt = 0; ; attempt++) {
-      final bool switched = await _ensureConnected(startUri);
+      final String? started = await _ensureConnected(startUri);
       try {
-        await command(switched);
+        await command(started);
         return;
       } on SpotifyRemoteException catch (error) {
         switch (error.error) {
@@ -242,15 +308,16 @@ class SpotifyPlayback implements Playback {
     }
   }
 
-  /// Connects unless connected. Returns whether it switched to the Spotify
-  /// app, which then already started [startUri].
-  Future<bool> _ensureConnected(String startUri) async {
+  /// Connects unless connected. If it switched to the Spotify app, returns
+  /// the URI Spotify started (empty for what it last played); otherwise
+  /// null.
+  Future<String?> _ensureConnected(String Function() startUri) async {
     if (_state.value.connection == PlaybackConnection.connected) {
-      return false;
+      return null;
     }
     _setConnection(PlaybackConnection.connecting);
     try {
-      final bool switched = await _connect(startUri);
+      final String? started = await _connect(startUri);
       _setConnection(PlaybackConnection.connected);
       try {
         _canPlayOnDemand = await _remote.canPlayOnDemand();
@@ -266,14 +333,21 @@ class SpotifyPlayback implements Playback {
       } on SpotifyRemoteException {
         // The subscription reports it soon.
       }
-      return switched;
+      return started;
     } on Object {
+      _failedConnections++;
+      // The commands queued behind it are dropped, so a newer selection
+      // mustn't join one of them.
+      _replaceablePlay = null;
       _setConnection(PlaybackConnection.disconnected);
       rethrow;
     }
   }
 
-  Future<bool> _connect(String startUri) async {
+  Future<String?> _connect(String Function() startUri) async {
+    if (_disposed) {
+      throw const ConnectionFailed();
+    }
     if (clientId.isEmpty) {
       throw PlaybackNotSetUp(const SpotifyConfigMissing().message);
     }
@@ -297,18 +371,23 @@ class SpotifyPlayback implements Playback {
               accessToken: token,
             )
             .timeout(connectTimeout);
-        return false;
+        return null;
       } on SpotifyRemoteException catch (error) {
         if (error.error == SpotifyRemoteError.unavailable) {
           throw const PlaybackUnavailable();
         }
         // Spotify isn't running, or refused the token: switch to it.
       } on TimeoutException {
-        // Switch to Spotify instead.
+        // Spotify may be suspended: switch to it instead. The bridge drops
+        // the attempt still running.
       }
     }
-    await _authorize(startUri);
-    return true;
+    if (_disposed) {
+      throw const ConnectionFailed();
+    }
+    final String uri = startUri();
+    final bool switched = await _authorize(uri);
+    return switched ? uri : null;
   }
 
   Future<String?> _token() async {
@@ -320,7 +399,7 @@ class SpotifyPlayback implements Playback {
     }
   }
 
-  Future<void> _authorize(String playUri) async {
+  Future<bool> _authorize(String playUri) async {
     Timer? grace;
     final StreamSubscription<void>? resumes = _appResumed?.listen((_) {
       grace?.cancel();
@@ -329,7 +408,7 @@ class SpotifyPlayback implements Playback {
       });
     });
     try {
-      await _remote.authorize(
+      return await _remote.authorize(
         clientId: clientId,
         redirectUri: redirectUri,
         playUri: playUri,
@@ -351,49 +430,89 @@ class SpotifyPlayback implements Playback {
       };
 
   Future<void> _playInContext(PlayInContext request) async {
-    bool matches(PlayerState? player) =>
-        player != null &&
-        (player.trackUri == request.trackUri ||
-            (request.trackName != null &&
-                player.trackName == request.trackName));
+    for (final String contextUri in <String>[
+      request.contextUri,
+      ?request.alternativeContextUri,
+    ]) {
+      try {
+        await _playContextChecked(request, contextUri);
+        return;
+      } on SpotifyRemoteException catch (error) {
+        if (error.error != SpotifyRemoteError.contextFailed &&
+            error.error != SpotifyRemoteError.requestFailed) {
+          rethrow;
+        }
+        if (kDebugMode) {
+          debugPrint(
+            'Spotify refused the context $contextUri: ${error.message}',
+          );
+        }
+      }
+    }
+    await _remote.play(request.trackUri);
+  }
+
+  /// Plays [contextUri] from [request]'s index, and checks that Spotify
+  /// starts [request]'s track. If it starts another track of the context,
+  /// or reports none within [startCheckTimeout], plays the track on its
+  /// own. Throws the [SpotifyRemoteException] of a refused context.
+  Future<void> _playContextChecked(
+    PlayInContext request,
+    String contextUri,
+  ) async {
+    bool matches(PlayerState player) =>
+        player.trackUri == request.trackUri ||
+        (request.trackName != null && player.trackName == request.trackName);
+    // What played before, so a late report of it isn't taken as the start.
+    final String? before = _state.value.player?.trackUri;
+    final Completer<bool> started = Completer<bool>();
+    void decide(bool value) {
+      if (!started.isCompleted) {
+        started.complete(value);
+      }
+    }
+
     // Listening from before the command, so a state Spotify reports right
     // away isn't missed.
-    final Completer<bool> reported = Completer<bool>();
     final StreamSubscription<PlayerState> states = _playerStates.stream.listen((
       PlayerState player,
     ) {
-      if (matches(player) && !reported.isCompleted) {
-        reported.complete(true);
+      if (matches(player)) {
+        decide(true);
+      } else if (player.contextUri == contextUri && player.trackUri != before) {
+        // Another track of the context: Spotify's index differs.
+        decide(false);
       }
     });
-    try {
-      try {
-        await _remote.playInContext(request.contextUri, request.index);
-      } on SpotifyRemoteException catch (error) {
-        if (error.error == SpotifyRemoteError.contextFailed ||
-            error.error == SpotifyRemoteError.requestFailed) {
-          await _remote.play(request.trackUri);
-          return;
-        }
-        rethrow;
+    // A lost connection ends the check; the track stays as it is.
+    void connectionChanged() {
+      if (_state.value.connection == PlaybackConnection.disconnected) {
+        decide(true);
       }
-      // Whether Spotify reports the track within [startCheckTimeout], or
-      // plays it once that time is up.
-      final bool started = await reported.future.timeout(
+    }
+
+    _state.addListener(connectionChanged);
+    try {
+      await _remote.playInContext(contextUri, request.index);
+      final bool ok = await started.future.timeout(
         startCheckTimeout,
         onTimeout: () async {
           try {
-            return matches(await _remote.playerState());
+            final PlayerState? player = await _remote.playerState();
+            return player == null || matches(player);
           } on SpotifyRemoteException {
             // Can't tell: leave it playing.
             return true;
           }
         },
       );
-      if (!started) {
+      if (!ok) {
         await _remote.play(request.trackUri);
       }
     } finally {
+      if (!_disposed) {
+        _state.removeListener(connectionChanged);
+      }
       await states.cancel();
     }
   }
@@ -425,4 +544,18 @@ class SpotifyPlayback implements Playback {
     }
     _state.value = _state.value.copyWith(connection: connection);
   }
+}
+
+/// A selection in the queue. Its [request] can still change until it is
+/// [taken].
+class _PendingPlay {
+  _PendingPlay(this.request);
+
+  PlayRequest request;
+  bool taken = false;
+
+  /// [SpotifyPlayback._queuedCommands] right after it was queued.
+  int queuedAt = 0;
+
+  late final Future<void> done;
 }

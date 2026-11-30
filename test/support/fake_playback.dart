@@ -41,11 +41,6 @@ class FakePlayback implements Playback {
   /// Completes [fetchImage]'s answers only when completed, if set.
   Completer<void>? imageGate;
 
-  /// Sets the connection, keeping the player state.
-  void setConnection(PlaybackConnection connection) {
-    _state.value = _state.value.copyWith(connection: connection);
-  }
-
   @override
   ValueListenable<PlaybackState> get state => _state;
 
@@ -54,6 +49,11 @@ class FakePlayback implements Playback {
 
   @override
   Stream<PlaybackError> get errors => _errors.stream;
+
+  /// Sets the connection, such as [PlaybackConnection.connecting].
+  void setConnection(PlaybackConnection connection) {
+    _state.value = _state.value.copyWith(connection: connection);
+  }
 
   /// Reports [player] as Spotify's new player state.
   /// Like the real one, it's stamped with the time it arrived.
