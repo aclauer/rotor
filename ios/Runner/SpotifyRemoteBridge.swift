@@ -53,7 +53,9 @@ final class SpotifyRemoteBridge: NSObject {
 
   // MARK: - Method calls
 
-  private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+  private func handle(_ call: FlutterMethodCall, result answer: @escaping FlutterResult) {
+    // Flutter takes answers on the main thread only.
+    let result: FlutterResult = { value in Self.onMain { answer(value) } }
     let args = call.arguments as? [String: Any] ?? [:]
     switch call.method {
     case "isSpotifyInstalled":
@@ -286,7 +288,15 @@ final class SpotifyRemoteBridge: NSObject {
   }
 
   private func send(_ event: [String: Any]) {
-    eventSink?(event)
+    Self.onMain { self.eventSink?(event) }
+  }
+
+  private static func onMain(_ work: @escaping () -> Void) {
+    if Thread.isMainThread {
+      work()
+    } else {
+      DispatchQueue.main.async(execute: work)
+    }
   }
 }
 
