@@ -2,6 +2,9 @@ import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/search/search_screen.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/stats/stats_menu.dart';
 
 /// Rotor's menus, from the main menu down.
 ///
@@ -41,10 +44,8 @@ abstract final class MenuTree {
         source: SpotifyMenus.likedSongs,
       ),
     ),
-    ListItem(
-      title: 'Search',
-      opens: EmptySpec(title: 'Search'),
-    ),
+    // The search screen has a text field, so it isn't a list spec.
+    ListItem(title: 'Search', onSelect: SearchScreen.open, showsChevron: true),
   ];
 
   static ListSource _music(BuildContext context) =>
@@ -56,24 +57,22 @@ abstract final class MenuTree {
     source: SpotifyMenus.podcasts,
   );
 
-  /// Settings.
-  static const ListSpec settings = ListSpec(
-    title: 'Settings',
-    items: <ListItem>[
-      ListItem(
-        title: 'Spotify',
-        opens: ListSpec.source(title: 'Spotify', source: SpotifyMenus.account),
-      ),
-    ],
-  );
-
   /// Extras: small tools.
   static const ListSpec extras = ListSpec(
     title: 'Extras',
+    items: <ListItem>[ListItem(title: 'Clock', opens: ClockSpec())],
+  );
+
+  /// Settings: the toggles, which show On or Off and change with the center
+  /// button, then the Spotify account.
+  static const ListSpec settings = ListSpec(
+    title: 'Settings',
     items: <ListItem>[
+      ListItem(title: 'Haptics', toggles: BoolSetting.haptics),
+      ListItem(title: 'Click Sound', toggles: BoolSetting.clickSound),
       ListItem(
-        title: 'Clock',
-        opens: EmptySpec(title: 'Clock'),
+        title: 'Spotify',
+        opens: ListSpec.source(title: 'Spotify', source: SpotifyMenus.account),
       ),
     ],
   );
@@ -84,10 +83,7 @@ abstract final class MenuTree {
     items: <ListItem>[
       ListItem(title: 'Music', opens: music),
       ListItem(title: 'Podcasts', opens: podcasts),
-      ListItem(
-        title: 'Stats',
-        opens: EmptySpec(title: 'Stats'),
-      ),
+      ListItem(title: 'Stats', opens: StatsMenu.stats),
       ListItem(title: 'Extras', opens: extras),
       ListItem(title: 'Settings', opens: settings),
       // Starts playback, so no chevron.

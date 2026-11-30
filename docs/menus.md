@@ -10,14 +10,15 @@
 
 The menus are data, in `lib/src/menu/`:
 
-- `ScreenSpec` is what a screen shows: a `ListSpec` (a list) or an `EmptySpec` (a title bar only, for items that don't do anything yet).
-- A `ListItem` is one row: a title, optional detail text on the right (such as a count), and the `ScreenSpec` it `opens`, or an `onSelect` action that runs in place instead (such as Log In). It shows a chevron when it opens something and has no `onSelect`, unless `showsChevron` says otherwise. `StaticListSource` leaves `hidden` items out; other sources leave out their own.
+- `ScreenSpec` is what a screen shows: a `ListSpec` (a list), a `ClockSpec` (the clock) or an `EmptySpec` (a title bar only, for items that don't do anything yet).
+- A `ListItem` is one row: a title, optional detail text on the right (such as a count), and the `ScreenSpec` it `opens`, or an `onSelect` action that runs in place instead (such as Log In). It shows a chevron when it opens something and has no `onSelect`, unless `showsChevron` says otherwise. A row whose `toggles` names a setting shows On or Off as its detail, and the center button changes it (see [Feedback and settings](feedback-and-settings.md#the-settings-menu)). Detail text longer than 45% of the row ends with an ellipsis, so the title always has room. `StaticListSource` leaves `hidden` items out; other sources leave out their own.
 - `MenuTree` (`menu_tree.dart`) is the whole tree:
   - Main: Music, Podcasts, Stats, Extras, Settings, Shuffle Songs, and Now Playing, which is hidden for now. Shuffle Songs has no chevron.
-  - Music: Playlists, Artists, Albums, Songs, Liked Songs, Search (`musicItems`), once logged in to Spotify. See [Spotify library menus](#spotify-library-menus).
+  - Music: Playlists, Artists, Albums, Songs, Liked Songs, Search (`musicItems`), once logged in to Spotify. See [Spotify library menus](#spotify-library-menus). Search opens the [search screen](#search), which isn't a list, through its `onSelect`, with a chevron.
   - Podcasts: the saved shows, once logged in.
-  - Settings: Spotify.
-  - Extras: Clock.
+  - Settings: Haptics and Click Sound, both toggles, then Spotify.
+  - Extras: Clock, which opens the [clock](#clock-screen).
+  - Stats (`StatsMenu` in `lib/src/stats/stats_menu.dart`): see [Stats](#stats).
   - Everything else opens an `EmptySpec` with the item's name.
 - `screenFor(spec)` (`lib/src/screens/screen_route.dart`) turns a spec into its screen, and `ScreenRoute` opens it with a short slide from the right.
 
@@ -48,6 +49,17 @@ What the screen shows:
 - **Failed after some rows:** those rows stay, followed by the message on its own line, which can't be highlighted and comes into view with the last row. A turn past the last row retries once; if loading fails again, the next turn past the end retries once more.
 - **An empty list:** nothing. Steps and the center button do nothing.
 
+## Stats
+
+Main → Stats (`StatsMenu` in `lib/src/stats/stats_menu.dart`) is built like the Spotify library menus, on the same `RotorSpotify`, which also holds the `SpotifyStats` (see [Spotify stats](../README.md#spotify-stats)).
+
+- **Logged out:** Stats shows the "Log in to Spotify" row (`SpotifyMenus.loginGate`), as Music does.
+- **Stats:** Top Tracks, Top Artists and Recently Played.
+- **Top Tracks** and **Top Artists:** 4 Weeks, 6 Months and All Time (the `SpotifyTimeRange` labels; All Time is Spotify's long-term range, about the last year of data), each a ranked list. Rows start with the rank (`1. Title`); song rows show the artists on the right.
+- **Recently Played:** the last songs, newest first, with how long ago each played on the right: "Now", "5m ago", "2h ago", "3d ago" or "2w ago" (`StatsMenu.timeAgo`, using `RotorSpotify.clock`).
+- Selecting a song or an artist does nothing yet.
+- **Loading.** The lists are `CachedListSource`s, so they page, show errors and wait out the retry gap like the library lists, and a login that ended switches the menus to logged out. Top lists are kept in the `LibraryCache` for the session, by type and range. Recently Played is never kept: each time it opens, `LibraryCache.uncached` makes a new list that loads again, so it's always current, and logging out or in still stops it.
+
 ## List screen
 
 `ListScreen` (`lib/src/screens/list_screen.dart`) shows:
@@ -67,6 +79,16 @@ Art panel: see [Device layout](device-layout.md#art-panel).
 
 `EmptyScreen` shows only the title bar.
 
+## Clock screen
+
+`ClockScreen` (`lib/src/screens/clock_screen.dart`) shows the title bar "Clock", then the time in `clockTimeTextStyle` with the date below it in `clockDateTextStyle`, centered. Both scale down to fit a narrow screen.
+
+- **Format.** The time and date follow the phone's locale (`PlatformDispatcher.locale`), formatted with `package:intl`, which has the date formats of every locale. The screen uses the first locale `intl` has of language, script and country; language and script; language and country; and the language alone, else US English, so Serbian in Latin script gets `sr_Latn`. `RotorApp` loads the date formats after its first frame, so opening Clock doesn't stutter. The app's `Localizations` aren't used, since the app doesn't declare its supported locales. The screen redraws when the phone's locale changes.
+- **12 or 24 hours.** `MediaQuery.alwaysUse24HourFormatOf` picks the locale's 24-hour form, such as "21:05", or its 12-hour form, such as "9:05 PM", even in a locale whose default is 24 hours. Japanese and Chinese put the period first, as the phone does ("午後9:05", "下午9:05"). The date has the weekday and the month's name, such as "Monday, November 30, 2026".
+- **Updates.** A timer fires at each minute boundary; each time, the screen reads the time and sets the next timer from it, so it can't drift. It also redraws when the app comes back to the foreground, since timers don't run while it's suspended. The timer is cancelled when the screen closes.
+- **Time source.** The screen reads the time from `ClockSpec.now`, `DateTime.now` by default. Tests pass a fixed time or one that follows the test's fake time.
+- **Wheel.** Steps do nothing and don't tick, the center button does nothing, and MENU goes back.
+
 ## Wheel input
 
 The shell owns a `WheelRouter` (`lib/src/navigation/wheel_router.dart`).
@@ -74,7 +96,10 @@ The shell owns a `WheelRouter` (`lib/src/navigation/wheel_router.dart`).
 - Each screen wraps itself in a `WheelInput` with its step and center button callbacks. The input registers with the router together with its route.
 - The router sends each step and center press to the input whose route is current. A screen that is covered, or sliding out after going back, gets nothing.
 - **Steps.** Clockwise (+1) moves the highlight down. The step callback returns whether the highlight moved, so the wheel plays exactly one tick per move, and none at the top or bottom of a list or on a screen with nothing to move.
-- **Center button.** Runs the highlighted item's `onSelect`, or else opens its `opens` spec. A row with neither does nothing.
+- **Acceleration.** On a list of more than 100 loaded rows and more than two screenfuls, the list screen asks a `WheelAcceleration` how many rows each step moves, so a fast spin moves up to 8 rows per step (see [Click wheel](click-wheel.md#acceleration)). It's still one tick per step. A step that would pass the first or last row stops on it; a step that starts there does nothing and doesn't tick, as before, and past the last loaded row it asks for more. Menus and other short lists always move one row per step. A list that is still loading counts once more than 100 rows are in: until then, the wheel's speed is measured but each step moves one row, and once the list qualifies the rows per step climb 2, 4, 8, never jumping straight from 1 to 8. `ListScreen.acceleration` holds the tuning.
+- **Loading ahead of a fast spin.** While the wheel turns at least as fast as the first acceleration band, the screen asks its source for 32 steps' worth of rows at the fastest band past the highlight (about half a second of spinning), on top of the usual screenful. This starts before a loading list is long enough to accelerate, so a long Spotify list loads its first pages early and qualifies within the first dozen or so rows of a fast spin. A source that loads more slowly than the spin moves can still make it stop on the last loaded row until the next page arrives.
+- **Screen reader adjustments** go to the input's `onAdjust`. A list moves exactly one row for each, so the row the screen reader announced as the next value is right, and they never count towards the wheel's speed.
+- **Center button.** Runs the highlighted item's `onSelect`, changes the setting a toggle row names, or else opens its `opens` spec. A row with none of these does nothing.
 - **Screen readers.** A `WheelInput` also gives the wheel's screen reader value: the highlighted row, with the rows above and below as the decreased and increased values. The router tells the shell after the frame, and the shell updates the wheel.
 - **Previous, Next and Play/Pause** go to `PlaybackButtons`, not to the screen, so they work the same on every screen. See [Playback](playback.md#wheel-buttons).
 
@@ -100,6 +125,7 @@ The Spotify parts of the menus live in `lib/src/library/`.
 | Liked Songs | liked songs, most recently saved first | artist | |
 | Podcasts | saved shows | | the episodes (length) |
 | Settings → Spotify | the account's name and Log Out, or Log In | | |
+| Music → Search | see [Search](#search) | | |
 
 - **Logging in and out.** `LoginGateSource` shows the logged-out rows, or the logged-in source, which it makes again for each login. While a login runs, "Loading…" shows below the row. Any failure, including one from the phone's secure storage, shows a message and leaves the rows usable. Logging out from Settings → Spotify, or a Spotify request failing because the login ended (`SpotifySessionExpired`, `SpotifyNotLoggedIn`), switches the menus to logged out.
 - **Playlists Spotify won't share.** Spotify only lists the songs of playlists the user owns or collaborates on. When the owner says Rotor can't list a playlist's songs, its row has no chevron, and selecting it plays the whole playlist without a request (`SpotifyMenus.unreadablePlaylist`, the one place that handles them). Without the profile, Rotor can't tell, so it opens the playlist, and Spotify's 403 shows "Spotify doesn't share this playlist's songs."
@@ -107,8 +133,42 @@ The Spotify parts of the menus live in `lib/src/library/`.
 - **Errors.** `CachedListSource` follows the `ListSource` contract, with the Spotify exception's message as the `errorMessage`. A playlist Spotify won't share and a 404 aren't retried. After any other failure, requests are ignored for 2 seconds (`CachedList.retryGap`, with an injectable clock), or for as long as Spotify asked after a rate limit (`SpotifyRateLimited.retryAfter`), if that's longer. Then the next request tries again.
 - **Selecting a song or an episode** plays it in Spotify: a playlist or album from that song, Liked Songs from that song (also from Songs), or an episode on its own. See [Playback](playback.md#playing-a-selection).
 
+## Search
+
+Music → Search opens `SearchScreen` (`lib/src/search/search_screen.dart`) on its own `SearchRoute`, with the same slide as other screens (`ScreenRoute.slide`). It uses the phone keyboard (an owner decision, though the classic iPod had none), so it's the one screen with a text field: a rounded field with a magnifier and a "Search" placeholder, in the list's text styles, below the title bar.
+
+**Typing.** The field has focus when the screen opens, so the keyboard comes up. A search starts once typing pauses for 350 ms (`SearchScreen.debounce`), with at least 2 characters after trimming (`minQueryLength`). Shorter text clears the results at once. The keyboard's Search key searches without waiting and hides the keyboard; on the same query, such as after an error, it tries again (subject to the retry gap). While an input method composes, such as for Chinese or Japanese, nothing is searched until the text is committed.
+
+**Results.** One row per kind that has results, in the order Songs, Albums, Artists, Playlists, with the count on the right: what loaded so far, with a `+` while Spotify has more pages ("10+"), since Spotify's totals for a search are estimates. Kinds with no results are left out; a search with none says "No results". A screen reader reads each row with its count ("Songs, 10+"), and the field as one text field labeled "Search". While searching, "Loading…" shows below the rows; an error shows its message there, and a turn past the last row retries, once per error, as on list screens.
+
+A row per kind, rather than one list with section headers, because:
+
+- the four rows fit above the keyboard on every phone, so the results are visible while typing;
+- each kind opens as an ordinary list screen, which already pages, scrolls and handles errors;
+- it's how the classic iPod's menus are built: a row opens a list.
+
+**Opening results.** A row opens a `ListScreen` of every result of its kind, loaded 10 at a time as the highlight moves. The rows are the library's (`SpotifyMenus.trackRow`, `albumRow`, `artistRow` and `playlistRow`): an album opens its songs, an artist their albums, and a playlist its songs if it's the user's own or collaborative, or else, through `SpotifyMenus.unreadablePlaylist` as in Playlists, it plays as a whole. Selecting a song plays it on its own (see [Playback](playback.md#playing-a-selection)).
+
+**The wheel and the keyboard.** The device layout doesn't move for the keyboard. On a phone, the keyboard covers the wheel and at most the bottom few points of the screen:
+
+- The wheel still drives the screen while the field has focus: turning moves the highlight and hides the keyboard, since a turn means the user is done typing and the keyboard covers the wheel. Tapping the field brings the keyboard back, keeping the results and the highlight.
+- The center button opens the highlighted row, also with the keyboard up.
+- MENU first hides the keyboard (a `PopScope` that allows popping only while the keyboard is down), then goes back. On Android the back gesture hides it too (the keyboard handles it), leaving the field focused; tapping the field brings the keyboard back.
+- The keyboard counts as up when the field has focus and the keyboard takes space at the bottom of the window. With a hardware keyboard, or an iPad's floating or split keyboard, which take none, MENU goes straight back, which closes the keyboard anyway.
+- The keyboard never covers the rows: the screen measures how much of its rows' box the keyboard covers and shows only the whole rows above it, scrolling to keep the highlight in view.
+
+The trade-off: while typing, the wheel is under the keyboard, so the user reaches it after hiding the keyboard with the Search key or by going back.
+
+**Logged out**, the field is hidden and the screen shows "Log in to Spotify", through the same `SpotifyMenus.loginGate` as Music.
+
+**Data.** `SearchResultsSource` (`lib/src/search/search_source.dart`) shows the rows for the current query. `SearchCache` (`lib/src/search/search_cache.dart`), held by `RotorSpotify.searches`, keeps the 20 most recent queries in memory, by their text ignoring case and extra spaces, so typing a query again or going back to it doesn't search again. Each query's `SearchQueryResults` holds a `CachedList` per kind: the four share one request for their first pages, and each loads its own later pages, with the same retry gap, rate-limit wait and cancelling as the library lists. A query dropped from the cache isn't cancelled, since a screen may still show it. Logging in or out clears and cancels every search. A failed login (`SpotifyAuthException`, `SpotifyApiUnauthorized`) rechecks the login, as the library does.
+
 ## Tests
 
 - `test/navigation/navigation_test.dart` drives the whole app with simulated wheel turns and taps: every menu item opens and MENU comes back, one tick per move and none at the ends, steps reach only the screen on top, MENU and the Android back gesture at the root, and the screen reader adjustments.
-- `test/screens/list_screen_test.dart` checks scrolling a long list, async sources, the art panel and the rows, and has golden images of the Music menu and of a long list scrolled down (`test/screens/goldens/`). Golden images are made on Linux only; see [Device layout](device-layout.md#golden-images).
+- `test/screens/clock_screen_test.dart` checks the clock at a fixed time, in other locales and in 12 and 24 hours, the update at each minute boundary and on resume, that the timer is cancelled when the screen closes, and that the wheel does nothing but MENU. It has golden images of the clock (`test/screens/goldens/`).
+- `test/settings/settings_screen_test.dart` checks the Settings toggles; see [Feedback and settings](feedback-and-settings.md#tests).
+- `test/stats/stats_menu_test.dart` drives the Stats menus with a fake `SpotifyStats` and `SpotifyAuth`: logging in from the Log in row, the ranked lists and recently played times, paging, errors and the retry gap, caching, and a lost login, with golden images of a top tracks list, Recently Played and the logged-out row (`test/stats/goldens/`). `test/spotify/spotify_stats_test.dart` checks the Web API requests and parsing against made-up JSON fixtures.
+- `test/screens/list_screen_test.dart` checks scrolling a long list, acceleration (fast and slow spins, stopping at either end, which lists accelerate, the main menu, screen reader adjustments, and a list loaded in pages), async sources, the art panel and the rows, and has golden images of the Music menu and of a long list scrolled down (`test/screens/goldens/`). Golden images are made on Linux only; see [Device layout](device-layout.md#golden-images).
 - `test/library/` checks the Spotify menus on a fake library and login: logging in and out, every library list and what it opens, followed playlists, paging, the cache, errors and the retry gap. It also checks what selecting each kind of row plays, on a `FakePlayback`. It has golden images of the logged-out Music menu, Liked Songs and the message for a playlist Spotify won't share (`test/library/goldens/`).
+- `test/search/` checks search on a fake catalog (`fake_search.dart`) with fake time: the debounce, the minimum length, the Search key, the rows and counts, paging, opening each kind, errors and retries, the cache, logging out, and the wheel, MENU, back gesture and keyboard together, including that the keyboard never covers the rows. It has golden images of the results and of Songs (`test/search/goldens/`). `test/spotify/spotify_search_test.dart` checks the requests and parsing of `GET /search`.

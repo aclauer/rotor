@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/screens/clock_screen.dart';
 import 'package:rotor/src/screens/empty_screen.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 
@@ -8,6 +9,7 @@ import 'package:rotor/src/screens/list_screen.dart';
 Widget screenFor(ScreenSpec spec) => switch (spec) {
   ListSpec() => ListScreen(spec: spec),
   EmptySpec() => EmptyScreen(spec: spec),
+  ClockSpec() => ClockScreen(spec: spec),
 };
 
 /// The route that opens [ScreenSpec] on the app's navigator: the new screen
@@ -24,7 +26,7 @@ class ScreenRoute<T> extends PageRouteBuilder<T> {
           Animation<double> animation,
           Animation<double> secondaryAnimation,
         ) => screenFor(spec),
-        transitionsBuilder: _slide,
+        transitionsBuilder: slide,
       );
 
   /// What the route shows.
@@ -33,7 +35,9 @@ class ScreenRoute<T> extends PageRouteBuilder<T> {
   /// How long the slide takes.
   static const Duration duration = Duration(milliseconds: 200);
 
-  static Widget _slide(
+  /// The slide every screen opens and closes with, for routes to screens
+  /// that aren't made from a [ScreenSpec].
+  static Widget slide(
     BuildContext context,
     Animation<double> animation,
     Animation<double> secondaryAnimation,

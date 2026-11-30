@@ -1,0 +1,755 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:rotor/src/click_wheel/click_wheel.dart';
+import 'package:rotor/src/device/title_bar.dart';
+import 'package:rotor/src/library/spotify_menus.dart';
+import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/menu/menu_tree.dart';
+import 'package:rotor/src/navigation/wheel_router.dart';
+import 'package:rotor/src/playback/playback.dart';
+import 'package:rotor/src/rotor_app.dart';
+import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/search/search_screen.dart';
+import 'package:rotor/src/spotify/spotify_api_exception.dart';
+import 'package:rotor/src/spotify/spotify_models.dart';
+
+import '../spotify/fakes.dart';
+import '../support/fake_haptics.dart';
+import '../support/fake_playback.dart';
+import '../support/golden_comparator.dart';
+import '../support/phones.dart';
+import '../support/spotify.dart';
+import '../support/wheel.dart';
+import 'fake_search.dart';
+
+String _title(WidgetTester tester) =>
+    tester.widget<TitleBar>(find.byType(TitleBar).last).title;
+
+SearchScreenState _search(WidgetTester tester) =>
+    tester.state<SearchScreenState>(find.byType(SearchScreen));
+
+List<ListRow> _rows(WidgetTester tester) =>
+    tester.widgetList<ListRow>(find.byType(ListRow)).toList();
+
+List<String> _titles(WidgetTester tester) =>
+    _rows(tester).map((ListRow row) => row.item.title).toList();
+
+List<String?> _details(WidgetTester tester) =>
+    _rows(tester).map((ListRow row) => row.item.detail).toList();
+
+final Finder _placeholder = find.descendant(
+  of: find.byKey(SearchScreen.fieldKey),
+  matching: find.text(SearchScreen.placeholder),
+);
+
+String? _status(WidgetTester tester) {
+  final Finder status = find.byKey(SearchScreen.statusKey);
+  return status.evaluate().isEmpty ? null : tester.widget<Text>(status).data;
+}
+
+final SpotifyArtist _mockers = SpotifyArtist(
+  id: 'art1',
+  uri: 'spotify:artist:art1',
+  name: 'The Mockers',
+);
+
+final SpotifyAlbum _album = SpotifyAlbum(
+  id: 'alb1',
+  uri: 'spotify:album:alb1',
+  name: 'Mock Album',
+  artists: <SpotifyArtist>[_mockers],
+);
+
+final SpotifyPlaylist _own = SpotifyPlaylist(
+  id: 'own',
+  uri: 'spotify:playlist:own',
+  name: 'Mock Mix',
+  ownerId: 'me',
+  totalItems: 1,
+);
+
+final SpotifyPlaylist _followed = SpotifyPlaylist(
+  id: 'followed',
+  uri: 'spotify:playlist:followed',
+  name: 'Mock Hits',
+  ownerId: 'spotify',
+);
+
+FakeSpotifySearch _catalog() => FakeSpotifySearch(
+  tracks: <SpotifyTrack>[
+    for (int i = 1; i <= 25; i++) fakeTrack('Mock Song $i', artist: 'Singer'),
+  ],
+  albums: <SpotifyAlbum>[_album],
+  artists: <SpotifyArtist>[_mockers],
+  playlists: <SpotifyPlaylist>[_own, _followed],
+);
+
+FakeSpotifyLibrary _library() => FakeSpotifyLibrary(
+  albumTrackLists: <String, List<SpotifyTrack>>{
+    'alb1': <SpotifyTrack>[fakeTrack('Album Track', artist: 'The Mockers')],
+  },
+  artistAlbumLists: <String, List<SpotifyAlbum>>{
+    'art1': <SpotifyAlbum>[_album],
+  },
+  playlistItems: <String, List<SpotifyTrack>>{
+    'own': <SpotifyTrack>[fakeTrack('Mix Track', artist: 'Mixer')],
+  },
+);
+
+/// Index of Search in Music.
+final int _searchRow = MenuTree.musicItems.indexWhere(
+  (ListItem item) => item.title == 'Search',
+);
+
+void main() {
+  late FakeHaptics haptics;
+  late FakeSpotifyAuth auth;
+  late FakeSpotifySearch search;
+  late FakeSpotifyLibrary library;
+  late RotorSpotify spotify;
+  late DateTime now;
+  late FakePlayback playback;
+
+  /// Starts the app and opens Music → Search.
+  Future<void> openSearch(
+    WidgetTester tester, {
+    bool loggedIn = true,
+    Phone phone = iPhone17Pro,
+    double devicePixelRatio = 3,
+  }) async {
+    usePhone(tester, phone, devicePixelRatio: devicePixelRatio);
+    haptics = FakeHaptics();
+    auth = FakeSpotifyAuth(loggedIn: loggedIn);
+    search = _catalog();
+    library = _library();
+    now = DateTime(2026, 11, 30);
+    spotify = fakeSpotify(
+      auth: auth,
+      library: library,
+      search: search,
+      clock: () => now,
+    );
+    playback = FakePlayback();
+    await tester.pumpWidget(
+      RotorApp(haptics: haptics, spotify: spotify, playback: playback),
+    );
+    await tester.pumpAndSettle();
+    // Music.
+    await pressCenter(tester);
+    await turnWheel(tester, _searchRow);
+    await pressCenter(tester);
+  }
+
+  /// Types [text] and waits for the debounce.
+  Future<void> type(WidgetTester tester, String text) async {
+    await tester.enterText(find.byType(EditableText), text);
+    await tester.pump(SearchScreen.debounce);
+    await tester.pumpAndSettle();
+  }
+
+  /// Puts up a keyboard [height] points tall.
+  void showKeyboard(WidgetTester tester, double height) {
+    tester.view.viewInsets = FakeViewPadding(
+      bottom: height * tester.view.devicePixelRatio,
+    );
+    addTearDown(tester.view.resetViewInsets);
+  }
+
+  group('opening', () {
+    testWidgets('Music → Search opens with the field focused', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+
+      expect(_title(tester), 'Search');
+      expect(find.byKey(SearchScreen.fieldKey), findsOneWidget);
+      expect(_placeholder, findsOneWidget);
+      expect(_search(tester).isFieldFocused, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+      expect(_rows(tester), isEmpty);
+      expect(_status(tester), isNull);
+      expect(search.queries, isEmpty);
+    });
+
+    testWidgets('Search has a chevron in Music', (WidgetTester tester) async {
+      expect(MenuTree.musicItems[_searchRow].showsChevron, isTrue);
+    });
+
+    testWidgets('logged out, it offers the login without a field', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      await spotify.account.logOut();
+      await tester.pumpAndSettle();
+
+      expect(_title(tester), 'Search');
+      expect(find.byKey(SearchScreen.fieldKey), findsNothing);
+      expect(_titles(tester), <String>[SpotifyMenus.logInTitle]);
+
+      // The center button logs in, and the field comes back.
+      await pressCenter(tester);
+      expect(auth.logInCalls, 1);
+      expect(find.byKey(SearchScreen.fieldKey), findsOneWidget);
+      expect(_rows(tester), isEmpty);
+    });
+  });
+
+  group('typing', () {
+    testWidgets('searches once typing pauses', (WidgetTester tester) async {
+      await openSearch(tester);
+
+      await tester.enterText(find.byType(EditableText), 'mo');
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.enterText(find.byType(EditableText), 'moc');
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.enterText(find.byType(EditableText), 'mock');
+      await tester.pump(
+        SearchScreen.debounce - const Duration(milliseconds: 1),
+      );
+      expect(search.queries, isEmpty);
+      expect(_search(tester).query, isEmpty);
+
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pumpAndSettle();
+      expect(search.queries, <String>['mock']);
+      expect(_search(tester).query, 'mock');
+    });
+
+    testWidgets('needs at least two characters', (WidgetTester tester) async {
+      await openSearch(tester);
+
+      await type(tester, 'm');
+      await type(tester, ' m ');
+      await tester.pump(const Duration(seconds: 2));
+      expect(search.queries, isEmpty);
+      expect(_rows(tester), isEmpty);
+      expect(_status(tester), isNull);
+
+      await type(tester, 'mo');
+      expect(search.queries, <String>['mo']);
+      expect(_rows(tester), isNotEmpty);
+
+      // Deleting back to one character clears the results at once.
+      await tester.enterText(find.byType(EditableText), 'm');
+      await tester.pump();
+      expect(_rows(tester), isEmpty);
+      expect(_placeholder, findsNothing);
+    });
+
+    testWidgets('the Search key searches at once and hides the keyboard', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      await tester.enterText(find.byType(EditableText), 'mock');
+
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+
+      expect(search.queries, <String>['mock']);
+      expect(_search(tester).isFieldFocused, isFalse);
+      expect(tester.testTextInput.isVisible, isFalse);
+
+      // The debounce doesn't search again.
+      await tester.pump(const Duration(seconds: 1));
+      expect(search.queries, <String>['mock']);
+    });
+
+    testWidgets('an older search finishing late never shows', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      search.gate = Completer<void>();
+      await type(tester, 'mock');
+      expect(search.queries, <String>['mock']);
+
+      await type(tester, 'mix');
+      expect(search.queries, <String>['mock', 'mix']);
+      search.gate!.complete();
+      await tester.pumpAndSettle();
+
+      expect(_titles(tester), <String>['Playlists']);
+      expect(_details(tester), <String>['1']);
+      expect(_search(tester).query, 'mix');
+    });
+
+    testWidgets('waits while an input method composes', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      await tester.showKeyboard(find.byType(EditableText));
+
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'mo',
+          selection: TextSelection.collapsed(offset: 2),
+          composing: TextRange(start: 0, end: 2),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(search.queries, isEmpty);
+
+      // Committing the same text searches it.
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'mo',
+          selection: TextSelection.collapsed(offset: 2),
+        ),
+      );
+      await tester.pump(SearchScreen.debounce);
+      await tester.pumpAndSettle();
+      expect(search.queries, <String>['mo']);
+
+      // Moving the cursor doesn't search again.
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'mo',
+          selection: TextSelection.collapsed(offset: 0),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(search.queries, <String>['mo']);
+    });
+
+    testWidgets('shows Loading… while searching', (WidgetTester tester) async {
+      await openSearch(tester);
+      search.gate = Completer<void>();
+
+      await type(tester, 'mock');
+      expect(_status(tester), ListScreen.loadingMessage);
+      expect(_rows(tester), isEmpty);
+
+      search.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(_status(tester), isNull);
+      expect(_rows(tester), isNotEmpty);
+    });
+
+    testWidgets('a query searched before shows at once from the cache', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      await type(tester, 'mock');
+      await type(tester, 'mix');
+      await type(tester, 'Mock ');
+
+      expect(search.queries, <String>['mock', 'mix']);
+      expect(_titles(tester), <String>[
+        'Songs',
+        'Albums',
+        'Artists',
+        'Playlists',
+      ]);
+
+      // Logging out and in again forgets it.
+      await spotify.account.logOut();
+      await spotify.account.logIn();
+      await tester.pumpAndSettle();
+      await type(tester, 'mock');
+      // The field kept its text, so the new login searches it again.
+      expect(search.queries, hasLength(3));
+      expect(search.queries.last.toLowerCase(), 'mock');
+    });
+  });
+
+  group('results', () {
+    testWidgets('a row per kind with results, counting what loaded', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+
+      await type(tester, 'mock');
+      expect(_titles(tester), <String>[
+        'Songs',
+        'Albums',
+        'Artists',
+        'Playlists',
+      ]);
+      // 25 songs: one page of 10 loaded, with more to come.
+      expect(_details(tester), <String>['10+', '1', '1', '2']);
+      expect(
+        _rows(tester).map((ListRow row) => row.item.showsChevron),
+        everyElement(isTrue),
+      );
+      expect(_rows(tester).first.selected, isTrue);
+
+      // Kinds without results are left out.
+      await type(tester, 'mix');
+      expect(_titles(tester), <String>['Playlists']);
+      expect(_details(tester), <String>['1']);
+    });
+
+    testWidgets('no results says so', (WidgetTester tester) async {
+      await openSearch(tester);
+
+      await type(tester, 'nothing like it');
+
+      expect(_rows(tester), isEmpty);
+      expect(_status(tester), SearchScreen.noResultsMessage);
+    });
+
+    testWidgets('Songs lists every match, a page at a time', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      await type(tester, 'mock');
+
+      await pressCenter(tester);
+      expect(_title(tester), 'Songs');
+      // The screen asks for a screenful past the highlight: 2 more pages.
+      expect(search.laterPages['track'], 2);
+      expect(_titles(tester).first, 'Mock Song 1');
+      expect(_rows(tester).first.item.detail, 'Singer');
+
+      await turnWheel(tester, 30);
+      expect(
+        tester.state<ListScreenState>(find.byType(ListScreen)).selectedIndex,
+        24,
+      );
+      expect(search.laterPages['track'], 2);
+      // The search screen now counts them all.
+      await pressMenu(tester);
+      expect(_title(tester), 'Search');
+      expect(_details(tester).first, '25');
+      // No new search.
+      expect(search.queries, <String>['mock']);
+
+      // Selecting a song plays it on its own.
+      await pressCenter(tester);
+      await pressCenter(tester);
+      expect(_title(tester), 'Songs');
+      expect(playback.requests, <PlayRequest>[
+        const PlayRequest.track('spotify:track:Mock Song 1'),
+      ]);
+    });
+
+    testWidgets('an album opens its songs', (WidgetTester tester) async {
+      await openSearch(tester);
+      await type(tester, 'mock');
+      await turnWheel(tester, 1);
+      await pressCenter(tester);
+      expect(_title(tester), 'Albums');
+      expect(_titles(tester), <String>['Mock Album']);
+      expect(_details(tester), <String>['The Mockers']);
+
+      await pressCenter(tester);
+      expect(_title(tester), 'Mock Album');
+      expect(_titles(tester), <String>['Album Track']);
+    });
+
+    testWidgets('an artist opens their albums', (WidgetTester tester) async {
+      await openSearch(tester);
+      await type(tester, 'mock');
+      await turnWheel(tester, 2);
+      await pressCenter(tester);
+      expect(_title(tester), 'Artists');
+
+      await pressCenter(tester);
+      expect(_title(tester), 'The Mockers');
+      expect(_titles(tester), <String>['Mock Album']);
+    });
+
+    testWidgets('playlists open as they do in Playlists', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      await type(tester, 'mock');
+      await turnWheel(tester, 3);
+      await pressCenter(tester);
+      expect(_title(tester), 'Playlists');
+      expect(_titles(tester), <String>['Mock Mix', 'Mock Hits']);
+      // Counted only when Rotor can list the songs.
+      expect(_details(tester), <String?>['1', null]);
+
+      await pressCenter(tester);
+      expect(_titles(tester), <String>['Mix Track']);
+
+      // A playlist Spotify won't share plays as a whole.
+      await pressMenu(tester);
+      await turnWheel(tester, 1);
+      await pressCenter(tester);
+      expect(_title(tester), 'Playlists');
+      expect(playback.requests, <PlayRequest>[
+        const PlayRequest.context('spotify:playlist:followed'),
+      ]);
+      expect(library.calls['playlistTracks'], 1);
+    });
+  });
+
+  group('errors', () {
+    testWidgets('show their message, and a later turn retries', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      search.error = const SpotifyApiUnreachable('Could not reach Spotify.');
+
+      await type(tester, 'mock');
+      expect(_status(tester), 'Could not reach Spotify.');
+      expect(search.queries, hasLength(1));
+
+      // Within the retry gap, a turn is ignored.
+      await turnWheel(tester, 1);
+      expect(search.queries, hasLength(1));
+      expect(haptics.ticks, _searchRow);
+
+      search.error = null;
+      now = now.add(const Duration(seconds: 3));
+      await turnWheel(tester, 1);
+      expect(search.queries, hasLength(2));
+      expect(_status(tester), isNull);
+      expect(_titles(tester), <String>[
+        'Songs',
+        'Albums',
+        'Artists',
+        'Playlists',
+      ]);
+    });
+
+    testWidgets('a lost login shows the login row', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      search.error = const SpotifyApiUnauthorized();
+      auth.loggedIn = false;
+
+      await type(tester, 'mock');
+
+      expect(_titles(tester), <String>[SpotifyMenus.logInTitle]);
+      expect(find.byKey(SearchScreen.fieldKey), findsNothing);
+    });
+  });
+
+  testWidgets('the Search key retries the same search after an error', (
+    WidgetTester tester,
+  ) async {
+    await openSearch(tester);
+    search.error = const SpotifyApiUnreachable('Could not reach Spotify.');
+    await type(tester, 'mock');
+    expect(_status(tester), 'Could not reach Spotify.');
+
+    search.error = null;
+    now = now.add(const Duration(seconds: 3));
+    await tester.showKeyboard(find.byType(EditableText));
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+
+    expect(search.queries, <String>['mock', 'mock']);
+    expect(_status(tester), isNull);
+    expect(_titles(tester), <String>[
+      'Songs',
+      'Albums',
+      'Artists',
+      'Playlists',
+    ]);
+  });
+
+  group('screen readers', () {
+    testWidgets('the field is labeled, once', (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await openSearch(tester);
+
+      final Object field = tester.getSemantics(find.byType(EditableText));
+      expect(
+        field,
+        isSemantics(
+          label: SearchScreen.placeholder,
+          isTextField: true,
+          isFocused: true,
+          hasTapAction: true,
+        ),
+      );
+      // The tap, the label and the field are one node.
+      expect(
+        tester.getSemantics(find.byKey(SearchScreen.fieldKey)),
+        same(field),
+      );
+      // The placeholder isn't read on its own.
+      expect(
+        find.ancestor(
+          of: _placeholder,
+          matching: find.byType(ExcludeSemantics),
+        ),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('the wheel reads the rows with their counts', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      await type(tester, 'mock');
+      await turnWheel(tester, 1);
+
+      final WheelSemanticsValue? value = WheelRouter.maybeOf(
+        tester.element(find.byType(SearchScreen)),
+      )?.semanticsValue;
+      expect(value?.value, 'Albums, 1');
+      expect(value?.decreased, 'Songs, 10+');
+      expect(value?.increased, 'Artists, 1');
+    });
+  });
+
+  group('wheel and keyboard', () {
+    testWidgets('turning moves the highlight and hides the keyboard', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      await type(tester, 'mock');
+      final int ticks = haptics.ticks;
+      expect(_search(tester).isFieldFocused, isTrue);
+
+      await turnWheel(tester, 2);
+
+      expect(_search(tester).selectedIndex, 2);
+      expect(haptics.ticks, ticks + 2);
+      expect(_search(tester).isFieldFocused, isFalse);
+      expect(tester.testTextInput.isVisible, isFalse);
+
+      // No tick past the ends.
+      await turnWheel(tester, 5);
+      expect(_search(tester).selectedIndex, 3);
+      expect(haptics.ticks, ticks + 3);
+
+      // Tapping the field brings the keyboard back, keeping the results.
+      await tester.tap(find.byKey(SearchScreen.fieldKey));
+      await tester.pumpAndSettle();
+      expect(_search(tester).isFieldFocused, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+      expect(_search(tester).selectedIndex, 3);
+
+      // A new query starts at the top.
+      await type(tester, 'mock song');
+      expect(_search(tester).selectedIndex, 0);
+      expect(_titles(tester), <String>['Songs']);
+    });
+
+    testWidgets('the center button opens a row with the keyboard up', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      showKeyboard(tester, 300);
+      await type(tester, 'mock');
+      expect(_search(tester).isFieldFocused, isTrue);
+
+      await pressCenter(tester);
+
+      expect(_title(tester), 'Songs');
+      await pressMenu(tester);
+      expect(_title(tester), 'Search');
+      expect(_search(tester).isFieldFocused, isFalse);
+      expect(_titles(tester), <String>[
+        'Songs',
+        'Albums',
+        'Artists',
+        'Playlists',
+      ]);
+    });
+
+    testWidgets('MENU hides the keyboard first, then goes back', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      showKeyboard(tester, 300);
+      await type(tester, 'mock');
+
+      await pressMenu(tester);
+      expect(_title(tester), 'Search');
+      expect(_search(tester).isFieldFocused, isFalse);
+
+      await pressMenu(tester);
+      expect(_title(tester), 'Music');
+    });
+
+    testWidgets('the back gesture does the same as MENU', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      showKeyboard(tester, 300);
+      await tester.pump();
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(_title(tester), 'Search');
+      expect(_search(tester).isFieldFocused, isFalse);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(_title(tester), 'Music');
+    });
+
+    testWidgets('without the on-screen keyboard, MENU goes straight back', (
+      WidgetTester tester,
+    ) async {
+      // Focused, but with a hardware keyboard: nothing to hide.
+      await openSearch(tester);
+      expect(_search(tester).isFieldFocused, isTrue);
+
+      await pressMenu(tester);
+      expect(_title(tester), 'Music');
+    });
+
+    testWidgets('the keyboard never covers the rows', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester, phone: smallPhone);
+      final Rect rows = tester.getRect(find.byKey(SearchScreen.rowsKey));
+      // A keyboard whose top is 3 rows and 5 points below the rows' top.
+      final double keyboardTop = rows.top + 3 * 22 + 5;
+      showKeyboard(tester, smallPhone.size.height - keyboardTop);
+      await type(tester, 'mock');
+
+      final Rect shown = tester.getRect(find.byKey(SearchScreen.rowsKey));
+      expect(shown.bottom, lessThanOrEqualTo(keyboardTop));
+      expect(shown.height, 3 * 22);
+      // The highlight scrolls within the rows above the keyboard.
+      await turnWheel(tester, 3);
+      final Rect last = tester.getRect(
+        find.byWidgetPredicate((Widget w) => w is ListRow && w.selected),
+      );
+      expect(last.bottom, lessThanOrEqualTo(keyboardTop));
+      expect(_search(tester).selectedIndex, 3);
+    });
+  });
+
+  group('golden', () {
+    useThresholdGoldenComparator();
+
+    testWidgets(
+      'Classic search results on an iPhone 17 Pro',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        await openSearch(tester, devicePixelRatio: 2);
+        await type(tester, 'mock');
+        await turnWheel(tester, 1);
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile('goldens/search_results_iphone_17_pro_402x874.png'),
+        );
+      },
+    );
+
+    testWidgets(
+      'Classic search songs on a small phone',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        await openSearch(tester, phone: smallPhone, devicePixelRatio: 2);
+        await type(tester, 'mock');
+        await turnWheel(tester, 1);
+        await turnWheel(tester, -1);
+        await pressCenter(tester);
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile('goldens/search_songs_small_375x667.png'),
+        );
+      },
+    );
+  });
+}
