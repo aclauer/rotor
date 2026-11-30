@@ -44,7 +44,7 @@ Every command connects first if it isn't connected:
 
 While connecting, the bar at the bottom of the screen says "Connecting to Spotify…".
 
-**Several presses while connecting.** A selection that hasn't started yet is replaced by a newer one, so only the newest plays. If connecting fails, the commands that queued up behind it are dropped: one failure shows one message and doesn't switch to Spotify again. The next press tries again.
+**Several presses while connecting.** A selection that hasn't started yet is replaced by a newer one, so only the newest plays, as long as nothing was queued after it. A button pressed between two selections keeps its place: select A, ⏭, select B runs as A, ⏭, B. If connecting fails, the commands that queued up behind it are dropped: one failure shows one message and doesn't switch to Spotify again. The next press tries again.
 
 **The return to Rotor.** The bridge registers as a plugin scene delegate (`FlutterPluginRegistrar.addSceneDelegate`), so `FlutterSceneDelegate` passes it `scene(_:openURLContexts:)`. It only takes a URL while it waits for Spotify, and only one with the redirect's scheme and host; it leaves any other URL for other plugins. The login uses the system auth session, which never comes through here. `Info.plist` lists `spotify` under `LSApplicationQueriesSchemes`, which the SDK needs to tell whether Spotify is installed.
 

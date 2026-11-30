@@ -251,6 +251,63 @@ void main() {
       expect(errors, isEmpty);
     });
 
+    test(
+      'a button pressed between selections keeps its place (next)',
+      () async {
+        remote.running = false;
+        remote.authorizes = false;
+
+        final Future<void> first = playback.play(
+          const PlayRequest.track('spotify:track:a'),
+        );
+        await pumpEventQueue();
+        final Future<void> skipped = playback.skipNext();
+        final Future<void> second = playback.play(
+          const PlayRequest.track('spotify:track:b'),
+        );
+        expect(identical(first, second), isFalse);
+        remote.returnFromSpotify();
+        await Future.wait(<Future<void>>[first, skipped, second]);
+
+        expect(remote.calls, <String>[
+          'isSpotifyInstalled',
+          'connect',
+          'authorize spotify:track:a',
+          'skipNext',
+          'play spotify:track:b',
+        ]);
+        expect(errors, isEmpty);
+      },
+    );
+
+    test(
+      'a button pressed between selections keeps its place (play/pause)',
+      () async {
+        remote.running = false;
+        remote.authorizes = false;
+
+        final Future<void> first = playback.play(
+          const PlayRequest.track('spotify:track:a'),
+        );
+        await pumpEventQueue();
+        final Future<void> toggled = playback.togglePlayPause();
+        final Future<void> second = playback.play(
+          const PlayRequest.track('spotify:track:b'),
+        );
+        remote.returnFromSpotify();
+        await Future.wait(<Future<void>>[first, toggled, second]);
+
+        expect(remote.calls, <String>[
+          'isSpotifyInstalled',
+          'connect',
+          'authorize spotify:track:a',
+          'resume',
+          'play spotify:track:b',
+        ]);
+        expect(errors, isEmpty);
+      },
+    );
+
     test('a failed connection drops what queued behind it', () async {
       remote.running = false;
       remote.authorizes = false;

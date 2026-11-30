@@ -83,9 +83,12 @@ class SpotifyPlayback implements Playback {
   /// is dropped.
   int _failedConnections = 0;
 
-  /// The selection waiting to start, and the command that will start it.
-  PlayRequest? _nextPlay;
-  Future<void>? _nextPlayDone;
+  /// How many commands were queued so far.
+  int _queuedCommands = 0;
+
+  /// The last selection queued, while it can still be replaced: it hasn't
+  /// started, and nothing was queued after it.
+  _PendingPlay? _replaceablePlay;
 
   @override
   ValueListenable<PlaybackState> get state => _state;
@@ -108,50 +111,43 @@ class SpotifyPlayback implements Playback {
   @override
   Future<void> play(PlayRequest request) {
     // A newer selection replaces one that hasn't started yet, such as while
-    // connecting.
-    _nextPlay = request;
-    return _nextPlayDone ??= _enqueue(_playNext);
+    // connecting, as long as nothing was queued after it. Behind a button
+    // press, it queues, so the press keeps its place.
+    final _PendingPlay? waiting = _replaceablePlay;
+    if (waiting != null &&
+        !waiting.taken &&
+        waiting.queuedAt == _queuedCommands) {
+      waiting.request = request;
+      return waiting.done;
+    }
+    final _PendingPlay pending = _PendingPlay(request);
+    pending.done = _enqueue(() => _playPending(pending));
+    pending.queuedAt = _queuedCommands;
+    _replaceablePlay = pending;
+    return pending.done;
   }
 
-  PlayRequest? _takeNextPlay() {
-    final PlayRequest? request = _nextPlay;
-    _nextPlay = null;
-    _nextPlayDone = null;
-    return request;
-  }
-
-  Future<void> _playNext() async {
-    PlayRequest? request;
-    try {
-      await _withConnection(() => (request ?? _nextPlay)?.startUri ?? '', (
-        String? started,
-      ) async {
+  Future<void> _playPending(_PendingPlay pending) =>
+      _withConnection(() => pending.request.startUri, (String? started) async {
         // Taken once connected, so the newest selection plays.
-        request ??= _takeNextPlay();
-        final PlayRequest? taken = request;
-        if (taken == null) {
-          return;
+        pending.taken = true;
+        if (identical(_replaceablePlay, pending)) {
+          _replaceablePlay = null;
         }
+        final PlayRequest request = pending.request;
         if (!_canPlayOnDemand) {
           throw const PremiumRequired();
         }
-        switch (taken) {
+        switch (request) {
           case PlayTrack(:final String uri) || PlayContext(:final String uri):
             // After a switch, Spotify may have started it already.
             if (started != uri) {
               await _remote.play(uri);
             }
           case PlayInContext():
-            await _playInContext(taken);
+            await _playInContext(request);
         }
       });
-    } finally {
-      if (request == null) {
-        // Connecting failed before the selection was taken: drop it.
-        _takeNextPlay();
-      }
-    }
-  }
 
   @override
   Future<void> togglePlayPause() => _enqueue(
@@ -200,6 +196,7 @@ class SpotifyPlayback implements Playback {
   /// [PlayRefused]. A command queued before a connection failed is dropped.
   Future<void> _enqueue(Future<void> Function() command) {
     final int failedConnections = _failedConnections;
+    _queuedCommands++;
     final Future<void> done = _tail.then((_) async {
       if (_disposed || _failedConnections != failedConnections) {
         return;
@@ -282,8 +279,9 @@ class SpotifyPlayback implements Playback {
       return started;
     } on Object {
       _failedConnections++;
-      // A selection waiting behind it is dropped too.
-      _takeNextPlay();
+      // The commands queued behind it are dropped, so a newer selection
+      // mustn't join one of them.
+      _replaceablePlay = null;
       _setConnection(PlaybackConnection.disconnected);
       rethrow;
     }
@@ -488,4 +486,18 @@ class SpotifyPlayback implements Playback {
     }
     _state.value = _state.value.copyWith(connection: connection);
   }
+}
+
+/// A selection in the queue. Its [request] can still change until it is
+/// [taken].
+class _PendingPlay {
+  _PendingPlay(this.request);
+
+  PlayRequest request;
+  bool taken = false;
+
+  /// [SpotifyPlayback._queuedCommands] right after it was queued.
+  int queuedAt = 0;
+
+  late final Future<void> done;
 }
