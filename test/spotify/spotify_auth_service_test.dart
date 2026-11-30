@@ -335,5 +335,43 @@ void main() {
       await expectLater(token, throwsA(isA<SpotifyNotLoggedIn>()));
       expect(store.tokens, isNull);
     });
+
+    // Logs out and in again while the first session's refresh is pending,
+    // then finishes that refresh with [staleResult].
+    Future<(SpotifyAuthService, Future<String>)> reloginDuringRefresh(
+      http.Response staleResult,
+    ) async {
+      store.tokens = storedTokens(expiresAt: now);
+      final Completer<http.Response> pending = Completer<http.Response>();
+      final SpotifyAuthService auth = service(
+        handler: (http.Request request) =>
+            request.bodyFields['grant_type'] == 'refresh_token'
+            ? pending.future
+            : tokenResponse(access: 'access-login', refresh: 'refresh-login'),
+      );
+      final Future<String> staleToken = auth.accessToken();
+      await pumpEventQueue();
+      await auth.logOut();
+      await auth.logIn();
+      pending.complete(staleResult);
+      return (auth, staleToken);
+    }
+
+    test('a stale refresh does not overwrite a newer login', () async {
+      final (SpotifyAuthService auth, Future<String> staleToken) =
+          await reloginDuringRefresh(tokenResponse(access: 'access-stale'));
+      expect(await staleToken, 'access-login');
+      expect(store.tokens!.accessToken, 'access-login');
+      expect(store.tokens!.refreshToken, 'refresh-login');
+      expect(await auth.accessToken(), 'access-login');
+    });
+
+    test('a stale invalid_grant does not log out a newer login', () async {
+      final (SpotifyAuthService auth, Future<String> staleToken) =
+          await reloginDuringRefresh(errorResponse('invalid_grant'));
+      expect(await staleToken, 'access-login');
+      expect(store.tokens!.accessToken, 'access-login');
+      expect(await auth.isLoggedIn(), isTrue);
+    });
   });
 }

@@ -58,6 +58,10 @@ class SpotifyAuthService implements SpotifyAuth {
   bool _loaded = false;
   Future<SpotifyTokens>? _refreshing;
 
+  /// Changes on every login and logout, so a refresh that started in an
+  /// earlier session never writes or clears the tokens of a newer one.
+  int _session = 0;
+
   /// The URL that starts the sign-in.
   Uri authorizeUrl({required String codeChallenge, required String state}) =>
       SpotifyConfig.authorizeEndpoint.replace(
@@ -115,6 +119,7 @@ class SpotifyAuthService implements SpotifyAuth {
         'Spotify rejected the login code. Please try again.',
       );
     }
+    _startSession();
     await _save(tokens);
   }
 
@@ -132,9 +137,16 @@ class SpotifyAuthService implements SpotifyAuth {
 
   @override
   Future<void> logOut() async {
+    _startSession();
     _tokens = null;
     _loaded = true;
     await _store.clear();
+  }
+
+  void _startSession() {
+    _session++;
+    // A refresh still running belongs to the old session; don't share it.
+    _refreshing = null;
   }
 
   Future<SpotifyTokens?> _currentTokens() async {
@@ -146,27 +158,51 @@ class SpotifyAuthService implements SpotifyAuth {
   }
 
   /// Refreshes once even when several callers ask at the same time.
-  Future<SpotifyTokens> _refresh(SpotifyTokens tokens) =>
-      _refreshing ??= _doRefresh(tokens).whenComplete(() => _refreshing = null);
+  Future<SpotifyTokens> _refresh(SpotifyTokens tokens) {
+    final Future<SpotifyTokens>? running = _refreshing;
+    if (running != null) {
+      return running;
+    }
+    late final Future<SpotifyTokens> shared;
+    shared = _doRefresh(tokens).whenComplete(() {
+      if (identical(_refreshing, shared)) {
+        _refreshing = null;
+      }
+    });
+    return _refreshing = shared;
+  }
 
   Future<SpotifyTokens> _doRefresh(SpotifyTokens tokens) async {
     _requireClientId();
+    final int session = _session;
     try {
       final SpotifyTokens refreshed = await _requestTokens(<String, String>{
         'grant_type': 'refresh_token',
         'refresh_token': tokens.refreshToken,
         'client_id': clientId,
       }, previousRefreshToken: tokens.refreshToken);
-      if (_tokens == null) {
-        // Logged out while the refresh was running: don't bring tokens back.
-        throw const SpotifyNotLoggedIn();
+      if (session != _session) {
+        return _tokensOfNewerSession();
       }
       await _save(refreshed);
       return refreshed;
     } on _InvalidGrant {
+      if (session != _session) {
+        return _tokensOfNewerSession();
+      }
       await logOut();
       throw const SpotifySessionExpired();
     }
+  }
+
+  /// The answer for a refresh that finished after a logout or a new login:
+  /// the newer session's tokens, untouched, or [SpotifyNotLoggedIn].
+  SpotifyTokens _tokensOfNewerSession() {
+    final SpotifyTokens? current = _tokens;
+    if (current == null) {
+      throw const SpotifyNotLoggedIn();
+    }
+    return current;
   }
 
   Future<void> _save(SpotifyTokens tokens) async {
