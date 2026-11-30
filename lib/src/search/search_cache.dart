@@ -125,9 +125,13 @@ class SearchCache {
   final LinkedHashMap<String, SearchQueryResults> _queries =
       LinkedHashMap<String, SearchQueryResults>();
 
+  /// [query] without spaces at the ends, and with runs of spaces inside as
+  /// one: what is searched for.
+  static String normalize(String query) =>
+      query.trim().replaceAll(RegExp(r'\s+'), ' ');
+
   /// The key [query] is kept under: searches ignore case and extra spaces.
-  static String keyOf(String query) =>
-      query.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+  static String keyOf(String query) => normalize(query).toLowerCase();
 
   /// The results for [query], made the first time it's searched for. Using
   /// a query makes it the most recent one.
@@ -139,7 +143,7 @@ class SearchCache {
       return cached;
     }
     final SearchQueryResults results = SearchQueryResults(
-      query.trim().replaceAll(RegExp(r'\s+'), ' '),
+      normalize(query),
       _search,
       onError: onError,
       retryGap: retryGap,
