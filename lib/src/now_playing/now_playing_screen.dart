@@ -262,6 +262,8 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   }
 
   bool _canScrub(PlayerState? player) =>
+      // While waiting for a new track, the one shown isn't the one playing.
+      !_starting &&
       _playback?.state.value.connection == PlaybackConnection.connected &&
       player != null &&
       player.hasTrack &&
@@ -359,7 +361,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   }
 
   WheelSemanticsValue? _semanticsValue(PlayerState? player) {
-    if (player == null || !player.hasTrack) {
+    if (_starting || player == null || !player.hasTrack) {
       return null;
     }
     String describe(Duration position) =>

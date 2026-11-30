@@ -722,6 +722,28 @@ void main() {
       expect(find.text('Midnight Drive'), findsOneWidget);
     });
 
+    testWidgets('the wheel doesn\'t scrub before the new track is reported', (
+      WidgetTester tester,
+    ) async {
+      await start(tester, root: songs());
+      playback.report(
+        _songWith(trackUri: 'spotify:track:before', trackName: 'Before'),
+      );
+      await tester.pump();
+      await _center(tester);
+      haptics.ticks = 0;
+
+      await turnWheel(tester, 3, settle: false);
+      await tester.pump(NowPlayingScreen.scrubIdle);
+
+      expect(haptics.ticks, 0);
+      expect(playback.seeks, isEmpty);
+      expect(
+        tester.widget<ClickWheel>(find.byType(ClickWheel)).semanticsValue,
+        isNull,
+      );
+    });
+
     testWidgets('shows what Spotify plays if the new track doesn\'t come', (
       WidgetTester tester,
     ) async {
