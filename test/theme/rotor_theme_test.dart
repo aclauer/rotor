@@ -10,7 +10,7 @@ const TextStyle _redText = TextStyle(color: _red);
 
 /// The number of tokens in [RotorTheme]. Update it, and add a case to
 /// [_fieldChanges], when adding a token.
-const int _tokenCount = 41;
+const int _tokenCount = 43;
 
 typedef _FieldChange = ({
   String name,
@@ -305,6 +305,22 @@ final List<_FieldChange> _fieldChanges = <_FieldChange>[
     ),
   ),
   (
+    name: 'clockTimeTextStyle',
+    change: (RotorTheme t) => t.copyWith(clockTimeTextStyle: _redText),
+    read: (RotorTheme t) => t.clockTimeTextStyle,
+    value: _redText,
+    reset: (RotorTheme t) =>
+        t.copyWith(clockTimeTextStyle: RotorTheme.classic.clockTimeTextStyle),
+  ),
+  (
+    name: 'clockDateTextStyle',
+    change: (RotorTheme t) => t.copyWith(clockDateTextStyle: _redText),
+    read: (RotorTheme t) => t.clockDateTextStyle,
+    value: _redText,
+    reset: (RotorTheme t) =>
+        t.copyWith(clockDateTextStyle: RotorTheme.classic.clockDateTextStyle),
+  ),
+  (
     name: 'wheelGradient',
     change: (RotorTheme t) => t.copyWith(wheelGradient: _redGradient),
     read: (RotorTheme t) => t.wheelGradient,
@@ -484,6 +500,15 @@ void main() {
         classic.progressTimeTextStyle,
         _text(10, FontWeight.w400, secondary),
       );
+
+      // Clock
+      expect(
+        classic.clockTimeTextStyle,
+        _text(44, FontWeight.w600, text).copyWith(
+          fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+        ),
+      );
+      expect(classic.clockDateTextStyle, _text(13, FontWeight.w400, secondary));
 
       // Click wheel and center button
       expect(
