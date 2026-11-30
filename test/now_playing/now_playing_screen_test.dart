@@ -367,7 +367,7 @@ void main() {
       expect(playback.seeks, hasLength(2));
     });
 
-    testWidgets('no tick past the start or the end', (
+    testWidgets('no tick past the start, or past a second before the end', (
       WidgetTester tester,
     ) async {
       await start(tester);
@@ -382,18 +382,58 @@ void main() {
       expect(haptics.ticks, 1);
       await tester.pump(NowPlayingScreen.scrubIdle);
 
-      // Spotify moved near the end.
+      // Spotify moved near the end. It doesn't agree with the seek, so it
+      // shows once the seek settles.
       playback.report(
-        _songWith(position: const Duration(minutes: 3, seconds: 20)),
+        _songWith(position: const Duration(minutes: 3, seconds: 19)),
       );
-      await tester.pump();
+      await tester.pump(NowPlayingScreen.seekSettle);
+      expect(_elapsed(tester), '3:19');
       await turnWheel(tester, 1, settle: false);
       await tester.pump();
-      expect(_elapsed(tester), '3:22');
+      // A second before the end, so Spotify doesn't skip to the next track.
+      expect(_elapsed(tester), '3:21');
+      expect(_remaining(tester), '-0:01');
       expect(haptics.ticks, 2);
       await turnWheel(tester, 1, settle: false);
       expect(haptics.ticks, 2);
       await tester.pump(NowPlayingScreen.scrubIdle);
+    });
+
+    testWidgets('a step forwards from the last second does nothing', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(
+        tester,
+        _songWith(
+          position: const Duration(minutes: 3, seconds: 21, milliseconds: 500),
+        ),
+      );
+      haptics.ticks = 0;
+
+      await turnWheel(tester, 1, settle: false);
+      await tester.pump(NowPlayingScreen.scrubIdle);
+
+      expect(haptics.ticks, 0);
+      expect(playback.seeks, isEmpty);
+    });
+
+    testWidgets('doesn\'t scrub while not connected', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester);
+      playback.setConnection(PlaybackConnection.disconnected);
+      await tester.pump();
+      haptics.ticks = 0;
+
+      await turnWheel(tester, 3, settle: false);
+      await tester.pump(NowPlayingScreen.scrubIdle);
+
+      expect(haptics.ticks, 0);
+      expect(playback.seeks, isEmpty);
+      expect(_elapsed(tester), '1:24');
     });
 
     testWidgets('a track Spotify won\'t seek in doesn\'t scrub', (
@@ -452,6 +492,35 @@ void main() {
       // Spotify's report wins.
       expect(_elapsed(tester), '1:33');
       await tester.pump(NowPlayingScreen.scrubIdle);
+    });
+
+    testWidgets('a state from before the seek doesn\'t move the bar back', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester);
+
+      await turnWheel(tester, 4, settle: false);
+      await tester.pump(NowPlayingScreen.seekDelay);
+      expect(playback.seeks, <Duration>[
+        const Duration(minutes: 1, seconds: 44),
+      ]);
+
+      // A late state with the old position, such as one from before the
+      // seek ran.
+      playback.report(_songWith());
+      await tester.pump();
+      expect(_elapsed(tester), '1:44');
+
+      // Spotify's state agrees with the seek: it takes over.
+      playback.report(
+        _songWith(position: const Duration(minutes: 1, seconds: 43)),
+      );
+      await tester.pump();
+      expect(_elapsed(tester), '1:43');
+      // And keeps it after the settle time.
+      await tester.pump(NowPlayingScreen.seekSettle);
+      expect(_elapsed(tester), '1:43');
     });
 
     testWidgets('a new track drops a scrub not sent yet', (
@@ -631,6 +700,42 @@ void main() {
 
       await pressMenu(tester);
       expect(_title(tester), 'Songs');
+    });
+
+    testWidgets('shows nothing until Spotify reports the new track', (
+      WidgetTester tester,
+    ) async {
+      await start(tester, root: songs());
+      playback.report(
+        _songWith(trackUri: 'spotify:track:before', trackName: 'Before'),
+      );
+      await tester.pump();
+
+      await _center(tester);
+
+      expect(_title(tester), NowPlayingScreen.title);
+      expect(find.text('Before'), findsNothing);
+      expect(find.text(NowPlayingScreen.emptyMessage), findsNothing);
+
+      playback.report(_song);
+      await tester.pump();
+      expect(find.text('Midnight Drive'), findsOneWidget);
+    });
+
+    testWidgets('shows what Spotify plays if the new track doesn\'t come', (
+      WidgetTester tester,
+    ) async {
+      await start(tester, root: songs());
+      playback.report(
+        _songWith(trackUri: 'spotify:track:before', trackName: 'Before'),
+      );
+      await tester.pump();
+
+      await _center(tester);
+      expect(find.text('Before'), findsNothing);
+
+      await tester.pump(NowPlayingScreen.startWait);
+      expect(find.text('Before'), findsOneWidget);
     });
 
     testWidgets('a failed play stays on the list with the error', (

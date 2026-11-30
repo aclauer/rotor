@@ -22,17 +22,38 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// changes, so between states the bar moves on from the last one every
 /// frame while playing ([TrackProgress.positionAt]).
 ///
-/// **The wheel scrubs.** Each step moves [TrackProgress.scrubStep] through
-/// the track, with a tick, and none at either end. A marker shows on the
-/// bar while scrubbing. The seek is sent once the wheel rests for
-/// [seekDelay], and the marker goes after [scrubIdle] without a step, or at
-/// once with the center button. App Remote has no volume control, so the
-/// wheel doesn't set the volume.
+/// **The wheel scrubs** while connected. Each step moves
+/// [TrackProgress.scrubStep] through the track, with a tick, and none at
+/// either end; it stops [scrubEndMargin] before the end, so a scrub doesn't
+/// skip to the next track. A marker shows on the bar while scrubbing. The
+/// seek is sent once the wheel rests for [seekDelay], and the marker goes
+/// after [scrubIdle] without a step, or at once with the center button.
+/// After a seek, the bar shows its position until Spotify reports a state
+/// within [seekAgreement] of it, or for [seekSettle] at most. App Remote
+/// has no volume control, so the wheel doesn't set the volume.
 ///
 /// ⏯ ⏮ ⏭ work as on every screen, through the device shell. MENU goes
 /// back. With no track loaded, it shows [emptyMessage].
+///
+/// Opened right after a play of [startingUri], it shows nothing until
+/// Spotify reports that track or context, for [startWait] at most, rather
+/// than the track before.
 class NowPlayingScreen extends StatefulWidget {
-  const NowPlayingScreen({super.key});
+  const NowPlayingScreen({this.startingUri, super.key});
+
+  /// The track, episode or context just asked to play, if any.
+  final String? startingUri;
+
+  /// How long the screen waits for [startingUri] before showing what
+  /// Spotify reports anyway.
+  static const Duration startWait = Duration(seconds: 2);
+
+  /// How close Spotify's position must be to a sent seek's to count as
+  /// having done it.
+  static const Duration seekAgreement = Duration(seconds: 2);
+
+  /// How far before the end a scrub stops.
+  static const Duration scrubEndMargin = Duration(seconds: 1);
 
   /// The title in the title bar.
   static const String title = 'Now Playing';
@@ -86,11 +107,32 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   Timer? _idleTimer;
   Timer? _settleTimer;
 
+  // Waiting for the track just asked to play.
+  bool _starting = false;
+  Timer? _startTimer;
+
+  // The bar's width in pixels, from the last layout, so the ticker skips
+  // changes smaller than half a pixel.
+  double _barWidth = 0;
+
   /// The position shown.
   Duration get position => _position;
 
   /// Whether the scrub marker shows.
   bool get isScrubbing => _scrubbing;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.startingUri != null) {
+      _starting = true;
+      _startTimer = Timer(NowPlayingScreen.startWait, () {
+        if (mounted && _starting) {
+          setState(() => _starting = false);
+        }
+      });
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -112,6 +154,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     _seekTimer?.cancel();
     _idleTimer?.cancel();
     _settleTimer?.cancel();
+    _startTimer?.cancel();
     _ticker.dispose();
     _fraction.dispose();
     super.dispose();
@@ -125,6 +168,13 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     if (player == old) {
       return;
     }
+    if (_starting &&
+        player != null &&
+        (player.trackUri == widget.startingUri ||
+            player.contextUri == widget.startingUri)) {
+      _starting = false;
+      _startTimer?.cancel();
+    }
     if (player?.trackUri != old?.trackUri) {
       // A new track: a scrub in the old one is dropped.
       _pending = null;
@@ -135,9 +185,8 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
       _settleTimer?.cancel();
     } else {
       final ({Duration position, DateTime at})? sent = _sent;
-      final DateTime? reportedAt = player?.reportedAt;
-      if (sent != null && reportedAt != null && !reportedAt.isBefore(sent.at)) {
-        // Spotify reported after the seek: trust it again.
+      if (sent != null && player != null && _agrees(player, sent)) {
+        // Spotify did the seek: trust it again.
         _sent = null;
         _settleTimer?.cancel();
       }
@@ -150,6 +199,21 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
       _ticker.stop();
     }
     _refresh();
+  }
+
+  /// Whether [player] is where the seek [sent] put it, give or take
+  /// [NowPlayingScreen.seekAgreement]. A state from before the seek, or
+  /// sent while it waited in the queue, isn't.
+  bool _agrees(PlayerState player, ({Duration position, DateTime at}) sent) {
+    final DateTime now = clock.now();
+    final Duration reported = TrackProgress.positionAt(player, now);
+    final Duration expected = TrackProgress.advance(
+      player,
+      from: sent.position,
+      since: sent.at,
+      now: now,
+    );
+    return (reported - expected).abs() <= NowPlayingScreen.seekAgreement;
   }
 
   Duration _currentPosition() {
@@ -174,38 +238,55 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     return TrackProgress.positionAt(player, now);
   }
 
-  /// Sets the position shown. The caller rebuilds.
-  void _refresh() {
+  /// Sets the position shown. The caller rebuilds. Unless [force], the bar
+  /// moves only by half a pixel or more.
+  void _refresh({bool force = true}) {
     _position = _currentPosition();
-    _fraction.value = TrackProgress.fraction(
+    final double fraction = TrackProgress.fraction(
       _position,
       _player?.duration ?? Duration.zero,
     );
+    if (force || (fraction - _fraction.value).abs() * _barWidth >= 0.5) {
+      _fraction.value = fraction;
+    }
   }
 
   /// Each frame while playing: moves the bar, and rebuilds the times once
   /// a second.
   void _tick() {
     final int shown = _position.inSeconds;
-    _refresh();
+    _refresh(force: false);
     if (_position.inSeconds != shown) {
       setState(() {});
     }
   }
 
   bool _canScrub(PlayerState? player) =>
-      _playback != null &&
+      _playback?.state.value.connection == PlaybackConnection.connected &&
       player != null &&
       player.hasTrack &&
       player.canSeek &&
       player.duration > Duration.zero;
 
-  /// The position a step in [direction] scrubs to from [from].
-  Duration _scrubbed(PlayerState player, Duration from, int direction) =>
-      TrackProgress.clamp(
-        from + TrackProgress.scrubStep(player.duration) * direction,
-        player.duration,
-      );
+  /// The position a step in [direction] scrubs to from [from]: never later
+  /// than [NowPlayingScreen.scrubEndMargin] before the end, and never
+  /// backwards for a step forwards (from later than that).
+  Duration _scrubbed(PlayerState player, Duration from, int direction) {
+    final Duration end = player.duration > NowPlayingScreen.scrubEndMargin
+        ? player.duration - NowPlayingScreen.scrubEndMargin
+        : Duration.zero;
+    Duration to = from + TrackProgress.scrubStep(player.duration) * direction;
+    if (to > end) {
+      to = end;
+    }
+    if (to < Duration.zero) {
+      to = Duration.zero;
+    }
+    if (direction > 0 && to < from) {
+      return from;
+    }
+    return to;
+  }
 
   bool _step(int direction) {
     final PlayerState? player = _player;
@@ -268,7 +349,9 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
       semanticsValue: _semanticsValue(player),
       child: ScreenPage(
         title: NowPlayingScreen.title,
-        child: player == null || !player.hasTrack
+        child: _starting
+            ? const SizedBox.expand()
+            : player == null || !player.hasTrack
             ? const _Empty()
             : _content(context, player),
       ),
@@ -325,6 +408,8 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final double width = constraints.maxWidth - NowPlayingScreen.margin * 2;
+        // Only read by the ticker, so no rebuild.
+        _barWidth = width * MediaQuery.devicePixelRatioOf(context);
         // The cover never crowds out the progress bar on a short screen.
         final double art = math.max(
           0,

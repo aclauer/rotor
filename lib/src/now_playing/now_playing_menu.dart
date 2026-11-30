@@ -91,5 +91,13 @@ Future<void> playAndOpenNowPlaying(
   if (failed || !navigator.mounted || !(route?.isCurrent ?? true)) {
     return;
   }
-  unawaited(navigator.push(ScreenRoute<void>(const NowPlayingSpec())));
+  // A track or context Spotify may not have reported yet. A track in a
+  // context was already checked to start.
+  final String? startingUri = switch (request) {
+    PlayTrack(:final String uri) || PlayContext(:final String uri) => uri,
+    PlayInContext() => null,
+  };
+  unawaited(
+    navigator.push(ScreenRoute<void>(NowPlayingSpec(startingUri: startingUri))),
+  );
 }

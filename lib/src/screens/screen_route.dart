@@ -9,7 +9,7 @@ import 'package:rotor/src/screens/list_screen.dart';
 Widget screenFor(ScreenSpec spec) => switch (spec) {
   ListSpec() => ListScreen(spec: spec),
   EmptySpec() => EmptyScreen(spec: spec),
-  NowPlayingSpec() => const NowPlayingScreen(),
+  NowPlayingSpec() => NowPlayingScreen(startingUri: spec.startingUri),
 };
 
 /// The route that opens [ScreenSpec] on the app's navigator: the new screen

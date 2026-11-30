@@ -4,8 +4,8 @@ import 'package:flutter/widgets.dart';
 /// What a screen shows. Selecting a [ListItem] opens one.
 ///
 /// Screens are data: [ListSpec] is a list screen, [NowPlayingSpec] the Now
-/// Playing screen and [EmptySpec] an empty placeholder. `screenFor` in `lib/src/screens/screen_route.dart` turns a
-/// spec into a widget.
+/// Playing screen and [EmptySpec] an empty placeholder. `screenFor` in
+/// `lib/src/screens/screen_route.dart` turns a spec into a widget.
 @immutable
 sealed class ScreenSpec {
   const ScreenSpec({required this.title});
@@ -51,7 +51,12 @@ final class EmptySpec extends ScreenSpec {
 
 /// The Now Playing screen: what Spotify plays, with its progress.
 final class NowPlayingSpec extends ScreenSpec {
-  const NowPlayingSpec() : super(title: 'Now Playing');
+  const NowPlayingSpec({this.startingUri}) : super(title: 'Now Playing');
+
+  /// The track, episode or context just asked to play, if any. Until
+  /// Spotify reports it, for a short while, the screen shows nothing
+  /// rather than the track before.
+  final String? startingUri;
 }
 
 /// One row of a list screen.
