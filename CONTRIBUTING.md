@@ -2,6 +2,10 @@
 
 All changes reach `main` through a pull request, which is squash-merged. CI checks the rules below on every pull request.
 
+## No AI co-authors
+
+Commits must never credit an AI tool: no `Co-authored-by` trailers, no "Generated with" lines, and no AI tool as the author or committer.
+
 ## Commits on branches
 
 - One sentence, starting with a capital letter, describing the change at a high level.

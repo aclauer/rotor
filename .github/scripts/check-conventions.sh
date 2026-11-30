@@ -12,6 +12,24 @@ fail() {
   errors=$((errors + 1))
 }
 
+# --- No AI co-authors (checked first) -------------------------------------
+ai_pattern='claude|anthropic|openai|chatgpt|gpt-[0-9]|copilot|gemini|codex|cursor|devin|\[bot\]'
+while read -r sha; do
+  [[ -z "$sha" ]] && continue
+  short="${sha:0:7}"
+  message="$(git log -1 --format=%B "$sha")"
+  identities="$(git log -1 --format='%an <%ae>%n%cn <%ce>' "$sha")"
+  if grep -qiE '^[[:space:]]*co-authored-by:' <<<"$message"; then
+    fail "Commit $short has a Co-authored-by trailer. Co-author trailers are not allowed."
+  fi
+  if grep -qiE "$ai_pattern" <<<"$identities"; then
+    fail "Commit $short is authored or committed by an AI tool. AI authors are not allowed."
+  fi
+  if grep -qiE '(generated|written|created) (with|by) ' <<<"$message"; then
+    fail "Commit $short has an AI attribution line. AI attribution is not allowed."
+  fi
+done < <(git rev-list "$base..$head")
+
 # Words allowed to be capitalized at the start of a PR description.
 proper_nouns="Spotify Android Flutter Dart Apple GitHub Xcode Rotor Live"
 
