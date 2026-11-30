@@ -20,7 +20,7 @@ class RotorApp extends StatelessWidget {
   /// [DeviceLayout.of].
   final DeviceLayout layout;
 
-  /// The first screen.
+  /// The whole device shown at startup.
   final Widget home;
 
   @override
