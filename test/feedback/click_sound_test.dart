@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -94,6 +95,7 @@ void main() {
         final AudioClickSound sound = AudioClickSound();
 
         await sound.play();
+        await sound.load();
         await sound.play();
         await sound.load();
 
@@ -108,8 +110,134 @@ void main() {
       },
     );
 
+    group('with fake voices', () {
+      late FakeClickVoices voices;
+      late Duration now;
+      late AudioClickSound sound;
+
+      setUp(() {
+        voices = FakeClickVoices();
+        now = Duration.zero;
+        sound = AudioClickSound(voices: voices, clock: () => now);
+      });
+
+      test('drops clicks until the sound has loaded', () async {
+        await sound.play();
+        await sound.play();
+        expect(voices.loads, 1, reason: 'the first click starts loading');
+        expect(voices.plays, 0);
+
+        voices.loaded.complete();
+        await sound.load();
+        // The dropped clicks don't play late.
+        expect(voices.plays, 0);
+
+        now += const Duration(seconds: 1);
+        await sound.play();
+        expect(voices.plays, 1);
+        expect(voices.loads, 1);
+      });
+
+      test('plays at most one click per minInterval', () async {
+        voices.loaded.complete();
+        await sound.load();
+
+        // Three steps from one touch move: one click.
+        await sound.play();
+        await sound.play();
+        await sound.play();
+        expect(voices.plays, 1);
+
+        now += AudioClickSound.minInterval - const Duration(milliseconds: 1);
+        await sound.play();
+        expect(voices.plays, 1);
+
+        now += const Duration(milliseconds: 1);
+        await sound.play();
+        expect(voices.plays, 2);
+
+        // Steps spaced further apart each click.
+        for (int i = 0; i < 5; i++) {
+          now += const Duration(milliseconds: 40);
+          await sound.play();
+        }
+        expect(voices.plays, 7);
+      });
+
+      test('the limit is just over the clip\'s length', () {
+        expect(
+          AudioClickSound.minInterval,
+          greaterThan(
+            Duration(microseconds: (generator.durationMs * 1000).round()),
+          ),
+        );
+        expect(
+          AudioClickSound.minInterval,
+          lessThanOrEqualTo(const Duration(milliseconds: 25)),
+        );
+      });
+
+      test('plays nothing after dispose', () async {
+        voices.loaded.complete();
+        await sound.load();
+        await sound.dispose();
+
+        now += const Duration(seconds: 1);
+        await sound.play();
+
+        expect(voices.plays, 0);
+        expect(voices.disposed, isTrue);
+      });
+
+      test('reports a failed click once and keeps going', () async {
+        final List<FlutterErrorDetails> errors = <FlutterErrorDetails>[];
+        final FlutterExceptionHandler? onError = FlutterError.onError;
+        FlutterError.onError = errors.add;
+        addTearDown(() => FlutterError.onError = onError);
+        voices.loaded.complete();
+        await sound.load();
+        voices.failPlays = true;
+
+        await sound.play();
+        now += const Duration(seconds: 1);
+        await sound.play();
+
+        expect(voices.plays, 2);
+        expect(errors, hasLength(1));
+      });
+    });
+
     test('SilentClickSound plays nothing', () async {
       await const SilentClickSound().play();
     });
   });
+}
+
+/// [ClickVoices] that count clicks. Loading finishes when the test
+/// completes [loaded].
+class FakeClickVoices implements ClickVoices {
+  final Completer<void> loaded = Completer<void>();
+  int loads = 0;
+  int plays = 0;
+  bool failPlays = false;
+  bool disposed = false;
+
+  @override
+  Future<void> load() {
+    loads++;
+    return loaded.future;
+  }
+
+  @override
+  Future<void> play() async {
+    plays++;
+    if (failPlays) {
+      throw StateError('No audio output');
+    }
+  }
+
+  @override
+  Future<void> dispose() async {
+    disposed = true;
+  }
 }
