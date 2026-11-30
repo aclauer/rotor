@@ -34,12 +34,31 @@ The device lives in `lib/src/device/`. It draws the body, the screen in its fram
 
 ## Art panel
 
-`DeviceLayout.showsArtPanel` says whether list screens may show an art panel. `ListScreen` takes an optional `artPanel` widget and shows it on the right, `ListScreen.artPanelFraction` (106/256) of the screen's width, from under the title bar to the bottom, only when `showsArtPanel` is on. The rows and the highlight then fill the rest of the width. With no panel, or the setting off, the rows fill the width. No screen passes a panel yet; a screen that shows album art passes it as `artPanel`.
+`DeviceLayout.showsArtPanel` says whether list screens show an art panel. `ListScreen` shows it on the right, `ListScreen.artPanelFraction` (106/256) of the screen's width, from under the title bar to the bottom, only when `showsArtPanel` is on. The rows and the highlight then fill the rest of the width, and scroll by whole rows as before. With the setting off, the rows fill the width and no art loads. The panel is a `ListArtPanel` for the highlighted row, unless the screen passes its own `artPanel`.
+
+**Shape on the tall screen.** The screen is tall, so the panel is a narrow column, about 143 × 440 pt on an iPhone 17 Pro. Filling it with the cover, as on the 4:3 hardware, would crop away about two thirds of each cover, and a panel across the top would cost three or four rows. So the panel stays a full-height column: the cover is a square as wide as the panel, centered, and above and below it the same image fills the column, blurred and a little darker, so the column still reads as one block of art. The trade-off is a cover smaller than the column. On a squarer screen the blurred bands shrink away.
+
+**Which art** (`ListArtPanel`, `lib/src/art/list_art_panel.dart`):
+
+- A row with `ListItem.art`: its image. The Spotify rows (songs, episodes, albums, artists, playlists and shows, in the library, Stats and Search result lists) have a `SpotifyArt` with the item's Web API images; the panel takes the smallest image at least as wide as the panel in physical pixels (`SpotifyImage.pick`). An item with no images shows the placeholder.
+- Any other row, such as in the main menu, Music, Settings or the Search kinds: the cover of what Spotify has loaded, from `Playback.fetchImage`, the same as Now Playing. With nothing loaded, the placeholder.
+- No rows yet, while a list loads: the placeholder.
+
+**Loading and showing** (`ArtPanel`, `lib/src/art/art_panel.dart`):
+
+- A new image loads only once the highlight has rested for `ArtPanel.defaultDebounce` (150 ms), so a spin loads nothing until it stops. The old image stays meanwhile, so nothing flickers. Going back to the image on show before the wait ends loads nothing.
+- Each new image, or the placeholder, fades in over `ArtPanel.defaultFade` (200 ms).
+- An image that fails to load shows the placeholder. Showing the row again tries again; the playing cover is also tried again when the playback state changes.
+- The placeholder is the theme's `progressTrackColor` with a faint disc in `progressTrackBorderColor`, like Now Playing's empty cover.
+- Screen readers skip the panel; the rows say what's highlighted.
+
+**Cache** (`ArtCache`, `lib/src/art/art_cache.dart`): list images load with a plain GET through the app's `http.Client` (`ArtCache.http`, made in `main.dart` and held by `RotorSpotify.art`; Spotify's image URLs need no login). The most recently used images stay in memory, up to 120 images and 12 MB. Two loads of a URL at once share one request, and a failure isn't kept. Without `RotorSpotify.art`, list rows show the placeholder.
 
 ## Tests
 
 - `test/device/device_layout_test.dart` checks the geometry at phone and tablet sizes, including that nothing overlaps or leaves the safe area.
 - `test/device/device_frame_test.dart` checks the same in the widget tree, and compares golden images of the device on the main menu at 320 x 568, 375 x 667, 402 x 874 and 440 x 956 pt at 2x, and on an 800 x 1280 tablet at 1x (`test/device/goldens/`).
+- `test/art/art_cache_test.dart` checks the cache: keeping images, shared requests, failures, the image and byte limits, and the HTTP requests. `test/art/art_panel_test.dart` drives the app with fake images: the highlighted row's image and its size, the wait during a spin, the cache, the fade, failures and rows without images showing the placeholder, the playing cover in menus (a new track, a retry), the panel off, and which rows carry art. It has golden images of a list with art and of the main menu with the playing cover (`test/art/goldens/`).
 - `test/screens/list_screen_test.dart` and `test/screens/clock_screen_test.dart` have golden images of list screens and the clock (`test/screens/goldens/`), made and compared the same way.
 
 ### Golden images
