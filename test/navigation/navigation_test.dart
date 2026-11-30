@@ -178,7 +178,7 @@ void main() {
           await turnWheel(tester, j - _selected(tester));
           if (children[j].opens == null) {
             // A setting: the center button changes it instead (see
-            // settings_test.dart).
+            // test/settings/settings_screen_test.dart).
             continue;
           }
           await pressCenter(tester);
