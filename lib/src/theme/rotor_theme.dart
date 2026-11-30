@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 /// Font families bundled with Rotor.
@@ -12,7 +13,7 @@ abstract final class RotorFonts {
 /// hard-coding them, so a new look is just another [RotorTheme] value.
 /// Get the current theme with [RotorTheme.of].
 @immutable
-class RotorTheme {
+class RotorTheme with Diagnosticable {
   const RotorTheme({
     required this.bodyGradient,
     required this.bodyBorderColor,
@@ -21,6 +22,7 @@ class RotorTheme {
     required this.bezelColor,
     required this.bezelRadius,
     required this.screenBorderColor,
+    required this.screenBorderRadius,
     required this.screenBackground,
     required this.screenRadius,
     required this.titleBarGradient,
@@ -66,6 +68,7 @@ class RotorTheme {
     bezelColor: Color(0xFFD8D8DB),
     bezelRadius: 7,
     screenBorderColor: Color(0xFF0D0D0D),
+    screenBorderRadius: 5,
     screenBackground: Color(0xFFFFFFFF),
     screenRadius: 4,
     titleBarGradient: LinearGradient(
@@ -198,6 +201,9 @@ class RotorTheme {
   /// Thin dark border just inside the bezel.
   final Color screenBorderColor;
 
+  /// Corner radius of the thin dark border just inside the bezel.
+  final double screenBorderRadius;
+
   /// Background of the screen.
   final Color screenBackground;
 
@@ -282,7 +288,7 @@ class RotorTheme {
   /// Fill of the click wheel.
   final Gradient wheelGradient;
 
-  /// Outline of the click wheel and the center button.
+  /// Outline of the click wheel.
   final Color wheelBorderColor;
 
   /// Width of the click wheel and center button outlines.
@@ -311,6 +317,7 @@ class RotorTheme {
     Color? bezelColor,
     double? bezelRadius,
     Color? screenBorderColor,
+    double? screenBorderRadius,
     Color? screenBackground,
     double? screenRadius,
     Gradient? titleBarGradient,
@@ -350,6 +357,7 @@ class RotorTheme {
       bezelColor: bezelColor ?? this.bezelColor,
       bezelRadius: bezelRadius ?? this.bezelRadius,
       screenBorderColor: screenBorderColor ?? this.screenBorderColor,
+      screenBorderRadius: screenBorderRadius ?? this.screenBorderRadius,
       screenBackground: screenBackground ?? this.screenBackground,
       screenRadius: screenRadius ?? this.screenRadius,
       titleBarGradient: titleBarGradient ?? this.titleBarGradient,
@@ -389,45 +397,46 @@ class RotorTheme {
     );
   }
 
-  List<Object> get _props => <Object>[
-    bodyGradient,
-    bodyBorderColor,
-    bodyBorderWidth,
-    bodyRadius,
-    bezelColor,
-    bezelRadius,
-    screenBorderColor,
-    screenBackground,
-    screenRadius,
-    titleBarGradient,
-    titleBarDividerColor,
-    titleBarHeight,
-    titleTextStyle,
-    statusIconColor,
-    batteryFillColor,
-    listRowHeight,
-    listTextStyle,
-    listSelectedTextStyle,
-    listDetailTextStyle,
-    selectionGradient,
-    selectionForegroundColor,
-    nowPlayingTitleStyle,
-    nowPlayingArtistStyle,
-    nowPlayingAlbumStyle,
-    progressBarHeight,
-    progressBarRadius,
-    progressTrackColor,
-    progressTrackBorderColor,
-    progressFillGradient,
-    progressTimeTextStyle,
-    wheelGradient,
-    wheelBorderColor,
-    wheelBorderWidth,
-    wheelLabelStyle,
-    wheelIconColor,
-    centerButtonGradient,
-    centerButtonBorderColor,
-  ];
+  Map<String, Object> get _props => <String, Object>{
+    'bodyGradient': bodyGradient,
+    'bodyBorderColor': bodyBorderColor,
+    'bodyBorderWidth': bodyBorderWidth,
+    'bodyRadius': bodyRadius,
+    'bezelColor': bezelColor,
+    'bezelRadius': bezelRadius,
+    'screenBorderColor': screenBorderColor,
+    'screenBorderRadius': screenBorderRadius,
+    'screenBackground': screenBackground,
+    'screenRadius': screenRadius,
+    'titleBarGradient': titleBarGradient,
+    'titleBarDividerColor': titleBarDividerColor,
+    'titleBarHeight': titleBarHeight,
+    'titleTextStyle': titleTextStyle,
+    'statusIconColor': statusIconColor,
+    'batteryFillColor': batteryFillColor,
+    'listRowHeight': listRowHeight,
+    'listTextStyle': listTextStyle,
+    'listSelectedTextStyle': listSelectedTextStyle,
+    'listDetailTextStyle': listDetailTextStyle,
+    'selectionGradient': selectionGradient,
+    'selectionForegroundColor': selectionForegroundColor,
+    'nowPlayingTitleStyle': nowPlayingTitleStyle,
+    'nowPlayingArtistStyle': nowPlayingArtistStyle,
+    'nowPlayingAlbumStyle': nowPlayingAlbumStyle,
+    'progressBarHeight': progressBarHeight,
+    'progressBarRadius': progressBarRadius,
+    'progressTrackColor': progressTrackColor,
+    'progressTrackBorderColor': progressTrackBorderColor,
+    'progressFillGradient': progressFillGradient,
+    'progressTimeTextStyle': progressTimeTextStyle,
+    'wheelGradient': wheelGradient,
+    'wheelBorderColor': wheelBorderColor,
+    'wheelBorderWidth': wheelBorderWidth,
+    'wheelLabelStyle': wheelLabelStyle,
+    'wheelIconColor': wheelIconColor,
+    'centerButtonGradient': centerButtonGradient,
+    'centerButtonBorderColor': centerButtonBorderColor,
+  };
 
   @override
   bool operator ==(Object other) {
@@ -437,10 +446,10 @@ class RotorTheme {
     if (other is! RotorTheme) {
       return false;
     }
-    final List<Object> a = _props;
-    final List<Object> b = other._props;
-    for (int i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) {
+    final Map<String, Object> mine = _props;
+    final Map<String, Object> theirs = other._props;
+    for (final String name in mine.keys) {
+      if (mine[name] != theirs[name]) {
         return false;
       }
     }
@@ -448,7 +457,19 @@ class RotorTheme {
   }
 
   @override
-  int get hashCode => Object.hashAll(_props);
+  int get hashCode => Object.hashAll(_props.values);
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    for (final MapEntry<String, Object> prop in _props.entries) {
+      properties.add(switch (prop.value) {
+        final Color color => ColorProperty(prop.key, color),
+        final double number => DoubleProperty(prop.key, number),
+        final Object value => DiagnosticsProperty<Object>(prop.key, value),
+      });
+    }
+  }
 }
 
 /// Provides a [RotorTheme] to the widgets below it.
