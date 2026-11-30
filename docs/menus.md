@@ -37,7 +37,8 @@ The rules a source follows:
 
 - Its rows never include hidden items.
 - When loading fails, it sets `error` and clears `isLoading`, keeping the rows it had.
-- A `request` after an error, for more rows than it has, tries again, unless trying again can't help (such as a playlist Spotify won't share). The screen never asks after an error by itself: only a turn past the last row retries, once per error. A source may also ignore requests for a short while after a failure, so a list that fails fast doesn't send a request on every step: the Spotify lists wait 2 seconds.
+- A `request` after an error, for more rows than it has, tries again, unless trying again can't help (such as a playlist Spotify won't share). The screen never asks after an error by itself: only a turn past the last row retries, once per `ListRows` value.
+- It may ignore requests for a short while after a failure, so a list that fails fast doesn't send a request on every step (the Spotify lists wait 2 seconds). A source that ignores a retry gives the screen a new value with the same rows and notifies its listeners, so a later turn can try again.
 - It may notify its listeners at any time, including from inside `request`.
 
 What the screen shows:
@@ -104,7 +105,7 @@ The Spotify parts of the menus live in `lib/src/library/`.
 | Menu | Rows | Detail | Opens |
 |---|---|---|---|
 | Music, Podcasts (logged out) | Log in to Spotify | | starts the login; a failed login's message shows below the row |
-| Playlists | the user's playlists | song count, only for playlists whose songs Rotor can list | the songs |
+| Playlists | the user's playlists | song count, only for playlists whose songs Rotor can list (the rows are made again when the profile loads) | the songs |
 | Artists | followed artists | | their albums, singles and compilations (year), then the songs |
 | Albums | saved albums | artist | the songs |
 | Songs | liked songs, A–Z by title, then artist, ignoring case | artist | |
@@ -112,10 +113,10 @@ The Spotify parts of the menus live in `lib/src/library/`.
 | Podcasts | saved shows | | the episodes (length) |
 | Settings → Spotify | the account's name and Log Out, or Log In | | |
 
-- **Logging in and out.** `LoginGateSource` shows the logged-out rows, or the logged-in source, which it makes again for each login. Logging out from Settings → Spotify, or a Spotify request failing because the login ended (`SpotifySessionExpired`, `SpotifyNotLoggedIn`), switches the menus to logged out.
+- **Logging in and out.** `LoginGateSource` shows the logged-out rows, or the logged-in source, which it makes again for each login. While a login runs, "Loading…" shows below the row. Any failure, including one from the phone's secure storage, shows a message and leaves the rows usable. Logging out from Settings → Spotify, or a Spotify request failing because the login ended (`SpotifySessionExpired`, `SpotifyNotLoggedIn`), switches the menus to logged out.
 - **Playlists Spotify won't share.** Spotify only lists the songs of playlists the user owns or collaborates on. Opening another one shows "Spotify doesn't share this playlist's songs." without a request when the owner says so (`SpotifyMenus.unreadablePlaylist`, the one place that handles them), or after Spotify answers 403 when the profile isn't loaded.
-- **Caching.** Each list is a `CachedList`, loaded a page at a time as far as the screen asks and kept for the app session, so going back to a list doesn't load it again. Liked Songs and Songs share one list; Songs loads every page and then sorts. Logging in or out clears the cache.
-- **Errors.** `CachedListSource` follows the `ListSource` contract, with the Spotify exception's message as the `errorMessage`. A playlist Spotify won't share and a 404 aren't retried. After any other failure, requests are ignored for 2 seconds (`CachedList.retryGap`, with an injectable clock), and the next one tries again. The list screen retries once per rows value, so an ignored retry gives the screen a new value with the same rows, and a later turn can try again.
+- **Caching.** Each list is a `CachedList`, loaded a page at a time as far as the screen asks and kept for the app session, so going back to a list doesn't load it again. Liked Songs and Songs share one list; Songs loads every page and then sorts. A list stops before its next page when no screen shows it any more (such as MENU while Songs loads), and picks up from there when asked again. Logging in or out clears the cache and cancels every list in it, so a page that arrives afterwards is dropped.
+- **Errors.** `CachedListSource` follows the `ListSource` contract, with the Spotify exception's message as the `errorMessage`. A playlist Spotify won't share and a 404 aren't retried. After any other failure, requests are ignored for 2 seconds (`CachedList.retryGap`, with an injectable clock), or for as long as Spotify asked after a rate limit (`SpotifyRateLimited.retryAfter`), if that's longer. Then the next request tries again.
 - Selecting a song or an episode does nothing yet.
 
 ## Tests

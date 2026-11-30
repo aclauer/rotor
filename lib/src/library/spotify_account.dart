@@ -30,7 +30,7 @@ class SpotifyAccount extends ChangeNotifier {
   bool _busy = false;
   String? _error;
   int _session = 0;
-  bool _loadingProfile = false;
+  int? _profileSession;
   bool _disposed = false;
 
   /// Whether the app is logged in.
@@ -67,6 +67,11 @@ class SpotifyAccount extends ChangeNotifier {
     }
   }
 
+  /// Shown when a login or logout fails with something other than a
+  /// Spotify login error, such as the phone's secure storage failing.
+  static const String unexpectedError =
+      'Something went wrong. Please try again.';
+
   /// Signs in through the system browser session. A failure, such as a
   /// cancelled sign-in, sets [error] instead of throwing.
   Future<void> logIn() async {
@@ -76,23 +81,30 @@ class SpotifyAccount extends ChangeNotifier {
     _busy = true;
     _error = null;
     _notify();
+    bool loggedIn = false;
     try {
       await _auth.logIn();
-      _profile = null;
-      _set(SpotifyLoginState.loggedIn, newSession: true);
-      _busy = false;
-      _notify();
-      await loadProfile();
-      return;
+      loggedIn = true;
     } on SpotifyAuthException catch (error) {
       _error = error.message;
+    } on Object {
+      _error = unexpectedError;
+    } finally {
+      _busy = false;
     }
-    _busy = false;
-    await recheck();
-    _notify();
+    if (loggedIn) {
+      _profile = null;
+      _set(SpotifyLoginState.loggedIn, newSession: true);
+      _notify();
+      await loadProfile();
+    } else {
+      await _recheckSafely();
+      _notify();
+    }
   }
 
-  /// Forgets the login.
+  /// Forgets the login. A failure sets [error], and the menus show what is
+  /// still stored.
   Future<void> logOut() async {
     if (_busy) {
       return;
@@ -100,21 +112,35 @@ class SpotifyAccount extends ChangeNotifier {
     _busy = true;
     _error = null;
     _notify();
-    await _auth.logOut();
-    _busy = false;
-    _profile = null;
-    _set(SpotifyLoginState.loggedOut, newSession: true);
+    bool loggedOut = false;
+    try {
+      await _auth.logOut();
+      loggedOut = true;
+    } on SpotifyAuthException catch (error) {
+      _error = error.message;
+    } on Object {
+      _error = unexpectedError;
+    } finally {
+      _busy = false;
+    }
+    if (loggedOut) {
+      _profile = null;
+      _set(SpotifyLoginState.loggedOut, newSession: true);
+    } else {
+      await _recheckSafely();
+    }
     _notify();
   }
 
   /// Loads [profile] if it's missing, for example after it failed to load
   /// at startup. Failing leaves it null; the login itself still counts.
   Future<void> loadProfile() async {
-    if (!isLoggedIn || _profile != null || _loadingProfile) {
+    final int session = _session;
+    // A load still running for an older login doesn't block this one's.
+    if (!isLoggedIn || _profile != null || _profileSession == session) {
       return;
     }
-    final int session = _session;
-    _loadingProfile = true;
+    _profileSession = session;
     try {
       final SpotifyProfile profile = await _loadProfile();
       if (session == _session) {
@@ -123,11 +149,21 @@ class SpotifyAccount extends ChangeNotifier {
       }
     } on SpotifyAuthException {
       // Shown as the account without a name; recheck sees a lost login.
-      await recheck();
+      await _recheckSafely();
     } on Exception {
       // Leave the profile out; the next [loadProfile] tries again.
     } finally {
-      _loadingProfile = false;
+      if (_profileSession == session) {
+        _profileSession = null;
+      }
+    }
+  }
+
+  Future<void> _recheckSafely() async {
+    try {
+      await recheck();
+    } on Object {
+      // Keep the state as it is; the next check tries again.
     }
   }
 
