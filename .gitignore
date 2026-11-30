@@ -1,6 +1,19 @@
 # macOS
 .DS_Store
 
+# Misc
+*.class
+*.log
+*.pyc
+*.swp
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
 # Editors
 .idea/
 *.iml
@@ -19,6 +32,9 @@
 build/
 coverage/
 *.g.dart.bak
+**/doc/api/
+app.*.symbols
+app.*.map.json
 
 # iOS
 ios/Pods/
