@@ -27,17 +27,18 @@ A fast, sustained spin through a long list moves several rows per step. Normal t
 
   | Speed | Rows per step |
   |---|---|
-  | below 1.5 turns per second (36 steps per second) | 1 |
-  | from 1.5 turns per second (36) | 2 |
-  | from 2 turns per second (48) | 4 |
-  | from 2.5 turns per second (60) | 8 |
+  | below 1.25 turns per second (30 steps per second) | 1 |
+  | from 1.25 turns per second (30) | 2 |
+  | from 1.75 turns per second (42) | 4 |
+  | from 2.25 turns per second (54) | 8 |
 
 - The rows per step climb at most one band per step, so they grow 1, 2, 4, 8 rather than jumping.
 - A band is kept until the speed falls below 80% of the speed that reached it (`holdFactor`), so a speed near a band's edge doesn't flicker. Below that, it drops at once, so slowing down to stop on a row doesn't overshoot.
-- After a pause longer than the window, the next step moves one row. Reversing direction starts over at one row.
-- Only lists longer than two screenfuls of rows accelerate (`minListScreens`), so menus always move one row per step.
+- After a pause longer than the window, the next step moves one row. Reversing direction starts over at one row, and so does the clock going backwards (the phone's clock can be corrected).
+- The list screen decides which lists accelerate and how far ahead to load, using `minRows`, `minListScreens` and `lookaheadSteps` from the same config; the policy itself doesn't use them. See [Menus](menus.md#wheel-input).
+- Screen reader adjustments don't go through the policy: they use the wheel's `onAdjust`, and a list moves exactly one row for each.
 
-All the numbers are in `WheelAccelerationConfig`. One turn per second (24 rows a second) is already about as fast as rows can be read, so acceleration starts well above it. The defaults are a starting point, to be tuned on a phone. `WheelAccelerationConfig.off` turns acceleration off.
+All the numbers are in `WheelAccelerationConfig`. One turn per second (24 rows a second) is already about as fast as rows can be read, so acceleration starts a little above it. The defaults are a starting point for tuning on a phone; a thumb can't keep up much more than 2.5 turns per second, so the fastest band starts below that. `WheelAccelerationConfig.off` turns acceleration off.
 
 Time comes from `package:clock`, so widget tests control it with `tester.pump`. `test/click_wheel/wheel_acceleration_test.dart` tests the policy. In widget tests, `turnWheel` (`test/support/`) makes all its moves at the same instant, so it never accelerates; `spinWheel` turns the wheel at a given speed.
 
