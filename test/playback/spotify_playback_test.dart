@@ -271,6 +271,15 @@ void main() {
       },
     );
 
+    test('a track Spotify reports right away is seen at once', () async {
+      remote.stateAfterPlay = (String uri) => _state('spotify:track:t');
+
+      await playback.play(_inPlaylist);
+
+      // Only the read after connecting: the check didn't have to ask.
+      expect(remote.playerStateCalls, 1);
+    });
+
     test('a relinked track is recognized by its name', () async {
       remote.stateAfterPlay = (String uri) =>
           _state('spotify:track:other', name: 'Song');

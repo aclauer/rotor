@@ -169,8 +169,12 @@ class FakeSpotifyRemote implements SpotifyRemote {
   @override
   Future<void> skipPrevious() => _command('skipPrevious');
 
+  /// How many times [playerState] was called.
+  int playerStateCalls = 0;
+
   @override
   Future<PlayerState?> playerState() async {
+    playerStateCalls++;
     final SpotifyRemoteError? error = failNext.remove('playerState');
     if (error != null) {
       throw SpotifyRemoteException(error);

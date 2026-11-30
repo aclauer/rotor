@@ -294,29 +294,13 @@ class SpotifyPlayback implements Playback {
       };
 
   Future<void> _playInContext(PlayInContext request) async {
-    try {
-      await _remote.playInContext(request.contextUri, request.index);
-    } on SpotifyRemoteException catch (error) {
-      if (error.error == SpotifyRemoteError.contextFailed ||
-          error.error == SpotifyRemoteError.requestFailed) {
-        await _remote.play(request.trackUri);
-        return;
-      }
-      rethrow;
-    }
-    if (!await _started(request)) {
-      await _remote.play(request.trackUri);
-    }
-  }
-
-  /// Whether Spotify reports [request]'s track within [startCheckTimeout],
-  /// or plays it once that time is up.
-  Future<bool> _started(PlayInContext request) async {
     bool matches(PlayerState? player) =>
         player != null &&
         (player.trackUri == request.trackUri ||
             (request.trackName != null &&
                 player.trackName == request.trackName));
+    // Listening from before the command, so a state Spotify reports right
+    // away isn't missed.
     final Completer<bool> reported = Completer<bool>();
     final StreamSubscription<PlayerState> states = _playerStates.stream.listen((
       PlayerState player,
@@ -326,7 +310,19 @@ class SpotifyPlayback implements Playback {
       }
     });
     try {
-      return await reported.future.timeout(
+      try {
+        await _remote.playInContext(request.contextUri, request.index);
+      } on SpotifyRemoteException catch (error) {
+        if (error.error == SpotifyRemoteError.contextFailed ||
+            error.error == SpotifyRemoteError.requestFailed) {
+          await _remote.play(request.trackUri);
+          return;
+        }
+        rethrow;
+      }
+      // Whether Spotify reports the track within [startCheckTimeout], or
+      // plays it once that time is up.
+      final bool started = await reported.future.timeout(
         startCheckTimeout,
         onTimeout: () async {
           try {
@@ -337,6 +333,9 @@ class SpotifyPlayback implements Playback {
           }
         },
       );
+      if (!started) {
+        await _remote.play(request.trackUri);
+      }
     } finally {
       await states.cancel();
     }
