@@ -234,7 +234,7 @@ final class SpotifyRemoteBridge: NSObject {
     }
   }
 
-  /// Answers with the image for `imageId` as PNG bytes, about `size` pixels
+  /// Answers with the image for `imageId` as JPEG bytes, about `size` pixels
   /// square.
   private func fetchImage(_ args: [String: Any], result: @escaping FlutterResult) {
     guard let imageID = args["imageId"] as? String, !imageID.isEmpty else {
@@ -253,14 +253,18 @@ final class SpotifyRemoteBridge: NSObject {
         result(Self.requestError(error ?? NSError(domain: "rotor", code: 0)))
         return
       }
-      // Encoding takes a moment: not on the main thread.
+      // Encoding takes a moment: not on the main thread. Flutter takes the
+      // answer on the main thread only.
       DispatchQueue.global(qos: .userInitiated).async {
-        guard let png = image.pngData() else {
-          result(FlutterError(
-            code: "requestFailed", message: "Couldn't encode the image.", details: nil))
-          return
+        let data = image.jpegData(compressionQuality: 0.9)
+        DispatchQueue.main.async {
+          guard let data = data else {
+            result(FlutterError(
+              code: "requestFailed", message: "Couldn't encode the image.", details: nil))
+            return
+          }
+          result(FlutterStandardTypedData(bytes: data))
         }
-        result(FlutterStandardTypedData(bytes: png))
       }
     }
   }

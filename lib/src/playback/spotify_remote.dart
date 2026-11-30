@@ -56,7 +56,7 @@ abstract interface class SpotifyRemote {
   Future<void> seekTo(int positionMs);
 
   /// The image Spotify identifies as [imageId], about [size] pixels square,
-  /// as PNG bytes.
+  /// as encoded image bytes (JPEG from the iOS bridge).
   Future<Uint8List> fetchImage(String imageId, int size);
 
   /// The player state now, or null if Spotify sent none.
