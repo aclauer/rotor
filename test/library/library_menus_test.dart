@@ -15,6 +15,7 @@ import 'package:rotor/src/spotify/spotify_profile.dart';
 
 import '../spotify/fakes.dart';
 import '../support/fake_haptics.dart';
+import '../support/golden_comparator.dart';
 import '../support/phones.dart';
 import '../support/spotify.dart';
 import '../support/wheel.dart';
@@ -461,5 +462,98 @@ void main() {
     await pressCenter(tester);
     expect(_title(tester), 'Music');
     expect(tester.takeException(), isNull);
+  });
+
+  group('golden', () {
+    useThresholdGoldenComparator();
+
+    Future<void> startGolden(
+      WidgetTester tester,
+      Phone phone, {
+      bool loggedIn = true,
+      FakeSpotifyLibrary? withLibrary,
+    }) async {
+      usePhone(tester, phone, devicePixelRatio: 2);
+      await tester.pumpWidget(
+        RotorApp(
+          haptics: FakeHaptics(),
+          spotify: fakeSpotify(
+            auth: FakeSpotifyAuth(loggedIn: loggedIn),
+            library: withLibrary ?? _library(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      'Classic Music menu logged out on an iPhone 17 Pro',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        await startGolden(tester, iPhone17Pro, loggedIn: false);
+        await pressCenter(tester);
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile(
+            'goldens/music_logged_out_iphone_17_pro_402x874.png',
+          ),
+        );
+      },
+    );
+
+    testWidgets(
+      'Classic Liked Songs with artists on a small phone',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        await startGolden(
+          tester,
+          smallPhone,
+          withLibrary: FakeSpotifyLibrary(
+            savedTrackList: <SpotifyTrack>[
+              fakeTrack('Highway', artist: 'Driver'),
+              fakeTrack(
+                'A Song With a Rather Long Title',
+                artist: 'Somebody, Somebody Else and Their Orchestra',
+              ),
+              fakeTrack('Exit 12', artist: 'Ramp'),
+              for (int i = 1; i <= 20; i++)
+                fakeTrack('Track $i', artist: 'Artist $i'),
+            ],
+          ),
+        );
+        await pressCenter(tester);
+        await turnWheel(tester, 4);
+        await pressCenter(tester);
+        await turnWheel(tester, 1);
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile('goldens/liked_songs_small_375x667.png'),
+        );
+      },
+    );
+
+    testWidgets(
+      'Classic followed playlist message on an iPhone 17 Pro',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        await startGolden(tester, iPhone17Pro);
+        await pressCenter(tester);
+        await pressCenter(tester);
+        await turnWheel(tester, 1);
+        await pressCenter(tester);
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile(
+            'goldens/followed_playlist_iphone_17_pro_402x874.png',
+          ),
+        );
+      },
+    );
   });
 }
