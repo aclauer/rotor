@@ -66,6 +66,7 @@ While connecting, the bar at the bottom of the screen says "Connecting to Spotif
 
 - **The index** is the track's `SpotifyTrack.position`: its place in the Web API list, counting the entries Rotor skips (local files, unplayable tracks). It should match Spotify's own index.
 - **Without a position or a user ID** (no profile loaded), the song plays on its own.
+- **Shuffle off first.** `inContext` turns shuffle off first (`setShuffle`), in the same command, so the selected song plays on in order even after Shuffle Songs left shuffle on. That matches the hardware: choosing a song plays in order; Shuffle Songs shuffles. If Spotify refuses to turn it off, the song plays anyway. A track on its own or a whole playlist leaves shuffle as it is.
 - **Checking the start.** `inContext` uses `contentAPI.fetchContentItem(forURI:)` and `playerAPI.play(_:skipToTrackIndex:)`. Then Rotor watches the player states, from before the command, for the selected track, matched by URI or, for relinked tracks, by name.
   - If Spotify reports another track of the same context (not the one that played before), its index differs, and Rotor plays the selected track on its own right away.
   - If nothing decides within 3 seconds (`startCheckTimeout`), Rotor reads the player state once and decides from that.
@@ -79,11 +80,12 @@ Main → Shuffle Songs plays a `PlayRequest.shuffle` of Liked Songs (see [Menus]
 1. It connects as for any selection. If it has to switch to Spotify, Spotify starts the collection then.
 2. It turns shuffle on (`playerAPI.setShuffle(_:callback:)`, the bridge's `setShuffle`). If Spotify refuses, nothing plays and the error shows.
 3. It plays the collection with `playerAPI.play(_:callback:)`, also after a switch, since that start came before shuffle was on. Shuffle goes first so Spotify starts at a random song; played first, the collection would start at the most recently liked song and only shuffle after it.
-4. If Spotify refuses the collection (`contextFailed` or `requestFailed`), it tries `spotify:collection:tracks`, then the fallback track, with shuffle still on. Debug builds log each refusal. If every one is refused, it shows "Spotify couldn't play that."
+4. It checks that the collection starts, since `play(_:)` isn't documented to fail for a URI Spotify can't start: it watches the player states, from before the command, for one from that context or with another track than before. If none comes within 3 seconds (`startCheckTimeout`), it reads the player state once and decides from that. A lost connection ends the check and leaves playback as it is.
+5. If Spotify refuses the collection (`contextFailed` or `requestFailed`) or doesn't start it, it tries `spotify:collection:tracks` the same way, then plays the fallback track, with shuffle still on. Debug builds log each one. If no collection starts and there's no fallback track, it shows "Spotify couldn't play that."
 
-It's one request rather than a separate shuffle command, so it connects once, switches to Spotify at most once, replaces a selection still waiting like any other, and fails with one message. Shuffle stays on in Spotify afterwards, as it would on the hardware.
+It's one request rather than a separate shuffle command, so it connects once, switches to Spotify at most once, replaces a selection still waiting like any other, and fails with one message. Shuffle stays on in Spotify afterwards, until a song in a playlist, album or Liked Songs is chosen, which turns it off (see [Playing a selection](#playing-a-selection)).
 
-Unlike a song in a context, there's no start check: Spotify picks the first song, so there's no track to wait for.
+The start check and the context check of a song share `SpotifyPlayback._checkStart`.
 
 ## Wheel buttons
 
@@ -124,7 +126,7 @@ Android has no App Remote bridge. Without one, playing shows "Spotify isn't avai
 
 ## Tests
 
-- `test/playback/spotify_playback_test.dart` covers `SpotifyPlayback` on a `FakeSpotifyRemote`: connecting with the token, the switch to Spotify, the connect timeout, not installed, no bridge, no Client ID, declining, coming back without approving, Premium, the newest selection while connecting, dropping commands after a failed connection, dispose, an unexpected error, reconnecting and a disconnect during a command, the context checks and fallbacks (including the second Liked Songs URI), shuffling (the order, after a switch, the fallbacks, a refused shuffle, Premium), the buttons, the order of commands, seeking, the receipt time and the cover cache.
+- `test/playback/spotify_playback_test.dart` covers `SpotifyPlayback` on a `FakeSpotifyRemote`: connecting with the token, the switch to Spotify, the connect timeout, not installed, no bridge, no Client ID, declining, coming back without approving, Premium, the newest selection while connecting, dropping commands after a failed connection, dispose, an unexpected error, reconnecting and a disconnect during a command, the context checks and fallbacks (including the second Liked Songs URI), shuffling (the order, after a switch, the fallbacks, a context accepted but never started, a refused shuffle, Premium), shuffle off for a song in a context, the buttons, the order of commands, seeking, the receipt time and the cover cache.
 - `test/playback/spotify_remote_test.dart` covers the channel calls (including `setShuffle`), their arguments, the answers, the error codes and a missing bridge.
 - `test/playback/playback_wiring_test.dart` covers ⏯ ⏮ ⏭ on any screen, the error bar and the connecting message. It has a golden image of the bar (`test/playback/goldens/`).
 - `test/library/library_menus_test.dart` covers what each selection plays, with a `FakePlayback` (`test/support/fake_playback.dart`).
