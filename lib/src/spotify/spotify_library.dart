@@ -70,6 +70,30 @@ class SpotifyPage<T> {
   }
 }
 
+/// A saved album that came with the first page of its tracks, as
+/// `GET /me/albums` sends them, so opening it needs no request for them.
+/// The tracks carry the album without them.
+///
+/// The saved albums list keeps every album it loaded, so each holds up to
+/// 50 tracks for the app session, unlike the detail lists, which the cache
+/// limits.
+class SpotifySavedAlbum extends SpotifyAlbum {
+  SpotifySavedAlbum(SpotifyAlbum album, {required this.firstTracks})
+    : super(
+        id: album.id,
+        uri: album.uri,
+        name: album.name,
+        artists: album.artists,
+        images: album.images,
+        totalTracks: album.totalTracks,
+        releaseDate: album.releaseDate,
+      );
+
+  /// The first page of the album's tracks. Later pages load through
+  /// [SpotifyPage.next].
+  final SpotifyPage<SpotifyTrack> firstTracks;
+}
+
 /// The user's Spotify library. Every method returns the first page of a
 /// list; later pages load through [SpotifyPage.next].
 ///
@@ -153,21 +177,78 @@ class SpotifyWebLibrary implements SpotifyLibrary {
     positioned: _trackAt,
   );
 
+  /// Saved albums. Spotify sends the first tracks of each album with it,
+  /// so an album that came with tracks is a [SpotifySavedAlbum] holding
+  /// them as its [SpotifySavedAlbum.firstTracks].
   @override
   Future<SpotifyPage<SpotifyAlbum>> savedAlbums() => _first(
     'me/albums',
-    (Object? item) => _field(item, 'album', SpotifyAlbum.tryParse),
+    _savedAlbum,
     query: <String, String>{'market': _fromToken},
   );
 
   @override
   Future<SpotifyPage<SpotifyTrack>> albumTracks(SpotifyAlbum album) => _first(
-    'albums/${Uri.encodeComponent(album.id)}/tracks',
+    _albumTracksPath(album),
     (Object? item) => SpotifyTrack.tryParse(item, album: album),
     query: <String, String>{'market': _fromToken},
     skipReason: _trackSkipReason,
     positioned: _trackAt,
   );
+
+  static String _albumTracksPath(SpotifyAlbum album) =>
+      'albums/${Uri.encodeComponent(album.id)}/tracks';
+
+  SpotifyAlbum? _savedAlbum(Object? item) {
+    final Object? json = item is Map<String, Object?> ? item['album'] : null;
+    final SpotifyAlbum? album = SpotifyAlbum.tryParse(json);
+    if (album == null || json is! Map<String, Object?>) {
+      return album;
+    }
+    final SpotifyPage<SpotifyTrack>? tracks = _embeddedTracks(
+      album,
+      json['tracks'],
+    );
+    return tracks == null
+        ? album
+        : SpotifySavedAlbum(album, firstTracks: tracks);
+  }
+
+  /// The first page of [album]'s tracks from the `tracks` paging object
+  /// Spotify sends inside a saved album, or null if it's missing, empty,
+  /// not the first page, or doesn't say which tracks can play, so the
+  /// tracks are requested as for any album.
+  SpotifyPage<SpotifyTrack>? _embeddedTracks(
+    SpotifyAlbum album,
+    Object? paging,
+  ) {
+    if (paging is! Map<String, Object?>) {
+      return null;
+    }
+    final Object? entries = paging['items'];
+    final Object? offset = paging['offset'];
+    if (entries is! List<Object?> ||
+        entries.isEmpty ||
+        (offset != null && offset != 0) ||
+        !entries.every(_saysIfPlayable)) {
+      return null;
+    }
+    final Object? href = paging['href'];
+    final Uri? url = href is String ? Uri.tryParse(href) : null;
+    return _page(
+      paging,
+      _Listing<SpotifyTrack>(
+        (Object? item) => SpotifyTrack.tryParse(item, album: album),
+        skipReason: _trackSkipReason,
+        positioned: _trackAt,
+        // Spotify only says whether a track can play when a market is
+        // given, and the link to the next page may leave it out.
+        nextQuery: const <String, String>{'market': _fromToken},
+      ),
+      <Uri>{url ?? api.endpoint(_albumTracksPath(album))},
+      0,
+    );
+  }
 
   @override
   Future<SpotifyPage<SpotifyArtist>> followedArtists() => _first(
@@ -252,14 +333,30 @@ class SpotifyWebLibrary implements SpotifyLibrary {
       throw listing.onForbidden ?? const SpotifyApiForbidden();
     }
     final String? wrappedIn = listing.wrappedIn;
-    final Object? paging = wrappedIn == null ? body : body[wrappedIn];
+    return _page(
+          wrappedIn == null ? body : body[wrappedIn],
+          listing,
+          visited,
+          start,
+        ) ??
+        (throw const SpotifyUnexpectedResponse());
+  }
+
+  /// The page in the paging object [paging], or null if it isn't one.
+  /// [visited] holds the URLs of this page and the ones before it.
+  SpotifyPage<T>? _page<T>(
+    Object? paging,
+    _Listing<T> listing,
+    Set<Uri> visited,
+    int start,
+  ) {
     if (paging is! Map<String, Object?>) {
-      throw const SpotifyUnexpectedResponse();
+      return null;
     }
     final Object? entries = paging['items'];
     final Object? total = paging['total'];
     if (entries is! List<Object?> || total is! int) {
-      throw const SpotifyUnexpectedResponse();
+      return null;
     }
     final List<T> items = <T>[];
     final Map<SpotifySkipReason, int> skipped = <SpotifySkipReason, int>{};
@@ -277,7 +374,9 @@ class SpotifyWebLibrary implements SpotifyLibrary {
       }
     }
     final Object? next = paging['next'];
-    final Uri? nextUrl = next is String ? Uri.tryParse(next) : null;
+    final Uri? nextUrl = listing.withNextQuery(
+      next is String ? Uri.tryParse(next) : null,
+    );
     // Stop on an empty page, a link to a page already loaded, or more pages
     // than the list could fill (every real page has at least one entry).
     final bool hasNext =
@@ -294,6 +393,16 @@ class SpotifyWebLibrary implements SpotifyLibrary {
           : null,
     );
   }
+
+  /// Whether a track entry says whether it can play: `is_playable` or
+  /// `restrictions` (Track Relinking was applied), or it's a local file.
+  /// Spotify doesn't list `GET /me/albums` among the endpoints that relink,
+  /// so without these Rotor can't hide the tracks that can't play.
+  static bool _saysIfPlayable(Object? entry) =>
+      entry is Map<String, Object?> &&
+      (entry.containsKey('is_playable') ||
+          entry['restrictions'] != null ||
+          entry['is_local'] == true);
 
   static SpotifySkipReason _trackSkipReason(Object? json) =>
       SpotifyTrack.skipReason(json) ?? SpotifySkipReason.missingId;
@@ -334,7 +443,28 @@ class _Listing<T> {
     this.onForbidden,
     this._skipReason,
     this.positioned,
+    this.nextQuery = const <String, String>{},
   });
+
+  /// Query parameters added to the link to the next page where it leaves
+  /// them out.
+  final Map<String, String> nextQuery;
+
+  /// [next] with the [nextQuery] parameters it's missing.
+  Uri? withNextQuery(Uri? next) {
+    if (next == null ||
+        nextQuery.keys.every(next.queryParameters.containsKey)) {
+      return next;
+    }
+    return next.replace(
+      queryParameters: <String, String>{
+        ...next.queryParameters,
+        for (final MapEntry<String, String> entry in nextQuery.entries)
+          if (!next.queryParameters.containsKey(entry.key))
+            entry.key: entry.value,
+      },
+    );
+  }
 
   final T? Function(Object? item) parse;
 

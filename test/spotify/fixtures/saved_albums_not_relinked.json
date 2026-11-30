@@ -1,0 +1,58 @@
+{
+  "href": "https://api.spotify.com/v1/me/albums?offset=0&limit=50&market=from_token",
+  "limit": 50,
+  "next": null,
+  "offset": 0,
+  "previous": null,
+  "total": 1,
+  "items": [
+    {
+      "added_at": "2026-05-01T00:00:00Z",
+      "album": {
+        "type": "album",
+        "album_type": "album",
+        "id": "alb050",
+        "uri": "spotify:album:alb050",
+        "name": "Unrelinked Fixture",
+        "release_date": "2022",
+        "release_date_precision": "year",
+        "total_tracks": 2,
+        "artists": [{"type": "artist", "id": "art050", "uri": "spotify:artist:art050", "name": "Example Trio"}],
+        "images": [],
+        "tracks": {
+          "href": "https://api.spotify.com/v1/albums/alb050/tracks?offset=0&limit=50",
+          "limit": 50,
+          "next": null,
+          "offset": 0,
+          "previous": null,
+          "total": 2,
+          "items": [
+            {
+              "type": "track",
+              "id": "trk050",
+              "uri": "spotify:track:trk050",
+              "name": "Says It Can Play",
+              "is_playable": true,
+              "duration_ms": 120000,
+              "track_number": 1,
+              "disc_number": 1,
+              "is_local": false,
+              "artists": [{"type": "artist", "id": "art050", "uri": "spotify:artist:art050", "name": "Example Trio"}]
+            },
+            {
+              "type": "track",
+              "id": "trk051",
+              "uri": "spotify:track:trk051",
+              "name": "Says Nothing",
+              "duration_ms": 130000,
+              "track_number": 2,
+              "disc_number": 1,
+              "is_local": false,
+              "artists": [{"type": "artist", "id": "art050", "uri": "spotify:artist:art050", "name": "Example Trio"}]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

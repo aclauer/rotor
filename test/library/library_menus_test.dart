@@ -14,6 +14,7 @@ import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
+import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_profile.dart';
 
@@ -81,7 +82,11 @@ final SpotifyPlaylist _followed = SpotifyPlaylist(
   totalItems: 50,
 );
 
-SpotifyTrack _episode(String name, Duration duration) => SpotifyTrack(
+SpotifyTrack _episode(
+  String name,
+  Duration duration, {
+  SpotifyResumePoint? resume,
+}) => SpotifyTrack(
   id: name,
   uri: 'spotify:episode:$name',
   name: name,
@@ -90,7 +95,45 @@ SpotifyTrack _episode(String name, Duration duration) => SpotifyTrack(
     SpotifyArtist(id: _show.id, uri: _show.uri, name: _show.name),
   ],
   isEpisode: true,
+  resumePoint: resume,
 );
+
+/// A show's episodes, newest first: one started, one played to the end,
+/// one never started, and one just started.
+List<SpotifyTrack> _episodes() => <SpotifyTrack>[
+  _episode(
+    'Episode 4',
+    const Duration(minutes: 45, seconds: 30),
+    resume: const SpotifyResumePoint(
+      fullyPlayed: false,
+      position: Duration(minutes: 33, seconds: 30),
+    ),
+  ),
+  _episode(
+    'Episode 3',
+    const Duration(minutes: 40),
+    resume: const SpotifyResumePoint(
+      fullyPlayed: true,
+      position: Duration.zero,
+    ),
+  ),
+  _episode(
+    'Episode 2',
+    const Duration(minutes: 45, seconds: 30),
+    resume: const SpotifyResumePoint(
+      fullyPlayed: false,
+      position: Duration.zero,
+    ),
+  ),
+  _episode(
+    'Episode 1',
+    const Duration(hours: 1, minutes: 2, seconds: 3),
+    resume: const SpotifyResumePoint(
+      fullyPlayed: false,
+      position: Duration(minutes: 2),
+    ),
+  ),
+];
 
 FakeSpotifyLibrary _library({int pageSize = 50}) => FakeSpotifyLibrary(
   pageSize: pageSize,
@@ -115,12 +158,7 @@ FakeSpotifyLibrary _library({int pageSize = 50}) => FakeSpotifyLibrary(
     'art1': <SpotifyAlbum>[_album],
   },
   showList: <SpotifyShow>[_show],
-  showEpisodeLists: <String, List<SpotifyTrack>>{
-    'show1': <SpotifyTrack>[
-      _episode('Episode 2', const Duration(minutes: 45, seconds: 30)),
-      _episode('Episode 1', const Duration(hours: 1, minutes: 2, seconds: 3)),
-    ],
-  },
+  showEpisodeLists: <String, List<SpotifyTrack>>{'show1': _episodes()},
 );
 
 void main() {
@@ -303,6 +341,80 @@ void main() {
       expect(_details(tester), <String?>['The Fakes']);
     });
 
+    testWidgets('a saved album opens with the songs it came with', (
+      WidgetTester tester,
+    ) async {
+      int laterPages = 0;
+      final SpotifySavedAlbum saved = SpotifySavedAlbum(
+        _album,
+        firstTracks: SpotifyPage<SpotifyTrack>(
+          items: <SpotifyTrack>[
+            fakeTrack('One', artist: 'The Fakes').atPosition(0),
+            fakeTrack('Two', artist: 'The Fakes').atPosition(1),
+          ],
+          total: 3,
+          next: () async {
+            laterPages++;
+            return SpotifyPage<SpotifyTrack>(
+              items: <SpotifyTrack>[
+                fakeTrack('Three', artist: 'The Fakes').atPosition(2),
+              ],
+              total: 3,
+            );
+          },
+        ),
+      );
+      final FakeSpotifyLibrary withEmbedded = FakeSpotifyLibrary(
+        savedAlbumList: <SpotifyAlbum>[saved],
+        albumTrackLists: <String, List<SpotifyTrack>>{
+          'alb1': <SpotifyTrack>[fakeTrack('Requested')],
+        },
+      );
+      await start(tester, withLibrary: withEmbedded);
+      await open(tester, 0);
+      await open(tester, 2);
+      await open(tester, 0);
+      expect(_title(tester), 'Stubs');
+      // The first page came with the album; only the rest is asked for.
+      expect(_titles(tester), <String>['One', 'Two', 'Three']);
+      expect(library.calls['albumTracks'], isNull);
+      expect(laterPages, 1);
+
+      await turnWheel(tester, 1);
+      await pressCenter(tester);
+      expect(
+        playback.requests.single,
+        const PlayRequest.inContext(
+          contextUri: 'spotify:album:alb1',
+          trackUri: 'spotify:track:Two',
+          index: 1,
+          trackName: 'Two',
+        ),
+      );
+    });
+
+    testWidgets('a saved album with all its songs asks for none', (
+      WidgetTester tester,
+    ) async {
+      final SpotifySavedAlbum saved = SpotifySavedAlbum(
+        _album,
+        firstTracks: SpotifyPage<SpotifyTrack>(
+          items: <SpotifyTrack>[fakeTrack('Only').atPosition(0)],
+          total: 1,
+        ),
+      );
+      await start(
+        tester,
+        withLibrary: FakeSpotifyLibrary(savedAlbumList: <SpotifyAlbum>[saved]),
+      );
+      await open(tester, 0);
+      await open(tester, 2);
+      await open(tester, 0);
+      expect(_titles(tester), <String>['Only']);
+      expect(_status(tester), isNull);
+      expect(library.calls['albumTracks'], isNull);
+    });
+
     testWidgets('Songs are A–Z and Liked Songs in Spotify\'s order', (
       WidgetTester tester,
     ) async {
@@ -422,17 +534,70 @@ void main() {
       ]);
     });
 
-    testWidgets('an episode plays on its own', (WidgetTester tester) async {
+    testWidgets('an episode plays on its own, from where it was left', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester, 1);
+      await open(tester, 0);
+
+      await open(tester, 0);
+
+      expect(playback.requests, <PlayRequest>[
+        const PlayRequest.track(
+          'spotify:episode:Episode 4',
+          resumeAt: Duration(minutes: 33, seconds: 30),
+        ),
+      ]);
+    });
+
+    testWidgets('a played or new episode plays from the start', (
+      WidgetTester tester,
+    ) async {
       await start(tester);
       await open(tester, 1);
       await open(tester, 0);
 
       await open(tester, 1);
+      await pressMenu(tester);
+      await open(tester, 2);
 
       expect(playback.requests, <PlayRequest>[
-        const PlayRequest.track('spotify:episode:Episode 1'),
+        const PlayRequest.track('spotify:episode:Episode 3'),
+        const PlayRequest.track('spotify:episode:Episode 2'),
       ]);
     });
+
+    testWidgets(
+      'an episode in a playlist plays the playlist from it, resumed',
+      (WidgetTester tester) async {
+        final SpotifyTrack episode = _episodes().first;
+        await start(
+          tester,
+          withLibrary: FakeSpotifyLibrary(
+            playlistList: <SpotifyPlaylist>[_own],
+            playlistItems: <String, List<SpotifyTrack>>{
+              'own': <SpotifyTrack>[episode],
+            },
+          ),
+        );
+        await open(tester, 0);
+        await open(tester, 0);
+        await open(tester, 0);
+
+        await open(tester, 0);
+
+        expect(playback.requests, <PlayRequest>[
+          PlayRequest.inContext(
+            contextUri: _own.uri,
+            trackUri: episode.uri,
+            index: 0,
+            trackName: episode.name,
+            resumeAt: const Duration(minutes: 33, seconds: 30),
+          ),
+        ]);
+      },
+    );
 
     testWidgets('without playback, selecting a song does nothing', (
       WidgetTester tester,
@@ -672,7 +837,7 @@ void main() {
     expect(spotify.savedAlbums, isNot(same(old)));
   });
 
-  testWidgets('Podcasts list saved shows, then episodes with their length', (
+  testWidgets('Podcasts list saved shows, then episodes and how far in', (
     WidgetTester tester,
   ) async {
     await start(tester);
@@ -681,8 +846,72 @@ void main() {
 
     await open(tester, 0);
     expect(_title(tester), 'The Fixture Hour');
-    expect(_titles(tester), <String>['Episode 2', 'Episode 1']);
-    expect(_details(tester), <String?>['45:30', '1:02:03']);
+    expect(_titles(tester), <String>[
+      'Episode 4',
+      'Episode 3',
+      'Episode 2',
+      'Episode 1',
+    ]);
+    expect(_details(tester), <String?>[
+      '12 min left',
+      'Played',
+      '45:30',
+      '1 hr 1 min left',
+    ]);
+  });
+
+  testWidgets('a show\'s episodes load again each time it opens', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await open(tester, 1);
+    await open(tester, 0);
+    expect(library.calls['showEpisodes'], 1);
+
+    await pressMenu(tester);
+    await open(tester, 0);
+
+    expect(library.calls['showEpisodes'], 2);
+  });
+
+  test('an episode\'s detail shows how far the user got', () {
+    SpotifyTrack episode(Duration duration, SpotifyResumePoint? resume) =>
+        _episode('E', duration, resume: resume);
+    const Duration hour = Duration(hours: 1);
+    expect(SpotifyMenus.episodeDetail(episode(hour, null)), '1:00:00');
+    expect(
+      SpotifyMenus.episodeDetail(
+        episode(
+          hour,
+          const SpotifyResumePoint(fullyPlayed: true, position: Duration.zero),
+        ),
+      ),
+      'Played',
+    );
+    expect(
+      SpotifyMenus.episodeDetail(
+        episode(
+          hour,
+          const SpotifyResumePoint(
+            fullyPlayed: false,
+            position: Duration(minutes: 59, seconds: 50),
+          ),
+        ),
+      ),
+      '1 min left',
+    );
+    expect(SpotifyMenus.timeLeft(const Duration(minutes: 12)), '12 min left');
+    expect(
+      SpotifyMenus.timeLeft(const Duration(minutes: 11, seconds: 1)),
+      '12 min left',
+    );
+    expect(SpotifyMenus.timeLeft(hour), '1 hr left');
+    expect(
+      SpotifyMenus.timeLeft(const Duration(hours: 2, minutes: 5)),
+      '2 hr 5 min left',
+    );
+    // Past the end, as Spotify may report, still shows a minute.
+    expect(SpotifyMenus.timeLeft(const Duration(seconds: -4)), '1 min left');
   });
 
   group('Settings → Spotify', () {
@@ -821,6 +1050,43 @@ void main() {
         await expectLater(
           find.byType(RotorApp),
           matchesGoldenFile('goldens/liked_songs_small_375x667.png'),
+        );
+      },
+    );
+
+    testWidgets(
+      'Classic podcast episodes with how far in on a small phone',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        await startGolden(
+          tester,
+          smallPhone,
+          withLibrary: FakeSpotifyLibrary(
+            showList: <SpotifyShow>[_show],
+            showEpisodeLists: <String, List<SpotifyTrack>>{
+              'show1': <SpotifyTrack>[
+                ..._episodes(),
+                _episode(
+                  'Episode 0: A Pilot With a Rather Long Title',
+                  const Duration(hours: 2, minutes: 58),
+                  resume: const SpotifyResumePoint(
+                    fullyPlayed: false,
+                    position: Duration(minutes: 1),
+                  ),
+                ),
+              ],
+            },
+          ),
+        );
+        await turnWheel(tester, 1);
+        await pressCenter(tester);
+        await pressCenter(tester);
+        await turnWheel(tester, 4);
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile('goldens/podcast_episodes_small_375x667.png'),
         );
       },
     );
