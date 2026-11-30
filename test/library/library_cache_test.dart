@@ -87,6 +87,50 @@ void main() {
       expect(list.isComplete, isTrue);
     });
 
+    test('a request while warming takes over, errors included', () async {
+      final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+        savedTrackList: _tracks(30),
+        pageSize: 10,
+      )..gate = Completer<void>();
+      final List<Object> heard = <Object>[];
+      final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+        library.savedTracks,
+        onError: heard.add,
+      )..addListener(() {});
+      final Future<bool> warmed = list.warm();
+      expect(list.isLoading, isTrue);
+      expect(list.isStarted, isFalse);
+      // Opened while the first page loads: it asks for more.
+      list.request(15);
+      library.gate!.complete();
+      expect(await warmed, isTrue);
+      await pumpEventQueue();
+      expect(list.items, hasLength(20));
+
+      // A failed warm nobody asked for leaves no error; one asked for does.
+      final FakeSpotifyLibrary failing = FakeSpotifyLibrary();
+      failing.errors['savedTracks'] = const SpotifyApiUnreachable('offline');
+      final CachedList<SpotifyTrack> quiet = CachedList<SpotifyTrack>(
+        failing.savedTracks,
+        onError: heard.add,
+      );
+      expect(await quiet.warm(), isFalse);
+      expect(quiet.error, isNull);
+      expect(heard, hasLength(1));
+
+      final CachedList<SpotifyTrack> opened = CachedList<SpotifyTrack>(
+        failing.savedTracks,
+      )..addListener(() {});
+      final Future<bool> warming = opened.warm();
+      opened.request(5);
+      expect(await warming, isFalse);
+      expect(opened.error, isA<SpotifyApiUnreachable>());
+
+      // Nothing to do for a list already asked for.
+      expect(await opened.warm(), isTrue);
+      expect(failing.calls['savedTracks'], 2);
+    });
+
     test('a larger request while loading loads further', () async {
       final FakeSpotifyLibrary library = FakeSpotifyLibrary(
         savedTrackList: _tracks(40),

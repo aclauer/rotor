@@ -119,6 +119,23 @@ class CachedList<T> extends ChangeNotifier {
     _load();
   }
 
+  /// Loads the first page ahead of time, so the list opens at once later,
+  /// unless it was already asked for or has items. Completes when the page
+  /// has loaded or failed, with whether it ended without a failure.
+  ///
+  /// It doesn't count as a request: [isStarted] stays false, and a failure
+  /// is dropped after [onError] hears about it, so a screen opened later
+  /// loads the list as usual instead of showing an error it didn't cause.
+  /// A [request] made while it loads takes over, as for any load.
+  Future<bool> warm() async {
+    if (_started || _cancelled || _loading || _last != null) {
+      return true;
+    }
+    _wanted = 1;
+    await _load();
+    return !_cancelled && _last != null;
+  }
+
   /// How long requests are ignored after [error]: [retryGap], or
   /// [quotaRetryGap] after [SpotifyQuotaExceeded], or longer when Spotify
   /// asked to wait longer.
@@ -183,8 +200,11 @@ class CachedList<T> extends ChangeNotifier {
       }
     } on Object catch (error) {
       if (!_cancelled) {
-        _error = error;
-        _failedAt = _clock();
+        // A failed [warm] that nobody asked for leaves no error behind.
+        if (_started) {
+          _error = error;
+          _failedAt = _clock();
+        }
         onError?.call(error);
       }
     } finally {
