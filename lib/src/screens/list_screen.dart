@@ -1,0 +1,329 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/widgets.dart';
+
+import 'package:rotor/src/click_wheel/click_wheel.dart';
+import 'package:rotor/src/device/device_layout.dart';
+import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/navigation/wheel_router.dart';
+import 'package:rotor/src/screens/screen_page.dart';
+import 'package:rotor/src/screens/screen_route.dart';
+import 'package:rotor/src/theme/rotor_theme.dart';
+
+/// A list screen: the title bar, then one row per item, with the
+/// highlighted row filled with the theme's selection gradient.
+///
+/// The wheel moves the highlight one row per step, clockwise down. A step
+/// past the first or last row does nothing and returns false, so it doesn't
+/// tick. The list jumps by whole rows to keep the highlight in view, and
+/// shows only whole rows, however tall the screen is. The center button
+/// opens the highlighted item's [ListItem.opens].
+///
+/// The rows come from the spec's [ListSource], which the screen makes when
+/// it opens and disposes when it closes. As the highlight moves, the screen
+/// asks the source for the rows up to a screenful past it, so a source can
+/// load pages as they're needed.
+class ListScreen extends StatefulWidget {
+  const ListScreen({required this.spec, this.artPanel, super.key});
+
+  /// What the list shows.
+  final ListSpec spec;
+
+  /// Shown on the right of the rows, such as album art, when the
+  /// [DeviceLayout.showsArtPanel] is on. With no panel, or the setting off,
+  /// the rows fill the width.
+  final Widget? artPanel;
+
+  /// The share of the screen's width the art panel takes.
+  static const double artPanelFraction = 106 / 256;
+
+  /// The key of the row list, for tests.
+  static const Key rowsKey = Key('list-rows');
+
+  /// The key of the art panel's box, for tests.
+  static const Key artPanelKey = Key('list-art-panel');
+
+  @override
+  State<ListScreen> createState() => ListScreenState();
+}
+
+/// The state of a [ListScreen]. Public so tests can read the highlight.
+class ListScreenState extends State<ListScreen> {
+  late final ListSource _source = widget.spec.createSource();
+  final ScrollController _scroll = ScrollController();
+  int _selected = 0;
+
+  // Rows that fit on the screen, from the last layout. Until then, a guess.
+  int _visibleRows = 20;
+
+  /// The index of the highlighted row.
+  int get selectedIndex => _selected;
+
+  List<ListItem> get _items => _source.value.items;
+
+  @override
+  void initState() {
+    super.initState();
+    _source.addListener(_rowsChanged);
+    _requestRows();
+  }
+
+  @override
+  void dispose() {
+    _source
+      ..removeListener(_rowsChanged)
+      ..dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _rowsChanged() {
+    setState(() {
+      _selected = math.max(0, math.min(_selected, _items.length - 1));
+    });
+    _requestRows();
+  }
+
+  void _requestRows() => _source.request(_selected + _visibleRows + 1);
+
+  bool _step(int direction) {
+    final int next = _selected + direction;
+    if (next < 0 || next >= _items.length) {
+      return false;
+    }
+    setState(() => _selected = next);
+    _reveal();
+    _requestRows();
+    return true;
+  }
+
+  void _open() {
+    if (_selected >= _items.length) {
+      return;
+    }
+    final ScreenSpec? spec = _items[_selected].opens;
+    if (spec == null) {
+      return;
+    }
+    unawaited(Navigator.of(context).push(ScreenRoute<void>(spec)));
+  }
+
+  /// Scrolls just far enough that the highlighted row is fully visible.
+  void _reveal() {
+    if (!_scroll.hasClients) {
+      return;
+    }
+    final ScrollPosition position = _scroll.position;
+    final double rowHeight = RotorTheme.of(context).listRowHeight;
+    final double top = _selected * rowHeight;
+    final double bottom = top + rowHeight;
+    double offset = position.pixels;
+    if (top < offset) {
+      offset = top;
+    } else if (bottom > offset + position.viewportDimension) {
+      offset = bottom - position.viewportDimension;
+    }
+    offset = offset.clamp(position.minScrollExtent, position.maxScrollExtent);
+    if (offset != position.pixels) {
+      _scroll.jumpTo(offset);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final RotorTheme theme = RotorTheme.of(context);
+    final DeviceLayout layout = DeviceLayout.of(context);
+    final ListRows rows = _source.value;
+    final List<ListItem> items = rows.items;
+    final Widget? art = layout.showsArtPanel ? widget.artPanel : null;
+
+    return WheelInput(
+      onStep: _step,
+      onSelect: _open,
+      semanticsValue: _selected < items.length
+          ? WheelSemanticsValue(
+              items[_selected].title,
+              increased: _selected + 1 < items.length
+                  ? items[_selected + 1].title
+                  : null,
+              decreased: _selected > 0 ? items[_selected - 1].title : null,
+            )
+          : null,
+      child: ScreenPage(
+        title: widget.spec.title,
+        child: LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            final double rowHeight = theme.listRowHeight;
+            final int fit = math.max(
+              1,
+              (constraints.maxHeight / rowHeight).floor(),
+            );
+            if (fit != _visibleRows) {
+              _visibleRows = fit;
+              // The screen changed size: keep the highlight in view, and
+              // make sure a screenful is loaded.
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) {
+                  _reveal();
+                  _requestRows();
+                }
+              });
+            }
+            final Widget list;
+            if (items.isEmpty && rows.error != null) {
+              list = Center(
+                child: Text(
+                  "Couldn't load this list",
+                  style: theme.listDetailTextStyle,
+                ),
+              );
+            } else {
+              list = Align(
+                alignment: Alignment.topCenter,
+                // Only whole rows, like the hardware: the space left below
+                // the last one stays empty.
+                child: SizedBox(
+                  height: fit * rowHeight,
+                  child: ListView.builder(
+                    key: ListScreen.rowsKey,
+                    controller: _scroll,
+                    // The wheel scrolls the list, not touches.
+                    physics: const NeverScrollableScrollPhysics(),
+                    padding: EdgeInsets.zero,
+                    itemExtent: rowHeight,
+                    itemCount: items.length,
+                    itemBuilder: (BuildContext context, int index) => ListRow(
+                      item: items[index],
+                      selected: index == _selected,
+                    ),
+                  ),
+                ),
+              );
+            }
+            if (art == null) {
+              return list;
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Expanded(child: list),
+                SizedBox(
+                  key: ListScreen.artPanelKey,
+                  width: constraints.maxWidth * ListScreen.artPanelFraction,
+                  child: art,
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// One row of a list: the title on the left, then the optional detail text
+/// and chevron on the right. The selected row is filled with the theme's
+/// selection gradient.
+class ListRow extends StatelessWidget {
+  const ListRow({required this.item, required this.selected, super.key});
+
+  final ListItem item;
+  final bool selected;
+
+  /// The gap between the row's edges and its text.
+  static const double padding = 8;
+
+  /// The width taken by the chevron at the end of a row, from its left gap
+  /// to the row's right edge.
+  static const double chevronWidth = 18;
+
+  @override
+  Widget build(BuildContext context) {
+    final RotorTheme theme = RotorTheme.of(context);
+    final TextStyle titleStyle = selected
+        ? theme.listSelectedTextStyle
+        : theme.listTextStyle;
+    final Color foreground = selected
+        ? theme.selectionForegroundColor
+        : theme.listTextStyle.color ?? theme.selectionForegroundColor;
+    final TextStyle detailStyle = selected
+        ? theme.listDetailTextStyle.copyWith(color: foreground)
+        : theme.listDetailTextStyle;
+
+    return Semantics(
+      selected: selected,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: selected ? theme.selectionGradient : null,
+        ),
+        child: Row(
+          children: <Widget>[
+            const SizedBox(width: padding),
+            Expanded(
+              child: Text(
+                item.title,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                // Rows have a fixed height, so the text doesn't grow with
+                // the text size setting, like the title bar.
+                textScaler: TextScaler.noScaling,
+                style: titleStyle,
+              ),
+            ),
+            if (item.detail != null)
+              Padding(
+                padding: const EdgeInsets.only(left: 6),
+                child: Text(
+                  item.detail!,
+                  maxLines: 1,
+                  softWrap: false,
+                  textScaler: TextScaler.noScaling,
+                  style: detailStyle,
+                ),
+              ),
+            if (item.showsChevron)
+              SizedBox(
+                width: chevronWidth,
+                height: theme.listRowHeight,
+                child: CustomPaint(painter: ChevronPainter(color: foreground)),
+              )
+            else
+              const SizedBox(width: padding),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Paints a row's chevron: an open, right-pointing arrowhead 4 pt wide and
+/// 8 pt tall, with its point 7 pt from the right edge, vertically centered.
+class ChevronPainter extends CustomPainter {
+  const ChevronPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double tip = size.width - 7;
+    final double middle = size.height / 2;
+    final Path path = Path()
+      ..moveTo(tip - 4, middle - 4)
+      ..lineTo(tip, middle)
+      ..lineTo(tip - 4, middle + 4);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(ChevronPainter oldDelegate) => oldDelegate.color != color;
+}

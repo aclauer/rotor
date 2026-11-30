@@ -42,7 +42,7 @@ class WheelRouter extends ChangeNotifier {
   void select() => _current?.widget.onSelect?.call();
 
   /// The current screen's [WheelInput.semanticsValue].
-  String? get semanticsValue => _current?.widget.semanticsValue;
+  WheelSemanticsValue? get semanticsValue => _current?.widget.semanticsValue;
 
   void _add(_WheelInputState input) {
     _inputs.add(input);
@@ -116,7 +116,7 @@ class WheelInput extends StatefulWidget {
 
   /// What a screen reader reads as the wheel's value, such as the
   /// highlighted row.
-  final String? semanticsValue;
+  final WheelSemanticsValue? semanticsValue;
 
   final Widget child;
 

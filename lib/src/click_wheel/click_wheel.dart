@@ -16,6 +16,36 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// the end of a list can return `false` and stay silent.
 typedef WheelStepCallback = bool Function(int direction);
 
+/// What a screen reader reads as the click wheel's value: [value] now, and
+/// what it becomes after one step each way.
+@immutable
+class WheelSemanticsValue {
+  /// [increased] and [decreased] default to [value], for when a step that
+  /// way changes nothing, such as at the end of a list.
+  const WheelSemanticsValue(this.value, {String? increased, String? decreased})
+    : increased = increased ?? value,
+      decreased = decreased ?? value;
+
+  /// The value now, such as the highlighted row.
+  final String value;
+
+  /// The value after a clockwise step (+1).
+  final String increased;
+
+  /// The value after a counter-clockwise step (-1).
+  final String decreased;
+
+  @override
+  bool operator ==(Object other) =>
+      other is WheelSemanticsValue &&
+      other.value == value &&
+      other.increased == increased &&
+      other.decreased == decreased;
+
+  @override
+  int get hashCode => Object.hash(value, increased, decreased);
+}
+
 /// A round click wheel: a touch ring around a center button.
 ///
 /// Turning a finger around the ring calls [onStep] once per step and plays
@@ -72,7 +102,7 @@ class ClickWheel extends StatefulWidget {
 
   /// What a screen reader reads as the wheel's value, such as the
   /// highlighted row of the list it scrolls.
-  final String? semanticsValue;
+  final WheelSemanticsValue? semanticsValue;
 
   /// What the wheel looks like. Defaults to a plain debug ring.
   final Widget? child;
@@ -246,7 +276,13 @@ class _ClickWheelState extends State<ClickWheel> {
           child: Semantics(
             container: true,
             label: widget.semanticsLabel,
-            value: widget.semanticsValue,
+            value: widget.semanticsValue?.value,
+            increasedValue: widget.onStep == null
+                ? null
+                : widget.semanticsValue?.increased,
+            decreasedValue: widget.onStep == null
+                ? null
+                : widget.semanticsValue?.decreased,
             onIncrease: widget.onStep == null ? null : () => _adjust(1),
             onDecrease: widget.onStep == null ? null : () => _adjust(-1),
             child: Stack(

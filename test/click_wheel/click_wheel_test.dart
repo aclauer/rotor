@@ -694,25 +694,45 @@ void main() {
     testWidgets('the wheel reads its value', (WidgetTester tester) async {
       final SemanticsHandle handle = tester.ensureSemantics();
       await tester.pumpWidget(
-        const Directionality(
+        Directionality(
           textDirection: TextDirection.ltr,
           child: Center(
             child: SizedBox.square(
               dimension: 300,
-              child: ClickWheel(semanticsValue: 'Music'),
+              child: ClickWheel(
+                onStep: (int direction) => true,
+                semanticsValue: const WheelSemanticsValue(
+                  'Music',
+                  increased: 'Podcasts',
+                ),
+              ),
             ),
           ),
         ),
       );
 
-      final SemanticsNode node = find.semantics
-          .byLabel('Click wheel')
-          .evaluate()
-          .single;
-      expect(node.value, 'Music');
+      SemanticsNode node() =>
+          find.semantics.byLabel('Click wheel').evaluate().single;
+      expect(node().value, 'Music');
+      expect(node().increasedValue, 'Podcasts');
+      // Nothing above: a decrease keeps the value.
+      expect(node().decreasedValue, 'Music');
+
+      await tester.pumpWidget(
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox.square(
+              dimension: 300,
+              child: ClickWheel(semanticsValue: WheelSemanticsValue('Music')),
+            ),
+          ),
+        ),
+      );
       // Without onStep, there is nothing to adjust.
+      expect(node().value, 'Music');
       expect(
-        node.getSemanticsData().hasAction(SemanticsAction.increase),
+        node().getSemanticsData().hasAction(SemanticsAction.increase),
         isFalse,
       );
       handle.dispose();
