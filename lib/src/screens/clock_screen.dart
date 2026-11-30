@@ -139,20 +139,41 @@ class ClockScreenState extends State<ClockScreen> with WidgetsBindingObserver {
   static bool _ignoreStep(int direction) => false;
 }
 
-/// The `intl` locale name to format dates in for [locale]: the locale
-/// itself if `intl` has it, else its language, else `en_US`.
+/// The `intl` locale name to format dates in for [locale]: the first that
+/// `intl` has of language_script_country, language_script,
+/// language_country and language, else `en_US`.
+///
+/// The script comes before the country, so Serbian in Latin script
+/// (`sr_Latn_RS`) gets `sr_Latn`, not Cyrillic `sr`.
 String clockLocale(Locale locale) {
-  _loadDateFormats();
-  return Intl.verifiedLocale(
-    locale.toString(),
-    DateFormat.localeExists,
-    onFailure: (_) => 'en_US',
-  )!;
+  warmUpClockFormats();
+  final String language = locale.languageCode;
+  final String? script = locale.scriptCode;
+  final String? country = locale.countryCode;
+  final List<String> candidates = <String>[
+    if (script != null && country != null) '${language}_${script}_$country',
+    if (script != null) '${language}_$script',
+    if (country != null) '${language}_$country',
+    language,
+  ];
+  for (final String candidate in candidates) {
+    if (DateFormat.localeExists(candidate)) {
+      return candidate;
+    }
+  }
+  return 'en_US';
 }
 
 /// Loads `intl`'s date formats for every locale, once. It's synchronous,
-/// despite the Future, so the first frame already has them.
-void _loadDateFormats() {
+/// despite the Future, so the first frame after it already has them.
+///
+/// It builds the formats of every locale at once (about 36 ms in a debug
+/// build), so `RotorApp` calls it after its first frame, before Clock can
+/// open. The trade-off: importing them puts every locale's date formats,
+/// about 560 KB of source, into the app, used only by the clock. Only the
+/// phone's own locale is needed, but `intl` can't load just one without
+/// the async, file- or HTTP-based loaders.
+void warmUpClockFormats() {
   if (!_dateFormatsLoaded) {
     unawaited(initializeDateFormatting());
     _dateFormatsLoaded = true;
@@ -175,11 +196,21 @@ String formatClockTime(
   // Some locales write the time in 24 hours by default; the phone asked for
   // 12.
   if (local.pattern!.contains('H')) {
-    // With a narrow no-break space, as the 12-hour locales write it.
-    return DateFormat('h:mm\u202Fa', locale).format(time);
+    final String? periodFirst = _periodFirst12Hour[locale.split('_').first];
+    // Otherwise with a narrow no-break space, as the 12-hour locales write
+    // it.
+    return DateFormat(periodFirst ?? 'h:mm\u202Fa', locale).format(time);
   }
   return local.format(time);
 }
+
+/// 12-hour patterns for languages whose default is 24 hours and that put
+/// the period before the time, as the phone does: Japanese "午後9:05", with
+/// 0 to 11 hours, and Chinese "下午9:05".
+const Map<String, String> _periodFirst12Hour = <String, String>{
+  'ja': 'aK:mm',
+  'zh': 'ah:mm',
+};
 
 /// [time]'s date in [locale], with the weekday and the month's name, such
 /// as "Monday, November 30, 2026".

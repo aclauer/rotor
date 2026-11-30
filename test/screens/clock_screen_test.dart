@@ -129,6 +129,26 @@ void main() {
     expect(_clockText(tester).first, '9:05\u202FPM');
   });
 
+  testWidgets('puts the period first in 12-hour Japanese and Chinese', (
+    WidgetTester tester,
+  ) async {
+    _usePhoneSettings(
+      tester,
+      locale: const Locale('ja', 'JP'),
+      use24Hour: false,
+    );
+    await _open(tester, ClockSpec(now: () => DateTime(2026, 11, 30, 21, 5)));
+    expect(_clockText(tester).first, '午後9:05');
+
+    // Japanese counts 0 to 11 after noon.
+    await _open(tester, ClockSpec(now: () => DateTime(2026, 11, 30, 12, 30)));
+    expect(_clockText(tester).first, '午後0:30');
+
+    _usePhoneSettings(tester, locale: const Locale('zh', 'CN'));
+    await _open(tester, ClockSpec(now: () => DateTime(2026, 11, 30, 21, 5)));
+    expect(_clockText(tester).first, '下午9:05');
+  });
+
   testWidgets('redraws when the phone locale changes', (
     WidgetTester tester,
   ) async {
@@ -147,6 +167,17 @@ void main() {
     // intl has no Dutch for Germany, so Dutch it is.
     expect(clockLocale(const Locale('nl', 'DE')), 'nl');
     expect(clockLocale(const Locale('xx', 'YY')), 'en_US');
+    // The script comes first: Serbian in Latin script, not Cyrillic.
+    expect(
+      clockLocale(
+        const Locale.fromSubtags(
+          languageCode: 'sr',
+          scriptCode: 'Latn',
+          countryCode: 'RS',
+        ),
+      ),
+      'sr_Latn',
+    );
   });
 
   testWidgets('updates at each minute boundary', (WidgetTester tester) async {
