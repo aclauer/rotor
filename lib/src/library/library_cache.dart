@@ -41,6 +41,7 @@ class CachedList<T> extends ChangeNotifier {
   bool _started = false;
   bool _loading = false;
   int _wanted = 0;
+  bool _cancelled = false;
   Object? _error;
 
   /// The items loaded so far, in Spotify's order.
@@ -69,23 +70,52 @@ class CachedList<T> extends ChangeNotifier {
   /// Loads pages until there are at least [count] items or no more pages.
   /// While loading, a larger [count] extends what is loaded. After an error,
   /// tries again unless the error [isErrorPermanent] or it failed less than
-  /// [retryGap] ago.
+  /// [retryGapAfter] it ago.
+  ///
+  /// Loading stops early, before the next page, when nobody listens any
+  /// more, such as when the user leaves Songs while it loads every page, or
+  /// after [cancel]. A later request picks up where it stopped.
   void request(int count) {
     _started = true;
-    if (count > _wanted) {
-      _wanted = count;
+    if (_cancelled) {
+      return;
     }
-    if (_loading || isComplete || isErrorPermanent || _items.length >= count) {
+    if (_loading) {
+      if (count > _wanted) {
+        _wanted = count;
+      }
+      return;
+    }
+    _wanted = count;
+    if (isComplete || isErrorPermanent || _items.length >= count) {
       return;
     }
     final DateTime? failedAt = _failedAt;
-    if (_error != null &&
+    final Object? error = _error;
+    if (error != null &&
         failedAt != null &&
-        _clock().difference(failedAt) < retryGap) {
+        _clock().difference(failedAt) < retryGapAfter(error)) {
       return;
     }
     _load();
   }
+
+  /// How long requests are ignored after [error]: [retryGap], or longer
+  /// when Spotify asked to wait longer after a rate limit.
+  Duration retryGapAfter(Object error) {
+    final Duration? retryAfter = error is SpotifyRateLimited
+        ? error.retryAfter
+        : null;
+    return retryAfter != null && retryAfter > retryGap ? retryAfter : retryGap;
+  }
+
+  /// Stops loading for good: a page on its way is dropped, and no more are
+  /// asked for. For a list the cache has forgotten, such as after a logout,
+  /// so it never loads with the next login.
+  void cancel() => _cancelled = true;
+
+  /// Whether [cancel] was called.
+  bool get isCancelled => _cancelled;
 
   Future<void> _load() async {
     _loading = true;
@@ -97,6 +127,9 @@ class CachedList<T> extends ChangeNotifier {
         final SpotifyPage<T> page = last == null
             ? await _loadFirst()
             : await last.next();
+        if (_cancelled) {
+          break;
+        }
         _items.addAll(page.items);
         _last = page;
         if (!page.hasNext || _items.length >= _wanted) {
@@ -104,11 +137,19 @@ class CachedList<T> extends ChangeNotifier {
         }
         // Show each page as it arrives.
         notifyListeners();
+        if (!hasListeners) {
+          // Nobody shows the list any more: stop before the next page,
+          // until it's asked for again.
+          _wanted = _items.length;
+          break;
+        }
       }
     } on Object catch (error) {
-      _error = error;
-      _failedAt = _clock();
-      onError?.call(error);
+      if (!_cancelled) {
+        _error = error;
+        _failedAt = _clock();
+        onError?.call(error);
+      }
     } finally {
       _loading = false;
     }
@@ -156,7 +197,12 @@ class LibraryCache {
   /// How many lists are kept, for tests.
   int get length => _lists.length;
 
-  /// Forgets every list. Screens still showing one keep it until they
-  /// close.
-  void clear() => _lists.clear();
+  /// Forgets every list and stops their loading. Screens still showing one
+  /// keep what it loaded until they close.
+  void clear() {
+    for (final CachedList<Object?> list in _lists.values) {
+      list.cancel();
+    }
+    _lists.clear();
+  }
 }
