@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -663,6 +664,57 @@ void main() {
         'center',
       ]);
       expect(harness.haptics.ticks, 0);
+      handle.dispose();
+    });
+
+    testWidgets('the wheel is adjustable: increase and decrease step it', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      final _Harness harness = _Harness();
+      await tester.pumpWidget(harness.build());
+
+      final SemanticsFinder wheel = find.semantics.byLabel('Click wheel');
+      expect(
+        wheel.evaluate().single.getSemanticsData().hasAction(
+          SemanticsAction.increase,
+        ),
+        isTrue,
+      );
+      tester.semantics.increase(wheel);
+      tester.semantics.increase(wheel);
+      tester.semantics.decrease(wheel);
+
+      expect(harness.steps, <int>[1, 1, -1]);
+      // Like a screen reader tap, an adjustment plays no tick.
+      expect(harness.haptics.ticks, 0);
+      handle.dispose();
+    });
+
+    testWidgets('the wheel reads its value', (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox.square(
+              dimension: 300,
+              child: ClickWheel(semanticsValue: 'Music'),
+            ),
+          ),
+        ),
+      );
+
+      final SemanticsNode node = find.semantics
+          .byLabel('Click wheel')
+          .evaluate()
+          .single;
+      expect(node.value, 'Music');
+      // Without onStep, there is nothing to adjust.
+      expect(
+        node.getSemanticsData().hasAction(SemanticsAction.increase),
+        isFalse,
+      );
       handle.dispose();
     });
 
