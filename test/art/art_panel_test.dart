@@ -499,7 +499,19 @@ void main() {
 
     Future<void> decode(WidgetTester tester, Uint8List bytes) async {
       final BuildContext context = tester.element(find.byType(ArtPanel));
-      await tester.runAsync(() => precacheImage(MemoryImage(bytes), context));
+      final MemoryImage image = MemoryImage(bytes);
+      // The square, and the small copy behind it, as the panel decodes it.
+      await tester.runAsync(() async {
+        await precacheImage(image, context);
+        await precacheImage(
+          ResizeImage(
+            image,
+            width: ArtPanel.backgroundWidth,
+            policy: ResizeImagePolicy.fit,
+          ),
+          context,
+        );
+      });
       await tester.pump();
     }
 
