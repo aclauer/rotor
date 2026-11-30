@@ -11,11 +11,12 @@
 The menus are data, in `lib/src/menu/`:
 
 - `ScreenSpec` is what a screen shows: a `ListSpec` (a list) or an `EmptySpec` (a title bar only, for items that don't do anything yet).
-- A `ListItem` is one row: a title, optional detail text on the right (such as a count), and the `ScreenSpec` it `opens`. It shows a chevron when it opens something, unless `showsChevron` says otherwise. `StaticListSource` leaves `hidden` items out; other sources leave out their own.
+- A `ListItem` is one row: a title, optional detail text on the right (such as a count), and the `ScreenSpec` it `opens`, or an `onSelect` action that runs in place instead (such as logging in). It shows a chevron when it opens something and has no `onSelect`, unless `showsChevron` says otherwise. Detail text longer than 45% of the row ends with an ellipsis, so the title always has room. `StaticListSource` leaves `hidden` items out; other sources leave out their own.
 - `MenuTree` (`menu_tree.dart`) is the whole tree:
   - Main: Music, Podcasts, Stats, Extras, Settings, Shuffle Songs, and Now Playing, which is hidden for now. Shuffle Songs has no chevron.
   - Music: Playlists, Artists, Albums, Songs, Liked Songs, Search.
   - Extras: Clock.
+  - Stats (`StatsMenu` in `lib/src/stats/stats_menu.dart`): see [Stats](#stats).
   - Everything else opens an `EmptySpec` with the item's name.
 - `screenFor(spec)` (`lib/src/screens/screen_route.dart`) turns a spec into its screen, and `ScreenRoute` opens it with a short slide from the right.
 
@@ -23,7 +24,7 @@ To reorder or add a menu item, change `MenuTree`. No screen code changes.
 
 ## List data
 
-A `ListSpec` either holds fixed `items` (`ListSpec.new`) or a function that makes a `ListSource` (`ListSpec.source`).
+A `ListSpec` either holds fixed `items` (`ListSpec.new`) or a function that makes a `ListSource` (`ListSpec.source`). The function gets the list screen's context, so a source in the const menu tree can find what it needs above the screens, such as the Spotify login.
 
 - A `ListSource` is a `ValueListenable<ListRows>`. `ListRows` holds the rows loaded so far, whether more are loading, and, if loading failed, the error and an optional `errorMessage` for the user (such as "This playlist can't be opened").
 - The list screen makes the source when it opens, listens to it, and disposes it when it closes. A route keeps its spec; if the screen gets a new spec anyway (a hot reload after editing `MenuTree`), it disposes the old source and starts over with a new one.
@@ -44,6 +45,17 @@ What the screen shows:
 - **Failed with no rows:** the `errorMessage` centered on the screen, or "Couldn't load this list" if there's none.
 - **Failed after some rows:** those rows stay, followed by the message on its own line, which can't be highlighted and comes into view with the last row. A turn past the last row retries once; if loading fails again, the next turn past the end retries once more.
 - **An empty list:** nothing. Steps and the center button do nothing.
+
+## Stats
+
+Main → Stats needs a Spotify login. The lists load from the `SpotifyStats` that a `SpotifyStatsScope` provides above the app (`main.dart` builds the real one; see [Spotify stats](../README.md#spotify-stats)).
+
+- **Logged out:** Stats shows one row, "Log in to Spotify", which starts the login. A failed login, such as a cancelled sign-in, shows its message below the row; a turn past the row doesn't log in again, only the center button does. Once logged in, Stats shows its menu. This is `LoginGatedListSource` with the `SpotifyLoginGate` from `SpotifyLoginGateScope` (`lib/src/spotify/spotify_login_gate.dart`). With no gate, the row does nothing.
+- **Stats:** Top Tracks, Top Artists and Recently Played.
+- **Top Tracks** and **Top Artists:** 4 Weeks, 6 Months and All Time, each a ranked list. Rows start with the rank (`1. Title`); song rows show the artists on the right.
+- **Recently Played:** the last songs, newest first, with how long ago each played on the right: "Now", "5m ago", "2h ago", "3d ago" or "2w ago" (`timeAgo` in `lib/src/stats/stats_list_source.dart`).
+- Selecting a song or an artist does nothing yet.
+- The lists are `SpotifyPageListSource`s: they load a page as the highlight nears the end, show the Spotify error's message when loading fails, and retry on a turn past the end, as above. A failure because the login ended (`SpotifyNotLoggedIn`, `SpotifySessionExpired`) also rechecks the login, so going back to Stats shows the Log in row. Each list loads when it opens and isn't cached.
 
 ## List screen
 
@@ -71,7 +83,7 @@ The shell owns a `WheelRouter` (`lib/src/navigation/wheel_router.dart`).
 - Each screen wraps itself in a `WheelInput` with its step and center button callbacks. The input registers with the router together with its route.
 - The router sends each step and center press to the input whose route is current. A screen that is covered, or sliding out after going back, gets nothing.
 - **Steps.** Clockwise (+1) moves the highlight down. The step callback returns whether the highlight moved, so the wheel plays exactly one tick per move, and none at the top or bottom of a list or on a screen with nothing to move.
-- **Center button.** Opens the highlighted item's `opens` spec. A row that opens nothing does nothing.
+- **Center button.** Runs the highlighted item's `onSelect`, or else opens its `opens` spec. A row with neither does nothing.
 - **Screen readers.** A `WheelInput` also gives the wheel's screen reader value: the highlighted row, with the rows above and below as the decreased and increased values. The router tells the shell after the frame, and the shell updates the wheel.
 - Previous, Next and Play/Pause do nothing yet.
 
@@ -83,4 +95,5 @@ The shell owns a `WheelRouter` (`lib/src/navigation/wheel_router.dart`).
 ## Tests
 
 - `test/navigation/navigation_test.dart` drives the whole app with simulated wheel turns and taps: every menu item opens and MENU comes back, one tick per move and none at the ends, steps reach only the screen on top, MENU and the Android back gesture at the root, and the screen reader adjustments.
+- `test/stats/stats_menu_test.dart` drives the Stats menus with a fake `SpotifyStats` and `SpotifyAuth`: logging in from the Log in row, the ranked lists and recently played times, paging, errors and a lost login, with golden images of a top tracks list, Recently Played and the logged-out row (`test/stats/goldens/`). `test/spotify/spotify_stats_test.dart` checks the Web API requests and parsing against made-up JSON fixtures.
 - `test/screens/list_screen_test.dart` checks scrolling a long list, async sources, the art panel and the rows, and has golden images of the Music menu and of a long list scrolled down (`test/screens/goldens/`). Golden images are made on Linux only; see [Device layout](device-layout.md#golden-images).
