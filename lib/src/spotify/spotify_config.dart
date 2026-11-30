@@ -1,11 +1,13 @@
 /// Build-time settings for talking to Spotify.
 ///
 /// The Client ID is not a secret, but it is never committed. Pass it when
-/// building: `--dart-define=SPOTIFY_CLIENT_ID=<id>`. Rotor uses the
+/// building, either directly with `--dart-define=SPOTIFY_CLIENT_ID=<id>` or
+/// from a git-ignored JSON file with `--dart-define-from-file=<path>`
+/// (`{"SPOTIFY_CLIENT_ID": "<id>"}`). Rotor uses the
 /// Authorization Code flow with PKCE, so no client secret is ever needed.
 abstract final class SpotifyConfig {
   /// The Client ID from the Spotify developer dashboard, or an empty string
-  /// when the app was built without `--dart-define=SPOTIFY_CLIENT_ID=...`.
+  /// when the app was built without it.
   static const String clientId = String.fromEnvironment('SPOTIFY_CLIENT_ID');
 
   /// The scheme Spotify redirects to after sign-in.
