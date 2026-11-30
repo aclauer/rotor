@@ -490,8 +490,10 @@ void main() {
       skip: !kGoldensSupported,
       tags: kGoldenTag,
       (WidgetTester tester) async {
+        // The window is just the bar, so the golden is the whole view at
+        // 4x. A boundary inside the view would be captured at 1x.
         tester.view
-          ..physicalSize = const Size(200, 40) * 4
+          ..physicalSize = const Size(160, 20) * 4
           ..devicePixelRatio = 4;
         addTearDown(tester.view.reset);
         final FakePlayback playback = FakePlayback()
@@ -507,14 +509,7 @@ void main() {
                   battery: ValueNotifier<BatteryReading?>(
                     const BatteryReading(level: 73, charging: true),
                   ),
-                  child: const Center(
-                    child: RepaintBoundary(
-                      child: SizedBox(
-                        width: 160,
-                        child: TitleBar(title: 'Music'),
-                      ),
-                    ),
-                  ),
+                  child: const TitleBar(title: 'Music'),
                 ),
               ),
             ),
