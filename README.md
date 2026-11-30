@@ -88,6 +88,10 @@ The device (body, screen and click wheel) is placed by a `DeviceLayout` (`lib/sr
 
 The screens are routes on one `Navigator` inside the device, and the click wheel drives them: turning moves the highlight, the center button opens the highlighted item, and MENU or the Android back gesture goes back. The menus are data (`MenuTree` in `lib/src/menu/menu_tree.dart`), and list rows can come from any `ListSource`. See [Menus and navigation](docs/menus.md).
 
+## Click sound and settings
+
+Each wheel step that moves plays a haptic tick and a soft click, which mixes with Spotify's audio without pausing or ducking it. Settings → Haptics and Click Sound turn them off, and the choices persist across launches. The click is synthesized by `tool/click_sound.dart`. See [Feedback and settings](docs/feedback-and-settings.md).
+
 ## Spotify login
 
 Rotor signs in with Spotify's Authorization Code flow with PKCE (`lib/src/spotify/`). It never uses a client secret. The sign-in page opens in the system auth session (`ASWebAuthenticationSession` on iOS, Custom Tabs on Android), Spotify redirects to `rotor://callback`, and the tokens are kept in the iOS Keychain (on Android, encrypted with a Keystore key) and refreshed automatically.
@@ -132,3 +136,4 @@ Rotor bundles [Source Sans 3](https://github.com/adobe-fonts/source-sans) by Ado
 - [Click wheel](docs/click-wheel.md): how touches become steps, haptic ticks and button taps
 - [Device layout](docs/device-layout.md): how the body, screen and wheel are drawn and scaled to the window
 - [Menus and navigation](docs/menus.md): the menu tree, the list screen, and how wheel input reaches the screen on top
+- [Feedback and settings](docs/feedback-and-settings.md): the click sound, its audio session, and the Settings toggles
