@@ -1,17 +1,38 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:rotor/src/battery/battery.dart';
 import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/device_frame.dart';
 import 'package:rotor/src/device/title_bar.dart';
+import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 
+import '../support/fake_battery.dart';
 import '../support/fake_haptics.dart';
+import '../support/fake_playback.dart';
 import '../support/golden_comparator.dart';
 import '../support/phones.dart';
 
-Widget _app(FakeHaptics haptics) => RotorApp(haptics: haptics);
+/// The device with a track playing and the battery at 73%, so the title bar
+/// shows both its icons.
+Widget _app(FakeHaptics haptics) => RotorApp(
+  haptics: haptics,
+  playback: FakePlayback()
+    ..report(
+      const PlayerState(
+        trackUri: 'spotify:track:drive',
+        trackName: 'Midnight Drive',
+        artistName: 'The Placeholders',
+        albumName: 'Night Routes',
+        position: Duration.zero,
+        duration: Duration(minutes: 3),
+        isPaused: false,
+      ),
+    ),
+  battery: FakeBatterySource(const BatteryReading(level: 73)),
+);
 
 void main() {
   testWidgets('the screen and the wheel sit where the layout says', (
@@ -90,6 +111,8 @@ void main() {
         (WidgetTester tester) async {
           usePhone(tester, phone, devicePixelRatio: 2);
           await tester.pumpWidget(_app(FakeHaptics()));
+          // Shows the battery once it's read.
+          await tester.pump();
 
           await expectLater(
             find.byType(RotorApp),
@@ -100,12 +123,33 @@ void main() {
     }
 
     testWidgets(
+      'Classic device idle on an iPhone 17 Pro',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        // As on first launch or in the Simulator: nothing loaded and no
+        // battery, so both sides of the title bar are empty.
+        usePhone(tester, iPhone17Pro, devicePixelRatio: 2);
+        await tester.pumpWidget(RotorApp(haptics: FakeHaptics()));
+        await tester.pump();
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile(
+            'goldens/classic_device_idle_iphone_17_pro_402x874.png',
+          ),
+        );
+      },
+    );
+
+    testWidgets(
       'Classic device on an Android tablet',
       skip: !kGoldensSupported,
       tags: kGoldenTag,
       (WidgetTester tester) async {
         usePhone(tester, androidTablet, devicePixelRatio: 1);
         await tester.pumpWidget(_app(FakeHaptics()));
+        await tester.pump();
 
         await expectLater(
           find.byType(RotorApp),
