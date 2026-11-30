@@ -1,0 +1,65 @@
+{
+  "href": "https://api.spotify.com/v1/playlists/pl001/items?offset=0&limit=50",
+  "limit": 50,
+  "next": null,
+  "offset": 0,
+  "previous": null,
+  "total": 4,
+  "items": [
+    {
+      "added_at": "2026-02-01T00:00:00Z",
+      "added_by": {"type": "user", "id": "testuser"},
+      "is_local": false,
+      "item": {
+        "type": "track",
+        "id": "trk010",
+        "uri": "spotify:track:trk010",
+        "name": "Highway Fixture",
+        "duration_ms": 215000,
+        "artists": [{"type": "artist", "id": "art010", "uri": "spotify:artist:art010", "name": "Sample Band"}],
+        "album": {
+          "type": "album",
+          "id": "alb010",
+          "uri": "spotify:album:alb010",
+          "name": "Miles Of Mocks",
+          "artists": [],
+          "images": [{"url": "https://i.example.test/alb010", "width": 640, "height": 640}]
+        }
+      }
+    },
+    {
+      "added_at": "2026-02-02T00:00:00Z",
+      "added_by": null,
+      "is_local": false,
+      "item": {
+        "type": "episode",
+        "id": "ep001",
+        "uri": "spotify:episode:ep001",
+        "name": "Episode 1: Testing",
+        "duration_ms": 3600000,
+        "is_playable": true,
+        "images": [{"url": "https://i.example.test/ep001", "width": 300, "height": 300}],
+        "show": {"type": "show", "id": "show001", "uri": "spotify:show:show001", "name": "The Fixture Hour"}
+      }
+    },
+    {
+      "added_at": null,
+      "added_by": null,
+      "is_local": true,
+      "item": {"type": "track", "id": null, "uri": "spotify:local:::Voice+Memo:12", "name": "Voice Memo", "duration_ms": 12000}
+    },
+    {
+      "added_at": "2026-02-03T00:00:00Z",
+      "is_local": false,
+      "track": {
+        "type": "track",
+        "id": "trk011",
+        "uri": "spotify:track:trk011",
+        "name": "Legacy Field",
+        "duration_ms": 1000,
+        "artists": [],
+        "album": null
+      }
+    }
+  ]
+}

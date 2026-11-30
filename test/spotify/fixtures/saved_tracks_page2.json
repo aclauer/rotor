@@ -1,0 +1,46 @@
+{
+  "href": "https://api.spotify.com/v1/me/tracks?offset=3&limit=3",
+  "limit": 3,
+  "next": null,
+  "offset": 3,
+  "previous": "https://api.spotify.com/v1/me/tracks?offset=0&limit=3",
+  "total": 6,
+  "items": [
+    {
+      "added_at": "2025-12-30T00:00:00Z",
+      "track": {
+        "type": "track",
+        "id": "trk004",
+        "uri": "spotify:track:trk004",
+        "name": "Last Real Song",
+        "duration_ms": 240000,
+        "is_local": false,
+        "artists": [
+          {"type": "artist", "id": "art003", "uri": "spotify:artist:art003", "name": "Mock Orchestra"}
+        ],
+        "album": {
+          "type": "album",
+          "id": "alb003",
+          "uri": "spotify:album:alb003",
+          "name": "Stubbed Out",
+          "artists": [],
+          "images": [{"url": "https://i.example.test/alb003", "width": null, "height": null}]
+        }
+      }
+    },
+    {"added_at": "2025-12-29T00:00:00Z", "track": null},
+    {
+      "added_at": "2025-12-28T00:00:00Z",
+      "track": {
+        "type": "track",
+        "id": null,
+        "uri": "spotify:local:Someone:Something:A+File:200",
+        "name": "A File",
+        "duration_ms": 200000,
+        "is_local": true,
+        "artists": [{"type": "artist", "id": null, "uri": null, "name": "Someone"}],
+        "album": {"type": "album", "id": null, "uri": null, "name": "Something", "artists": [], "images": []}
+      }
+    }
+  ]
+}

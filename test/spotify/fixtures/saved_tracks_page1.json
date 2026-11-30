@@ -1,0 +1,79 @@
+{
+  "href": "https://api.spotify.com/v1/me/tracks?offset=0&limit=3",
+  "limit": 3,
+  "next": "https://api.spotify.com/v1/me/tracks?offset=3&limit=3",
+  "offset": 0,
+  "previous": null,
+  "total": 6,
+  "items": [
+    {
+      "added_at": "2026-01-02T03:04:05Z",
+      "track": {
+        "type": "track",
+        "id": "trk001",
+        "uri": "spotify:track:trk001",
+        "name": "Café Morning",
+        "duration_ms": 201000,
+        "is_local": false,
+        "artists": [
+          {"type": "artist", "id": "art001", "uri": "spotify:artist:art001", "name": "The Test Pattern"},
+          {"type": "artist", "id": "art002", "uri": "spotify:artist:art002", "name": "Ñandú"}
+        ],
+        "album": {
+          "type": "album",
+          "album_type": "album",
+          "id": "alb001",
+          "uri": "spotify:album:alb001",
+          "name": "Fixture Sessions",
+          "release_date": "2021-05",
+          "total_tracks": 10,
+          "artists": [
+            {"type": "artist", "id": "art001", "uri": "spotify:artist:art001", "name": "The Test Pattern"}
+          ],
+          "images": [
+            {"url": "https://i.example.test/alb001-640", "width": 640, "height": 640},
+            {"url": "https://i.example.test/alb001-300", "width": 300, "height": 300},
+            {"url": "https://i.example.test/alb001-64", "width": 64, "height": 64}
+          ]
+        }
+      }
+    },
+    {
+      "added_at": "2026-01-01T00:00:00Z",
+      "track": {
+        "type": "track",
+        "id": "trk002",
+        "uri": "spotify:track:trk002",
+        "name": "Second Song",
+        "duration_ms": 180500,
+        "is_local": false,
+        "artists": [
+          {"type": "artist", "id": "art003", "uri": "spotify:artist:art003", "name": "Mock Orchestra"}
+        ],
+        "album": {
+          "type": "album",
+          "id": "alb002",
+          "uri": "spotify:album:alb002",
+          "name": "Placeholder",
+          "artists": [],
+          "images": []
+        }
+      }
+    },
+    {
+      "added_at": "2025-12-31T00:00:00Z",
+      "track": {
+        "type": "track",
+        "id": "trk003",
+        "uri": "spotify:track:trk003",
+        "name": "Not In Your Country",
+        "duration_ms": 100000,
+        "is_local": false,
+        "is_playable": false,
+        "restrictions": {"reason": "market"},
+        "artists": [],
+        "album": null
+      }
+    }
+  ]
+}

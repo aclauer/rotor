@@ -1,0 +1,21 @@
+{
+  "href": "https://api.spotify.com/v1/me/shows?offset=0&limit=50",
+  "limit": 50,
+  "next": null,
+  "offset": 0,
+  "previous": null,
+  "total": 1,
+  "items": [
+    {
+      "added_at": "2026-04-01T00:00:00Z",
+      "show": {
+        "type": "show",
+        "id": "show001",
+        "uri": "spotify:show:show001",
+        "name": "The Fixture Hour",
+        "total_episodes": 120,
+        "images": [{"url": "https://i.example.test/show001", "width": 300, "height": 300}]
+      }
+    }
+  ]
+}
