@@ -8,9 +8,13 @@ class SpotifyPage<T> {
   SpotifyPage({
     required List<T> items,
     required this.total,
-    this.skipped = 0,
+    Map<SpotifySkipReason, int> skippedByReason =
+        const <SpotifySkipReason, int>{},
     this._next,
-  }) : items = List<T>.unmodifiable(items);
+  }) : items = List<T>.unmodifiable(items),
+       skippedByReason = Map<SpotifySkipReason, int>.unmodifiable(
+         skippedByReason,
+       );
 
   /// The items on this page that Rotor can show.
   final List<T> items;
@@ -19,9 +23,14 @@ class SpotifyPage<T> {
   /// the ones Rotor skips. Don't size a list from it: fewer items may load.
   final int total;
 
+  /// How many entries on this page were skipped, by reason. Reasons with
+  /// no skips are left out.
+  final Map<SpotifySkipReason, int> skippedByReason;
+
   /// How many entries on this page were skipped: null entries, local files
   /// and unplayable tracks.
-  final int skipped;
+  int get skipped =>
+      skippedByReason.values.fold(0, (int sum, int count) => sum + count);
 
   final Future<SpotifyPage<T>> Function()? _next;
 
@@ -117,6 +126,7 @@ class SpotifyWebLibrary implements SpotifyLibrary {
     // on. On the first page, Spotify might also mean the account itself
     // isn't allowed, but the playlist list loaded, so that's unlikely.
     onForbidden: const SpotifyPlaylistNotReadable(),
+    skipReason: _playlistItemSkipReason,
   );
 
   @override
@@ -124,6 +134,8 @@ class SpotifyWebLibrary implements SpotifyLibrary {
     'me/tracks',
     (Object? item) => _field(item, 'track', SpotifyTrack.tryParse),
     query: <String, String>{'market': _fromToken},
+    skipReason: (Object? item) =>
+        _trackSkipReason(item is Map<String, Object?> ? item['track'] : null),
   );
 
   @override
@@ -138,6 +150,7 @@ class SpotifyWebLibrary implements SpotifyLibrary {
     'albums/${Uri.encodeComponent(album.id)}/tracks',
     (Object? item) => SpotifyTrack.tryParse(item, album: album),
     query: <String, String>{'market': _fromToken},
+    skipReason: _trackSkipReason,
   );
 
   @override
@@ -165,9 +178,15 @@ class SpotifyWebLibrary implements SpotifyLibrary {
     Map<String, String> query = const <String, String>{},
     String? wrappedIn,
     SpotifyApiException? onForbidden,
+    SpotifySkipReason Function(Object? item)? skipReason,
   }) => _load(
     api.endpoint(path, <String, String>{...query, 'limit': '$pageSize'}),
-    _Listing<T>(parse, wrappedIn: wrappedIn, onForbidden: onForbidden),
+    _Listing<T>(
+      parse,
+      wrappedIn: wrappedIn,
+      onForbidden: onForbidden,
+      skipReason: skipReason,
+    ),
     <Uri>{},
   );
 
@@ -196,11 +215,12 @@ class SpotifyWebLibrary implements SpotifyLibrary {
       throw const SpotifyUnexpectedResponse();
     }
     final List<T> items = <T>[];
-    int skipped = 0;
+    final Map<SpotifySkipReason, int> skipped = <SpotifySkipReason, int>{};
     for (final Object? entry in entries) {
       final T? item = listing.parse(entry);
       if (item == null) {
-        skipped++;
+        final SpotifySkipReason reason = listing.skipReason(entry);
+        skipped[reason] = (skipped[reason] ?? 0) + 1;
       } else {
         items.add(item);
       }
@@ -217,9 +237,22 @@ class SpotifyWebLibrary implements SpotifyLibrary {
     return SpotifyPage<T>(
       items: items,
       total: total,
-      skipped: skipped,
+      skippedByReason: skipped,
       next: hasNext ? () => _load(nextUrl, listing, visited) : null,
     );
+  }
+
+  static SpotifySkipReason _trackSkipReason(Object? json) =>
+      SpotifyTrack.skipReason(json) ?? SpotifySkipReason.missingId;
+
+  static SpotifySkipReason _playlistItemSkipReason(Object? item) {
+    if (item is! Map<String, Object?>) {
+      return SpotifySkipReason.nullItem;
+    }
+    if (item['is_local'] == true) {
+      return SpotifySkipReason.localFile;
+    }
+    return _trackSkipReason(item['item'] ?? item['track']);
   }
 
   static SpotifyTrack? _playlistItem(Object? item) {
@@ -239,9 +272,21 @@ class SpotifyWebLibrary implements SpotifyLibrary {
 
 /// How to read one kind of list.
 class _Listing<T> {
-  const _Listing(this.parse, {this.wrappedIn, this.onForbidden});
+  const _Listing(
+    this.parse, {
+    this.wrappedIn,
+    this.onForbidden,
+    this._skipReason,
+  });
 
   final T? Function(Object? item) parse;
+
+  final SpotifySkipReason Function(Object? item)? _skipReason;
+
+  /// Why [parse] rejected [item].
+  SpotifySkipReason skipReason(Object? item) =>
+      _skipReason?.call(item) ??
+      (item == null ? SpotifySkipReason.nullItem : SpotifySkipReason.missingId);
 
   /// The key the paging object is wrapped in, if any.
   final String? wrappedIn;

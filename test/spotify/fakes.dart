@@ -142,6 +142,9 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
   /// Errors thrown by the method of the same name, such as `savedShows`.
   final Map<String, Exception> errors = <String, Exception>{};
 
+  /// Skips reported on every page.
+  Map<SpotifySkipReason, int> skipsPerPage = const <SpotifySkipReason, int>{};
+
   /// When set, every load waits for it to complete.
   Completer<void>? gate;
 
@@ -163,6 +166,7 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
     return SpotifyPage<T>(
       items: all.sublist(from, end),
       total: all.length,
+      skippedByReason: skipsPerPage,
       next: end < all.length ? () => _page(method, all, end) : null,
     );
   }

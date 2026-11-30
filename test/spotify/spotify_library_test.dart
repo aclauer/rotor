@@ -65,6 +65,9 @@ void main() {
       expect(requested, hasLength(1));
       expect(first.total, 6);
       expect(first.skipped, 1);
+      expect(first.skippedByReason, <SpotifySkipReason, int>{
+        SpotifySkipReason.notPlayable: 1,
+      });
       expect(first.items.map((SpotifyTrack t) => t.name), <String>[
         'Café Morning',
         'Second Song',
@@ -87,6 +90,10 @@ void main() {
       expect(second.items.single.name, 'Last Real Song');
       expect(second.items.single.images.single.width, isNull);
       expect(second.skipped, 2);
+      expect(second.skippedByReason, <SpotifySkipReason, int>{
+        SpotifySkipReason.nullItem: 1,
+        SpotifySkipReason.localFile: 1,
+      });
       expect(second.hasNext, isFalse);
       await expectLater(second.next(), throwsStateError);
     });
@@ -279,7 +286,9 @@ void main() {
     });
     final SpotifyPage<SpotifyPlaylist> page = await lib.playlists();
     expect(page.total, 3);
-    expect(page.skipped, 1);
+    expect(page.skippedByReason, <SpotifySkipReason, int>{
+      SpotifySkipReason.nullItem: 1,
+    });
     final [SpotifyPlaylist own, SpotifyPlaylist other] = page.items;
     expect(own.name, 'Road Trip Mix');
     expect(own.uri, 'spotify:playlist:pl001');
@@ -304,7 +313,9 @@ void main() {
       'Episode 1: Testing',
       'Legacy Field',
     ]);
-    expect(page.skipped, 1);
+    expect(page.skippedByReason, <SpotifySkipReason, int>{
+      SpotifySkipReason.localFile: 1,
+    });
     final SpotifyTrack episode = page.items[1];
     expect(episode.isEpisode, isTrue);
     expect(episode.album, isNull);
@@ -447,6 +458,70 @@ void main() {
     expect(page.items.clear, throwsUnsupportedError);
     expect(() => page.items.single.artists.clear(), throwsUnsupportedError);
     expect(() => page.items.single.images.clear(), throwsUnsupportedError);
+  });
+
+  test('skipReason names why a track is hidden', () {
+    Map<String, Object?> track([Map<String, Object?> extra = const {}]) =>
+        <String, Object?>{'id': 't', 'uri': 'spotify:track:t', ...extra};
+    expect(SpotifyTrack.skipReason(null), SpotifySkipReason.nullItem);
+    expect(
+      SpotifyTrack.skipReason(track(<String, Object?>{'is_local': true})),
+      SpotifySkipReason.localFile,
+    );
+    expect(
+      SpotifyTrack.skipReason(track(<String, Object?>{'is_playable': false})),
+      SpotifySkipReason.notPlayable,
+    );
+    expect(
+      SpotifyTrack.skipReason(
+        track(<String, Object?>{
+          'restrictions': <String, String>{'reason': 'explicit'},
+        }),
+      ),
+      SpotifySkipReason.restricted,
+    );
+    expect(
+      SpotifyTrack.skipReason(<String, Object?>{'id': 't'}),
+      SpotifySkipReason.missingId,
+    );
+    expect(
+      SpotifyTrack.skipReason(track(<String, Object?>{'is_playable': true})),
+      isNull,
+    );
+  });
+
+  test('page skip counts add up across reasons', () async {
+    final SpotifyLibrary lib = library(<String, http.Response Function()>{
+      'me/tracks?market=from_token&limit=50': () => http.Response(
+        jsonEncode(<String, Object?>{
+          'total': 4,
+          'items': <Object?>[
+            null,
+            <String, Object?>{'track': null},
+            <String, Object?>{
+              'track': <String, Object?>{
+                'id': 't',
+                'uri': 'spotify:track:t',
+                'restrictions': <String, String>{'reason': 'market'},
+              },
+            },
+            <String, Object?>{
+              'track': <String, Object?>{'name': 'No ID'},
+            },
+          ],
+          'next': null,
+        }),
+        200,
+      ),
+    });
+    final SpotifyPage<SpotifyTrack> page = await lib.savedTracks();
+    expect(page.items, isEmpty);
+    expect(page.skipped, 4);
+    expect(page.skippedByReason, <SpotifySkipReason, int>{
+      SpotifySkipReason.nullItem: 2,
+      SpotifySkipReason.restricted: 1,
+      SpotifySkipReason.missingId: 1,
+    });
   });
 
   group('SpotifyImage.pick', () {

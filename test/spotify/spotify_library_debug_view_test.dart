@@ -78,7 +78,11 @@ void main() {
   testWidgets('loads only first pages until asked to page through', (
     WidgetTester tester,
   ) async {
-    final FakeSpotifyLibrary library = fakeLibrary(pageSize: 2);
+    final FakeSpotifyLibrary library = fakeLibrary(pageSize: 2)
+      ..skipsPerPage = <SpotifySkipReason, int>{
+        SpotifySkipReason.notPlayable: 2,
+        SpotifySkipReason.localFile: 1,
+      };
     await pumpView(tester, library);
     expect(library.pagesLoaded['savedTracks'], 1);
 
@@ -88,7 +92,8 @@ void main() {
     final String status = tester
         .widget<Text>(find.byKey(const Key('spotify-library-paging-status')))
         .data!;
-    expect(status, startsWith('5 songs + 0 skipped of 5, in 3 pages'));
+    expect(status, startsWith('5 songs + 9 skipped of 5, in 3 pages'));
+    expect(status, endsWith('. Skipped: localFile 3, notPlayable 6'));
   });
 
   testWidgets('paging is disabled while the categories load', (

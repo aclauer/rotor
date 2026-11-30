@@ -135,6 +135,7 @@ class _SpotifyLibraryDebugViewState extends State<SpotifyLibraryDebugView> {
     int pages = 0;
     int loaded = 0;
     int skipped = 0;
+    final Map<SpotifySkipReason, int> byReason = <SpotifySkipReason, int>{};
     int total = 0;
     String? error;
     try {
@@ -144,6 +145,9 @@ class _SpotifyLibraryDebugViewState extends State<SpotifyLibraryDebugView> {
         pages++;
         loaded += page.items.length;
         skipped += page.skipped;
+        page.skippedByReason.forEach((SpotifySkipReason reason, int count) {
+          byReason[reason] = (byReason[reason] ?? 0) + count;
+        });
         total = page.total;
         if (!mounted) {
           return;
@@ -156,9 +160,14 @@ class _SpotifyLibraryDebugViewState extends State<SpotifyLibraryDebugView> {
     if (!mounted) {
       return;
     }
+    final String reasons = <String>[
+      for (final SpotifySkipReason reason in SpotifySkipReason.values)
+        if (byReason[reason] case final int count) '${reason.name} $count',
+    ].join(', ');
     final String summary =
         '$loaded songs + $skipped skipped of $total, '
-        'in $pages pages, ${stopwatch.elapsed.inMilliseconds} ms';
+        'in $pages pages, ${stopwatch.elapsed.inMilliseconds} ms'
+        '${reasons.isEmpty ? '' : '. Skipped: $reasons'}';
     setState(() {
       _paging = false;
       _pagingStatus = error == null ? summary : '$summary. Failed: $error';

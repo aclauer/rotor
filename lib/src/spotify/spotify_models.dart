@@ -5,6 +5,24 @@
 /// items, local files, unplayable tracks and objects without an ID or URI.
 library;
 
+/// Why a library entry was skipped instead of shown.
+enum SpotifySkipReason {
+  /// The entry, or the object in it, was null.
+  nullItem,
+
+  /// A local file, which Spotify can't play through Rotor.
+  localFile,
+
+  /// Spotify says it can't play (`is_playable: false`).
+  notPlayable,
+
+  /// Spotify sent `restrictions` (market, product or explicit).
+  restricted,
+
+  /// It had no ID or URI.
+  missingId,
+}
+
 /// One size of a cover or artist image.
 class SpotifyImage {
   const SpotifyImage({required this.url, this.width, this.height});
@@ -168,20 +186,34 @@ class SpotifyTrack {
   String get artistNames =>
       artists.map((SpotifyArtist artist) => artist.name).join(', ');
 
+  /// Why [tryParse] skips this track or episode JSON, or null if it doesn't.
+  static SpotifySkipReason? skipReason(Object? json) {
+    if (json is! Map<String, Object?>) {
+      return SpotifySkipReason.nullItem;
+    }
+    if (json['is_local'] == true) {
+      return SpotifySkipReason.localFile;
+    }
+    if (json['is_playable'] == false) {
+      return SpotifySkipReason.notPlayable;
+    }
+    if (json['restrictions'] != null) {
+      return SpotifySkipReason.restricted;
+    }
+    if (_string(json['id']) == null || _string(json['uri']) == null) {
+      return SpotifySkipReason.missingId;
+    }
+    return null;
+  }
+
   /// Parses a track or episode object. Tracks from an album's track list
   /// have no album of their own, so pass it as [album].
   static SpotifyTrack? tryParse(Object? json, {SpotifyAlbum? album}) {
-    if (json is! Map<String, Object?> ||
-        json['is_local'] == true ||
-        json['is_playable'] == false ||
-        json['restrictions'] != null) {
+    if (json is! Map<String, Object?> || skipReason(json) != null) {
       return null;
     }
-    final String? id = _string(json['id']);
-    final String? uri = _string(json['uri']);
-    if (id == null || uri == null) {
-      return null;
-    }
+    final String id = _string(json['id'])!;
+    final String uri = _string(json['uri'])!;
     final String name = _string(json['name']) ?? '';
     final Duration duration = Duration(
       milliseconds: _int(json['duration_ms']) ?? 0,
