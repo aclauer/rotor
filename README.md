@@ -19,10 +19,10 @@ flutter run
 
 Rotor has two flavors that install side by side as separate apps, so test builds never replace the everyday app.
 
-| Flavor | App name | Bundle ID / application ID |
-|---|---|---|
-| `dev` (default) | Rotor Dev | `com.andrewlauer.rotor.dev` |
-| `prod` | Rotor | `com.andrewlauer.rotor` |
+| Flavor | App name | Bundle ID / application ID | Login callback |
+|---|---|---|---|
+| `dev` (default) | Rotor Dev | `com.andrewlauer.rotor.dev` | `rotor-dev://callback` |
+| `prod` | Rotor | `com.andrewlauer.rotor` | `rotor://callback` |
 
 `dev` is the default (`default-flavor` in `pubspec.yaml`), so `flutter run` and `flutter build` without `--flavor` make Rotor Dev. Pass `--flavor prod` for Rotor.
 
@@ -35,12 +35,14 @@ flutter build apk --debug --flavor prod
 
 Where the flavors are defined:
 
-- iOS: the `dev` and `prod` schemes use the `*-dev` and `*-prod` build configurations. `ios/Flutter/Dev.xcconfig` and `ios/Flutter/Prod.xcconfig` set the bundle ID and the app name.
-- Android: the `dev` and `prod` product flavors in `android/app/build.gradle.kts` set the application ID and the app name.
+- iOS: the `dev` and `prod` schemes use the `*-dev` and `*-prod` build configurations. `ios/Flutter/Dev.xcconfig` and `ios/Flutter/Prod.xcconfig` set the bundle ID, the app name and the URL scheme (`APP_URL_SCHEME`, registered in `Info.plist` under `CFBundleURLTypes`).
+- Android: the `dev` and `prod` product flavors in `android/app/build.gradle.kts` set the application ID, the app name and the URL scheme (the `appUrlScheme` manifest placeholder, used by the login callback activity in `AndroidManifest.xml`).
+- Dart: `SpotifyConfig.callbackSchemeFor` in `lib/src/spotify/spotify_config.dart` picks the scheme from `appFlavor`. A build without a known flavor uses `rotor`. Keep it in sync with the iOS and Android settings.
 
 Things to know:
 
-- Both flavors share the `rotor` URL scheme for the login callback. On Android, with both apps installed, the system may ask which app should open the callback; giving each flavor its own scheme fixes this.
+- Each flavor has its own URL scheme, so with both apps installed the login callback (and later the Spotify app's return to Rotor) opens the app that started it.
+- `flutter test` also runs with the default flavor, so `appFlavor` is `dev` in tests. Tests that depend on the redirect pass one to `SpotifyAuthService` (`redirectUri`).
 - Flutter's project migrations only update `Runner.xcscheme`, so after a Flutter upgrade, check the `dev` and `prod` schemes by hand (compare them with the scheme from a fresh `flutter create`).
 - There is no CocoaPods `Podfile`; plugins come in through Swift Package Manager. If a `Podfile` is ever added, map all six configurations in its `project 'Runner', {...}` block (`Debug-dev` and `Debug-prod` to `:debug`; `Profile-*` and `Release-*` to `:release`), and give each configuration its own target xcconfig (for example `Flutter/Debug-dev.xcconfig`) that includes its Pods file, because an xcconfig `#include` can't use a variable. CocoaPods lowercases configuration names in its file names, for example `Pods-Runner.debug-dev.xcconfig`. Without this, the pods' build settings are left out; `pod install` only prints a warning.
 
@@ -86,7 +88,7 @@ The device (body, screen and click wheel) is placed by a `DeviceLayout` (`lib/sr
 
 ## Spotify login
 
-Rotor signs in with Spotify's Authorization Code flow with PKCE (`lib/src/spotify/`). It never uses a client secret. The sign-in page opens in the system auth session (`ASWebAuthenticationSession` on iOS, Custom Tabs on Android), Spotify redirects to `rotor://callback`, and the tokens are kept in the iOS Keychain (on Android, encrypted with a Keystore key) and refreshed automatically.
+Rotor signs in with Spotify's Authorization Code flow with PKCE (`lib/src/spotify/`). It never uses a client secret. The sign-in page opens in the system auth session (`ASWebAuthenticationSession` on iOS, Custom Tabs on Android), Spotify redirects to the flavor's callback (`rotor-dev://callback` in Rotor Dev, `rotor://callback` in Rotor), and the tokens are kept in the iOS Keychain (on Android, encrypted with a Keystore key) and refreshed automatically.
 
 The Client ID from the Spotify developer dashboard is passed at build time and is never committed. Put it in a file named `dart_defines.json` in the repo root (any `dart_defines*.json` file is git-ignored):
 
@@ -96,7 +98,7 @@ The Client ID from the Spotify developer dashboard is passed at build time and i
 
 and build with `--dart-define-from-file=dart_defines.json`, or pass it directly with `--dart-define=SPOTIFY_CLIENT_ID=your-client-id`. Without it, login fails with an error saying the Client ID is missing.
 
-In the dashboard app, add the redirect URI `rotor://callback` and the app's bundle ID or package name: `com.andrewlauer.rotor.dev` for Rotor Dev and `com.andrewlauer.rotor` for Rotor (see [Build variants](#build-variants)).
+In the dashboard app, add both redirect URIs, `rotor-dev://callback` for Rotor Dev and `rotor://callback` for Rotor, and both bundle IDs or package names, `com.andrewlauer.rotor.dev` and `com.andrewlauer.rotor` (see [Build variants](#build-variants)). A login whose redirect URI isn't in the dashboard fails on Spotify's page with "Invalid redirect URI".
 
 To try the login on a device, run the debug entry point:
 
