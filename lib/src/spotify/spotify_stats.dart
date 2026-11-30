@@ -147,8 +147,9 @@ class SpotifyWebStats implements SpotifyStats {
 
   /// Loads the page at [url]. Its first entry has rank `offset` + 1, from
   /// Spotify's `offset`, or [before] + 1 when the page has none; [before]
-  /// counts the entries of the pages before it. [visited] holds the URLs of the pages before it, so a bad response that
-  /// links in a cycle can't page forever.
+  /// counts the entries of the pages before it. [visited] holds the URLs of
+  /// the pages before it, so a bad response that links in a cycle can't
+  /// page forever.
   Future<SpotifyPage<SpotifyRanked<T>>> _load<T>(
     Uri url,
     _Ranking<T> ranking,
