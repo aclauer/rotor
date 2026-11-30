@@ -1,0 +1,3 @@
+tags:
+  # Golden image tests. They run only on Linux, where the images are made.
+  golden:

@@ -1,14 +1,25 @@
+import 'dart:io' show Platform;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+/// The tag on golden tests, so `flutter test --tags golden` runs only them.
+const String kGoldenTag = 'golden';
+
+/// Whether golden tests run here.
+///
+/// Golden images are made and checked on Linux, as in CI. macOS draws text
+/// with different anti-aliasing (several hundred pixels per image), as much
+/// as a missing icon, so the images can't be checked there. Golden tests are
+/// skipped on other platforms.
+final bool kGoldensSupported = Platform.isLinux;
+
 /// How far apart a color channel (0-255) of the same pixel may be before the
 /// pixel counts as different.
 ///
-/// Goldens are made on macOS and checked on Linux in CI. The two render the
-/// edges of text and curves with slightly different anti-aliasing, which
-/// moves channels by small amounts. A missing shape or a changed color moves
+/// Small rendering changes, such as anti-aliasing after a Flutter upgrade,
+/// move channels by small amounts. A missing shape or a changed color moves
 /// them by far more.
 const int kGoldenChannelThreshold = 48;
 

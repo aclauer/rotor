@@ -122,29 +122,35 @@ void main() {
       (iPhone17Pro, 'iphone_17_pro_402x874'),
       (largePhone, 'large_440x956'),
     ]) {
-      testWidgets('Classic device on a ${phone.name}', (
-        WidgetTester tester,
-      ) async {
-        usePhone(tester, phone, devicePixelRatio: 2);
+      testWidgets(
+        'Classic device on a ${phone.name}',
+        skip: !kGoldensSupported,
+        tags: kGoldenTag,
+        (WidgetTester tester) async {
+          usePhone(tester, phone, devicePixelRatio: 2);
+          await tester.pumpWidget(_app(FakeHaptics()));
+
+          await expectLater(
+            find.byType(RotorApp),
+            matchesGoldenFile('goldens/classic_device_$file.png'),
+          );
+        },
+      );
+    }
+
+    testWidgets(
+      'Classic device on an Android tablet',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        usePhone(tester, androidTablet, devicePixelRatio: 1);
         await tester.pumpWidget(_app(FakeHaptics()));
 
         await expectLater(
           find.byType(RotorApp),
-          matchesGoldenFile('goldens/classic_device_$file.png'),
+          matchesGoldenFile('goldens/classic_device_tablet_800x1280.png'),
         );
-      });
-    }
-
-    testWidgets('Classic device on an Android tablet', (
-      WidgetTester tester,
-    ) async {
-      usePhone(tester, androidTablet, devicePixelRatio: 1);
-      await tester.pumpWidget(_app(FakeHaptics()));
-
-      await expectLater(
-        find.byType(RotorApp),
-        matchesGoldenFile('goldens/classic_device_tablet_800x1280.png'),
-      );
-    });
+      },
+    );
   });
 }
