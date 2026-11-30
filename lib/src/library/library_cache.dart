@@ -171,6 +171,9 @@ class CachedList<T> extends ChangeNotifier {
   /// Whether [cancel] was called.
   bool get isCancelled => _cancelled;
 
+  /// Whether anything listens to the list, such as a screen showing it.
+  bool get isShown => hasListeners;
+
   Future<void> _load() async {
     _loading = true;
     _error = null;
@@ -221,19 +224,36 @@ class CachedList<T> extends ChangeNotifier {
 /// The library lists loaded in this app session, by key.
 ///
 /// [clear] forgets them all, for when the login changes.
+///
+/// A key with a colon, such as `album:<id>`, names a detail list: the songs
+/// of one album or playlist, an artist's albums, and so on. Those add up in
+/// a long session, so the cache keeps only the [maxDetailLists] used most
+/// recently, and forgets older ones that no screen shows. The top lists,
+/// such as `playlists`, are always kept.
 class LibraryCache {
   LibraryCache({
     this.retryGap = CachedList.defaultRetryGap,
+    this.maxDetailLists = defaultMaxDetailLists,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
+
+  /// How many detail lists are kept, by default.
+  static const int defaultMaxDetailLists = 50;
 
   /// How long each list ignores requests after a failure.
   final Duration retryGap;
 
+  /// How many detail lists are kept, besides the ones a screen shows.
+  final int maxDetailLists;
+
   final DateTime Function() _clock;
 
+  // In order of use, least recent first.
   final Map<String, CachedList<Object?>> _lists =
       <String, CachedList<Object?>>{};
+
+  /// Whether [key] names a detail list, which may be forgotten.
+  static bool isDetailKey(String key) => key.contains(':');
 
   /// The list for [key], made with [load] the first time it's asked for.
   /// A new list starts with [first], if given, and loads only the pages
@@ -244,8 +264,10 @@ class LibraryCache {
     void Function(Object error)? onError,
     SpotifyPage<T>? first,
   }) {
-    final CachedList<Object?>? cached = _lists[key];
+    final CachedList<Object?>? cached = _lists.remove(key);
     if (cached is CachedList<T>) {
+      // Now the most recently used.
+      _lists[key] = cached;
       return cached;
     }
     final CachedList<T> list = CachedList<T>(
@@ -256,8 +278,33 @@ class LibraryCache {
       clock: _clock,
     );
     _lists[key] = list;
+    if (isDetailKey(key)) {
+      _forgetOldDetails();
+    }
     return list;
   }
+
+  /// Forgets the least recently used detail lists that no screen shows,
+  /// until at most [maxDetailLists] are kept. The newest is never forgotten,
+  /// as it's about to be shown. A list being loaded stops after its page,
+  /// as nobody listens.
+  void _forgetOldDetails() {
+    final List<String> details = _lists.keys.where(isDetailKey).toList();
+    int excess = details.length - maxDetailLists;
+    for (final String key in details.take(details.length - 1)) {
+      if (excess <= 0) {
+        break;
+      }
+      if (!_lists[key]!.isShown) {
+        _lists.remove(key);
+        excess--;
+      }
+    }
+  }
+
+  /// Whether the list for [key] is kept, for tests.
+  @visibleForTesting
+  bool contains(String key) => _lists.containsKey(key);
 
   // Lists made by [uncached], so [clear] stops them too. Weak, so a list is
   // freed once its screen closes.

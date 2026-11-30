@@ -439,6 +439,60 @@ void main() {
         isNot(same(first)),
       );
     });
+
+    group('detail lists', () {
+      final FakeSpotifyLibrary library = FakeSpotifyLibrary();
+      CachedList<SpotifyTrack> album(LibraryCache cache, String id) =>
+          cache.list<SpotifyTrack>('album:$id', library.savedTracks);
+
+      test('keeps only the most recently used', () {
+        final LibraryCache cache = LibraryCache(maxDetailLists: 2);
+        final CachedList<SpotifyTrack> a = album(cache, 'a');
+        album(cache, 'b');
+        // Using a makes b the least recently used.
+        expect(album(cache, 'a'), same(a));
+        album(cache, 'c');
+        expect(cache.contains('album:a'), isTrue);
+        expect(cache.contains('album:b'), isFalse);
+        expect(cache.contains('album:c'), isTrue);
+        // A forgotten list is made again when asked for.
+        expect(album(cache, 'b'), isNotNull);
+        expect(cache.contains('album:a'), isFalse);
+      });
+
+      test('never forgets a list a screen shows', () {
+        final LibraryCache cache = LibraryCache(maxDetailLists: 1);
+        final CachedListSource<SpotifyTrack> screen =
+            CachedListSource<SpotifyTrack>(album(cache, 'shown'), _row);
+        album(cache, 'b');
+        album(cache, 'c');
+        expect(cache.contains('album:shown'), isTrue);
+        expect(cache.contains('album:b'), isFalse);
+        expect(cache.contains('album:c'), isTrue);
+
+        // Once the screen closes, it can go.
+        screen.dispose();
+        album(cache, 'd');
+        expect(cache.contains('album:shown'), isFalse);
+        expect(cache.contains('album:c'), isFalse);
+        expect(cache.contains('album:d'), isTrue);
+      });
+
+      test('the top lists are always kept', () {
+        final LibraryCache cache = LibraryCache(maxDetailLists: 1);
+        final CachedList<SpotifyTrack> liked = cache.list<SpotifyTrack>(
+          'savedTracks',
+          library.savedTracks,
+        );
+        album(cache, 'a');
+        album(cache, 'b');
+        expect(
+          cache.list<SpotifyTrack>('savedTracks', library.savedTracks),
+          same(liked),
+        );
+        expect(cache.length, 2);
+      });
+    });
   });
 
   group('CachedListSource', () {
