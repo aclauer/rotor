@@ -30,6 +30,15 @@ void main() {
       expect(Pkce.generateState(), isNot(Pkce.generateState()));
     });
 
+    test('stateMatches compares exactly', () {
+      expect(Pkce.stateMatches('abc123', 'abc123'), isTrue);
+      expect(Pkce.stateMatches('abc124', 'abc123'), isFalse);
+      expect(Pkce.stateMatches('abc12', 'abc123'), isFalse);
+      expect(Pkce.stateMatches('abc1234', 'abc123'), isFalse);
+      expect(Pkce.stateMatches('', 'abc123'), isFalse);
+      expect(Pkce.stateMatches(null, 'abc123'), isFalse);
+    });
+
     test('generateState is URL-safe without padding', () {
       final String state = Pkce.generateState(random: Random(1));
       expect(state, matches(RegExp(r'^[A-Za-z0-9\-_]+$')));

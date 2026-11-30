@@ -44,6 +44,8 @@ abstract final class SpotifyScopes {
   static const List<String> all = <String>[
     // Saved songs, albums and podcasts.
     'user-library-read',
+    // Where the user stopped in podcast episodes, to resume there.
+    'user-read-playback-position',
     // Playlists, including private and collaborative ones.
     'playlist-read-private',
     'playlist-read-collaborative',
@@ -59,7 +61,8 @@ abstract final class SpotifyScopes {
     'user-read-currently-playing',
     // Controlling the Spotify app through the App Remote SDK.
     'app-remote-control',
-    // The user's profile: display name and subscription level.
+    // The subscription level (`product` in `GET /v1/me`), to check for
+    // Premium before using App Remote. The display name needs no scope.
     'user-read-private',
   ];
 }

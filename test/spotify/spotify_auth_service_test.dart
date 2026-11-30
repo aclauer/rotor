@@ -118,6 +118,8 @@ void main() {
             'user-read-recently-played',
             'user-read-playback-state',
             'user-modify-playback-state',
+            'user-read-playback-position',
+            'app-remote-control',
           ]),
         );
       },
@@ -198,6 +200,40 @@ void main() {
       );
       await expectLater(auth.logIn(), throwsA(isA<SpotifyStateMismatch>()));
       expect(requests, isEmpty);
+    });
+
+    Uri redirectTo(String target, Uri authorizeUrl) => Uri.parse(target)
+        .replace(
+          queryParameters: <String, String>{
+            'code': 'auth-code',
+            'state': authorizeUrl.queryParameters['state']!,
+          },
+        );
+
+    for (final String target in <String>[
+      'rotor://elsewhere',
+      'rotor://callback/extra',
+      'other://callback',
+    ]) {
+      test('a redirect to $target is rejected', () async {
+        final SpotifyAuthService auth = service(
+          handler: (_) => tokenResponse(),
+          browser: FakeAuthBrowser((Uri url) => redirectTo(target, url)),
+        );
+        await expectLater(auth.logIn(), throwsA(isA<SpotifyAuthFailed>()));
+        expect(requests, isEmpty);
+      });
+    }
+
+    test('a redirect with a trailing slash is accepted', () async {
+      final SpotifyAuthService auth = service(
+        handler: (_) => tokenResponse(),
+        browser: FakeAuthBrowser(
+          (Uri url) => redirectTo('rotor://callback/', url),
+        ),
+      );
+      await auth.logIn();
+      expect(store.tokens, isNotNull);
     });
 
     test('a failed exchange stores nothing', () async {

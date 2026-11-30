@@ -36,6 +36,19 @@ abstract final class Pkce {
     );
   }
 
+  /// Compares a received `state` with the expected one in constant time.
+  /// A missing [received] value never matches.
+  static bool stateMatches(String? received, String expected) {
+    if (received == null || received.length != expected.length) {
+      return false;
+    }
+    int difference = 0;
+    for (int i = 0; i < expected.length; i++) {
+      difference |= received.codeUnitAt(i) ^ expected.codeUnitAt(i);
+    }
+    return difference == 0;
+  }
+
   static String _base64UrlNoPadding(List<int> bytes) =>
       base64Url.encode(bytes).replaceAll('=', '');
 }

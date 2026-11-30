@@ -94,8 +94,11 @@ class SpotifyAuthService implements SpotifyAuth {
       callbackScheme: SpotifyConfig.callbackScheme,
     );
 
+    if (!_isRedirectUri(callback)) {
+      throw const SpotifyAuthFailed('Unexpected login redirect.');
+    }
     final Map<String, String> params = callback.queryParameters;
-    if (params['state'] != state) {
+    if (!Pkce.stateMatches(params['state'], state)) {
       throw const SpotifyStateMismatch();
     }
     final String? error = params['error'];
@@ -256,6 +259,15 @@ class SpotifyAuthService implements SpotifyAuth {
     } on FormatException {
       throw const SpotifyAuthFailed('Unexpected response from Spotify.');
     }
+  }
+
+  /// Whether [callback] is [SpotifyConfig.redirectUri] plus a query. The
+  /// system session only matches the scheme, so check the rest here.
+  static bool _isRedirectUri(Uri callback) {
+    final Uri expected = Uri.parse(SpotifyConfig.redirectUri);
+    return callback.scheme == expected.scheme &&
+        callback.host == expected.host &&
+        (callback.path.isEmpty || callback.path == '/');
   }
 
   void _requireClientId() {
