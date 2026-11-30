@@ -4,8 +4,8 @@ import 'package:flutter/widgets.dart';
 /// What a screen shows. Selecting a [ListItem] opens one.
 ///
 /// Screens are data: [ListSpec] is a list screen, [ClockSpec] is the clock
-/// and [EmptySpec] is an empty placeholder. `screenFor` in `lib/src/screens/screen_route.dart` turns a
-/// spec into a widget.
+/// and [EmptySpec] is an empty placeholder. `screenFor` in
+/// `lib/src/screens/screen_route.dart` turns a spec into a widget.
 @immutable
 sealed class ScreenSpec {
   const ScreenSpec({required this.title});

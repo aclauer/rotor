@@ -6,6 +6,7 @@ import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/menu/menu_tree.dart';
 import 'package:rotor/src/navigation/device_shell.dart';
+import 'package:rotor/src/screens/clock_screen.dart';
 import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
@@ -46,6 +47,14 @@ class RotorApp extends StatefulWidget {
 
 class _RotorAppState extends State<RotorApp> {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+
+  @override
+  void initState() {
+    super.initState();
+    // Loads the clock's date formats after the first frame, so opening
+    // Clock doesn't stutter and startup isn't slower.
+    WidgetsBinding.instance.addPostFrameCallback((_) => warmUpClockFormats());
+  }
 
   @override
   Widget build(BuildContext context) {
