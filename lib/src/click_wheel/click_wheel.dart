@@ -138,7 +138,13 @@ class _ClickWheelState extends State<ClickWheel> {
     if (event.pointer != _pointer) {
       return;
     }
-    if ((event.localPosition - _downPosition).distance > kTouchSlop) {
+    // Until the touch leaves the slop it may still be a tap, so it doesn't
+    // step. The stepper still holds the touch-down angle, so the first update
+    // after the slop catches up with any steps owed.
+    if (_isTap) {
+      if ((event.localPosition - _downPosition).distance <= kTouchSlop) {
+        return;
+      }
       _isTap = false;
     }
     if (!_stepper.isActive) {
@@ -149,14 +155,13 @@ class _ClickWheelState extends State<ClickWheel> {
       _stepper.pause();
       return;
     }
-    final int steps = _stepper.update(fromCenter.dx, fromCenter.dy);
-    if (steps != 0) {
-      _isTap = false;
-      _emitSteps(steps);
-    }
+    _emitSteps(_stepper.update(fromCenter.dx, fromCenter.dy));
   }
 
   void _emitSteps(int steps) {
+    if (steps == 0) {
+      return;
+    }
     final int direction = steps.sign;
     for (int i = 0; i < steps.abs(); i++) {
       final bool accepted = widget.onStep?.call(direction) ?? false;

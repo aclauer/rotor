@@ -24,7 +24,8 @@ The click wheel lives in `lib/src/click_wheel/`.
 
 - The wheel is square, but only the circle inside it responds to touches. Touches in the corners pass through to whatever is behind it.
 - The center button is a circle with a radius of `centerButtonFraction` (default 0.38) of the wheel's radius.
-- The ring is split into four 90° quadrants for the buttons. A touch that starts in the ring and moves less than the touch slop is a tap on the quadrant it started in. Any step, or any longer movement, makes it a drag instead.
+- The ring is split into four 90° quadrants for the buttons. A touch that starts in the ring and moves less than the touch slop (18 pt) is a tap on the quadrant it started in, and it never steps. Once it moves past the slop, it becomes a drag, and any steps owed since touch-down fire at once. So a drag starts stepping after 18 pt or the first step's angle, whichever comes later.
 - A touch that starts on the center button is a center tap and never scrolls.
 - Once a drag has started in the ring, it keeps scrolling if the finger slips outside the wheel.
 - Only the first finger on the wheel counts. Other fingers are ignored until it lifts.
+- The wheel claims any touch that lands inside its circle in the gesture arena as soon as the finger lands. Parent tap detectors don't fire for wheel taps, and an enclosing scrollable doesn't scroll while the ring turns. If another recognizer wins the touch anyway, or the touch is cancelled, the wheel stops at once, with no more steps, ticks or taps from that touch.

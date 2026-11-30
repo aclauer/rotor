@@ -302,6 +302,41 @@ void main() {
       expect(harness.steps, isEmpty);
     });
 
+    testWidgets('a small move near the inner edge is still a tap', (
+      WidgetTester tester,
+    ) async {
+      final _Harness harness = _Harness();
+      await tester.pumpWidget(harness.build());
+      final Offset center = tester.getCenter(find.byType(ClickWheel));
+      final Offset start = _pointAt(center, 0, 60);
+
+      // 12 pt straight down turns about 11° at this radius: past the first
+      // step's angle, but inside the touch slop.
+      final TestGesture gesture = await tester.startGesture(start);
+      for (int y = 1; y <= 12; y++) {
+        await gesture.moveTo(start + Offset(0, y.toDouble()));
+      }
+      await gesture.up();
+
+      expect(harness.taps, <String>['next']);
+      expect(harness.steps, isEmpty);
+      expect(harness.haptics.ticks, 0);
+    });
+
+    testWidgets('steps owed inside the slop fire once the drag leaves it', (
+      WidgetTester tester,
+    ) async {
+      final _Harness harness = _Harness();
+      await tester.pumpWidget(harness.build());
+
+      // At a radius of 60, the slop ends after about 17°: one step is owed.
+      await _turn(tester, from: 0, by: 20, radius: 60);
+
+      expect(harness.steps, <int>[1]);
+      expect(harness.haptics.ticks, 1);
+      expect(harness.taps, isEmpty);
+    });
+
     testWidgets('a drag is not a tap', (WidgetTester tester) async {
       final _Harness harness = _Harness();
       await tester.pumpWidget(harness.build());
