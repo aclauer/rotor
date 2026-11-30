@@ -605,6 +605,107 @@ void main() {
     });
   });
 
+  group('shuffling', () {
+    const PlayRequest likedSongs = PlayRequest.shuffle(
+      'spotify:user:me:collection',
+      alternativeContextUri: 'spotify:collection:tracks',
+      fallbackTrackUri: 'spotify:track:liked',
+    );
+
+    test('turns shuffle on, then plays the context', () async {
+      await playback.play(likedSongs);
+
+      expect(remote.calls.skip(2), <String>[
+        'setShuffle true',
+        'play spotify:user:me:collection',
+      ]);
+      expect(remote.shuffling, isTrue);
+      expect(errors, isEmpty);
+    });
+
+    test('plays the context again after a switch to Spotify', () async {
+      remote.running = false;
+
+      await playback.play(likedSongs);
+
+      // The switch started it before shuffle was on.
+      expect(remote.calls, <String>[
+        'isSpotifyInstalled',
+        'connect',
+        'authorize spotify:user:me:collection',
+        'setShuffle true',
+        'play spotify:user:me:collection',
+      ]);
+    });
+
+    test('a refused context tries the other name', () async {
+      remote.failNext['play'] = SpotifyRemoteError.contextFailed;
+
+      await playback.play(likedSongs);
+
+      expect(remote.calls.skip(2), <String>[
+        'setShuffle true',
+        'play spotify:user:me:collection',
+        'play spotify:collection:tracks',
+      ]);
+      expect(errors, isEmpty);
+    });
+
+    test('plays the fallback track when both names are refused', () async {
+      remote.refusedUris.addAll(<String>[
+        'spotify:user:me:collection',
+        'spotify:collection:tracks',
+      ]);
+
+      await playback.play(likedSongs);
+
+      expect(remote.calls.skip(2), <String>[
+        'setShuffle true',
+        'play spotify:user:me:collection',
+        'play spotify:collection:tracks',
+        'play spotify:track:liked',
+      ]);
+      expect(remote.shuffling, isTrue);
+      expect(errors, isEmpty);
+    });
+
+    test('fails when every URI is refused', () async {
+      remote.alwaysFail['play'] = SpotifyRemoteError.contextFailed;
+
+      await playback.play(
+        const PlayRequest.shuffle(
+          'spotify:user:me:collection',
+          alternativeContextUri: 'spotify:collection:tracks',
+        ),
+      );
+
+      expect(remote.calls.skip(2), <String>[
+        'setShuffle true',
+        'play spotify:user:me:collection',
+        'play spotify:collection:tracks',
+      ]);
+      expect(errors, <PlaybackError>[const PlayRefused()]);
+    });
+
+    test('plays nothing when shuffle can\'t be turned on', () async {
+      remote.failNext['setShuffle'] = SpotifyRemoteError.requestFailed;
+
+      await playback.play(likedSongs);
+
+      expect(remote.calls.skip(2), <String>['setShuffle true']);
+      expect(errors, <PlaybackError>[const PlayRefused()]);
+    });
+
+    test('needs Premium', () async {
+      remote.premium = false;
+
+      await playback.play(likedSongs);
+
+      expect(remote.calls, isNot(contains('setShuffle true')));
+      expect(errors, <PlaybackError>[const PremiumRequired()]);
+    });
+  });
+
   group('the buttons', () {
     test('play/pause resumes when paused and pauses when playing', () async {
       remote.player = _state('spotify:track:a', paused: true);

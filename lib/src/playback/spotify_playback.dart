@@ -35,6 +35,14 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 /// track of the context, or doesn't report the track within
 /// [startCheckTimeout], the track plays on its own instead.
 ///
+/// **Shuffling** ([PlayShuffled]) turns shuffle on first, then plays the
+/// context, so Spotify starts at a random track rather than the first. It
+/// plays the context even after a switch to Spotify started it, since that
+/// start came before shuffle was on. If Spotify refuses the context, it
+/// tries [PlayShuffled.alternativeContextUri], then
+/// [PlayShuffled.fallbackTrackUri]. If shuffle can't be turned on, nothing
+/// plays.
+///
 /// **Cover images** ([fetchImage]) come from the Spotify app, only while
 /// connected, outside the command queue. The last [imageCacheSize] are kept.
 class SpotifyPlayback implements Playback {
@@ -162,6 +170,8 @@ class SpotifyPlayback implements Playback {
             }
           case PlayInContext():
             await _playInContext(request);
+          case PlayShuffled():
+            await _playShuffled(request);
         }
       });
 
@@ -450,6 +460,31 @@ class SpotifyPlayback implements Playback {
       }
     }
     await _remote.play(request.trackUri);
+  }
+
+  Future<void> _playShuffled(PlayShuffled request) async {
+    await _remote.setShuffle(true);
+    SpotifyRemoteException? refused;
+    for (final String uri in <String>[
+      request.contextUri,
+      ?request.alternativeContextUri,
+      ?request.fallbackTrackUri,
+    ]) {
+      try {
+        await _remote.play(uri);
+        return;
+      } on SpotifyRemoteException catch (error) {
+        if (error.error != SpotifyRemoteError.contextFailed &&
+            error.error != SpotifyRemoteError.requestFailed) {
+          rethrow;
+        }
+        refused = error;
+        if (kDebugMode) {
+          debugPrint('Spotify refused $uri: ${error.message}');
+        }
+      }
+    }
+    throw refused!;
   }
 
   /// Plays [contextUri] from [request]'s index, and checks that Spotify

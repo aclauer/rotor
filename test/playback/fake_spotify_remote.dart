@@ -192,9 +192,15 @@ class FakeSpotifyRemote implements SpotifyRemote {
         isPaused: false,
       );
 
+  /// URIs that [play] refuses as [SpotifyRemoteError.contextFailed].
+  final Set<String> refusedUris = <String>{};
+
   @override
   Future<void> play(String uri) async {
     await _command('play', uri);
+    if (refusedUris.contains(uri)) {
+      throw const SpotifyRemoteException(SpotifyRemoteError.contextFailed);
+    }
     if (reportsAfterPlay) {
       report(_stateFor(uri));
     }

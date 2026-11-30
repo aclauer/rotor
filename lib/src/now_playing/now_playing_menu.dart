@@ -95,6 +95,7 @@ Future<void> playAndOpenNowPlaying(
   // context was already checked to start.
   final String? startingUri = switch (request) {
     PlayTrack(:final String uri) || PlayContext(:final String uri) => uri,
+    PlayShuffled(:final String contextUri) => contextUri,
     PlayInContext() => null,
   };
   unawaited(
