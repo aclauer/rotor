@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:typed_data';
 
+import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/playback/playback.dart';
@@ -384,6 +386,114 @@ void main() {
       await playback.skipNext();
 
       expect(remote.calls.skip(2), <String>['skipPrevious', 'skipNext']);
+    });
+  });
+
+  group('seeking', () {
+    test('seeks in milliseconds, connecting first', () async {
+      await playback.seek(const Duration(minutes: 1, milliseconds: 500));
+
+      expect(remote.calls, <String>[
+        'isSpotifyInstalled',
+        'connect',
+        'seekTo 60500',
+      ]);
+    });
+
+    test('never seeks before the start', () async {
+      await playback.seek(const Duration(seconds: -3));
+
+      expect(remote.calls.last, 'seekTo 0');
+    });
+
+    test('a refused seek fails with a message', () async {
+      remote.failNext['seekTo'] = SpotifyRemoteError.requestFailed;
+
+      await playback.seek(Duration.zero);
+
+      expect(errors, <PlaybackError>[const PlayRefused()]);
+    });
+  });
+
+  group('player states', () {
+    test('are stamped with the time they arrive', () async {
+      DateTime now = DateTime.utc(2026, 11, 30, 8);
+      final List<PlayerState> states = <PlayerState>[];
+      await withClock(Clock(() => now), () async {
+        playback.playerStates.listen(states.add);
+        await playback.play(const PlayRequest.track('spotify:track:a'));
+        await pumpEventQueue();
+        expect(playback.state.value.player?.reportedAt, now);
+
+        now = now.add(const Duration(seconds: 5));
+        remote.report(_state('spotify:track:b'));
+        await pumpEventQueue();
+      });
+
+      expect(playback.state.value.player?.reportedAt, now);
+      expect(states.last.reportedAt, now);
+    });
+  });
+
+  group('cover images', () {
+    final Uint8List png = Uint8List.fromList(<int>[1, 2, 3]);
+
+    Future<void> connect() =>
+        playback.play(const PlayRequest.track('spotify:track:a'));
+
+    test('come from Spotify while connected, once per image', () async {
+      await connect();
+      remote.images['spotify:image:a'] = png;
+
+      expect(await playback.fetchImage('spotify:image:a'), png);
+      expect(await playback.fetchImage('spotify:image:a'), png);
+
+      expect(
+        remote.calls.where((String call) => call.startsWith('fetchImage')),
+        <String>['fetchImage spotify:image:a'],
+      );
+      expect(errors, isEmpty);
+    });
+
+    test('give null without a connection, and don\'t connect', () async {
+      expect(await playback.fetchImage('spotify:image:a'), isNull);
+
+      expect(remote.calls, isEmpty);
+    });
+
+    test('a failed image gives null and is asked for again', () async {
+      await connect();
+
+      expect(await playback.fetchImage('spotify:image:a'), isNull);
+      remote.images['spotify:image:a'] = png;
+      expect(await playback.fetchImage('spotify:image:a'), png);
+
+      expect(
+        remote.calls.where((String call) => call.startsWith('fetchImage')),
+        hasLength(2),
+      );
+      expect(errors, isEmpty);
+    });
+
+    test('keeps only the most recently used', () async {
+      await connect();
+      for (int i = 0; i <= SpotifyPlayback.imageCacheSize; i++) {
+        remote.images['spotify:image:$i'] = png;
+      }
+      for (int i = 0; i < SpotifyPlayback.imageCacheSize; i++) {
+        await playback.fetchImage('spotify:image:$i');
+      }
+      // Image 0 is used again, so image 1 is the oldest.
+      await playback.fetchImage('spotify:image:0');
+      await playback.fetchImage(
+        'spotify:image:${SpotifyPlayback.imageCacheSize}',
+      );
+      remote.calls.clear();
+
+      await playback.fetchImage('spotify:image:0');
+      await playback.fetchImage('spotify:image:1');
+
+      expect(remote.calls, <String>['fetchImage spotify:image:1']);
     });
   });
 }

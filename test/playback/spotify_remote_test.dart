@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -96,6 +98,8 @@ void main() {
           'isEpisode': false,
           'contextUri': 'spotify:playlist:p',
           'contextTitle': 'Mix',
+          'playbackSpeed': 1.5,
+          'canSeek': false,
         },
         _ => null,
       },
@@ -116,6 +120,44 @@ void main() {
         isPaused: true,
         contextUri: 'spotify:playlist:p',
         contextTitle: 'Mix',
+        playbackSpeed: 1.5,
+        canSeek: false,
+      ),
+    );
+  });
+
+  test('seeks to a position in milliseconds', () async {
+    answer((MethodCall call) async => null);
+
+    await remote.seekTo(61500);
+
+    expect(calls.single.method, 'seekTo');
+    expect(calls.single.arguments, <String, Object?>{'positionMs': 61500});
+  });
+
+  test('fetches an image as bytes', () async {
+    final Uint8List png = Uint8List.fromList(<int>[1, 2, 3]);
+    answer((MethodCall call) async => png);
+
+    expect(await remote.fetchImage('spotify:image:abc', 384), png);
+    expect(calls.single.method, 'fetchImage');
+    expect(calls.single.arguments, <String, Object?>{
+      'imageId': 'spotify:image:abc',
+      'size': 384,
+    });
+  });
+
+  test('an image the bridge answers empty fails', () async {
+    answer((MethodCall call) async => null);
+
+    await expectLater(
+      remote.fetchImage('spotify:image:abc', 384),
+      throwsA(
+        isA<SpotifyRemoteException>().having(
+          (SpotifyRemoteException e) => e.error,
+          'error',
+          SpotifyRemoteError.requestFailed,
+        ),
       ),
     );
   });
@@ -194,6 +236,24 @@ void main() {
           isPaused: false,
           isEpisode: true,
         ),
+      );
+    });
+
+    test('a state that leaves out seeking allows it, at normal speed', () {
+      final PlayerState state = PlayerState.tryParse(<String, Object?>{
+        'trackUri': 'spotify:track:a',
+      })!;
+
+      expect(state.canSeek, isTrue);
+      expect(state.playbackSpeed, 1);
+      expect(state.reportedAt, isNull);
+      expect(state.hasTrack, isTrue);
+    });
+
+    test('an empty track URI means no track', () {
+      expect(
+        PlayerState.tryParse(<String, Object?>{'trackUri': ''})!.hasTrack,
+        isFalse,
       );
     });
   });
