@@ -71,8 +71,10 @@ class SpotifyWebSearch implements SpotifySearch {
         api.endpoint('search', <String, String>{
           'q': query,
           'type': types,
-          // No `market`: with a user's token, Spotify uses the account's
-          // country anyway, which takes priority over a market parameter.
+          // The user's country. Spotify only says which tracks can't play
+          // (`is_playable`), and swaps in playable copies, when a market is
+          // given, as for the library's track lists.
+          'market': 'from_token',
           'limit': '$pageSize',
           if (offset > 0) 'offset': '$offset',
         }),
