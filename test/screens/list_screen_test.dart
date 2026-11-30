@@ -11,6 +11,7 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 import '../support/fake_haptics.dart';
 import '../support/golden_comparator.dart';
 import '../support/phones.dart';
+import '../support/spotify.dart';
 import '../support/wheel.dart';
 
 /// A list of [count] songs, each with a length; every third opens a screen.
@@ -418,7 +419,10 @@ void main() {
       tags: kGoldenTag,
       (WidgetTester tester) async {
         usePhone(tester, iPhone17Pro, devicePixelRatio: 2);
-        await tester.pumpWidget(RotorApp(haptics: FakeHaptics()));
+        await tester.pumpWidget(
+          RotorApp(haptics: FakeHaptics(), spotify: fakeSpotify()),
+        );
+        await tester.pumpAndSettle();
         await pressCenter(tester);
         await turnWheel(tester, 2);
 

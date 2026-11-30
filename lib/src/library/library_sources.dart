@@ -1,0 +1,249 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import 'package:rotor/src/library/library_cache.dart';
+import 'package:rotor/src/library/spotify_account.dart';
+import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/spotify/spotify_api_exception.dart';
+import 'package:rotor/src/spotify/spotify_auth.dart';
+
+/// The message a list shows for a loading [error], or null for the list
+/// screen's default.
+String? libraryErrorMessage(Object error) => switch (error) {
+  SpotifyApiException(:final String message) => message,
+  SpotifyAuthException(:final String message) => message,
+  _ => null,
+};
+
+/// A [ListSource] showing a [CachedList], one row per item made by [row].
+///
+/// Without [sort], rows show as pages load, and the screen's requests load
+/// more pages. With [sort], the source loads every page first and then
+/// shows them all in that order; until then, the list is loading.
+class CachedListSource<T> extends ChangeNotifier implements ListSource {
+  CachedListSource(this.list, this.row, {this.sort}) {
+    list.addListener(_changed);
+    _value = _rows();
+  }
+
+  /// Asks a [CachedList] for every page.
+  static const int everything = 0x7fffffff;
+
+  final CachedList<T> list;
+
+  /// Makes the row for one item.
+  final ListItem Function(T item) row;
+
+  /// The order to show the rows in, or null for Spotify's.
+  final int Function(T a, T b)? sort;
+
+  final List<ListItem> _mapped = <ListItem>[];
+  List<ListItem> _view = const <ListItem>[];
+  late ListRows _value;
+
+  @override
+  ListRows get value => _value;
+
+  @override
+  void request(int count) => list.request(sort == null ? count : everything);
+
+  void _changed() {
+    _value = _rows();
+    notifyListeners();
+  }
+
+  ListRows _rows() {
+    final List<ListItem> items = sort == null ? _inOrder() : _sorted();
+    final Object? error = list.error;
+    if (error != null && !list.isLoading) {
+      return ListRows(
+        items: items,
+        error: error,
+        errorMessage: libraryErrorMessage(error),
+      );
+    }
+    return ListRows(
+      items: items,
+      isLoading: list.isLoading || !list.isComplete,
+    );
+  }
+
+  List<ListItem> _inOrder() {
+    final List<T> items = list.items;
+    if (items.length != _mapped.length) {
+      // Lists only grow, so only the new items need rows.
+      for (int i = _mapped.length; i < items.length; i++) {
+        _mapped.add(row(items[i]));
+      }
+      _view = List<ListItem>.unmodifiable(_mapped);
+    }
+    return _view;
+  }
+
+  List<ListItem> _sorted() {
+    if (!list.isComplete) {
+      return const <ListItem>[];
+    }
+    if (_view.isEmpty && list.items.isNotEmpty) {
+      final List<T> items = list.items;
+      final int Function(T a, T b) compare = sort!;
+      // Sorted by index on ties, so equal items keep Spotify's order.
+      final List<int> order = List<int>.generate(items.length, (int i) => i)
+        ..sort((int a, int b) {
+          final int byItem = compare(items[a], items[b]);
+          return byItem != 0 ? byItem : a.compareTo(b);
+        });
+      _view = List<ListItem>.unmodifiable(order.map((int i) => row(items[i])));
+    }
+    return _view;
+  }
+
+  @override
+  void dispose() {
+    list.removeListener(_changed);
+    super.dispose();
+  }
+}
+
+/// A [ListSource] that only shows [message], for a list that can't be
+/// loaded and won't load by trying again.
+class MessageListSource implements ListSource {
+  MessageListSource(Object error, String message)
+    : value = ListRows(error: error, errorMessage: message);
+
+  @override
+  final ListRows value;
+
+  @override
+  void request(int count) {}
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
+
+  @override
+  void dispose() {}
+}
+
+/// A [ListSource] whose rows depend on the Spotify login: [loggedOut]'s
+/// rows while logged out, and [loggedIn]'s source while logged in.
+///
+/// The logged-in source is made when the login starts and disposed when it
+/// ends, so a new login never shows the last one's rows. While logged out,
+/// the [SpotifyAccount.error] of a failed login shows below the rows.
+class LoginGateSource extends ChangeNotifier implements ListSource {
+  LoginGateSource({
+    required this.account,
+    required this.loggedIn,
+    required this.loggedOut,
+  }) {
+    account.addListener(_accountChanged);
+    _accountChanged();
+  }
+
+  final SpotifyAccount account;
+
+  /// Makes the source shown while logged in.
+  final ListSource Function() loggedIn;
+
+  /// The rows shown while logged out.
+  final List<ListItem> Function() loggedOut;
+
+  ListSource? _inner;
+  int? _innerSession;
+  int _requested = 0;
+  late ListRows _value;
+
+  @override
+  ListRows get value => _value;
+
+  @override
+  void request(int count) {
+    _requested = count;
+    _inner?.request(count);
+  }
+
+  void _accountChanged() {
+    final bool showInner = account.isLoggedIn;
+    if (!showInner || _innerSession != account.session) {
+      _disposeInner();
+    }
+    if (showInner && _inner == null) {
+      final ListSource inner = loggedIn();
+      _inner = inner;
+      _innerSession = account.session;
+      inner.addListener(_innerChanged);
+      if (_requested > 0) {
+        inner.request(_requested);
+      }
+    }
+    _update();
+  }
+
+  void _innerChanged() => _update();
+
+  void _update() {
+    final ListSource? inner = _inner;
+    if (inner != null) {
+      _value = inner.value;
+    } else if (account.state == SpotifyLoginState.checking) {
+      _value = ListRows.loading;
+    } else {
+      final String? error = account.error;
+      _value = ListRows(items: loggedOut(), error: error, errorMessage: error);
+    }
+    notifyListeners();
+  }
+
+  void _disposeInner() {
+    final ListSource? inner = _inner;
+    if (inner != null) {
+      inner
+        ..removeListener(_innerChanged)
+        ..dispose();
+      _inner = null;
+      _innerSession = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    account.removeListener(_accountChanged);
+    _disposeInner();
+    super.dispose();
+  }
+}
+
+/// A [ListSource] whose rows are made from the [account] by [rows], again
+/// on every change. A request loads a missing profile.
+class AccountListSource extends ChangeNotifier implements ListSource {
+  AccountListSource({required this.account, required this.rows}) {
+    account.addListener(_changed);
+  }
+
+  final SpotifyAccount account;
+
+  /// The rows for the account as it is now.
+  final ListRows Function(SpotifyAccount account) rows;
+
+  @override
+  ListRows get value => rows(account);
+
+  @override
+  void request(int count) {
+    if (account.isLoggedIn && account.profile == null) {
+      unawaited(account.loadProfile());
+    }
+  }
+
+  void _changed() => notifyListeners();
+
+  @override
+  void dispose() {
+    account.removeListener(_changed);
+    super.dispose();
+  }
+}
