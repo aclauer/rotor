@@ -6,6 +6,7 @@ import 'package:rotor/src/library/library_sources.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/menu/menu_tree.dart';
+import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
@@ -15,6 +16,7 @@ import 'package:rotor/src/spotify/spotify_profile.dart';
 
 import '../spotify/fakes.dart';
 import '../support/fake_haptics.dart';
+import '../support/fake_playback.dart';
 import '../support/golden_comparator.dart';
 import '../support/phones.dart';
 import '../support/spotify.dart';
@@ -122,6 +124,7 @@ void main() {
   late FakeHaptics haptics;
   late FakeSpotifyAuth auth;
   late FakeSpotifyLibrary library;
+  late FakePlayback playback;
 
   Future<void> start(
     WidgetTester tester, {
@@ -133,9 +136,11 @@ void main() {
     haptics = FakeHaptics();
     auth = FakeSpotifyAuth(loggedIn: loggedIn);
     library = withLibrary ?? _library();
+    playback = FakePlayback();
     await tester.pumpWidget(
       RotorApp(
         haptics: haptics,
+        playback: playback,
         spotify: fakeSpotify(
           auth: auth,
           library: library,
@@ -219,10 +224,11 @@ void main() {
       expect(_titles(tester), <String>['Road Trip', 'Top Hits']);
       // Only the playlist whose songs Rotor can list is counted.
       expect(_details(tester), <String?>['2', null]);
-      expect(
-        _rows(tester).map((ListRow row) => row.item.showsChevron),
-        everyElement(isTrue),
-      );
+      // The followed playlist plays instead of opening.
+      expect(_rows(tester).map((ListRow row) => row.item.showsChevron), <bool>[
+        true,
+        false,
+      ]);
 
       await open(tester, 0);
       expect(_title(tester), 'Road Trip');
@@ -230,7 +236,7 @@ void main() {
       expect(_details(tester), <String?>['Driver', 'Ramp']);
     });
 
-    testWidgets('a followed playlist shows a message without a request', (
+    testWidgets('a followed playlist plays as a whole without a request', (
       WidgetTester tester,
     ) async {
       await start(tester);
@@ -239,13 +245,10 @@ void main() {
 
       await open(tester, 1);
 
-      expect(_title(tester), 'Top Hits');
-      expect(_rows(tester), isEmpty);
-      expect(_status(tester), unreadablePlaylistMessage);
-      expect(library.pagesLoaded['playlistTracks'], isNull);
-
-      // Turning past it doesn't ask again.
-      await turnWheel(tester, 3);
+      expect(_title(tester), 'Playlists');
+      expect(playback.requests, <PlayRequest>[
+        const PlayRequest.context('spotify:playlist:followed'),
+      ]);
       expect(library.pagesLoaded['playlistTracks'], isNull);
     });
 
@@ -332,16 +335,114 @@ void main() {
       expect(library.pagesLoaded['playlistTracks'], 1);
     });
 
-    testWidgets('selecting a song does nothing', (WidgetTester tester) async {
+    testWidgets('a playlist song plays the playlist from that song', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester, 0);
+      await open(tester, 0);
+      await open(tester, 0);
+      final int ticks = haptics.ticks;
+
+      await open(tester, 1);
+
+      expect(_title(tester), 'Road Trip');
+      expect(haptics.ticks, ticks + 1);
+      expect(find.byType(ListScreen, skipOffstage: false), findsNWidgets(4));
+      expect(playback.requests, <PlayRequest>[
+        const PlayRequest.inContext(
+          contextUri: 'spotify:playlist:own',
+          trackUri: 'spotify:track:Exit 12',
+          index: 1,
+          trackName: 'Exit 12',
+        ),
+      ]);
+    });
+
+    testWidgets('an album song plays the album from that song', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester, 0);
+      await open(tester, 2);
+      await open(tester, 0);
+
+      await pressCenter(tester);
+
+      expect(playback.requests, <PlayRequest>[
+        const PlayRequest.inContext(
+          contextUri: 'spotify:album:alb1',
+          trackUri: 'spotify:track:Mocked',
+          index: 0,
+          trackName: 'Mocked',
+        ),
+      ]);
+    });
+
+    testWidgets('Liked Songs and Songs play Liked Songs from the song', (
+      WidgetTester tester,
+    ) async {
       await start(tester);
       await open(tester, 0);
       await open(tester, 4);
-      final int ticks = haptics.ticks;
+      await open(tester, 2);
+      await pressMenu(tester);
+      // Songs is A–Z, so 'Mango' is its second row, but third in Liked Songs.
+      await open(tester, 3);
+      await open(tester, 1);
+
+      const PlayRequest mango = PlayRequest.inContext(
+        contextUri: 'spotify:user:me:collection',
+        trackUri: 'spotify:track:Mango',
+        index: 2,
+        trackName: 'Mango',
+      );
+      expect(playback.requests, <PlayRequest>[mango, mango]);
+    });
+
+    testWidgets('without the profile, a liked song plays on its own', (
+      WidgetTester tester,
+    ) async {
+      await start(tester, loadProfile: () async => throw Exception('offline'));
+      await open(tester, 0);
+      await open(tester, 4);
+
+      await pressCenter(tester);
+
+      expect(playback.requests, <PlayRequest>[
+        const PlayRequest.track('spotify:track:Zebra'),
+      ]);
+    });
+
+    testWidgets('an episode plays on its own', (WidgetTester tester) async {
+      await start(tester);
+      await open(tester, 1);
+      await open(tester, 0);
+
+      await open(tester, 1);
+
+      expect(playback.requests, <PlayRequest>[
+        const PlayRequest.track('spotify:episode:Episode 1'),
+      ]);
+    });
+
+    testWidgets('without playback, selecting a song does nothing', (
+      WidgetTester tester,
+    ) async {
+      usePhone(tester, iPhone17Pro);
+      await tester.pumpWidget(
+        RotorApp(
+          haptics: FakeHaptics(),
+          spotify: fakeSpotify(library: _library()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await open(tester, 0);
+      await open(tester, 4);
 
       await pressCenter(tester);
 
       expect(_title(tester), 'Liked Songs');
-      expect(haptics.ticks, ticks);
       expect(find.byType(ListScreen, skipOffstage: false), findsNWidgets(3));
     });
 
@@ -506,6 +607,7 @@ void main() {
       Phone phone, {
       bool loggedIn = true,
       FakeSpotifyLibrary? withLibrary,
+      Future<SpotifyProfile> Function()? loadProfile,
     }) async {
       usePhone(tester, phone, devicePixelRatio: 2);
       await tester.pumpWidget(
@@ -514,6 +616,7 @@ void main() {
           spotify: fakeSpotify(
             auth: FakeSpotifyAuth(loggedIn: loggedIn),
             library: withLibrary ?? _library(),
+            loadProfile: loadProfile,
           ),
         ),
       );
@@ -571,11 +674,20 @@ void main() {
     );
 
     testWidgets(
-      'Classic followed playlist message on an iPhone 17 Pro',
+      'Classic unreadable playlist message on an iPhone 17 Pro',
       skip: !kGoldensSupported,
       tags: kGoldenTag,
       (WidgetTester tester) async {
-        await startGolden(tester, iPhone17Pro);
+        // Without the profile, Rotor opens the followed playlist, and
+        // Spotify answers 403.
+        final FakeSpotifyLibrary library = _library();
+        library.errors['playlistTracks'] = const SpotifyPlaylistNotReadable();
+        await startGolden(
+          tester,
+          iPhone17Pro,
+          withLibrary: library,
+          loadProfile: () async => throw Exception('offline'),
+        );
         await pressCenter(tester);
         await pressCenter(tester);
         await turnWheel(tester, 1);
