@@ -9,6 +9,7 @@ import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/spotify/spotify_auth_service.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_profile.dart';
+import 'package:rotor/src/spotify/spotify_search.dart';
 import 'package:rotor/src/spotify/spotify_web_api.dart';
 import 'package:rotor/src/theme/font_licenses.dart';
 
@@ -26,11 +27,11 @@ void main() {
       httpClient: httpClient,
     ).fetchMe,
   );
+  final SpotifyWebApi api = SpotifyWebApi(auth: auth, httpClient: httpClient);
   final RotorSpotify spotify = RotorSpotify(
     account: account,
-    library: SpotifyWebLibrary(
-      SpotifyWebApi(auth: auth, httpClient: httpClient),
-    ),
+    library: SpotifyWebLibrary(api),
+    search: SpotifyWebSearch(api),
   );
   unawaited(account.start());
   runApp(RotorApp(spotify: spotify));

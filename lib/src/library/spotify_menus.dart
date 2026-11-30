@@ -6,21 +6,25 @@ import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/library_sources.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/search/search_cache.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
+import 'package:rotor/src/spotify/spotify_search.dart';
 
 /// Spotify for the menus: the [account], the [library], and the lists
 /// loaded from it in this app session.
 ///
-/// The cache is cleared whenever the login changes.
+/// The cache and the [searches] are cleared whenever the login changes.
 class RotorSpotify {
   RotorSpotify({
     required this.account,
     required this.library,
+    this.search,
     DateTime Function()? clock,
   }) : cache = LibraryCache(clock: clock),
+       _clock = clock,
        _session = account.session {
     account.addListener(_accountChanged);
   }
@@ -31,12 +35,28 @@ class RotorSpotify {
   /// The lists loaded so far.
   final LibraryCache cache;
 
+  /// Searches the Spotify catalog, or null where search isn't set up.
+  final SpotifySearch? search;
+
+  /// The recent searches, or null without [search].
+  late final SearchCache? searches = switch (search) {
+    final SpotifySearch search => SearchCache(
+      search,
+      onError: _loadFailed,
+      clock: _clock,
+    ),
+    null => null,
+  };
+
+  final DateTime Function()? _clock;
+
   int _session;
 
   void _accountChanged() {
     if (account.session != _session) {
       _session = account.session;
       cache.clear();
+      searches?.clear();
     }
   }
 
@@ -293,6 +313,22 @@ abstract final class SpotifyMenus {
       );
     };
   }
+
+  /// The row of a playlist, as in Playlists, for other lists of playlists,
+  /// such as search results.
+  static ListItem Function(SpotifyPlaylist playlist) playlistRow(
+    RotorSpotify spotify,
+  ) => _playlist(spotify);
+
+  /// The row of an artist, as in Artists: it opens their albums.
+  static ListItem Function(SpotifyArtist artist) artistRow(
+    RotorSpotify spotify,
+  ) => _artist(spotify);
+
+  /// The row of an album, as in Albums, with the artist on the right: it
+  /// opens the songs.
+  static ListItem Function(SpotifyAlbum album) albumRow(RotorSpotify spotify) =>
+      _album(spotify, detail: _artistNames);
 
   /// What opening a playlist shows when Spotify won't share its songs, the
   /// one place that handles such playlists. A 403 for a playlist Rotor
