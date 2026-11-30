@@ -1,11 +1,18 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:http/http.dart' as http;
 
 import 'package:rotor/src/feedback/click_sound.dart';
+import 'package:rotor/src/library/spotify_account.dart';
+import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/settings/settings_store.dart';
+import 'package:rotor/src/spotify/spotify_auth_service.dart';
+import 'package:rotor/src/spotify/spotify_library.dart';
+import 'package:rotor/src/spotify/spotify_profile.dart';
+import 'package:rotor/src/spotify/spotify_web_api.dart';
 import 'package:rotor/src/theme/font_licenses.dart';
 
 Future<void> main() async {
@@ -14,8 +21,28 @@ Future<void> main() async {
   final RotorSettings settings = RotorSettings(
     await openSettingsStore(BoolSetting.keys),
   );
+  final http.Client httpClient = http.Client();
+  final SpotifyAuthService auth = SpotifyAuthService.fromEnvironment(
+    httpClient: httpClient,
+  );
+  final SpotifyAccount account = SpotifyAccount(
+    auth: auth,
+    loadProfile: SpotifyProfileClient(
+      auth: auth,
+      httpClient: httpClient,
+    ).fetchMe,
+  );
+  final RotorSpotify spotify = RotorSpotify(
+    account: account,
+    library: SpotifyWebLibrary(
+      SpotifyWebApi(auth: auth, httpClient: httpClient),
+    ),
+  );
+  unawaited(account.start());
   final AudioClickSound clickSound = AudioClickSound();
-  runApp(RotorApp(settings: settings, clickSound: clickSound));
+  runApp(
+    RotorApp(spotify: spotify, settings: settings, clickSound: clickSound),
+  );
   // Loads the sound and sets up the audio session after the first frame, so
   // it doesn't slow startup. Nobody turns the wheel that soon, so the first
   // click is still on time.

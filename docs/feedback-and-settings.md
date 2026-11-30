@@ -19,7 +19,7 @@ Each wheel step that moves plays a haptic tick and a soft click. Both can be tur
 - **Latency.** Android plays through `SoundPool` (`PlayerMode.lowLatency`), which is built for short clips. iOS uses `AVPlayer`. Three players take turns, so a fast turn never waits on a click that's still playing. `main` starts `load()` after the first frame, so it doesn't slow startup and is ready before the first turn.
 - **One click at a time.** A click within 20 ms (`AudioClickSound.minInterval`, just over the 12 ms clip) of the last one is dropped, so several steps from one touch move don't stack into one loud clack. Clicks before `load()` finishes are dropped too, not queued. The haptic tick still plays once per step.
 - **The iOS audio session is shared by the whole app.** Any audio plugin added later must also use a mixable category (`ambient`, or `playback` with `mixWithOthers`), or it will replace `ambient` and Spotify will pause. `audioplayers` also re-activates the session (`setActive(true)`) on the main thread each time a click finishes. That doesn't affect mixing, but it's worth watching for hitches on a phone.
-- **Failures are quiet.** If the sound can't load or play, steps still work and tick. The first failure is reported to `FlutterError`.
+- **Failures are quiet.** If the sound can't load or play, steps still work and tick. The first failure is reported to `FlutterError`. Loading isn't retried: if it fails, the click stays off until the next launch.
 
 ### The sound file
 
@@ -45,7 +45,7 @@ dart run tool/click_sound.dart
 - the center button turns it the other way, then plays one tick that follows the new value: turning Click Sound on plays a click, and turning Haptics off plays only the click
 - a screen reader hears the value with the row, such as "Haptics, On"
 
-To add a setting, add a `BoolSetting` and a row to `MenuTree.settings`. Other rows (ones that open a screen) go in the same list.
+To add a setting, add a `BoolSetting` and a row to `MenuTree.settings`. Other rows go in the same list, such as Spotify, which opens the account screen.
 
 ## Tests
 

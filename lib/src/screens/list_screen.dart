@@ -71,7 +71,7 @@ class ListScreen extends StatefulWidget {
 
 /// The state of a [ListScreen]. Public so tests can read the highlight.
 class ListScreenState extends State<ListScreen> {
-  late ListSource _source = widget.spec.createSource();
+  late ListSource _source = widget.spec.createSource(context);
   final ScrollController _scroll = ScrollController();
   int _selected = 0;
 
@@ -109,7 +109,7 @@ class ListScreenState extends State<ListScreen> {
       _source
         ..removeListener(_rowsChanged)
         ..dispose();
-      _source = widget.spec.createSource()..addListener(_rowsChanged);
+      _source = widget.spec.createSource(context)..addListener(_rowsChanged);
       _selected = 0;
       _retried = null;
       if (_scroll.hasClients) {
@@ -184,6 +184,11 @@ class ListScreenState extends State<ListScreen> {
     final BoolSetting? setting = item.toggles;
     if (setting != null) {
       _toggle(setting);
+      return;
+    }
+    final void Function(BuildContext context)? onSelect = item.onSelect;
+    if (onSelect != null) {
+      onSelect(context);
       return;
     }
     final ScreenSpec? spec = item.opens;
@@ -363,6 +368,11 @@ class ListRow extends StatelessWidget {
   /// to the row's right edge.
   static const double chevronWidth = 18;
 
+  /// The widest the detail text gets, as a share of the row's width. Longer
+  /// detail text, such as a long artist name, ends with an ellipsis, so the
+  /// title always has room.
+  static const double detailMaxFraction = 0.45;
+
   @override
   Widget build(BuildContext context) {
     final RotorTheme theme = RotorTheme.of(context);
@@ -384,41 +394,51 @@ class ListRow extends StatelessWidget {
         decoration: BoxDecoration(
           gradient: selected ? theme.selectionGradient : null,
         ),
-        child: Row(
-          children: <Widget>[
-            const SizedBox(width: padding),
-            Expanded(
-              child: Text(
-                item.title,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
-                // Rows have a fixed height, so the text doesn't grow with
-                // the text size setting, like the title bar.
-                textScaler: TextScaler.noScaling,
-                style: titleStyle,
-              ),
-            ),
-            if (detail != null)
-              Padding(
-                padding: const EdgeInsets.only(left: 6),
+        child: LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) => Row(
+            children: <Widget>[
+              const SizedBox(width: padding),
+              Expanded(
                 child: Text(
-                  detail,
+                  item.title,
                   maxLines: 1,
                   softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  // Rows have a fixed height, so the text doesn't grow with
+                  // the text size setting, like the title bar.
                   textScaler: TextScaler.noScaling,
-                  style: detailStyle,
+                  style: titleStyle,
                 ),
               ),
-            if (item.showsChevron)
-              SizedBox(
-                width: chevronWidth,
-                height: theme.listRowHeight,
-                child: CustomPaint(painter: ChevronPainter(color: foreground)),
-              )
-            else
-              const SizedBox(width: padding),
-          ],
+              if (detail != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: constraints.maxWidth * detailMaxFraction,
+                    ),
+                    child: Text(
+                      detail,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      textScaler: TextScaler.noScaling,
+                      style: detailStyle,
+                    ),
+                  ),
+                ),
+              if (item.showsChevron)
+                SizedBox(
+                  width: chevronWidth,
+                  height: theme.listRowHeight,
+                  child: CustomPaint(
+                    painter: ChevronPainter(color: foreground),
+                  ),
+                )
+              else
+                const SizedBox(width: padding),
+            ],
+          ),
         ),
       ),
     );

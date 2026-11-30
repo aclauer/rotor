@@ -1,3 +1,6 @@
+import 'package:flutter/widgets.dart';
+
+import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 
@@ -7,35 +10,51 @@ import 'package:rotor/src/settings/rotor_settings.dart';
 /// here, without new screen code. Items that don't do anything yet open an
 /// [EmptySpec] with their name as the title.
 abstract final class MenuTree {
-  /// Music: the library.
-  static const ListSpec music = ListSpec(
-    title: 'Music',
-    items: <ListItem>[
-      ListItem(
+  /// Music: the Spotify library, once logged in. Logged out, it has one
+  /// row that starts the login.
+  static const ListSpec music = ListSpec.source(title: 'Music', source: _music);
+
+  /// The rows of [music] while logged in.
+  static const List<ListItem> musicItems = <ListItem>[
+    ListItem(
+      title: 'Playlists',
+      opens: ListSpec.source(
         title: 'Playlists',
-        opens: EmptySpec(title: 'Playlists'),
+        source: SpotifyMenus.playlists,
       ),
-      ListItem(
-        title: 'Artists',
-        opens: EmptySpec(title: 'Artists'),
-      ),
-      ListItem(
-        title: 'Albums',
-        opens: EmptySpec(title: 'Albums'),
-      ),
-      ListItem(
-        title: 'Songs',
-        opens: EmptySpec(title: 'Songs'),
-      ),
-      ListItem(
+    ),
+    ListItem(
+      title: 'Artists',
+      opens: ListSpec.source(title: 'Artists', source: SpotifyMenus.artists),
+    ),
+    ListItem(
+      title: 'Albums',
+      opens: ListSpec.source(title: 'Albums', source: SpotifyMenus.albums),
+    ),
+    ListItem(
+      title: 'Songs',
+      opens: ListSpec.source(title: 'Songs', source: SpotifyMenus.songs),
+    ),
+    ListItem(
+      title: 'Liked Songs',
+      opens: ListSpec.source(
         title: 'Liked Songs',
-        opens: EmptySpec(title: 'Liked Songs'),
+        source: SpotifyMenus.likedSongs,
       ),
-      ListItem(
-        title: 'Search',
-        opens: EmptySpec(title: 'Search'),
-      ),
-    ],
+    ),
+    ListItem(
+      title: 'Search',
+      opens: EmptySpec(title: 'Search'),
+    ),
+  ];
+
+  static ListSource _music(BuildContext context) =>
+      SpotifyMenus.loginGate(context, (_) => StaticListSource(musicItems));
+
+  /// Podcasts: the saved shows, once logged in.
+  static const ListSpec podcasts = ListSpec.source(
+    title: 'Podcasts',
+    source: SpotifyMenus.podcasts,
   );
 
   /// Extras: small tools.
@@ -49,13 +68,17 @@ abstract final class MenuTree {
     ],
   );
 
-  /// Settings. Each row is a setting: toggles show On or Off, and the
-  /// center button changes them.
+  /// Settings: the toggles, which show On or Off and change with the center
+  /// button, then the Spotify account.
   static const ListSpec settings = ListSpec(
     title: 'Settings',
     items: <ListItem>[
       ListItem(title: 'Haptics', toggles: BoolSetting.haptics),
       ListItem(title: 'Click Sound', toggles: BoolSetting.clickSound),
+      ListItem(
+        title: 'Spotify',
+        opens: ListSpec.source(title: 'Spotify', source: SpotifyMenus.account),
+      ),
     ],
   );
 
@@ -64,10 +87,7 @@ abstract final class MenuTree {
     title: 'Rotor',
     items: <ListItem>[
       ListItem(title: 'Music', opens: music),
-      ListItem(
-        title: 'Podcasts',
-        opens: EmptySpec(title: 'Podcasts'),
-      ),
+      ListItem(title: 'Podcasts', opens: podcasts),
       ListItem(
         title: 'Stats',
         opens: EmptySpec(title: 'Stats'),

@@ -450,6 +450,52 @@ void main() {
     expect(show.totalEpisodes, 120);
   });
 
+  test('an artist\'s albums, at most 10 per page', () async {
+    final SpotifyLibrary lib = library(<String, http.Response Function()>{
+      'artists/art030/albums?include_groups=album%2Csingle%2Ccompilation'
+          '&market=from_token&limit=10': () =>
+          fixture('artist_albums'),
+    });
+    final SpotifyArtist artist = SpotifyArtist(
+      id: 'art030',
+      uri: 'spotify:artist:art030',
+      name: 'First Follow',
+    );
+    final SpotifyPage<SpotifyAlbum> albums = await lib.artistAlbums(artist);
+    expect(albums.items.map((SpotifyAlbum a) => a.name), <String>[
+      'Mocked Long Player',
+      'Stubbed Single',
+    ]);
+    expect(albums.items.first.releaseDate, '2021-04-02');
+    expect(albums.hasNext, isFalse);
+  });
+
+  test('a show\'s episodes carry the show', () async {
+    final SpotifyLibrary lib = library(<String, http.Response Function()>{
+      'shows/show001/episodes?market=from_token&limit=50': () =>
+          fixture('show_episodes'),
+    });
+    final SpotifyShow show = SpotifyShow(
+      id: 'show001',
+      uri: 'spotify:show:show001',
+      name: 'The Fixture Hour',
+      images: <SpotifyImage>[
+        const SpotifyImage(url: 'https://i.example.test/show001'),
+      ],
+    );
+    final SpotifyPage<SpotifyTrack> episodes = await lib.showEpisodes(show);
+    final SpotifyTrack first = episodes.items.single;
+    expect(first.name, 'Episode 120: Flaky Tests');
+    expect(first.isEpisode, isTrue);
+    expect(first.artistNames, 'The Fixture Hour');
+    expect(first.duration, const Duration(minutes: 45, seconds: 30));
+    expect(first.images.single.url, 'https://i.example.test/ep101');
+    expect(episodes.skippedByReason, <SpotifySkipReason, int>{
+      SpotifySkipReason.nullItem: 1,
+      SpotifySkipReason.notPlayable: 1,
+    });
+  });
+
   test('models are immutable', () async {
     final SpotifyLibrary lib = library(<String, http.Response Function()>{
       'me/albums?market=from_token&limit=50': () => fixture('saved_albums'),

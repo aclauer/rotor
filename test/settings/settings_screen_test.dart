@@ -97,7 +97,9 @@ void main() {
     for (final ListRow row in tester.widgetList<ListRow>(
       find.byType(ListRow),
     )) {
-      expect(row.item.showsChevron, isFalse);
+      if (row.item.toggles != null) {
+        expect(row.item.showsChevron, isFalse);
+      }
     }
   });
 

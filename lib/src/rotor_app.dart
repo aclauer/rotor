@@ -4,6 +4,7 @@ import 'package:rotor/src/device/device_layout.dart';
 import 'package:rotor/src/feedback/click_sound.dart';
 import 'package:rotor/src/feedback/wheel_feedback.dart';
 import 'package:rotor/src/haptics/haptics.dart';
+import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/menu/menu_tree.dart';
 import 'package:rotor/src/navigation/device_shell.dart';
@@ -26,6 +27,7 @@ class RotorApp extends StatefulWidget {
     this.haptics = const SystemHaptics(),
     this.clickSound = const SilentClickSound(),
     this.settings,
+    this.spotify,
     super.key,
   });
 
@@ -49,6 +51,10 @@ class RotorApp extends StatefulWidget {
   /// The user's settings. Defaults to settings kept in memory, at their
   /// defaults. Read once: the app keeps the first settings it's given.
   final RotorSettings? settings;
+
+  /// The Spotify login and library behind the Music, Podcasts and Settings
+  /// menus. Without it, they act as logged out.
+  final RotorSpotify? spotify;
 
   @override
   State<RotorApp> createState() => _RotorAppState();
@@ -95,7 +101,8 @@ class _RotorAppState extends State<RotorApp> {
   @override
   Widget build(BuildContext context) {
     final RotorTheme theme = widget.theme;
-    return RotorThemeScope(
+    final RotorSpotify? spotify = widget.spotify;
+    final Widget app = RotorThemeScope(
       theme: theme,
       child: DeviceLayoutScope(
         layout: widget.layout,
@@ -138,5 +145,6 @@ class _RotorAppState extends State<RotorApp> {
         ),
       ),
     );
+    return spotify == null ? app : SpotifyScope(spotify: spotify, child: app);
   }
 }

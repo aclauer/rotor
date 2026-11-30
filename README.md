@@ -86,7 +86,7 @@ The device (body, screen and click wheel) is placed by a `DeviceLayout` (`lib/sr
 
 ## Menus
 
-The screens are routes on one `Navigator` inside the device, and the click wheel drives them: turning moves the highlight, the center button opens the highlighted item, and MENU or the Android back gesture goes back. The menus are data (`MenuTree` in `lib/src/menu/menu_tree.dart`), and list rows can come from any `ListSource`. See [Menus and navigation](docs/menus.md).
+The screens are routes on one `Navigator` inside the device, and the click wheel drives them: turning moves the highlight, the center button opens the highlighted item, and MENU or the Android back gesture goes back. The menus are data (`MenuTree` in `lib/src/menu/menu_tree.dart`), and list rows can come from any `ListSource`. See [Menus and navigation](docs/menus.md). Music and Podcasts show the Spotify library once logged in; logged out, they offer "Log in to Spotify", and Settings → Spotify logs in and out (see [Spotify library menus](docs/menus.md#spotify-library-menus)).
 
 ## Click sound and settings
 
@@ -106,7 +106,13 @@ and build with `--dart-define-from-file=dart_defines.json`, or pass it directly 
 
 In the dashboard app, add the redirect URI `rotor://callback` and the app's bundle ID or package name: `com.andrewlauer.rotor.dev` for Rotor Dev and `com.andrewlauer.rotor` for Rotor (see [Build variants](#build-variants)).
 
-To try the login on a device, run the debug entry point:
+The app itself logs in from Music, Podcasts or Settings → Spotify, so build it with the Client ID too:
+
+```sh
+flutter run --dart-define-from-file=dart_defines.json
+```
+
+To try only the login on a device, run the debug entry point:
 
 ```sh
 flutter run -t lib/main_spotify_login.dart --dart-define-from-file=dart_defines.json
@@ -114,16 +120,16 @@ flutter run -t lib/main_spotify_login.dart --dart-define-from-file=dart_defines.
 
 ## Spotify library
 
-`SpotifyLibrary` (`lib/src/spotify/spotify_library.dart`) loads the user's playlists and their items, liked songs, saved albums and their tracks, followed artists and saved podcasts from the Spotify Web API. `SpotifyWebLibrary` is the real implementation, built on `SpotifyWebApi` (`lib/src/spotify/spotify_web_api.dart`), which:
+`SpotifyLibrary` (`lib/src/spotify/spotify_library.dart`) loads the user's playlists and their items, liked songs, saved albums and their tracks, followed artists and their albums, and saved podcasts and their episodes from the Spotify Web API. `SpotifyWebLibrary` is the real implementation, built on `SpotifyWebApi` (`lib/src/spotify/spotify_web_api.dart`), which:
 
 - gets the access token from `SpotifyAuth`, and after a 401 refreshes it and retries once
 - waits for `Retry-After` (seconds or an HTTP date) after a 429 and retries, up to twice and only for waits of 30 seconds or less
 - fails after 15 seconds, and reports failures as `SpotifyApiException`s (`lib/src/spotify/spotify_api_exception.dart`)
 - only sends the token to `https://api.spotify.com/v1/`
 
-Every call returns the first `SpotifyPage` of up to 50 items; `page.next()` loads the following page only when it's needed (calls made while it loads share one request), and `page.andFollowing()` streams every page. Paging stops at a link to a page already loaded. Nothing is cached. The models (`lib/src/spotify/spotify_models.dart`) are immutable and hold only what menus and Now Playing need. Null items, local files and unplayable tracks are skipped and counted in `page.skipped` (by reason in `page.skippedByReason`), while `page.total` is Spotify's own count. Track lists are requested with `market=from_token`, because Spotify only says whether a track can play when a market is given.
+Every call returns the first `SpotifyPage` of up to 50 items; `page.next()` loads the following page only when it's needed (calls made while it loads share one request), and `page.andFollowing()` streams every page. Paging stops at a link to a page already loaded. `SpotifyLibrary` caches nothing; the menus keep what they load for the app session (see [Spotify library menus](docs/menus.md#spotify-library-menus)). The models (`lib/src/spotify/spotify_models.dart`) are immutable and hold only what menus and Now Playing need. Null items, local files and unplayable tracks are skipped and counted in `page.skipped` (by reason in `page.skippedByReason`), while `page.total` is Spotify's own count. Track lists are requested with `market=from_token`, because Spotify only says whether a track can play when a market is given.
 
-Endpoints used: `GET /me/playlists`, `GET /playlists/{id}/items`, `GET /me/tracks`, `GET /me/albums`, `GET /albums/{id}/tracks`, `GET /me/following?type=artist` and `GET /me/shows`. Spotify only returns the items of playlists the user owns or collaborates on: `SpotifyPlaylist.itemsReadableBy(userId)` tells them apart, and for other playlists `playlistTracks` throws `SpotifyPlaylistNotReadable`. Any other 403 is a `SpotifyApiForbidden`; for an app in development mode, it usually means the account isn't on the app's user list in the dashboard.
+Endpoints used: `GET /me/playlists`, `GET /playlists/{id}/items`, `GET /me/tracks`, `GET /me/albums`, `GET /albums/{id}/tracks`, `GET /me/following?type=artist`, `GET /artists/{id}/albums` (albums, singles and compilations, at most 10 per page), `GET /me/shows` and `GET /shows/{id}/episodes`. Spotify only returns the items of playlists the user owns or collaborates on: `SpotifyPlaylist.itemsReadableBy(userId)` tells them apart, and for other playlists `playlistTracks` throws `SpotifyPlaylistNotReadable`. Any other 403 is a `SpotifyApiForbidden`; for an app in development mode, it usually means the account isn't on the app's user list in the dashboard.
 
 Once logged in, the login debug entry point (`lib/main_spotify_login.dart`) shows each category's count and first few names, and can page through every liked song.
 
