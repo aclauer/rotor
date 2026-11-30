@@ -92,7 +92,7 @@ The Client ID from the Spotify developer dashboard is passed at build time and i
 
 and build with `--dart-define-from-file=dart_defines.json`, or pass it directly with `--dart-define=SPOTIFY_CLIENT_ID=your-client-id`. Without it, login fails with an error saying the Client ID is missing.
 
-In the dashboard app, add the redirect URI `rotor://callback` and the app's bundle ID or package name.
+In the dashboard app, add the redirect URI `rotor://callback` and the app's bundle ID or package name: `com.andrewlauer.rotor.dev` for Rotor Dev and `com.andrewlauer.rotor` for Rotor (see [Build variants](#build-variants)).
 
 To try the login on a device, run the debug entry point:
 
