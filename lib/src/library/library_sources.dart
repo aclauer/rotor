@@ -27,11 +27,18 @@ String? libraryErrorMessage(Object error) => switch (error) {
 /// Without [sort], rows show as pages load, and the screen's requests load
 /// more pages. With [sort], the source loads every page first and then
 /// shows them all in that order; until then, the list is loading.
+///
+/// When [remapOn] notifies, every row is made again, for rows that depend
+/// on something else, such as the user's ID.
 class CachedListSource<T> extends ChangeNotifier implements ListSource {
-  CachedListSource(this.list, this.row, {this.sort}) {
+  CachedListSource(this.list, this.row, {this.sort, this.remapOn}) {
     list.addListener(_changed);
+    remapOn?.addListener(_remap);
     _value = _rows();
   }
+
+  /// Makes every row again when it notifies.
+  final Listenable? remapOn;
 
   /// Asks a [CachedList] for every page.
   static const int everything = 0x7fffffff;
@@ -57,14 +64,24 @@ class CachedListSource<T> extends ChangeNotifier implements ListSource {
     if (list.error != null && !list.isLoading && !list.isErrorPermanent) {
       // The list ignored the retry, as it failed moments ago. The list
       // screen retries once per rows value, so a new value with the same
-      // rows lets a later turn try again.
+      // rows lets a later turn try again. Listeners hear about it, so a
+      // source wrapping this one, such as a [LoginGateSource], passes it on.
+      // The screen doesn't request while there's an error, so this doesn't
+      // loop.
       _value = _rows();
+      notifyListeners();
     }
   }
 
   void _changed() {
     _value = _rows();
     notifyListeners();
+  }
+
+  void _remap() {
+    _mapped.clear();
+    _view = const <ListItem>[];
+    _changed();
   }
 
   ListRows _rows() {
@@ -116,6 +133,7 @@ class CachedListSource<T> extends ChangeNotifier implements ListSource {
   @override
   void dispose() {
     list.removeListener(_changed);
+    remapOn?.removeListener(_remap);
     super.dispose();
   }
 }
@@ -147,7 +165,8 @@ class MessageListSource implements ListSource {
 ///
 /// The logged-in source is made when the login starts and disposed when it
 /// ends, so a new login never shows the last one's rows. While logged out,
-/// the [SpotifyAccount.error] of a failed login shows below the rows.
+/// the [SpotifyAccount.error] of a failed login shows below the rows, and
+/// "Loading…" while a login runs.
 class LoginGateSource extends ChangeNotifier implements ListSource {
   LoginGateSource({
     required this.account,
@@ -206,8 +225,13 @@ class LoginGateSource extends ChangeNotifier implements ListSource {
     } else if (account.state == SpotifyLoginState.checking) {
       _value = ListRows.loading;
     } else {
-      final String? error = account.error;
-      _value = ListRows(items: loggedOut(), error: error, errorMessage: error);
+      final String? error = account.isBusy ? null : account.error;
+      _value = ListRows(
+        items: loggedOut(),
+        isLoading: account.isBusy,
+        error: error,
+        errorMessage: error,
+      );
     }
     notifyListeners();
   }
@@ -234,7 +258,8 @@ class LoginGateSource extends ChangeNotifier implements ListSource {
 /// A [ListSource] whose rows are made from the [account] by [rows], again
 /// on every change. A request loads a missing profile.
 class AccountListSource extends ChangeNotifier implements ListSource {
-  AccountListSource({required this.account, required this.rows}) {
+  AccountListSource({required this.account, required this.rows})
+    : _value = rows(account) {
     account.addListener(_changed);
   }
 
@@ -243,8 +268,10 @@ class AccountListSource extends ChangeNotifier implements ListSource {
   /// The rows for the account as it is now.
   final ListRows Function(SpotifyAccount account) rows;
 
+  ListRows _value;
+
   @override
-  ListRows get value => rows(account);
+  ListRows get value => _value;
 
   @override
   void request(int count) {
@@ -253,7 +280,10 @@ class AccountListSource extends ChangeNotifier implements ListSource {
     }
   }
 
-  void _changed() => notifyListeners();
+  void _changed() {
+    _value = rows(account);
+    notifyListeners();
+  }
 
   @override
   void dispose() {
