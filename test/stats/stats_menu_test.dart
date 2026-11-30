@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/device/title_bar.dart';
@@ -329,6 +331,32 @@ void main() {
       'topTracks short_term 0',
       'topTracks short_term 0',
     ]);
+  });
+
+  testWidgets('logging out while Recently Played loads shows the login ended', (
+    WidgetTester tester,
+  ) async {
+    await openStats(tester);
+    stats.gate = Completer<void>();
+    await open(tester, 2);
+    expect(_title(tester), 'Recently Played');
+    expect(stats.loads, <String>['recentlyPlayed']);
+    expect(find.byType(ListRow), findsNothing);
+
+    await spotify!.account.logOut();
+    await tester.pumpAndSettle();
+
+    // The cancelled list says the login ended, instead of loading forever.
+    expect(_title(tester), 'Recently Played');
+    expect(find.text(const SpotifyNotLoggedIn().message), findsOneWidget);
+    expect(find.text(ListScreen.loadingMessage), findsNothing);
+
+    // The load that was on its way is dropped, and nothing loads again.
+    stats.gate!.complete();
+    await tester.pumpAndSettle();
+    await turnWheel(tester, 2);
+    expect(find.byType(ListRow), findsNothing);
+    expect(stats.loads, <String>['recentlyPlayed']);
   });
 
   testWidgets('a lost login switches Stats to logged out', (
