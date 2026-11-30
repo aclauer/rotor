@@ -73,4 +73,22 @@ void main() {
     final ClickWheel wheel = tester.widget(find.byType(ClickWheel));
     expect(wheel.centerButtonFraction, 0.3);
   });
+
+  testWidgets('RotorApp draws the menu once a zero-size window gets a size', (
+    WidgetTester tester,
+  ) async {
+    // On iOS the first frames can come before the window has a size.
+    tester.view.physicalSize = Size.zero;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const RotorApp());
+    expect(tester.takeException(), isNull);
+
+    tester.view.physicalSize = const Size(1206, 2622);
+    tester.view.devicePixelRatio = 3;
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Music'), findsOneWidget);
+    expect(tester.getSize(find.byType(ListScreen)).height, greaterThan(400));
+  });
 }
