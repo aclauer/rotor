@@ -11,7 +11,7 @@
 The menus are data, in `lib/src/menu/`:
 
 - `ScreenSpec` is what a screen shows: a `ListSpec` (a list) or an `EmptySpec` (a title bar only, for items that don't do anything yet).
-- A `ListItem` is one row: a title, optional detail text on the right (such as a count), and the `ScreenSpec` it `opens`. It shows a chevron when it opens something, unless `showsChevron` says otherwise. A `hidden` item is left out of the list.
+- A `ListItem` is one row: a title, optional detail text on the right (such as a count), and the `ScreenSpec` it `opens`. It shows a chevron when it opens something, unless `showsChevron` says otherwise. `StaticListSource` leaves `hidden` items out; other sources leave out their own.
 - `MenuTree` (`menu_tree.dart`) is the whole tree:
   - Main: Music, Podcasts, Stats, Extras, Settings, Shuffle Songs, and Now Playing, which is hidden for now. Shuffle Songs has no chevron.
   - Music: Playlists, Artists, Albums, Songs, Liked Songs, Search.
@@ -25,11 +25,25 @@ To reorder or add a menu item, change `MenuTree`. No screen code changes.
 
 A `ListSpec` either holds fixed `items` (`ListSpec.new`) or a function that makes a `ListSource` (`ListSpec.source`).
 
-- A `ListSource` is a `ValueListenable<ListRows>`. `ListRows` holds the rows loaded so far, whether more are loading, and an error, if loading failed.
-- The list screen makes the source when it opens, listens to it, and disposes it when it closes.
+- A `ListSource` is a `ValueListenable<ListRows>`. `ListRows` holds the rows loaded so far, whether more are loading, and, if loading failed, the error and an optional `errorMessage` for the user (such as "This playlist can't be opened").
+- The list screen makes the source when it opens, listens to it, and disposes it when it closes. A list screen shows one spec for its whole life.
 - As the highlight moves, the screen calls `request(count)` with the highlight's index plus a screenful, so a source can load a page at a time, only as far as the user scrolls.
 - Fixed items use `StaticListSource`, which leaves out hidden items.
-- While no rows have loaded, the list is empty and steps do nothing. If loading fails with no rows, the screen says it couldn't load the list.
+
+The rules a source follows:
+
+- Its rows never include hidden items.
+- When loading fails, it sets `error` and clears `isLoading`, keeping the rows it had.
+- A `request` after an error, for more rows than it has, tries again.
+- It may notify its listeners at any time, including from inside `request`.
+
+What the screen shows:
+
+- **Loading the first rows:** an empty list. Steps do nothing.
+- **Loading more:** the rows so far, then a "Loading…" line. A turn past the last loaded row asks the source for more and doesn't tick, since the highlight didn't move. Once the rows arrive, the next turn moves on. The screen asks for a screenful ahead, so this is rare.
+- **Failed with no rows:** the `errorMessage` centered on the screen, or "Couldn't load this list" if there's none.
+- **Failed after some rows:** those rows stay, followed by the message on its own line, which can't be highlighted. A turn past the last row retries.
+- **An empty list:** nothing. Steps and the center button do nothing.
 
 ## List screen
 

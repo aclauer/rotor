@@ -75,31 +75,56 @@ class ListItem {
   /// none.
   bool get showsChevron => _showsChevron ?? opens != null;
 
-  /// Whether [StaticListSource] leaves the row out. Used for Now Playing,
-  /// which isn't shown until playback exists.
+  /// Whether the row is left out of the list. Used for Now Playing, which
+  /// isn't shown until playback exists. [StaticListSource] leaves hidden
+  /// rows out; a source made for [ListSpec.source] leaves out its own.
   final bool hidden;
 }
 
 /// The rows of a list at one moment.
+///
+/// A list is in one of these states:
+/// - loading the first rows: no [items], [isLoading] true
+/// - loading more: some [items], [isLoading] true
+/// - complete: [items], [isLoading] false, no [error]
+/// - failed: [error] set and [isLoading] false, with any [items] that
+///   loaded before. The list screen keeps showing those rows, with
+///   [errorMessage] below them.
 @immutable
 class ListRows {
   const ListRows({
     this.items = const <ListItem>[],
     this.isLoading = false,
     this.error,
-  });
+    this.errorMessage,
+  }) : assert(
+         error == null || !isLoading,
+         'An error stops loading: isLoading must be false.',
+       ),
+       assert(
+         errorMessage == null || error != null,
+         'errorMessage needs an error.',
+       );
 
   /// Rows not loaded yet: shown as an empty list while loading.
   static const ListRows loading = ListRows(isLoading: true);
 
-  /// The rows loaded so far.
+  /// What the list screen shows for an error without an [errorMessage].
+  static const String defaultErrorMessage = "Couldn't load this list";
+
+  /// The rows loaded so far. They never include hidden rows.
   final List<ListItem> items;
 
   /// Whether more rows are on their way.
   final bool isLoading;
 
   /// Why loading stopped, or null. [items] still holds what loaded before.
+  /// The next [ListSource.request] for more rows than [items] retries.
   final Object? error;
+
+  /// A short message for the user about [error], such as "This playlist
+  /// can't be opened". Null shows [defaultErrorMessage].
+  final String? errorMessage;
 }
 
 /// Where a list screen's rows come from.
@@ -108,10 +133,19 @@ class ListRows {
 /// highlight moves, so a source can load rows a page at a time, as far as
 /// the user scrolls. A source belongs to one list screen, which calls
 /// [dispose] when it closes.
+///
+/// The rules a source follows:
+/// - [value]'s items never include [ListItem.hidden] rows.
+/// - When loading fails, it sets [ListRows.error] and clears
+///   [ListRows.isLoading], keeping the rows it had.
+/// - [request] after an error retries, if it asks for more rows than the
+///   source has.
+/// - It may notify listeners at any time, including from inside [request].
 abstract interface class ListSource implements ValueListenable<ListRows> {
   /// Asks for at least the first [count] rows. A source that already has
-  /// them, or has no more, does nothing. Called often: once per highlight
-  /// move.
+  /// them, has no more, or is already loading them does nothing. After an
+  /// error, it tries again. Called often: once per highlight move, and
+  /// when a turn reaches the last row loaded so far.
   void request(int count);
 
   /// Stops loading and frees resources. The source isn't used again.

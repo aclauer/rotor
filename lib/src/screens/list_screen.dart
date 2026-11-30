@@ -24,6 +24,16 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// it opens and disposes when it closes. As the highlight moves, the screen
 /// asks the source for the rows up to a screenful past it, so a source can
 /// load pages as they're needed.
+///
+/// While more rows load, a "Loading…" line follows the last row. A turn
+/// past the last loaded row asks the source for more and doesn't tick,
+/// since the highlight didn't move; once the rows arrive, the next turn
+/// moves on. If loading fails, the rows that loaded stay, followed by the
+/// error message, and a turn past the last row tries again. With no rows
+/// at all, the message is centered on the screen.
+///
+/// The spec is fixed for the screen's life: a route always shows the same
+/// list.
 class ListScreen extends StatefulWidget {
   const ListScreen({required this.spec, this.artPanel, super.key});
 
@@ -40,6 +50,13 @@ class ListScreen extends StatefulWidget {
 
   /// The key of the row list, for tests.
   static const Key rowsKey = Key('list-rows');
+
+  /// Shown after the last row while more rows load.
+  static const String loadingMessage = 'Loading…';
+
+  /// The key of the line after the last row that says more are loading or
+  /// that loading failed, for tests.
+  static const Key statusKey = Key('list-status');
 
   /// The key of the art panel's box, for tests.
   static const Key artPanelKey = Key('list-art-panel');
@@ -70,6 +87,16 @@ class ListScreenState extends State<ListScreen> {
   }
 
   @override
+  void didUpdateWidget(ListScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    assert(
+      identical(oldWidget.spec, widget.spec),
+      'A ListScreen shows one spec for its whole life; open a new route for '
+      'another list.',
+    );
+  }
+
+  @override
   void dispose() {
     _source
       ..removeListener(_rowsChanged)
@@ -89,7 +116,16 @@ class ListScreenState extends State<ListScreen> {
 
   bool _step(int direction) {
     final int next = _selected + direction;
-    if (next < 0 || next >= _items.length) {
+    if (next < 0) {
+      return false;
+    }
+    if (next >= _items.length) {
+      // Past the last loaded row: ask for more (or retry after an error).
+      // The highlight didn't move, so no tick.
+      final ListRows rows = _source.value;
+      if (rows.isLoading || rows.error != null) {
+        _source.request(_items.length + _visibleRows);
+      }
       return false;
     }
     setState(() => _selected = next);
@@ -159,6 +195,8 @@ class ListScreenState extends State<ListScreen> {
               1,
               (constraints.maxHeight / rowHeight).floor(),
             );
+            // Only read outside build, by the wheel and post-frame callbacks,
+            // so changing it here doesn't need a rebuild.
             if (fit != _visibleRows) {
               _visibleRows = fit;
               // The screen changed size: keep the highlight in view, and
@@ -170,12 +208,24 @@ class ListScreenState extends State<ListScreen> {
                 }
               });
             }
+            final String? status = rows.error != null
+                ? rows.errorMessage ?? ListRows.defaultErrorMessage
+                : rows.isLoading && items.isNotEmpty
+                ? ListScreen.loadingMessage
+                : null;
             final Widget list;
             if (items.isEmpty && rows.error != null) {
               list = Center(
-                child: Text(
-                  "Couldn't load this list",
-                  style: theme.listDetailTextStyle,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: ListRow.padding,
+                  ),
+                  child: Text(
+                    status!,
+                    key: ListScreen.statusKey,
+                    textAlign: TextAlign.center,
+                    style: theme.listDetailTextStyle,
+                  ),
                 ),
               );
             } else {
@@ -192,11 +242,14 @@ class ListScreenState extends State<ListScreen> {
                     physics: const NeverScrollableScrollPhysics(),
                     padding: EdgeInsets.zero,
                     itemExtent: rowHeight,
-                    itemCount: items.length,
-                    itemBuilder: (BuildContext context, int index) => ListRow(
-                      item: items[index],
-                      selected: index == _selected,
-                    ),
+                    itemCount: items.length + (status == null ? 0 : 1),
+                    itemBuilder: (BuildContext context, int index) =>
+                        index < items.length
+                        ? ListRow(
+                            item: items[index],
+                            selected: index == _selected,
+                          )
+                        : _StatusRow(text: status!),
                   ),
                 ),
               );
@@ -246,7 +299,8 @@ class ListRow extends StatelessWidget {
         : theme.listTextStyle;
     final Color foreground = selected
         ? theme.selectionForegroundColor
-        : theme.listTextStyle.color ?? theme.selectionForegroundColor;
+        // A theme without a list text color still gets a dark chevron.
+        : theme.listTextStyle.color ?? theme.statusIconColor;
     final TextStyle detailStyle = selected
         ? theme.listDetailTextStyle.copyWith(color: foreground)
         : theme.listDetailTextStyle;
@@ -292,6 +346,34 @@ class ListRow extends StatelessWidget {
             else
               const SizedBox(width: padding),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The line after the last row that says more rows are loading, or that
+/// loading failed. It can't be highlighted.
+class _StatusRow extends StatelessWidget {
+  const _StatusRow({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final RotorTheme theme = RotorTheme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: ListRow.padding),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          text,
+          key: ListScreen.statusKey,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+          textScaler: TextScaler.noScaling,
+          style: theme.listDetailTextStyle,
         ),
       ),
     );
