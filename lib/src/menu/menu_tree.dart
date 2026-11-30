@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/stats/stats_menu.dart';
 
 /// Rotor's menus, from the main menu down.
@@ -57,17 +58,6 @@ abstract final class MenuTree {
     source: SpotifyMenus.podcasts,
   );
 
-  /// Settings.
-  static const ListSpec settings = ListSpec(
-    title: 'Settings',
-    items: <ListItem>[
-      ListItem(
-        title: 'Spotify',
-        opens: ListSpec.source(title: 'Spotify', source: SpotifyMenus.account),
-      ),
-    ],
-  );
-
   /// Extras: small tools.
   static const ListSpec extras = ListSpec(
     title: 'Extras',
@@ -75,6 +65,20 @@ abstract final class MenuTree {
       ListItem(
         title: 'Clock',
         opens: EmptySpec(title: 'Clock'),
+      ),
+    ],
+  );
+
+  /// Settings: the toggles, which show On or Off and change with the center
+  /// button, then the Spotify account.
+  static const ListSpec settings = ListSpec(
+    title: 'Settings',
+    items: <ListItem>[
+      ListItem(title: 'Haptics', toggles: BoolSetting.haptics),
+      ListItem(title: 'Click Sound', toggles: BoolSetting.clickSound),
+      ListItem(
+        title: 'Spotify',
+        opens: ListSpec.source(title: 'Spotify', source: SpotifyMenus.account),
       ),
     ],
   );

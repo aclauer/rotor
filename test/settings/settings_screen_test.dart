@@ -1,0 +1,281 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:rotor/src/click_wheel/click_wheel.dart';
+import 'package:rotor/src/device/title_bar.dart';
+import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/menu/menu_tree.dart';
+import 'package:rotor/src/rotor_app.dart';
+import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
+
+import '../support/fake_click_sound.dart';
+import '../support/fake_haptics.dart';
+import '../support/fake_settings_store.dart';
+import '../support/golden_comparator.dart';
+import '../support/phones.dart';
+import '../support/wheel.dart';
+
+/// The title of the screen on top.
+String _title(WidgetTester tester) =>
+    tester.widget<TitleBar>(find.byType(TitleBar)).title;
+
+/// The highlighted row of the list on top.
+int _selected(WidgetTester tester) =>
+    tester.state<ListScreenState>(find.byType(ListScreen)).selectedIndex;
+
+/// The detail text drawn on the right of the row titled [title], or null.
+String? _detail(WidgetTester tester, String title) {
+  final Finder row = find.ancestor(
+    of: find.text(title),
+    matching: find.byType(ListRow),
+  );
+  final List<String> others = tester
+      .widgetList<Text>(find.descendant(of: row, matching: find.byType(Text)))
+      .map((Text text) => text.data!)
+      .where((String text) => text != title)
+      .toList();
+  expect(others.length, lessThanOrEqualTo(1));
+  return others.isEmpty ? null : others.single;
+}
+
+void main() {
+  late FakeSettingsStore store;
+  late FakeHaptics haptics;
+  late FakeClickSound sound;
+
+  setUp(() {
+    store = FakeSettingsStore();
+  });
+
+  /// Launches the app on [store], as the phone does.
+  Future<void> launch(
+    WidgetTester tester, {
+    double devicePixelRatio = 3,
+  }) async {
+    usePhone(tester, iPhone17Pro, devicePixelRatio: devicePixelRatio);
+    haptics = FakeHaptics();
+    sound = FakeClickSound();
+    await tester.pumpWidget(
+      RotorApp(
+        haptics: haptics,
+        clickSound: sound,
+        settings: RotorSettings(store),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  /// Opens Settings from the main menu.
+  Future<void> openSettings(WidgetTester tester) async {
+    final int index = MenuTree.main.items!.indexWhere(
+      (ListItem item) => item.title == 'Settings',
+    );
+    await turnWheel(tester, index - _selected(tester));
+    await pressCenter(tester);
+    expect(_title(tester), 'Settings');
+  }
+
+  /// Highlights the row titled [title] on the screen on top.
+  Future<void> highlight(WidgetTester tester, String title) async {
+    final int index = MenuTree.settings.items!.indexWhere(
+      (ListItem item) => item.title == title,
+    );
+    await turnWheel(tester, index - _selected(tester));
+    expect(_selected(tester), index);
+  }
+
+  testWidgets('Settings lists Haptics and Click Sound, both On', (
+    WidgetTester tester,
+  ) async {
+    await launch(tester);
+    await openSettings(tester);
+
+    expect(_detail(tester, 'Haptics'), 'On');
+    expect(_detail(tester, 'Click Sound'), 'On');
+    // Toggles open nothing, so they have no chevron.
+    for (final ListRow row in tester.widgetList<ListRow>(
+      find.byType(ListRow),
+    )) {
+      if (row.item.toggles != null) {
+        expect(row.item.showsChevron, isFalse);
+      }
+    }
+  });
+
+  testWidgets('the center button toggles Click Sound with one tick', (
+    WidgetTester tester,
+  ) async {
+    await launch(tester);
+    await openSettings(tester);
+    await highlight(tester, 'Click Sound');
+    final int ticks = haptics.ticks;
+    final int plays = sound.plays;
+
+    await pressCenter(tester);
+
+    expect(_title(tester), 'Settings');
+    expect(_detail(tester, 'Click Sound'), 'Off');
+    expect(_detail(tester, 'Haptics'), 'On');
+    expect(store.values['click_sound'], isFalse);
+    // One tick, which follows the new value: haptics, but no click.
+    expect(haptics.ticks, ticks + 1);
+    expect(sound.plays, plays);
+
+    await pressCenter(tester);
+
+    expect(_detail(tester, 'Click Sound'), 'On');
+    expect(store.values['click_sound'], isTrue);
+    // Turning the sound on plays it.
+    expect(haptics.ticks, ticks + 2);
+    expect(sound.plays, plays + 1);
+  });
+
+  testWidgets('the center button toggles Haptics with one tick', (
+    WidgetTester tester,
+  ) async {
+    await launch(tester);
+    await openSettings(tester);
+    await highlight(tester, 'Haptics');
+    final int ticks = haptics.ticks;
+    final int plays = sound.plays;
+
+    await pressCenter(tester);
+
+    expect(_detail(tester, 'Haptics'), 'Off');
+    expect(store.values['haptics'], isFalse);
+    expect(haptics.ticks, ticks);
+    expect(sound.plays, plays + 1);
+
+    await pressCenter(tester);
+
+    expect(_detail(tester, 'Haptics'), 'On');
+    expect(haptics.ticks, ticks + 1);
+    expect(sound.plays, plays + 2);
+  });
+
+  testWidgets('settings persist after a relaunch', (WidgetTester tester) async {
+    await launch(tester);
+    await openSettings(tester);
+    await highlight(tester, 'Haptics');
+    await pressCenter(tester);
+    await highlight(tester, 'Click Sound');
+    await pressCenter(tester);
+
+    // A new app on the same store, as after a relaunch.
+    await tester.pumpWidget(const SizedBox());
+    await launch(tester);
+    await openSettings(tester);
+
+    expect(_detail(tester, 'Haptics'), 'Off');
+    expect(_detail(tester, 'Click Sound'), 'Off');
+
+    // Turning the wheel now plays nothing.
+    await pressMenu(tester);
+    await turnWheel(tester, 1);
+    expect(haptics.ticks, 0);
+    expect(sound.plays, 0);
+  });
+
+  group('the click sound', () {
+    testWidgets('plays exactly once per step that moves', (
+      WidgetTester tester,
+    ) async {
+      await launch(tester);
+
+      await turnWheel(tester, 1);
+      expect(sound.plays, 1);
+      await turnWheel(tester, 3);
+      expect(sound.plays, 4);
+      await turnWheel(tester, -2);
+      expect(sound.plays, 6);
+      // The haptic tick plays at the same moments.
+      expect(haptics.ticks, 6);
+    });
+
+    testWidgets('never plays for a step that is refused', (
+      WidgetTester tester,
+    ) async {
+      await launch(tester);
+
+      // The highlight is on the first row: there's nothing above it.
+      await turnWheel(tester, -3);
+      expect(_selected(tester), 0);
+      expect(sound.plays, 0);
+
+      // Six visible rows, so five steps move and the rest are refused.
+      await turnWheel(tester, 9);
+      expect(sound.plays, 5);
+      expect(haptics.ticks, 5);
+
+      // Taps on the ring never click.
+      await pressMenu(tester);
+      expect(sound.plays, 5);
+    });
+
+    testWidgets('never plays while the setting is off', (
+      WidgetTester tester,
+    ) async {
+      store.values['click_sound'] = false;
+      await launch(tester);
+
+      await turnWheel(tester, 3);
+
+      expect(_selected(tester), 3);
+      expect(sound.plays, 0);
+      expect(haptics.ticks, 3);
+    });
+
+    testWidgets('stops and starts with the setting, between steps', (
+      WidgetTester tester,
+    ) async {
+      await launch(tester);
+      await openSettings(tester);
+      await highlight(tester, 'Click Sound');
+      final int before = sound.plays;
+
+      await pressCenter(tester); // Off: no click.
+      await turnWheel(tester, -1);
+      expect(sound.plays, before);
+
+      await highlight(tester, 'Click Sound');
+      expect(sound.plays, before);
+      await pressCenter(tester); // On: one click.
+      await turnWheel(tester, -1);
+      expect(sound.plays, before + 2);
+    });
+  });
+
+  testWidgets('a screen reader hears the setting with the row', (
+    WidgetTester tester,
+  ) async {
+    await launch(tester);
+    await openSettings(tester);
+    await highlight(tester, 'Haptics');
+
+    expect(
+      tester.widget<ClickWheel>(find.byType(ClickWheel)).semanticsValue,
+      const WheelSemanticsValue('Haptics, On', increased: 'Click Sound, On'),
+    );
+  });
+
+  group('golden', () {
+    useThresholdGoldenComparator();
+
+    testWidgets(
+      'Classic Settings menu on an iPhone 17 Pro',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        store.values['click_sound'] = false;
+        await launch(tester, devicePixelRatio: 2);
+        await openSettings(tester);
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile('goldens/settings_iphone_17_pro_402x874.png'),
+        );
+      },
+    );
+  });
+}
