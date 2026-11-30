@@ -2,6 +2,7 @@ import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_profile.dart';
+import 'package:rotor/src/spotify/spotify_search.dart';
 
 import '../spotify/fakes.dart';
 
@@ -16,6 +17,7 @@ const SpotifyProfile fakeProfile = SpotifyProfile(
 RotorSpotify fakeSpotify({
   FakeSpotifyAuth? auth,
   SpotifyLibrary? library,
+  SpotifySearch? search,
   Future<SpotifyProfile> Function()? loadProfile,
   DateTime Function()? clock,
 }) {
@@ -27,6 +29,7 @@ RotorSpotify fakeSpotify({
   return RotorSpotify(
     account: account,
     library: library ?? FakeSpotifyLibrary(),
+    search: search,
     clock: clock,
   );
 }

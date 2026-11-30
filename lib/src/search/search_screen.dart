@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -147,6 +148,17 @@ class SearchScreenState extends State<SearchScreen> {
   void _focusChanged() => setState(() {});
 
   void _rowsChanged() {
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      // A screen opened from here started loading one of the lists while
+      // it was built: update after the frame.
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _rowsChanged();
+        }
+      });
+      return;
+    }
     setState(() {
       _selected = math.max(0, math.min(_selected, _items.length - 1));
     });
