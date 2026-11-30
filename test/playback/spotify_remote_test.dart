@@ -50,6 +50,7 @@ void main() {
     await remote.skipNext();
     await remote.skipPrevious();
     await remote.cancelAuthorization();
+    await remote.disconnect();
 
     expect(calls.map((MethodCall call) => call.method), <String>[
       'connect',
@@ -61,6 +62,7 @@ void main() {
       'skipNext',
       'skipPrevious',
       'cancelAuthorization',
+      'disconnect',
     ]);
     expect(calls[0].arguments, <String, Object?>{
       'clientId': 'client',
@@ -84,6 +86,7 @@ void main() {
       (MethodCall call) async => switch (call.method) {
         'isSpotifyInstalled' => true,
         'canPlayOnDemand' => false,
+        'authorize' => false,
         'getPlayerState' => <String, Object?>{
           'trackUri': 'spotify:track:a',
           'trackName': 'Song',
@@ -102,6 +105,14 @@ void main() {
     );
 
     expect(await remote.isSpotifyInstalled(), isTrue);
+    expect(
+      await remote.authorize(
+        clientId: 'client',
+        redirectUri: Uri.parse('rotor-dev://callback'),
+        playUri: '',
+      ),
+      isFalse,
+    );
     expect(await remote.canPlayOnDemand(), isFalse);
     expect(
       await remote.playerState(),

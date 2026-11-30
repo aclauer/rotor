@@ -33,6 +33,17 @@ class FakeSpotifyRemote implements SpotifyRemote {
   final Map<String, SpotifyRemoteError> failNext =
       <String, SpotifyRemoteError>{};
 
+  /// Anything thrown by the next call of each method, by name, such as a
+  /// [StateError] the bridge never sends.
+  final Map<String, Object> throwNext = <String, Object>{};
+
+  /// Whether a connection with a token never answers, as with a Spotify
+  /// app suspended in the background.
+  bool connectHangs = false;
+
+  /// Whether commands report a player state after playing.
+  bool reportsAfterPlay = true;
+
   /// Errors for every call of each method, by name.
   final Map<String, SpotifyRemoteError> alwaysFail =
       <String, SpotifyRemoteError>{};
@@ -59,13 +70,17 @@ class FakeSpotifyRemote implements SpotifyRemote {
   }
 
   /// Drops the connection, as Spotify does after a while in the background.
-  void disconnect() {
+  void dropConnection() {
     connected = false;
     _events.add(const SpotifyDisconnectedEvent());
   }
 
   Future<void> _command(String name, [String? argument]) async {
     calls.add(argument == null ? name : '$name $argument');
+    final Object? thrown = throwNext.remove(name);
+    if (thrown != null) {
+      throw thrown;
+    }
     final SpotifyRemoteError? error = failNext.remove(name) ?? alwaysFail[name];
     if (error != null) {
       throw SpotifyRemoteException(error);
@@ -97,14 +112,33 @@ class FakeSpotifyRemote implements SpotifyRemote {
     if (error != null) {
       throw SpotifyRemoteException(error);
     }
+    if (connectHangs) {
+      return Completer<void>().future;
+    }
     if (!running) {
       throw const SpotifyRemoteException(SpotifyRemoteError.connectionFailed);
     }
     connected = true;
   }
 
+  /// Returns from Spotify with a token: the waiting [authorize] connects.
+  void returnFromSpotify() {
+    final Completer<void>? authorization = _authorization;
+    _authorization = null;
+    running = true;
+    connected = true;
+    authorization?.complete();
+  }
+
+  /// Whether [authorize] is waiting for Spotify's return.
+  bool get isAuthorizing => _authorization != null;
+
+  /// Whether [authorize] finds the bridge connected already, and so doesn't
+  /// switch to Spotify.
+  bool alreadyConnected = false;
+
   @override
-  Future<void> authorize({
+  Future<bool> authorize({
     required String clientId,
     required Uri redirectUri,
     required String playUri,
@@ -114,13 +148,19 @@ class FakeSpotifyRemote implements SpotifyRemote {
     if (error != null) {
       throw SpotifyRemoteException(error);
     }
+    if (alreadyConnected) {
+      connected = true;
+      return false;
+    }
     if (!authorizes) {
       final Completer<void> authorization = Completer<void>();
       _authorization = authorization;
-      return authorization.future;
+      await authorization.future;
+      return true;
     }
     running = true;
     connected = true;
+    return true;
   }
 
   @override
@@ -131,6 +171,12 @@ class FakeSpotifyRemote implements SpotifyRemote {
     authorization?.completeError(
       const SpotifyRemoteException(SpotifyRemoteError.cancelled),
     );
+  }
+
+  @override
+  Future<void> disconnect() async {
+    calls.add('disconnect');
+    connected = false;
   }
 
   PlayerState _stateFor(String uri) =>
@@ -148,13 +194,17 @@ class FakeSpotifyRemote implements SpotifyRemote {
   @override
   Future<void> play(String uri) async {
     await _command('play', uri);
-    report(_stateFor(uri));
+    if (reportsAfterPlay) {
+      report(_stateFor(uri));
+    }
   }
 
   @override
   Future<void> playInContext(String contextUri, int index) async {
     await _command('playInContext', '$contextUri $index');
-    report(_stateFor('$contextUri#$index'));
+    if (reportsAfterPlay) {
+      report(_stateFor('$contextUri#$index'));
+    }
   }
 
   @override
