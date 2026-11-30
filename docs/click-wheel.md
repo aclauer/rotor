@@ -35,6 +35,7 @@ A fast, sustained spin through a long list moves several rows per step. Normal t
 - The rows per step climb at most one band per step, so they grow 1, 2, 4, 8 rather than jumping.
 - A band is kept until the speed falls below 80% of the speed that reached it (`holdFactor`), so a speed near a band's edge doesn't flicker. Below that, it drops at once, so slowing down to stop on a row doesn't overshoot.
 - After a pause longer than the window, the next step moves one row. Reversing direction starts over at one row, and so does the clock going backwards (the phone's clock can be corrected).
+- `step` takes `enabled: false` for a list that is too short: the speed is still measured (`isFast`), but each step moves one row, so when the list qualifies the rows per step climb from 1 again.
 - The list screen decides which lists accelerate and how far ahead to load, using `minRows`, `minListScreens` and `lookaheadSteps` from the same config; the policy itself doesn't use them. See [Menus](menus.md#wheel-input).
 - Screen reader adjustments don't go through the policy: they use the wheel's `onAdjust`, and a list moves exactly one row for each.
 
