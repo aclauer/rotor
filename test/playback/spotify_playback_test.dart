@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/playback/playback.dart';
@@ -38,7 +39,7 @@ const PlayRequest _inPlaylist = PlayRequest.inContext(
 void main() {
   late FakeSpotifyRemote remote;
   late FakeSpotifyAuth auth;
-  late StreamController<void> resumes;
+  late StreamController<AppLifecycleState> lifecycle;
   late SpotifyPlayback playback;
   late List<PlaybackError> errors;
 
@@ -52,7 +53,7 @@ void main() {
       auth: auth,
       clientId: clientId,
       redirectUri: Uri.parse('rotor-dev://callback'),
-      appResumed: resumes.stream,
+      appLifecycle: lifecycle.stream,
       connectTimeout: connectTimeout,
       authorizationGrace: const Duration(milliseconds: 20),
       startCheckTimeout: startCheckTimeout,
@@ -64,14 +65,14 @@ void main() {
   setUp(() {
     remote = FakeSpotifyRemote();
     auth = FakeSpotifyAuth(loggedIn: true);
-    resumes = StreamController<void>.broadcast();
+    lifecycle = StreamController<AppLifecycleState>.broadcast();
     errors = <PlaybackError>[];
     playback = make();
   });
 
   tearDown(() {
     playback.dispose();
-    unawaited(resumes.close());
+    unawaited(lifecycle.close());
   });
 
   group('connecting', () {
@@ -183,7 +184,7 @@ void main() {
       );
       await pumpEventQueue();
       expect(playback.state.value.connection, PlaybackConnection.connecting);
-      resumes.add(null);
+      lifecycle.add(AppLifecycleState.resumed);
       await played;
 
       expect(remote.calls, contains('cancelAuthorization'));
@@ -323,7 +324,7 @@ void main() {
       final Future<void> replaced = playback.play(
         const PlayRequest.track('spotify:track:b'),
       );
-      resumes.add(null);
+      lifecycle.add(AppLifecycleState.resumed);
       await Future.wait(<Future<void>>[played, skipped, paused, replaced]);
 
       expect(errors, <PlaybackError>[const ConnectionCancelled()]);
@@ -346,14 +347,14 @@ void main() {
         const PlayRequest.track('spotify:track:a'),
       );
       await pumpEventQueue();
-      expect(resumes.hasListener, isTrue);
+      expect(lifecycle.hasListener, isTrue);
 
       playback.dispose();
       await played;
 
       expect(remote.calls, contains('cancelAuthorization'));
       expect(remote.calls.last, 'disconnect');
-      expect(resumes.hasListener, isFalse);
+      expect(lifecycle.hasListener, isFalse);
       expect(errors, isEmpty);
     });
 
