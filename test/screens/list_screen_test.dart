@@ -138,7 +138,7 @@ void main() {
     addTearDown(router.dispose);
     await tester.pumpWidget(
       _bare(
-        ListSpec.source(title: 'Playlists', source: () => source),
+        ListSpec.source(title: 'Playlists', source: (_) => source),
         router: router,
       ),
     );
@@ -186,7 +186,7 @@ void main() {
     addTearDown(router.dispose);
     await tester.pumpWidget(
       _bare(
-        ListSpec.source(title: 'Songs', source: () => source),
+        ListSpec.source(title: 'Songs', source: (_) => source),
         router: router,
       ),
     );
@@ -226,7 +226,7 @@ void main() {
     addTearDown(router.dispose);
     await tester.pumpWidget(
       _bare(
-        ListSpec.source(title: 'Songs', source: () => source),
+        ListSpec.source(title: 'Songs', source: (_) => source),
         router: router,
       ),
     );
@@ -256,7 +256,7 @@ void main() {
   ) async {
     final FakeListSource source = FakeListSource();
     await tester.pumpWidget(
-      _bare(ListSpec.source(title: 'Mix', source: () => source)),
+      _bare(ListSpec.source(title: 'Mix', source: (_) => source)),
     );
 
     source.rows = const ListRows(
@@ -357,6 +357,56 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('long detail text ends with an ellipsis', (
+    WidgetTester tester,
+  ) async {
+    final String artists = List<String>.filled(12, 'Long Artist').join(', ');
+    await tester.pumpWidget(
+      _bare(
+        ListSpec(
+          title: 'Songs',
+          items: <ListItem>[ListItem(title: 'Song', detail: artists)],
+        ),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    final Rect row = tester.getRect(find.byType(ListRow));
+    final Rect detail = tester.getRect(find.text(artists));
+    expect(
+      detail.width,
+      lessThanOrEqualTo(row.width * ListRow.detailMaxFraction + 0.001),
+    );
+    expect(tester.getRect(find.text('Song')).width, greaterThan(0));
+  });
+
+  testWidgets('the center button runs a row\'s onSelect', (
+    WidgetTester tester,
+  ) async {
+    final WheelRouter router = WheelRouter();
+    addTearDown(router.dispose);
+    final List<BuildContext> selected = <BuildContext>[];
+    final ListItem logIn = ListItem(
+      title: 'Log In',
+      opens: const EmptySpec(title: 'Not opened'),
+      onSelect: selected.add,
+    );
+    expect(logIn.showsChevron, isFalse);
+    await tester.pumpWidget(
+      _bare(
+        ListSpec(title: 'Spotify', items: <ListItem>[logIn]),
+        router: router,
+      ),
+    );
+
+    router.select();
+    await tester.pump();
+
+    expect(selected, hasLength(1));
+    // The list screen's own context, which can reach the navigator.
+    expect(selected.single.widget, isA<ListScreen>());
   });
 
   group('golden', () {
