@@ -1,6 +1,7 @@
-import 'dart:typed_data';
+import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -68,6 +69,32 @@ ByteData _withoutPlayPause(WidgetTester tester, ByteData pixels) {
     }
   }
   return ByteData.sublistView(copy);
+}
+
+/// A 40 x 40 PNG: light gray, with a dark square of [square] pixels a side
+/// in the corner (none when 0).
+Future<Uint8List> _png({int square = 0}) async {
+  final ui.PictureRecorder recorder = ui.PictureRecorder();
+  final Canvas canvas = Canvas(recorder)
+    ..drawRect(
+      const Rect.fromLTWH(0, 0, 40, 40),
+      Paint()..color = const Color(0xFFEEEEEE),
+    );
+  if (square > 0) {
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, square.toDouble(), square.toDouble()),
+      Paint()..color = const Color(0xFF222222),
+    );
+  }
+  final ui.Image image = await recorder.endRecording().toImage(40, 40);
+  try {
+    final ByteData png = (await image.toByteData(
+      format: ui.ImageByteFormat.png,
+    ))!;
+    return png.buffer.asUint8List();
+  } finally {
+    image.dispose();
+  }
 }
 
 void main() {
@@ -139,5 +166,53 @@ void main() {
     final GoldenDiff diff = diffRgba(ByteData(4 * 10), ByteData(4 * 11));
     expect(diff.sizeMismatch, isTrue);
     expect(diff.passes, isFalse);
+  });
+
+  group('ThresholdGoldenFileComparator.compare', () {
+    late Directory dir;
+    late ThresholdGoldenFileComparator comparator;
+    final Uri golden = Uri.parse('golden.png');
+
+    setUp(() async {
+      dir = Directory.systemTemp.createTempSync('rotor_golden_');
+      File('${dir.path}/golden.png').writeAsBytesSync(await _png());
+      comparator = ThresholdGoldenFileComparator(
+        Uri.file('${dir.path}/golden_test.dart'),
+      );
+    });
+
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    test('decodes the PNGs and passes a matching image', () async {
+      expect(await comparator.compare(await _png(), golden), isTrue);
+    });
+
+    test('decodeRgba reads the PNG pixels', () async {
+      final (ByteData pixels, int width, int height) = await decodeRgba(
+        await _png(),
+      );
+      expect((width, height), (40, 40));
+      expect(pixels.getUint8(0), 0xEE);
+    });
+
+    test('throws with the threshold result when the image differs', () async {
+      final Uint8List changed = await _png(square: 10);
+
+      await expectLater(
+        comparator.compare(changed, golden),
+        throwsA(
+          isA<FlutterError>().having(
+            (FlutterError e) => e.message,
+            'message',
+            allOf(
+              contains('Threshold comparison'),
+              contains('100 of 1600 pixels differ'),
+            ),
+          ),
+        ),
+      );
+      // The usual failure images are written next to the golden.
+      expect(Directory('${dir.path}/failures').existsSync(), isTrue);
+    });
   });
 }
