@@ -1,6 +1,6 @@
 // Rotor: the everyday app.
 PRODUCT_BUNDLE_IDENTIFIER = com.andrewlauer.rotor
 APP_DISPLAY_NAME = Rotor
-// Login and App Remote callback scheme (rotor://callback). Must match
+// Login callback scheme (rotor://callback). Must match
 // SpotifyConfig.callbackSchemeFor in lib/src/spotify/spotify_config.dart.
 APP_URL_SCHEME = rotor
