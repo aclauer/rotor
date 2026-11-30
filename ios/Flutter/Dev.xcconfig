@@ -1,0 +1,3 @@
+// Rotor Dev: the test-build app, installed beside Rotor.
+PRODUCT_BUNDLE_IDENTIFIER = com.andrewlauer.rotor.dev
+APP_DISPLAY_NAME = Rotor Dev
