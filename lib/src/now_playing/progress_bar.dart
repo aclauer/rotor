@@ -25,20 +25,24 @@ class ProgressBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final RotorTheme theme = RotorTheme.of(context);
-    return SizedBox(
-      // Room for the marker, which is taller than the bar.
-      height: theme.progressBarHeight * 2,
-      width: double.infinity,
-      child: CustomPaint(
-        painter: ProgressBarPainter(
-          fraction: fraction,
-          scrubbing: scrubbing,
-          height: theme.progressBarHeight,
-          radius: theme.progressBarRadius,
-          trackColor: theme.progressTrackColor,
-          borderColor: theme.progressTrackBorderColor,
-          fill: theme.progressFillGradient,
-          markerOutline: theme.screenBackground,
+    // Its own layer: the bar repaints every frame while playing, and the
+    // rest of the screen mustn't repaint with it.
+    return RepaintBoundary(
+      child: SizedBox(
+        // Room for the marker, which is taller than the bar.
+        height: theme.progressBarHeight * 2,
+        width: double.infinity,
+        child: CustomPaint(
+          painter: ProgressBarPainter(
+            fraction: fraction,
+            scrubbing: scrubbing,
+            height: theme.progressBarHeight,
+            radius: theme.progressBarRadius,
+            trackColor: theme.progressTrackColor,
+            borderColor: theme.progressTrackBorderColor,
+            fill: theme.progressFillGradient,
+            markerOutline: theme.screenBackground,
+          ),
         ),
       ),
     );
