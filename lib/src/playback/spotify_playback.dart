@@ -35,11 +35,15 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 /// track of the context, or doesn't report the track within
 /// [startCheckTimeout], the track plays on its own instead.
 ///
+/// It turns shuffle off first, so the selected track plays on in order, as
+/// on the hardware. If Spotify refuses that, it plays anyway.
+///
 /// **Shuffling** ([PlayShuffled]) turns shuffle on first, then plays the
 /// context, so Spotify starts at a random track rather than the first. It
 /// plays the context even after a switch to Spotify started it, since that
-/// start came before shuffle was on. If Spotify refuses the context, it
-/// tries [PlayShuffled.alternativeContextUri], then
+/// start came before shuffle was on. If Spotify refuses the context, or
+/// doesn't report it starting within [startCheckTimeout], it tries
+/// [PlayShuffled.alternativeContextUri], then
 /// [PlayShuffled.fallbackTrackUri]. If shuffle can't be turned on, nothing
 /// plays.
 ///
@@ -169,6 +173,7 @@ class SpotifyPlayback implements Playback {
               await _remote.play(uri);
             }
           case PlayInContext():
+            await _setShuffleOff();
             await _playInContext(request);
           case PlayShuffled():
             await _playShuffled(request);
@@ -462,29 +467,119 @@ class SpotifyPlayback implements Playback {
     await _remote.play(request.trackUri);
   }
 
+  /// Turns shuffle off, as Shuffle Songs leaves it on. A refusal is only
+  /// logged: the selection plays anyway.
+  Future<void> _setShuffleOff() async {
+    try {
+      await _remote.setShuffle(false);
+    } on SpotifyRemoteException catch (error) {
+      if (error.error != SpotifyRemoteError.requestFailed) {
+        rethrow;
+      }
+      if (kDebugMode) {
+        debugPrint("Spotify didn't turn shuffle off: ${error.message}");
+      }
+    }
+  }
+
   Future<void> _playShuffled(PlayShuffled request) async {
     await _remote.setShuffle(true);
-    SpotifyRemoteException? refused;
     for (final String uri in <String>[
       request.contextUri,
       ?request.alternativeContextUri,
-      ?request.fallbackTrackUri,
     ]) {
       try {
-        await _remote.play(uri);
-        return;
+        if (await _playShuffledContext(uri)) {
+          return;
+        }
+        if (kDebugMode) {
+          debugPrint("Spotify didn't start $uri");
+        }
       } on SpotifyRemoteException catch (error) {
         if (error.error != SpotifyRemoteError.contextFailed &&
             error.error != SpotifyRemoteError.requestFailed) {
           rethrow;
         }
-        refused = error;
         if (kDebugMode) {
           debugPrint('Spotify refused $uri: ${error.message}');
         }
       }
     }
-    throw refused!;
+    final String? fallback = request.fallbackTrackUri;
+    if (fallback == null) {
+      throw const PlayRefused();
+    }
+    await _remote.play(fallback);
+  }
+
+  /// Plays [contextUri] and answers whether Spotify started it: a player
+  /// state from that context, or with another track than before. Throws
+  /// the [SpotifyRemoteException] of a refused context.
+  Future<bool> _playShuffledContext(String contextUri) {
+    final String? before = _state.value.player?.trackUri;
+    bool started(PlayerState player) =>
+        player.contextUri == contextUri || player.trackUri != before;
+    return _checkStart(
+      () => _remote.play(contextUri),
+      decide: (PlayerState player) => started(player) ? true : null,
+      onTimeout: (PlayerState? player) => player != null && started(player),
+    );
+  }
+
+  /// Runs [command], watching the player states Spotify reports from before
+  /// it, until [decide] answers true (started) or false (not started); null
+  /// waits on. If nothing decides within [startCheckTimeout], it reads the
+  /// player state once and answers [onTimeout] of it. If it can't tell, or
+  /// the connection is lost, it counts as started.
+  Future<bool> _checkStart(
+    Future<void> Function() command, {
+    required bool? Function(PlayerState player) decide,
+    required bool Function(PlayerState? player) onTimeout,
+  }) async {
+    final Completer<bool> started = Completer<bool>();
+    void answer(bool value) {
+      if (!started.isCompleted) {
+        started.complete(value);
+      }
+    }
+
+    // Listening from before the command, so a state Spotify reports right
+    // away isn't missed.
+    final StreamSubscription<PlayerState> states = _playerStates.stream.listen((
+      PlayerState player,
+    ) {
+      final bool? decided = decide(player);
+      if (decided != null) {
+        answer(decided);
+      }
+    });
+    // A lost connection ends the check; playback stays as it is.
+    void connectionChanged() {
+      if (_state.value.connection == PlaybackConnection.disconnected) {
+        answer(true);
+      }
+    }
+
+    _state.addListener(connectionChanged);
+    try {
+      await command();
+      return await started.future.timeout(
+        startCheckTimeout,
+        onTimeout: () async {
+          try {
+            return onTimeout(await _remote.playerState());
+          } on SpotifyRemoteException {
+            // Can't tell: leave it playing.
+            return true;
+          }
+        },
+      );
+    } finally {
+      if (!_disposed) {
+        _state.removeListener(connectionChanged);
+      }
+      await states.cancel();
+    }
   }
 
   /// Plays [contextUri] from [request]'s index, and checks that Spotify
@@ -500,55 +595,22 @@ class SpotifyPlayback implements Playback {
         (request.trackName != null && player.trackName == request.trackName);
     // What played before, so a late report of it isn't taken as the start.
     final String? before = _state.value.player?.trackUri;
-    final Completer<bool> started = Completer<bool>();
-    void decide(bool value) {
-      if (!started.isCompleted) {
-        started.complete(value);
-      }
-    }
-
-    // Listening from before the command, so a state Spotify reports right
-    // away isn't missed.
-    final StreamSubscription<PlayerState> states = _playerStates.stream.listen((
-      PlayerState player,
-    ) {
-      if (matches(player)) {
-        decide(true);
-      } else if (player.contextUri == contextUri && player.trackUri != before) {
+    final bool ok = await _checkStart(
+      () => _remote.playInContext(contextUri, request.index),
+      decide: (PlayerState player) {
+        if (matches(player)) {
+          return true;
+        }
         // Another track of the context: Spotify's index differs.
-        decide(false);
-      }
-    });
-    // A lost connection ends the check; the track stays as it is.
-    void connectionChanged() {
-      if (_state.value.connection == PlaybackConnection.disconnected) {
-        decide(true);
-      }
-    }
-
-    _state.addListener(connectionChanged);
-    try {
-      await _remote.playInContext(contextUri, request.index);
-      final bool ok = await started.future.timeout(
-        startCheckTimeout,
-        onTimeout: () async {
-          try {
-            final PlayerState? player = await _remote.playerState();
-            return player == null || matches(player);
-          } on SpotifyRemoteException {
-            // Can't tell: leave it playing.
-            return true;
-          }
-        },
-      );
-      if (!ok) {
-        await _remote.play(request.trackUri);
-      }
-    } finally {
-      if (!_disposed) {
-        _state.removeListener(connectionChanged);
-      }
-      await states.cancel();
+        if (player.contextUri == contextUri && player.trackUri != before) {
+          return false;
+        }
+        return null;
+      },
+      onTimeout: (PlayerState? player) => player == null || matches(player),
+    );
+    if (!ok) {
+      await _remote.play(request.trackUri);
     }
   }
 

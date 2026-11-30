@@ -192,6 +192,10 @@ class FakeSpotifyRemote implements SpotifyRemote {
         isPaused: false,
       );
 
+  /// URIs that [play] accepts without starting anything: no player state
+  /// changes.
+  final Set<String> silentUris = <String>{};
+
   /// URIs that [play] refuses as [SpotifyRemoteError.contextFailed].
   final Set<String> refusedUris = <String>{};
 
@@ -200,6 +204,10 @@ class FakeSpotifyRemote implements SpotifyRemote {
     await _command('play', uri);
     if (refusedUris.contains(uri)) {
       throw const SpotifyRemoteException(SpotifyRemoteError.contextFailed);
+    }
+    if (silentUris.contains(uri)) {
+      // Accepted, but nothing starts.
+      return;
     }
     if (reportsAfterPlay) {
       report(_stateFor(uri));
