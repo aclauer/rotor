@@ -1,0 +1,57 @@
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Where settings are saved between launches.
+///
+/// Reads are synchronous: a store loads what was saved before the app
+/// starts. Writes save in the background.
+abstract interface class SettingsStore {
+  /// The saved value for [key], or null if none was saved.
+  bool? getBool(String key);
+
+  /// Saves [value] for [key].
+  Future<void> setBool(String key, bool value);
+}
+
+/// A [SettingsStore] that keeps values in memory only, so they're lost when
+/// the app closes. Used when nothing else is given, and when the device's
+/// store can't be opened.
+class MemorySettingsStore implements SettingsStore {
+  MemorySettingsStore([Map<String, bool>? values])
+    : values = <String, bool>{...?values};
+
+  /// The values saved so far.
+  final Map<String, bool> values;
+
+  @override
+  bool? getBool(String key) => values[key];
+
+  @override
+  Future<void> setBool(String key, bool value) async {
+    values[key] = value;
+  }
+}
+
+/// A [SettingsStore] backed by `shared_preferences`: `NSUserDefaults` on
+/// iOS and `DataStore` on Android.
+class SharedPreferencesSettingsStore implements SettingsStore {
+  SharedPreferencesSettingsStore._(this._preferences);
+
+  /// Opens the device's store and loads the values for [keys]. Other keys
+  /// can't be read or written.
+  static Future<SharedPreferencesSettingsStore> open(Set<String> keys) async {
+    final SharedPreferencesWithCache preferences =
+        await SharedPreferencesWithCache.create(
+          cacheOptions: SharedPreferencesWithCacheOptions(allowList: keys),
+        );
+    return SharedPreferencesSettingsStore._(preferences);
+  }
+
+  final SharedPreferencesWithCache _preferences;
+
+  @override
+  bool? getBool(String key) => _preferences.getBool(key);
+
+  @override
+  Future<void> setBool(String key, bool value) =>
+      _preferences.setBool(key, value);
+}
