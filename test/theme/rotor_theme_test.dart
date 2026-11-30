@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -7,67 +8,350 @@ const Color _red = Color(0xFFFF0000);
 const Gradient _redGradient = LinearGradient(colors: <Color>[_red, _red]);
 const TextStyle _redText = TextStyle(color: _red);
 
-/// One copyWith call per field, each changing only that field.
-final Map<String, RotorTheme Function(RotorTheme)> _singleFieldChanges =
-    <String, RotorTheme Function(RotorTheme)>{
-      'bodyGradient': (RotorTheme t) => t.copyWith(bodyGradient: _redGradient),
-      'bodyBorderColor': (RotorTheme t) => t.copyWith(bodyBorderColor: _red),
-      'bodyBorderWidth': (RotorTheme t) => t.copyWith(bodyBorderWidth: 9),
-      'bodyRadius': (RotorTheme t) => t.copyWith(bodyRadius: 9),
-      'bezelColor': (RotorTheme t) => t.copyWith(bezelColor: _red),
-      'bezelRadius': (RotorTheme t) => t.copyWith(bezelRadius: 9),
-      'screenBorderColor': (RotorTheme t) =>
-          t.copyWith(screenBorderColor: _red),
-      'screenBackground': (RotorTheme t) => t.copyWith(screenBackground: _red),
-      'screenRadius': (RotorTheme t) => t.copyWith(screenRadius: 9),
-      'titleBarGradient': (RotorTheme t) =>
-          t.copyWith(titleBarGradient: _redGradient),
-      'titleBarDividerColor': (RotorTheme t) =>
-          t.copyWith(titleBarDividerColor: _red),
-      'titleBarHeight': (RotorTheme t) => t.copyWith(titleBarHeight: 9),
-      'titleTextStyle': (RotorTheme t) => t.copyWith(titleTextStyle: _redText),
-      'statusIconColor': (RotorTheme t) => t.copyWith(statusIconColor: _red),
-      'batteryFillColor': (RotorTheme t) => t.copyWith(batteryFillColor: _red),
-      'listRowHeight': (RotorTheme t) => t.copyWith(listRowHeight: 9),
-      'listTextStyle': (RotorTheme t) => t.copyWith(listTextStyle: _redText),
-      'listSelectedTextStyle': (RotorTheme t) =>
-          t.copyWith(listSelectedTextStyle: _redText),
-      'listDetailTextStyle': (RotorTheme t) =>
-          t.copyWith(listDetailTextStyle: _redText),
-      'selectionGradient': (RotorTheme t) =>
-          t.copyWith(selectionGradient: _redGradient),
-      'selectionForegroundColor': (RotorTheme t) =>
-          t.copyWith(selectionForegroundColor: _red),
-      'nowPlayingTitleStyle': (RotorTheme t) =>
-          t.copyWith(nowPlayingTitleStyle: _redText),
-      'nowPlayingArtistStyle': (RotorTheme t) =>
-          t.copyWith(nowPlayingArtistStyle: _redText),
-      'nowPlayingAlbumStyle': (RotorTheme t) =>
-          t.copyWith(nowPlayingAlbumStyle: _redText),
-      'progressBarHeight': (RotorTheme t) => t.copyWith(progressBarHeight: 9),
-      'progressBarRadius': (RotorTheme t) => t.copyWith(progressBarRadius: 9),
-      'progressTrackColor': (RotorTheme t) =>
-          t.copyWith(progressTrackColor: _red),
-      'progressTrackBorderColor': (RotorTheme t) =>
-          t.copyWith(progressTrackBorderColor: _red),
-      'progressFillGradient': (RotorTheme t) =>
-          t.copyWith(progressFillGradient: _redGradient),
-      'progressTimeTextStyle': (RotorTheme t) =>
-          t.copyWith(progressTimeTextStyle: _redText),
-      'wheelGradient': (RotorTheme t) =>
-          t.copyWith(wheelGradient: _redGradient),
-      'wheelBorderColor': (RotorTheme t) => t.copyWith(wheelBorderColor: _red),
-      'wheelBorderWidth': (RotorTheme t) => t.copyWith(wheelBorderWidth: 9),
-      'wheelLabelStyle': (RotorTheme t) =>
-          t.copyWith(wheelLabelStyle: _redText),
-      'wheelIconColor': (RotorTheme t) => t.copyWith(wheelIconColor: _red),
-      'centerButtonGradient': (RotorTheme t) =>
-          t.copyWith(centerButtonGradient: _redGradient),
-      'centerButtonBorderColor': (RotorTheme t) =>
-          t.copyWith(centerButtonBorderColor: _red),
-    };
+/// The number of tokens in [RotorTheme]. Update it, and add a case to
+/// [_fieldChanges], when adding a token.
+const int _tokenCount = 38;
 
-List<Color> _colors(Gradient gradient) => gradient.colors;
+typedef _FieldChange = ({
+  String name,
+  RotorTheme Function(RotorTheme) change,
+  Object Function(RotorTheme) read,
+  Object value,
+  RotorTheme Function(RotorTheme) reset,
+});
+
+/// One case per field: change only that field, read it back, and set it back
+/// to its Classic value.
+final List<_FieldChange> _fieldChanges = <_FieldChange>[
+  (
+    name: 'bodyGradient',
+    change: (RotorTheme t) => t.copyWith(bodyGradient: _redGradient),
+    read: (RotorTheme t) => t.bodyGradient,
+    value: _redGradient,
+    reset: (RotorTheme t) =>
+        t.copyWith(bodyGradient: RotorTheme.classic.bodyGradient),
+  ),
+  (
+    name: 'bodyBorderColor',
+    change: (RotorTheme t) => t.copyWith(bodyBorderColor: _red),
+    read: (RotorTheme t) => t.bodyBorderColor,
+    value: _red,
+    reset: (RotorTheme t) =>
+        t.copyWith(bodyBorderColor: RotorTheme.classic.bodyBorderColor),
+  ),
+  (
+    name: 'bodyBorderWidth',
+    change: (RotorTheme t) => t.copyWith(bodyBorderWidth: 9),
+    read: (RotorTheme t) => t.bodyBorderWidth,
+    value: 9.0,
+    reset: (RotorTheme t) =>
+        t.copyWith(bodyBorderWidth: RotorTheme.classic.bodyBorderWidth),
+  ),
+  (
+    name: 'bodyRadius',
+    change: (RotorTheme t) => t.copyWith(bodyRadius: 9),
+    read: (RotorTheme t) => t.bodyRadius,
+    value: 9.0,
+    reset: (RotorTheme t) =>
+        t.copyWith(bodyRadius: RotorTheme.classic.bodyRadius),
+  ),
+  (
+    name: 'bezelColor',
+    change: (RotorTheme t) => t.copyWith(bezelColor: _red),
+    read: (RotorTheme t) => t.bezelColor,
+    value: _red,
+    reset: (RotorTheme t) =>
+        t.copyWith(bezelColor: RotorTheme.classic.bezelColor),
+  ),
+  (
+    name: 'bezelRadius',
+    change: (RotorTheme t) => t.copyWith(bezelRadius: 9),
+    read: (RotorTheme t) => t.bezelRadius,
+    value: 9.0,
+    reset: (RotorTheme t) =>
+        t.copyWith(bezelRadius: RotorTheme.classic.bezelRadius),
+  ),
+  (
+    name: 'screenBorderColor',
+    change: (RotorTheme t) => t.copyWith(screenBorderColor: _red),
+    read: (RotorTheme t) => t.screenBorderColor,
+    value: _red,
+    reset: (RotorTheme t) =>
+        t.copyWith(screenBorderColor: RotorTheme.classic.screenBorderColor),
+  ),
+  (
+    name: 'screenBorderRadius',
+    change: (RotorTheme t) => t.copyWith(screenBorderRadius: 9),
+    read: (RotorTheme t) => t.screenBorderRadius,
+    value: 9.0,
+    reset: (RotorTheme t) =>
+        t.copyWith(screenBorderRadius: RotorTheme.classic.screenBorderRadius),
+  ),
+  (
+    name: 'screenBackground',
+    change: (RotorTheme t) => t.copyWith(screenBackground: _red),
+    read: (RotorTheme t) => t.screenBackground,
+    value: _red,
+    reset: (RotorTheme t) =>
+        t.copyWith(screenBackground: RotorTheme.classic.screenBackground),
+  ),
+  (
+    name: 'screenRadius',
+    change: (RotorTheme t) => t.copyWith(screenRadius: 9),
+    read: (RotorTheme t) => t.screenRadius,
+    value: 9.0,
+    reset: (RotorTheme t) =>
+        t.copyWith(screenRadius: RotorTheme.classic.screenRadius),
+  ),
+  (
+    name: 'titleBarGradient',
+    change: (RotorTheme t) => t.copyWith(titleBarGradient: _redGradient),
+    read: (RotorTheme t) => t.titleBarGradient,
+    value: _redGradient,
+    reset: (RotorTheme t) =>
+        t.copyWith(titleBarGradient: RotorTheme.classic.titleBarGradient),
+  ),
+  (
+    name: 'titleBarDividerColor',
+    change: (RotorTheme t) => t.copyWith(titleBarDividerColor: _red),
+    read: (RotorTheme t) => t.titleBarDividerColor,
+    value: _red,
+    reset: (RotorTheme t) => t.copyWith(
+      titleBarDividerColor: RotorTheme.classic.titleBarDividerColor,
+    ),
+  ),
+  (
+    name: 'titleBarHeight',
+    change: (RotorTheme t) => t.copyWith(titleBarHeight: 9),
+    read: (RotorTheme t) => t.titleBarHeight,
+    value: 9.0,
+    reset: (RotorTheme t) =>
+        t.copyWith(titleBarHeight: RotorTheme.classic.titleBarHeight),
+  ),
+  (
+    name: 'titleTextStyle',
+    change: (RotorTheme t) => t.copyWith(titleTextStyle: _redText),
+    read: (RotorTheme t) => t.titleTextStyle,
+    value: _redText,
+    reset: (RotorTheme t) =>
+        t.copyWith(titleTextStyle: RotorTheme.classic.titleTextStyle),
+  ),
+  (
+    name: 'statusIconColor',
+    change: (RotorTheme t) => t.copyWith(statusIconColor: _red),
+    read: (RotorTheme t) => t.statusIconColor,
+    value: _red,
+    reset: (RotorTheme t) =>
+        t.copyWith(statusIconColor: RotorTheme.classic.statusIconColor),
+  ),
+  (
+    name: 'batteryFillColor',
+    change: (RotorTheme t) => t.copyWith(batteryFillColor: _red),
+    read: (RotorTheme t) => t.batteryFillColor,
+    value: _red,
+    reset: (RotorTheme t) =>
+        t.copyWith(batteryFillColor: RotorTheme.classic.batteryFillColor),
+  ),
+  (
+    name: 'listRowHeight',
+    change: (RotorTheme t) => t.copyWith(listRowHeight: 9),
+    read: (RotorTheme t) => t.listRowHeight,
+    value: 9.0,
+    reset: (RotorTheme t) =>
+        t.copyWith(listRowHeight: RotorTheme.classic.listRowHeight),
+  ),
+  (
+    name: 'listTextStyle',
+    change: (RotorTheme t) => t.copyWith(listTextStyle: _redText),
+    read: (RotorTheme t) => t.listTextStyle,
+    value: _redText,
+    reset: (RotorTheme t) =>
+        t.copyWith(listTextStyle: RotorTheme.classic.listTextStyle),
+  ),
+  (
+    name: 'listSelectedTextStyle',
+    change: (RotorTheme t) => t.copyWith(listSelectedTextStyle: _redText),
+    read: (RotorTheme t) => t.listSelectedTextStyle,
+    value: _redText,
+    reset: (RotorTheme t) => t.copyWith(
+      listSelectedTextStyle: RotorTheme.classic.listSelectedTextStyle,
+    ),
+  ),
+  (
+    name: 'listDetailTextStyle',
+    change: (RotorTheme t) => t.copyWith(listDetailTextStyle: _redText),
+    read: (RotorTheme t) => t.listDetailTextStyle,
+    value: _redText,
+    reset: (RotorTheme t) =>
+        t.copyWith(listDetailTextStyle: RotorTheme.classic.listDetailTextStyle),
+  ),
+  (
+    name: 'selectionGradient',
+    change: (RotorTheme t) => t.copyWith(selectionGradient: _redGradient),
+    read: (RotorTheme t) => t.selectionGradient,
+    value: _redGradient,
+    reset: (RotorTheme t) =>
+        t.copyWith(selectionGradient: RotorTheme.classic.selectionGradient),
+  ),
+  (
+    name: 'selectionForegroundColor',
+    change: (RotorTheme t) => t.copyWith(selectionForegroundColor: _red),
+    read: (RotorTheme t) => t.selectionForegroundColor,
+    value: _red,
+    reset: (RotorTheme t) => t.copyWith(
+      selectionForegroundColor: RotorTheme.classic.selectionForegroundColor,
+    ),
+  ),
+  (
+    name: 'nowPlayingTitleStyle',
+    change: (RotorTheme t) => t.copyWith(nowPlayingTitleStyle: _redText),
+    read: (RotorTheme t) => t.nowPlayingTitleStyle,
+    value: _redText,
+    reset: (RotorTheme t) => t.copyWith(
+      nowPlayingTitleStyle: RotorTheme.classic.nowPlayingTitleStyle,
+    ),
+  ),
+  (
+    name: 'nowPlayingArtistStyle',
+    change: (RotorTheme t) => t.copyWith(nowPlayingArtistStyle: _redText),
+    read: (RotorTheme t) => t.nowPlayingArtistStyle,
+    value: _redText,
+    reset: (RotorTheme t) => t.copyWith(
+      nowPlayingArtistStyle: RotorTheme.classic.nowPlayingArtistStyle,
+    ),
+  ),
+  (
+    name: 'nowPlayingAlbumStyle',
+    change: (RotorTheme t) => t.copyWith(nowPlayingAlbumStyle: _redText),
+    read: (RotorTheme t) => t.nowPlayingAlbumStyle,
+    value: _redText,
+    reset: (RotorTheme t) => t.copyWith(
+      nowPlayingAlbumStyle: RotorTheme.classic.nowPlayingAlbumStyle,
+    ),
+  ),
+  (
+    name: 'progressBarHeight',
+    change: (RotorTheme t) => t.copyWith(progressBarHeight: 9),
+    read: (RotorTheme t) => t.progressBarHeight,
+    value: 9.0,
+    reset: (RotorTheme t) =>
+        t.copyWith(progressBarHeight: RotorTheme.classic.progressBarHeight),
+  ),
+  (
+    name: 'progressBarRadius',
+    change: (RotorTheme t) => t.copyWith(progressBarRadius: 9),
+    read: (RotorTheme t) => t.progressBarRadius,
+    value: 9.0,
+    reset: (RotorTheme t) =>
+        t.copyWith(progressBarRadius: RotorTheme.classic.progressBarRadius),
+  ),
+  (
+    name: 'progressTrackColor',
+    change: (RotorTheme t) => t.copyWith(progressTrackColor: _red),
+    read: (RotorTheme t) => t.progressTrackColor,
+    value: _red,
+    reset: (RotorTheme t) =>
+        t.copyWith(progressTrackColor: RotorTheme.classic.progressTrackColor),
+  ),
+  (
+    name: 'progressTrackBorderColor',
+    change: (RotorTheme t) => t.copyWith(progressTrackBorderColor: _red),
+    read: (RotorTheme t) => t.progressTrackBorderColor,
+    value: _red,
+    reset: (RotorTheme t) => t.copyWith(
+      progressTrackBorderColor: RotorTheme.classic.progressTrackBorderColor,
+    ),
+  ),
+  (
+    name: 'progressFillGradient',
+    change: (RotorTheme t) => t.copyWith(progressFillGradient: _redGradient),
+    read: (RotorTheme t) => t.progressFillGradient,
+    value: _redGradient,
+    reset: (RotorTheme t) => t.copyWith(
+      progressFillGradient: RotorTheme.classic.progressFillGradient,
+    ),
+  ),
+  (
+    name: 'progressTimeTextStyle',
+    change: (RotorTheme t) => t.copyWith(progressTimeTextStyle: _redText),
+    read: (RotorTheme t) => t.progressTimeTextStyle,
+    value: _redText,
+    reset: (RotorTheme t) => t.copyWith(
+      progressTimeTextStyle: RotorTheme.classic.progressTimeTextStyle,
+    ),
+  ),
+  (
+    name: 'wheelGradient',
+    change: (RotorTheme t) => t.copyWith(wheelGradient: _redGradient),
+    read: (RotorTheme t) => t.wheelGradient,
+    value: _redGradient,
+    reset: (RotorTheme t) =>
+        t.copyWith(wheelGradient: RotorTheme.classic.wheelGradient),
+  ),
+  (
+    name: 'wheelBorderColor',
+    change: (RotorTheme t) => t.copyWith(wheelBorderColor: _red),
+    read: (RotorTheme t) => t.wheelBorderColor,
+    value: _red,
+    reset: (RotorTheme t) =>
+        t.copyWith(wheelBorderColor: RotorTheme.classic.wheelBorderColor),
+  ),
+  (
+    name: 'wheelBorderWidth',
+    change: (RotorTheme t) => t.copyWith(wheelBorderWidth: 9),
+    read: (RotorTheme t) => t.wheelBorderWidth,
+    value: 9.0,
+    reset: (RotorTheme t) =>
+        t.copyWith(wheelBorderWidth: RotorTheme.classic.wheelBorderWidth),
+  ),
+  (
+    name: 'wheelLabelStyle',
+    change: (RotorTheme t) => t.copyWith(wheelLabelStyle: _redText),
+    read: (RotorTheme t) => t.wheelLabelStyle,
+    value: _redText,
+    reset: (RotorTheme t) =>
+        t.copyWith(wheelLabelStyle: RotorTheme.classic.wheelLabelStyle),
+  ),
+  (
+    name: 'wheelIconColor',
+    change: (RotorTheme t) => t.copyWith(wheelIconColor: _red),
+    read: (RotorTheme t) => t.wheelIconColor,
+    value: _red,
+    reset: (RotorTheme t) =>
+        t.copyWith(wheelIconColor: RotorTheme.classic.wheelIconColor),
+  ),
+  (
+    name: 'centerButtonGradient',
+    change: (RotorTheme t) => t.copyWith(centerButtonGradient: _redGradient),
+    read: (RotorTheme t) => t.centerButtonGradient,
+    value: _redGradient,
+    reset: (RotorTheme t) => t.copyWith(
+      centerButtonGradient: RotorTheme.classic.centerButtonGradient,
+    ),
+  ),
+  (
+    name: 'centerButtonBorderColor',
+    change: (RotorTheme t) => t.copyWith(centerButtonBorderColor: _red),
+    read: (RotorTheme t) => t.centerButtonBorderColor,
+    value: _red,
+    reset: (RotorTheme t) => t.copyWith(
+      centerButtonBorderColor: RotorTheme.classic.centerButtonBorderColor,
+    ),
+  ),
+];
+
+LinearGradient _vertical(Color top, Color bottom) => LinearGradient(
+  begin: Alignment.topCenter,
+  end: Alignment.bottomCenter,
+  colors: <Color>[top, bottom],
+);
+
+TextStyle _text(double size, FontWeight weight, Color color) => TextStyle(
+  fontFamily: RotorFonts.sourceSans3,
+  fontSize: size,
+  fontWeight: weight,
+  color: color,
+);
 
 void main() {
   const RotorTheme classic = RotorTheme.classic;
@@ -85,101 +369,131 @@ void main() {
       expect(classic == Object(), isFalse);
     });
 
-    for (final MapEntry<String, RotorTheme Function(RotorTheme)> change
-        in _singleFieldChanges.entries) {
-      test('copyWith replaces ${change.key} and breaks equality', () {
-        final RotorTheme changed = change.value(classic);
+    test('every token has a copyWith case', () {
+      expect(_fieldChanges.length, _tokenCount);
+      expect(
+        _fieldChanges.map((_FieldChange c) => c.name).toSet().length,
+        _tokenCount,
+      );
+    });
 
+    for (final _FieldChange c in _fieldChanges) {
+      test('copyWith replaces only ${c.name}', () {
+        final RotorTheme changed = c.change(classic);
+
+        expect(c.read(changed), c.value);
         expect(changed, isNot(classic));
-        // Changing the same field the same way gives an equal theme.
-        expect(change.value(classic), changed);
-        expect(change.value(classic).hashCode, changed.hashCode);
+        expect(c.change(classic), changed);
+        expect(c.change(classic).hashCode, changed.hashCode);
+        // Setting the field back gives Classic again, so no other field moved.
+        expect(c.reset(changed), classic);
+        expect(c.reset(changed).hashCode, classic.hashCode);
       });
     }
-
-    test('copyWith changes only the given field', () {
-      final RotorTheme changed = classic.copyWith(bezelColor: _red);
-
-      expect(changed.bezelColor, _red);
-      expect(changed.copyWith(bezelColor: classic.bezelColor), classic);
-    });
   });
 
   group('RotorTheme.classic', () {
     test('matches the Classic mockup', () {
-      expect(_colors(classic.bodyGradient), const <Color>[
-        Color(0xFFFFFFFF),
-        Color(0xFFE6E6E8),
-      ]);
+      const Color text = Color(0xFF111111);
+      const Color secondary = Color(0xFF6B6B6B);
+      const Color white = Color(0xFFFFFFFF);
+      const Color wheelLabel = Color(0xFF9B9BA1);
+      final LinearGradient selection = _vertical(
+        const Color(0xFF5AA6F0),
+        const Color(0xFF1F6FD1),
+      );
+
+      // Body
+      expect(classic.bodyGradient, _vertical(white, const Color(0xFFE6E6E8)));
       expect(classic.bodyBorderColor, const Color(0xFFC9C9CC));
+      expect(classic.bodyBorderWidth, 1.5);
+      expect(classic.bodyRadius, 34);
+
+      // Bezel and screen
       expect(classic.bezelColor, const Color(0xFFD8D8DB));
-      expect(classic.screenBackground, const Color(0xFFFFFFFF));
-      expect(_colors(classic.titleBarGradient), const <Color>[
-        Color(0xFFF4F4F6),
-        Color(0xFFD9DBE0),
-      ]);
-      expect(classic.titleTextStyle.color, const Color(0xFF111111));
-      expect(classic.listTextStyle.color, const Color(0xFF111111));
-      expect(classic.listDetailTextStyle.color, const Color(0xFF6B6B6B));
-      expect(_colors(classic.selectionGradient), const <Color>[
-        Color(0xFF5AA6F0),
-        Color(0xFF1F6FD1),
-      ]);
-      expect(classic.listSelectedTextStyle.color, const Color(0xFFFFFFFF));
-      expect(classic.selectionForegroundColor, const Color(0xFFFFFFFF));
-      expect(classic.progressTrackColor, const Color(0xFFE3E3E6));
-      expect(_colors(classic.progressFillGradient), const <Color>[
-        Color(0xFF5AA6F0),
-        Color(0xFF1F6FD1),
-      ]);
-      expect(_colors(classic.wheelGradient), const <Color>[
-        Color(0xFFF7F7F8),
-        Color(0xFFE4E4E7),
-      ]);
-      expect(classic.wheelBorderColor, const Color(0xFFCFCFD3));
-      expect(classic.wheelLabelStyle.color, const Color(0xFF9B9BA1));
-      expect(classic.wheelIconColor, const Color(0xFF9B9BA1));
-      expect(_colors(classic.centerButtonGradient), const <Color>[
-        Color(0xFFFFFFFF),
-        Color(0xFFECECEF),
-      ]);
-      expect(classic.listRowHeight, 22);
-      expect(classic.titleBarHeight, 20);
-    });
+      expect(classic.bezelRadius, 7);
+      expect(classic.screenBorderColor, const Color(0xFF0D0D0D));
+      expect(classic.screenBorderRadius, 5);
+      expect(classic.screenBackground, white);
+      expect(classic.screenRadius, 4);
 
-    test('gradients run from top to bottom', () {
-      for (final Gradient gradient in <Gradient>[
-        classic.bodyGradient,
+      // Title bar
+      expect(
         classic.titleBarGradient,
-        classic.selectionGradient,
-        classic.progressFillGradient,
-        classic.wheelGradient,
-        classic.centerButtonGradient,
-      ]) {
-        expect(gradient, isA<LinearGradient>());
-        final LinearGradient linear = gradient as LinearGradient;
-        expect(linear.begin, Alignment.topCenter);
-        expect(linear.end, Alignment.bottomCenter);
-      }
-    });
+        _vertical(const Color(0xFFF4F4F6), const Color(0xFFD9DBE0)),
+      );
+      expect(classic.titleBarDividerColor, const Color(0xFFE3E3E6));
+      expect(classic.titleBarHeight, 20);
+      expect(classic.titleTextStyle, _text(11.5, FontWeight.w600, text));
+      expect(classic.statusIconColor, text);
+      expect(classic.batteryFillColor, const Color(0xFF4CC25A));
 
-    test('uses the bundled font for every text style', () {
-      for (final TextStyle style in <TextStyle>[
-        classic.titleTextStyle,
-        classic.listTextStyle,
-        classic.listSelectedTextStyle,
+      // Lists and selection
+      expect(classic.listRowHeight, 22);
+      expect(classic.listTextStyle, _text(12, FontWeight.w400, text));
+      expect(classic.listSelectedTextStyle, _text(12, FontWeight.w600, white));
+      expect(
         classic.listDetailTextStyle,
-        classic.nowPlayingTitleStyle,
-        classic.nowPlayingArtistStyle,
+        _text(10.5, FontWeight.w400, secondary),
+      );
+      expect(classic.selectionGradient, selection);
+      expect(classic.selectionForegroundColor, white);
+
+      // Now Playing
+      expect(classic.nowPlayingTitleStyle, _text(13, FontWeight.w700, text));
+      expect(classic.nowPlayingArtistStyle, _text(11.5, FontWeight.w400, text));
+      expect(
         classic.nowPlayingAlbumStyle,
+        _text(11, FontWeight.w400, secondary),
+      );
+
+      // Progress bar
+      expect(classic.progressBarHeight, 8);
+      expect(classic.progressBarRadius, 2);
+      expect(classic.progressTrackColor, const Color(0xFFE3E3E6));
+      expect(classic.progressTrackBorderColor, const Color(0x666B6B6B));
+      expect(classic.progressFillGradient, selection);
+      expect(
         classic.progressTimeTextStyle,
+        _text(10, FontWeight.w400, secondary),
+      );
+
+      // Click wheel and center button
+      expect(
+        classic.wheelGradient,
+        _vertical(const Color(0xFFF7F7F8), const Color(0xFFE4E4E7)),
+      );
+      expect(classic.wheelBorderColor, const Color(0xFFCFCFD3));
+      expect(classic.wheelBorderWidth, 1.5);
+      expect(
         classic.wheelLabelStyle,
-      ]) {
-        expect(style.fontFamily, RotorFonts.sourceSans3);
-      }
+        _text(13, FontWeight.w700, wheelLabel).copyWith(letterSpacing: 1),
+      );
+      expect(classic.wheelIconColor, wheelLabel);
+      expect(
+        classic.centerButtonGradient,
+        _vertical(white, const Color(0xFFECECEF)),
+      );
+      expect(classic.centerButtonBorderColor, const Color(0xFFCFCFD3));
     });
   });
 
+  group('RotorTheme diagnostics', () {
+    test('lists every token', () {
+      final DiagnosticPropertiesBuilder builder = DiagnosticPropertiesBuilder();
+      classic.debugFillProperties(builder);
+
+      final List<String?> names = builder.properties
+          .map((DiagnosticsNode p) => p.name)
+          .toList();
+      expect(names, hasLength(_tokenCount));
+      expect(names, containsAll(_fieldChanges.map((_FieldChange c) => c.name)));
+    });
+
+    test('shows values in toString', () {
+      expect(classic.toString(), contains('bodyRadius: 34.0'));
+    });
+  });
   group('RotorThemeScope', () {
     testWidgets('RotorTheme.of returns the nearest theme', (
       WidgetTester tester,
