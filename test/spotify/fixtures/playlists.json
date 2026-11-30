@@ -1,0 +1,32 @@
+{
+  "href": "https://api.spotify.com/v1/me/playlists?offset=0&limit=50",
+  "limit": 50,
+  "next": null,
+  "offset": 0,
+  "previous": null,
+  "total": 3,
+  "items": [
+    {
+      "type": "playlist",
+      "id": "pl001",
+      "uri": "spotify:playlist:pl001",
+      "name": "Road Trip Mix",
+      "collaborative": false,
+      "public": false,
+      "owner": {"type": "user", "id": "testuser", "display_name": "Test User"},
+      "images": [{"url": "https://i.example.test/pl001", "width": 300, "height": 300}],
+      "items": {"href": "https://api.spotify.com/v1/playlists/pl001/items", "total": 42}
+    },
+    {
+      "type": "playlist",
+      "id": "pl002",
+      "uri": "spotify:playlist:pl002",
+      "name": "Someone Else's Picks",
+      "collaborative": true,
+      "owner": {"type": "user", "id": "otheruser", "display_name": null},
+      "images": null,
+      "tracks": {"href": "https://api.spotify.com/v1/playlists/pl002/tracks", "total": 7}
+    },
+    null
+  ]
+}

@@ -1,15 +1,19 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/spotify/spotify_auth.dart';
+import 'package:rotor/src/spotify/spotify_library.dart';
+import 'package:rotor/src/spotify/spotify_library_debug_view.dart';
 import 'package:rotor/src/spotify/spotify_profile.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
 /// A bare screen for trying the Spotify login on a phone: Log in, Log out,
-/// the user's name and any error.
+/// the user's name and any error. With a [library], it also shows what the
+/// library loads once logged in ([SpotifyLibraryDebugView]).
 class SpotifyLoginDebugScreen extends StatefulWidget {
   const SpotifyLoginDebugScreen({
     required this.auth,
     required this.loadProfile,
+    this.library,
     super.key,
   });
 
@@ -18,6 +22,9 @@ class SpotifyLoginDebugScreen extends StatefulWidget {
   /// Loads the logged-in user, for example with
   /// [SpotifyProfileClient.fetchMe].
   final Future<SpotifyProfile> Function() loadProfile;
+
+  /// Loads the library shown below the login once logged in, if set.
+  final SpotifyLibrary? library;
 
   @override
   State<SpotifyLoginDebugScreen> createState() =>
@@ -28,6 +35,7 @@ class _SpotifyLoginDebugScreenState extends State<SpotifyLoginDebugScreen> {
   bool _busy = true;
   bool _loggedIn = false;
   String? _name;
+  String? _userId;
   String? _error;
 
   @override
@@ -44,6 +52,7 @@ class _SpotifyLoginDebugScreenState extends State<SpotifyLoginDebugScreen> {
     final SpotifyProfile profile = await widget.loadProfile();
     _loggedIn = true;
     _name = profile.name;
+    _userId = profile.id;
   }
 
   Future<void> _run(Future<void> Function() action) async {
@@ -68,6 +77,7 @@ class _SpotifyLoginDebugScreenState extends State<SpotifyLoginDebugScreen> {
       _loggedIn = loggedIn;
       if (!loggedIn) {
         _name = null;
+        _userId = null;
       }
     });
   }
@@ -90,16 +100,16 @@ class _SpotifyLoginDebugScreenState extends State<SpotifyLoginDebugScreen> {
     } else {
       status = 'Not logged in';
     }
+    final SpotifyLibrary? library = widget.library;
     return ColoredBox(
       color: theme.screenBackground,
       child: DefaultTextStyle(
         style: theme.listTextStyle,
         textAlign: TextAlign.center,
         child: SafeArea(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
               children: <Widget>[
                 Text('Spotify login', style: theme.nowPlayingTitleStyle),
                 const SizedBox(height: 16),
@@ -120,6 +130,15 @@ class _SpotifyLoginDebugScreenState extends State<SpotifyLoginDebugScreen> {
                   enabled: !_busy,
                   onTap: _loggedIn ? _logOut : _logIn,
                 ),
+                if (library != null && _loggedIn && !_busy) ...<Widget>[
+                  const SizedBox(height: 24),
+                  SpotifyLibraryDebugView(
+                    // A new login starts a fresh view.
+                    key: ValueKey<String?>(_userId),
+                    library: library,
+                    userId: _userId,
+                  ),
+                ],
               ],
             ),
           ),

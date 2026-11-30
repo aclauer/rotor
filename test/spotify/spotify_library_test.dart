@@ -1,0 +1,545 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:rotor/src/spotify/spotify_api_exception.dart';
+import 'package:rotor/src/spotify/spotify_library.dart';
+import 'package:rotor/src/spotify/spotify_models.dart';
+import 'package:rotor/src/spotify/spotify_web_api.dart';
+
+import 'fakes.dart';
+
+/// Hand-written responses with made-up data, in the shape Spotify sends.
+http.Response fixture(String name) => http.Response.bytes(
+  File('test/spotify/fixtures/$name.json').readAsBytesSync(),
+  200,
+  headers: <String, String>{'content-type': 'application/json; charset=utf-8'},
+);
+
+void main() {
+  late List<Uri> requested;
+  late FakeSpotifyAuth auth;
+
+  /// A library whose server answers each request URL (without the
+  /// `https://api.spotify.com/v1/` prefix) from [routes].
+  SpotifyWebLibrary library(
+    Map<String, http.Response Function()> routes, {
+    int pageSize = 50,
+  }) => SpotifyWebLibrary(
+    SpotifyWebApi(
+      auth: auth,
+      httpClient: MockClient((http.Request request) async {
+        requested.add(request.url);
+        final String key = request.url.toString().replaceFirst(
+          'https://api.spotify.com/v1/',
+          '',
+        );
+        final http.Response Function()? respond = routes[key];
+        if (respond == null) {
+          fail('Unexpected request: $key');
+        }
+        return respond();
+      }),
+      delay: (_) async {},
+    ),
+    pageSize: pageSize,
+  );
+
+  setUp(() {
+    requested = <Uri>[];
+    auth = FakeSpotifyAuth(loggedIn: true);
+  });
+
+  group('saved tracks', () {
+    test('loads one page at a time, skipping what cannot play', () async {
+      final SpotifyLibrary lib = library(<String, http.Response Function()>{
+        'me/tracks?market=from_token&limit=3': () =>
+            fixture('saved_tracks_page1'),
+        'me/tracks?offset=3&limit=3&market=from_token': () =>
+            fixture('saved_tracks_page2'),
+      }, pageSize: 3);
+
+      final SpotifyPage<SpotifyTrack> first = await lib.savedTracks();
+      expect(requested, hasLength(1));
+      expect(first.total, 6);
+      expect(first.skipped, 1);
+      expect(first.skippedByReason, <SpotifySkipReason, int>{
+        SpotifySkipReason.notPlayable: 1,
+      });
+      expect(first.items.map((SpotifyTrack t) => t.name), <String>[
+        'Café Morning',
+        'Second Song',
+      ]);
+      expect(first.hasNext, isTrue);
+
+      final SpotifyTrack track = first.items.first;
+      expect(track.id, 'trk001');
+      expect(track.uri, 'spotify:track:trk001');
+      expect(track.duration, const Duration(milliseconds: 201000));
+      expect(track.artistNames, 'The Test Pattern, Ñandú');
+      expect(track.album?.name, 'Fixture Sessions');
+      expect(track.album?.releaseDate, '2021-05');
+      expect(track.album?.totalTracks, 10);
+      expect(track.images, hasLength(3));
+      expect(track.isEpisode, isFalse);
+
+      final SpotifyPage<SpotifyTrack> second = await first.next();
+      expect(requested, hasLength(2));
+      expect(second.items.single.name, 'Last Real Song');
+      expect(second.items.single.images.single.width, isNull);
+      expect(second.skipped, 2);
+      expect(second.skippedByReason, <SpotifySkipReason, int>{
+        SpotifySkipReason.nullItem: 1,
+        SpotifySkipReason.localFile: 1,
+      });
+      expect(second.hasNext, isFalse);
+      await expectLater(second.next(), throwsStateError);
+    });
+
+    test('andFollowing streams every page lazily', () async {
+      final SpotifyLibrary lib = library(<String, http.Response Function()>{
+        'me/tracks?market=from_token&limit=3': () =>
+            fixture('saved_tracks_page1'),
+        'me/tracks?offset=3&limit=3&market=from_token': () =>
+            fixture('saved_tracks_page2'),
+      }, pageSize: 3);
+      final SpotifyPage<SpotifyTrack> first = await lib.savedTracks();
+      final List<SpotifyPage<SpotifyTrack>> pages = await first
+          .andFollowing()
+          .toList();
+      expect(pages, hasLength(2));
+      expect(pages.expand((SpotifyPage<SpotifyTrack> p) => p.items).length, 3);
+    });
+
+    test('an empty library has one empty page', () async {
+      final SpotifyLibrary lib = library(<String, http.Response Function()>{
+        'me/tracks?market=from_token&limit=50': () => fixture('empty'),
+      });
+      final SpotifyPage<SpotifyTrack> page = await lib.savedTracks();
+      expect(page.items, isEmpty);
+      expect(page.total, 0);
+      expect(page.hasNext, isFalse);
+    });
+
+    test('stops when a page is empty but links to another', () async {
+      final SpotifyLibrary lib = library(<String, http.Response Function()>{
+        'me/tracks?market=from_token&limit=50': () => http.Response(
+          jsonEncode(<String, Object?>{
+            'total': 10,
+            'items': <Object?>[],
+            'next': 'https://api.spotify.com/v1/me/tracks?offset=50&limit=50',
+          }),
+          200,
+        ),
+      });
+      expect((await lib.savedTracks()).hasNext, isFalse);
+    });
+
+    http.Response linkingTo(String next) => http.Response(
+      jsonEncode(<String, Object?>{
+        'total': 100,
+        'items': <Object?>[null],
+        'next': 'https://api.spotify.com/v1/$next',
+      }),
+      200,
+    );
+
+    test('stops at a link back to the same page', () async {
+      const String self = 'me/tracks?market=from_token&limit=50';
+      final SpotifyLibrary lib = library(<String, http.Response Function()>{
+        self: () => linkingTo(self),
+      });
+      expect((await lib.savedTracks()).hasNext, isFalse);
+    });
+
+    test('stops when pages link in a cycle', () async {
+      const String a = 'me/tracks?market=from_token&limit=50';
+      const String b = 'me/tracks?offset=50&limit=50&market=from_token';
+      final SpotifyLibrary lib = library(<String, http.Response Function()>{
+        a: () => linkingTo(b),
+        b: () => linkingTo(a),
+      });
+      final List<SpotifyPage<SpotifyTrack>> pages =
+          await (await lib.savedTracks()).andFollowing().toList();
+      expect(pages, hasLength(2));
+      expect(requested, hasLength(2));
+    });
+
+    test('stops after more pages than the total allows', () async {
+      int calls = 0;
+      final SpotifyLibrary lib = library(<String, http.Response Function()>{
+        'me/tracks?market=from_token&limit=50': () => http.Response(
+          jsonEncode(<String, Object?>{
+            'total': 3,
+            'items': <Object?>[null],
+            'next': 'https://api.spotify.com/v1/me/tracks?offset=${++calls}',
+          }),
+          200,
+        ),
+        for (int i = 1; i <= 10; i++)
+          'me/tracks?offset=$i': () => http.Response(
+            jsonEncode(<String, Object?>{
+              'total': 3,
+              'items': <Object?>[null],
+              'next': 'https://api.spotify.com/v1/me/tracks?offset=${i + 1}',
+            }),
+            200,
+          ),
+      });
+      final List<SpotifyPage<SpotifyTrack>> pages =
+          await (await lib.savedTracks()).andFollowing().toList();
+      expect(pages, hasLength(3));
+    });
+
+    test('next shares one request and can retry after a failure', () async {
+      int secondPageCalls = 0;
+      final SpotifyLibrary lib = library(<String, http.Response Function()>{
+        'me/tracks?market=from_token&limit=3': () =>
+            fixture('saved_tracks_page1'),
+        'me/tracks?offset=3&limit=3&market=from_token': () =>
+            ++secondPageCalls == 1
+            ? http.Response('', 500)
+            : fixture('saved_tracks_page2'),
+      }, pageSize: 3);
+      final SpotifyPage<SpotifyTrack> first = await lib.savedTracks();
+      final Future<SpotifyPage<SpotifyTrack>> a = first.next();
+      final Future<SpotifyPage<SpotifyTrack>> b = first.next();
+      expect(identical(a, b), isTrue);
+      await expectLater(a, throwsA(isA<SpotifyApiFailed>()));
+      expect(secondPageCalls, 1);
+
+      final SpotifyPage<SpotifyTrack> second = await first.next();
+      expect(second.items.single.name, 'Last Real Song');
+      expect(await first.next(), same(second));
+      expect(secondPageCalls, 2);
+    });
+
+    test('a next link off the API root is never followed', () async {
+      final SpotifyLibrary lib = library(<String, http.Response Function()>{
+        'me/tracks?market=from_token&limit=50': () => http.Response(
+          jsonEncode(<String, Object?>{
+            'total': 2,
+            'items': <Object?>[null],
+            'next': 'https://evil.example.test/steal',
+          }),
+          200,
+        ),
+      });
+      final SpotifyPage<SpotifyTrack> page = await lib.savedTracks();
+      await expectLater(page.next(), throwsA(isA<SpotifyUnexpectedResponse>()));
+      expect(requested, hasLength(1));
+    });
+
+    test('a malformed paging object throws', () async {
+      for (final Object body in <Object>[
+        <String, Object>{'items': <Object>[]},
+        <String, Object>{'total': 1, 'items': 'nope'},
+      ]) {
+        final SpotifyLibrary lib = library(<String, http.Response Function()>{
+          'me/tracks?market=from_token&limit=50': () =>
+              http.Response(jsonEncode(body), 200),
+        });
+        await expectLater(
+          lib.savedTracks(),
+          throwsA(isA<SpotifyUnexpectedResponse>()),
+        );
+      }
+    });
+
+    test('a 401 on a later page refreshes the token', () async {
+      int secondPageCalls = 0;
+      final SpotifyLibrary lib = library(<String, http.Response Function()>{
+        'me/tracks?market=from_token&limit=3': () =>
+            fixture('saved_tracks_page1'),
+        'me/tracks?offset=3&limit=3&market=from_token': () =>
+            ++secondPageCalls == 1
+            ? http.Response('', 401)
+            : fixture('saved_tracks_page2'),
+      }, pageSize: 3);
+      final SpotifyPage<SpotifyTrack> first = await lib.savedTracks();
+      final SpotifyPage<SpotifyTrack> second = await first.next();
+      expect(second.items, hasLength(1));
+      expect(auth.forceRefreshCalls, 1);
+    });
+
+    test('a 429 is retried', () async {
+      int calls = 0;
+      final SpotifyLibrary lib = library(<String, http.Response Function()>{
+        'me/tracks?market=from_token&limit=50': () => ++calls == 1
+            ? http.Response(
+                '',
+                429,
+                headers: <String, String>{'retry-after': '2'},
+              )
+            : fixture('empty'),
+      });
+      expect((await lib.savedTracks()).total, 0);
+      expect(calls, 2);
+    });
+  });
+
+  test('playlists read both the new and the old item count', () async {
+    final SpotifyLibrary lib = library(<String, http.Response Function()>{
+      'me/playlists?limit=50': () => fixture('playlists'),
+    });
+    final SpotifyPage<SpotifyPlaylist> page = await lib.playlists();
+    expect(page.total, 3);
+    expect(page.skippedByReason, <SpotifySkipReason, int>{
+      SpotifySkipReason.nullItem: 1,
+    });
+    final [SpotifyPlaylist own, SpotifyPlaylist other] = page.items;
+    expect(own.name, 'Road Trip Mix');
+    expect(own.uri, 'spotify:playlist:pl001');
+    expect(own.ownerId, 'testuser');
+    expect(own.ownerName, 'Test User');
+    expect(own.totalItems, 42);
+    expect(own.images.single.url, 'https://i.example.test/pl001');
+    expect(other.totalItems, 7);
+    expect(other.ownerName, isNull);
+    expect(other.images, isEmpty);
+    expect(other.collaborative, isTrue);
+  });
+
+  test('playlist items include episodes and skip local files', () async {
+    final SpotifyLibrary lib = library(<String, http.Response Function()>{
+      'playlists/pl001/items?additional_types=track%2Cepisode&market=from_token&limit=50':
+          () => fixture('playlist_items'),
+    });
+    final SpotifyPage<SpotifyTrack> page = await lib.playlistTracks('pl001');
+    expect(page.items.map((SpotifyTrack t) => t.name), <String>[
+      'Highway Fixture',
+      'Episode 1: Testing',
+      'Legacy Field',
+    ]);
+    expect(page.skippedByReason, <SpotifySkipReason, int>{
+      SpotifySkipReason.localFile: 1,
+    });
+    final SpotifyTrack episode = page.items[1];
+    expect(episode.isEpisode, isTrue);
+    expect(episode.album, isNull);
+    expect(episode.artistNames, 'The Fixture Hour');
+    expect(episode.images.single.url, 'https://i.example.test/ep001');
+    expect(page.items.last.album, isNull);
+    expect(page.items.last.images, isEmpty);
+  });
+
+  group('403', () {
+    const String pl002 =
+        'playlists/pl002/items?additional_types=track%2Cepisode'
+        '&market=from_token&limit=50';
+    http.Response forbidden() =>
+        http.Response('{"error":{"status":403,"message":"Forbidden"}}', 403);
+
+    test('on playlist items means the playlist is not readable', () async {
+      final SpotifyLibrary lib = library(<String, http.Response Function()>{
+        pl002: forbidden,
+      });
+      await expectLater(
+        lib.playlistTracks('pl002'),
+        throwsA(isA<SpotifyPlaylistNotReadable>()),
+      );
+    });
+
+    test('on a later page of playlist items too', () async {
+      const String page2 =
+          'playlists/pl002/items?offset=1&limit=1&market=from_token';
+      final SpotifyLibrary lib = library(<String, http.Response Function()>{
+        'playlists/pl002/items?additional_types=track%2Cepisode'
+            '&market=from_token&limit=1': () => http.Response(
+          jsonEncode(<String, Object?>{
+            'total': 2,
+            'items': <Object?>[null],
+            'next': 'https://api.spotify.com/v1/$page2',
+          }),
+          200,
+        ),
+        page2: forbidden,
+      }, pageSize: 1);
+      final SpotifyPage<SpotifyTrack> first = await lib.playlistTracks('pl002');
+      await expectLater(
+        first.next(),
+        throwsA(isA<SpotifyPlaylistNotReadable>()),
+      );
+    });
+
+    test('elsewhere stays a generic Forbidden', () async {
+      final SpotifyLibrary lib = library(<String, http.Response Function()>{
+        'me/playlists?limit=50': forbidden,
+      });
+      await expectLater(
+        lib.playlists(),
+        throwsA(
+          isA<SpotifyApiForbidden>().having(
+            (SpotifyApiForbidden e) => e.message,
+            'message',
+            contains('may not be allowed'),
+          ),
+        ),
+      );
+    });
+  });
+
+  test('itemsReadableBy: owner or collaborative', () {
+    SpotifyPlaylist playlist({String? owner, bool collaborative = false}) =>
+        SpotifyPlaylist(
+          id: 'p',
+          uri: 'spotify:playlist:p',
+          name: 'P',
+          ownerId: owner,
+          collaborative: collaborative,
+        );
+    expect(playlist(owner: 'me').itemsReadableBy('me'), isTrue);
+    expect(playlist(owner: 'other').itemsReadableBy('me'), isFalse);
+    expect(
+      playlist(owner: 'other', collaborative: true).itemsReadableBy('me'),
+      isTrue,
+    );
+    expect(playlist().itemsReadableBy('me'), isFalse);
+  });
+
+  test('saved albums and an album\'s tracks', () async {
+    final SpotifyLibrary lib = library(<String, http.Response Function()>{
+      'me/albums?market=from_token&limit=50': () => fixture('saved_albums'),
+      'albums/alb020/tracks?market=from_token&limit=50': () =>
+          fixture('album_tracks'),
+    });
+    final SpotifyPage<SpotifyAlbum> albums = await lib.savedAlbums();
+    final SpotifyAlbum album = albums.items.single;
+    expect(album.name, 'Unit Tests Vol. 2');
+    expect(album.artists.single.name, 'Example Duo');
+    expect(album.totalTracks, 2);
+    expect(album.releaseDate, '2019');
+
+    final SpotifyPage<SpotifyTrack> tracks = await lib.albumTracks(album);
+    expect(tracks.items.map((SpotifyTrack t) => t.name), <String>[
+      'Opening Assertion',
+      'Closing Teardown',
+    ]);
+    expect(tracks.items.first.album, same(album));
+    expect(
+      tracks.items.first.images.single.url,
+      'https://i.example.test/alb020',
+    );
+  });
+
+  test('followed artists page by cursor', () async {
+    final SpotifyLibrary lib = library(<String, http.Response Function()>{
+      'me/following?type=artist&limit=1': () =>
+          fixture('followed_artists_page1'),
+      'me/following?type=artist&after=art030&limit=1': () =>
+          fixture('followed_artists_page2'),
+    }, pageSize: 1);
+    final SpotifyPage<SpotifyArtist> first = await lib.followedArtists();
+    expect(first.total, 2);
+    expect(first.items.single.name, 'First Follow');
+    expect(SpotifyImage.pick(first.items.single.images, size: 100)?.width, 160);
+    final SpotifyPage<SpotifyArtist> second = await first.next();
+    expect(second.items.single.name, 'Second Follow');
+    expect(second.hasNext, isFalse);
+  });
+
+  test('saved shows', () async {
+    final SpotifyLibrary lib = library(<String, http.Response Function()>{
+      'me/shows?limit=50': () => fixture('saved_shows'),
+    });
+    final SpotifyShow show = (await lib.savedShows()).items.single;
+    expect(show.name, 'The Fixture Hour');
+    expect(show.uri, 'spotify:show:show001');
+    expect(show.totalEpisodes, 120);
+  });
+
+  test('models are immutable', () async {
+    final SpotifyLibrary lib = library(<String, http.Response Function()>{
+      'me/albums?market=from_token&limit=50': () => fixture('saved_albums'),
+    });
+    final SpotifyPage<SpotifyAlbum> page = await lib.savedAlbums();
+    expect(page.items.clear, throwsUnsupportedError);
+    expect(() => page.items.single.artists.clear(), throwsUnsupportedError);
+    expect(() => page.items.single.images.clear(), throwsUnsupportedError);
+  });
+
+  test('skipReason names why a track is hidden', () {
+    Map<String, Object?> track([Map<String, Object?> extra = const {}]) =>
+        <String, Object?>{'id': 't', 'uri': 'spotify:track:t', ...extra};
+    expect(SpotifyTrack.skipReason(null), SpotifySkipReason.nullItem);
+    expect(
+      SpotifyTrack.skipReason(track(<String, Object?>{'is_local': true})),
+      SpotifySkipReason.localFile,
+    );
+    expect(
+      SpotifyTrack.skipReason(track(<String, Object?>{'is_playable': false})),
+      SpotifySkipReason.notPlayable,
+    );
+    expect(
+      SpotifyTrack.skipReason(
+        track(<String, Object?>{
+          'restrictions': <String, String>{'reason': 'explicit'},
+        }),
+      ),
+      SpotifySkipReason.restricted,
+    );
+    expect(
+      SpotifyTrack.skipReason(<String, Object?>{'id': 't'}),
+      SpotifySkipReason.missingId,
+    );
+    expect(
+      SpotifyTrack.skipReason(track(<String, Object?>{'is_playable': true})),
+      isNull,
+    );
+  });
+
+  test('page skip counts add up across reasons', () async {
+    final SpotifyLibrary lib = library(<String, http.Response Function()>{
+      'me/tracks?market=from_token&limit=50': () => http.Response(
+        jsonEncode(<String, Object?>{
+          'total': 4,
+          'items': <Object?>[
+            null,
+            <String, Object?>{'track': null},
+            <String, Object?>{
+              'track': <String, Object?>{
+                'id': 't',
+                'uri': 'spotify:track:t',
+                'restrictions': <String, String>{'reason': 'market'},
+              },
+            },
+            <String, Object?>{
+              'track': <String, Object?>{'name': 'No ID'},
+            },
+          ],
+          'next': null,
+        }),
+        200,
+      ),
+    });
+    final SpotifyPage<SpotifyTrack> page = await lib.savedTracks();
+    expect(page.items, isEmpty);
+    expect(page.skipped, 4);
+    expect(page.skippedByReason, <SpotifySkipReason, int>{
+      SpotifySkipReason.nullItem: 2,
+      SpotifySkipReason.restricted: 1,
+      SpotifySkipReason.missingId: 1,
+    });
+  });
+
+  group('SpotifyImage.pick', () {
+    const SpotifyImage large = SpotifyImage(url: 'l', width: 640);
+    const SpotifyImage medium = SpotifyImage(url: 'm', width: 300);
+    const SpotifyImage small = SpotifyImage(url: 's', width: 64);
+    const List<SpotifyImage> images = <SpotifyImage>[large, medium, small];
+
+    test('picks the smallest image that is large enough', () {
+      expect(SpotifyImage.pick(images, size: 64), same(small));
+      expect(SpotifyImage.pick(images, size: 65), same(medium));
+      expect(SpotifyImage.pick(images, size: 300), same(medium));
+      expect(SpotifyImage.pick(images, size: 400), same(large));
+    });
+
+    test('falls back to the largest, or null', () {
+      expect(SpotifyImage.pick(images, size: 1000), same(large));
+      expect(SpotifyImage.pick(const <SpotifyImage>[], size: 10), isNull);
+    });
+  });
+}
