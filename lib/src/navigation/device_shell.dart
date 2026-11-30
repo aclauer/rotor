@@ -1,0 +1,79 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+
+import 'package:rotor/src/click_wheel/click_wheel.dart';
+import 'package:rotor/src/device/device_frame.dart';
+import 'package:rotor/src/device/device_layout.dart';
+import 'package:rotor/src/device/wheel_face.dart';
+import 'package:rotor/src/haptics/haptics.dart';
+import 'package:rotor/src/navigation/wheel_router.dart';
+
+/// The device around the app's screens: one [DeviceFrame] with [screen],
+/// usually the app's [Navigator], and one [ClickWheel].
+///
+/// The wheel's steps and center button go to the current screen through a
+/// [WheelRouter]. MENU calls [NavigatorState.maybePop] on [navigatorKey],
+/// the same as the Android back gesture, so both go back one screen, and
+/// both do what the route allows.
+class DeviceShell extends StatefulWidget {
+  const DeviceShell({
+    required this.navigatorKey,
+    required this.screen,
+    this.haptics = const SystemHaptics(),
+    super.key,
+  });
+
+  /// The navigator that MENU pops.
+  final GlobalKey<NavigatorState> navigatorKey;
+
+  /// What the screen shows: the navigator.
+  final Widget screen;
+
+  /// Plays the tick for each accepted wheel step.
+  final Haptics haptics;
+
+  @override
+  State<DeviceShell> createState() => _DeviceShellState();
+}
+
+class _DeviceShellState extends State<DeviceShell> {
+  final WheelRouter _router = WheelRouter();
+
+  @override
+  void dispose() {
+    _router.dispose();
+    super.dispose();
+  }
+
+  void _menu() {
+    final Future<bool>? popped = widget.navigatorKey.currentState?.maybePop();
+    if (popped != null) {
+      unawaited(popped);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final DeviceLayout layout = DeviceLayout.of(context);
+    return WheelRouterScope(
+      router: _router,
+      child: DeviceFrame(
+        screen: widget.screen,
+        wheel: ListenableBuilder(
+          listenable: _router,
+          builder: (BuildContext context, Widget? face) => ClickWheel(
+            haptics: widget.haptics,
+            centerButtonFraction: layout.centerButtonFraction,
+            semanticsValue: _router.semanticsValue,
+            onStep: _router.step,
+            onCenter: _router.select,
+            onMenu: _menu,
+            child: face,
+          ),
+          child: const WheelFace(),
+        ),
+      ),
+    );
+  }
+}
