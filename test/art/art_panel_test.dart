@@ -40,7 +40,7 @@ class _FakeImages {
 }
 
 String _url(String name, int width) =>
-    'https://images.example.test/$name-$width.png';
+    'https://images.example.test/${name.toLowerCase().replaceAll(' ', '-')}-$width.png';
 
 /// Made-up images of [name] at 640, 300 and 64 pixels, widest first, as
 /// Spotify lists them.
