@@ -1,0 +1,389 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:clock/clock.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
+
+import 'package:rotor/src/click_wheel/click_wheel.dart';
+import 'package:rotor/src/device/device_layout.dart';
+import 'package:rotor/src/navigation/wheel_router.dart';
+import 'package:rotor/src/now_playing/album_art.dart';
+import 'package:rotor/src/now_playing/progress_bar.dart';
+import 'package:rotor/src/now_playing/track_progress.dart';
+import 'package:rotor/src/playback/playback.dart';
+import 'package:rotor/src/screens/screen_page.dart';
+import 'package:rotor/src/theme/rotor_theme.dart';
+
+/// The Now Playing screen: the cover, title, artist and album of what
+/// Spotify plays, and a progress bar with the elapsed and remaining time.
+///
+/// **Progress.** Spotify reports a player state only when something
+/// changes, so between states the bar moves on from the last one every
+/// frame while playing ([TrackProgress.positionAt]).
+///
+/// **The wheel scrubs.** Each step moves [TrackProgress.scrubStep] through
+/// the track, with a tick, and none at either end. A marker shows on the
+/// bar while scrubbing. The seek is sent once the wheel rests for
+/// [seekDelay], and the marker goes after [scrubIdle] without a step, or at
+/// once with the center button. App Remote has no volume control, so the
+/// wheel doesn't set the volume.
+///
+/// ⏯ ⏮ ⏭ work as on every screen, through the device shell. MENU goes
+/// back. With no track loaded, it shows [emptyMessage].
+class NowPlayingScreen extends StatefulWidget {
+  const NowPlayingScreen({super.key});
+
+  /// The title in the title bar.
+  static const String title = 'Now Playing';
+
+  /// Shown when no track is loaded.
+  static const String emptyMessage = 'Nothing playing';
+
+  /// How long the wheel rests before a scrub is sent to Spotify.
+  static const Duration seekDelay = Duration(milliseconds: 300);
+
+  /// How long after the last step the scrub marker stays.
+  static const Duration scrubIdle = Duration(seconds: 2);
+
+  /// How long Rotor shows a sent seek's position while waiting for Spotify
+  /// to report it. After that it trusts Spotify's last state again.
+  static const Duration seekSettle = Duration(seconds: 3);
+
+  /// The share of the content's width the cover takes.
+  static const double artFraction = 0.42;
+
+  /// The gap between the screen's edges and the content.
+  static const double margin = 14;
+
+  /// Keys for tests.
+  static const Key artKey = Key('now-playing-art');
+  static const Key progressKey = Key('now-playing-progress');
+  static const Key elapsedKey = Key('now-playing-elapsed');
+  static const Key remainingKey = Key('now-playing-remaining');
+
+  @override
+  State<NowPlayingScreen> createState() => NowPlayingScreenState();
+}
+
+/// The state of a [NowPlayingScreen]. Public so tests can read what it
+/// shows.
+class NowPlayingScreenState extends State<NowPlayingScreen>
+    with SingleTickerProviderStateMixin {
+  Playback? _playback;
+  PlayerState? _player;
+  late final Ticker _ticker = createTicker((_) => _tick());
+
+  // The position shown, and its fraction of the track for the bar.
+  Duration _position = Duration.zero;
+  final ValueNotifier<double> _fraction = ValueNotifier<double>(0);
+
+  // A scrub position not sent yet, and the last one sent with when.
+  Duration? _pending;
+  ({Duration position, DateTime at})? _sent;
+  bool _scrubbing = false;
+  Timer? _seekTimer;
+  Timer? _idleTimer;
+
+  /// The position shown.
+  Duration get position => _position;
+
+  /// Whether the scrub marker shows.
+  bool get isScrubbing => _scrubbing;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final Playback? playback = PlaybackScope.maybeOf(context);
+    if (playback != _playback) {
+      _playback?.state.removeListener(_stateChanged);
+      _playback = playback?..state.addListener(_stateChanged);
+      // Building already: no setState.
+      _readState();
+    }
+  }
+
+  @override
+  void dispose() {
+    _playback?.state.removeListener(_stateChanged);
+    // A scrub the wheel left before its delay still seeks.
+    _sendSeek();
+    _seekTimer?.cancel();
+    _idleTimer?.cancel();
+    _ticker.dispose();
+    _fraction.dispose();
+    super.dispose();
+  }
+
+  void _stateChanged() => setState(_readState);
+
+  void _readState() {
+    final PlayerState? player = _playback?.state.value.player;
+    final PlayerState? old = _player;
+    if (player == old) {
+      return;
+    }
+    if (player?.trackUri != old?.trackUri) {
+      // A new track: a scrub in the old one is dropped.
+      _pending = null;
+      _sent = null;
+      _scrubbing = false;
+      _seekTimer?.cancel();
+      _idleTimer?.cancel();
+    } else {
+      final ({Duration position, DateTime at})? sent = _sent;
+      final DateTime? reportedAt = player?.reportedAt;
+      if (sent != null && reportedAt != null && reportedAt.isAfter(sent.at)) {
+        // Spotify reported after the seek: trust it again.
+        _sent = null;
+      }
+    }
+    _player = player;
+    final bool moving = player != null && player.hasTrack && !player.isPaused;
+    if (moving && !_ticker.isActive) {
+      unawaited(_ticker.start());
+    } else if (!moving && _ticker.isActive) {
+      _ticker.stop();
+    }
+    _refresh();
+  }
+
+  Duration _currentPosition() {
+    final PlayerState? player = _player;
+    if (player == null || !player.hasTrack) {
+      return Duration.zero;
+    }
+    final Duration? pending = _pending;
+    if (pending != null) {
+      return pending;
+    }
+    final DateTime now = clock.now();
+    final ({Duration position, DateTime at})? sent = _sent;
+    if (sent != null && now.difference(sent.at) < NowPlayingScreen.seekSettle) {
+      return TrackProgress.advance(
+        player,
+        from: sent.position,
+        since: sent.at,
+        now: now,
+      );
+    }
+    return TrackProgress.positionAt(player, now);
+  }
+
+  /// Sets the position shown. The caller rebuilds.
+  void _refresh() {
+    _position = _currentPosition();
+    _fraction.value = TrackProgress.fraction(
+      _position,
+      _player?.duration ?? Duration.zero,
+    );
+  }
+
+  /// Each frame while playing: moves the bar, and rebuilds the times once
+  /// a second.
+  void _tick() {
+    final int shown = _position.inSeconds;
+    _refresh();
+    if (_position.inSeconds != shown) {
+      setState(() {});
+    }
+  }
+
+  bool _canScrub(PlayerState? player) =>
+      _playback != null &&
+      player != null &&
+      player.hasTrack &&
+      player.canSeek &&
+      player.duration > Duration.zero;
+
+  /// The position a step in [direction] scrubs to from [from].
+  Duration _scrubbed(PlayerState player, Duration from, int direction) =>
+      TrackProgress.clamp(
+        from + TrackProgress.scrubStep(player.duration) * direction,
+        player.duration,
+      );
+
+  bool _step(int direction) {
+    final PlayerState? player = _player;
+    if (!_canScrub(player)) {
+      return false;
+    }
+    final Duration from = _currentPosition();
+    final Duration to = _scrubbed(player!, from, direction);
+    if (to == from) {
+      return false;
+    }
+    _pending = to;
+    _seekTimer?.cancel();
+    _seekTimer = Timer(NowPlayingScreen.seekDelay, _sendSeek);
+    _idleTimer?.cancel();
+    _idleTimer = Timer(NowPlayingScreen.scrubIdle, _endScrub);
+    setState(() {
+      _scrubbing = true;
+      _refresh();
+    });
+    return true;
+  }
+
+  void _sendSeek() {
+    final Duration? pending = _pending;
+    final Playback? playback = _playback;
+    if (pending == null || playback == null) {
+      return;
+    }
+    _pending = null;
+    _seekTimer?.cancel();
+    _sent = (position: pending, at: clock.now());
+    unawaited(playback.seek(pending));
+  }
+
+  void _endScrub() {
+    _sendSeek();
+    _idleTimer?.cancel();
+    if (mounted && _scrubbing) {
+      setState(() => _scrubbing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final PlayerState? player = _player;
+    return WheelInput(
+      onStep: _step,
+      onSelect: _endScrub,
+      semanticsValue: _semanticsValue(player),
+      child: ScreenPage(
+        title: NowPlayingScreen.title,
+        child: player == null || !player.hasTrack
+            ? const _Empty()
+            : _content(context, player),
+      ),
+    );
+  }
+
+  WheelSemanticsValue? _semanticsValue(PlayerState? player) {
+    if (player == null || !player.hasTrack) {
+      return null;
+    }
+    String describe(Duration position) =>
+        '${TrackProgress.elapsedText(position)} of '
+        '${TrackProgress.elapsedText(player.duration)}';
+    if (!_canScrub(player)) {
+      return WheelSemanticsValue(describe(_position));
+    }
+    return WheelSemanticsValue(
+      describe(_position),
+      increased: describe(_scrubbed(player, _position, 1)),
+      decreased: describe(_scrubbed(player, _position, -1)),
+    );
+  }
+
+  Widget _content(BuildContext context, PlayerState player) {
+    final RotorTheme theme = RotorTheme.of(context);
+    final bool showsArt = DeviceLayout.of(context).showsArtPanel;
+    final CrossAxisAlignment textAlignment = showsArt
+        ? CrossAxisAlignment.start
+        : CrossAxisAlignment.center;
+    final TextAlign textAlign = showsArt ? TextAlign.start : TextAlign.center;
+
+    Widget line(String text, TextStyle style, {int maxLines = 1}) => Text(
+      text,
+      maxLines: maxLines,
+      overflow: TextOverflow.ellipsis,
+      textAlign: textAlign,
+      // Laid out to fit the screen, like the list rows.
+      textScaler: TextScaler.noScaling,
+      style: style,
+    );
+
+    final Widget details = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: textAlignment,
+      children: <Widget>[
+        line(player.trackName, theme.nowPlayingTitleStyle, maxLines: 2),
+        const SizedBox(height: 4),
+        line(player.artistName, theme.nowPlayingArtistStyle),
+        const SizedBox(height: 3),
+        line(player.albumName, theme.nowPlayingAlbumStyle),
+      ],
+    );
+
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final double width = constraints.maxWidth - NowPlayingScreen.margin * 2;
+        // The cover never crowds out the progress bar on a short screen.
+        final double art = math.max(
+          0,
+          math.min(
+            width * NowPlayingScreen.artFraction,
+            constraints.maxHeight - 90,
+          ),
+        );
+        return Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: NowPlayingScreen.margin,
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              if (showsArt && art > 0)
+                Row(
+                  children: <Widget>[
+                    SizedBox.square(
+                      key: NowPlayingScreen.artKey,
+                      dimension: art,
+                      child: AlbumArt(imageRef: player.imageRef),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: details),
+                  ],
+                )
+              else
+                details,
+              const SizedBox(height: 18),
+              ProgressBar(
+                key: NowPlayingScreen.progressKey,
+                fraction: _fraction,
+                scrubbing: _scrubbing,
+              ),
+              const SizedBox(height: 2),
+              Row(
+                children: <Widget>[
+                  Text(
+                    TrackProgress.elapsedText(_position),
+                    key: NowPlayingScreen.elapsedKey,
+                    textScaler: TextScaler.noScaling,
+                    style: theme.progressTimeTextStyle,
+                  ),
+                  const Spacer(),
+                  Text(
+                    TrackProgress.remainingText(_position, player.duration),
+                    key: NowPlayingScreen.remainingKey,
+                    textScaler: TextScaler.noScaling,
+                    style: theme.progressTimeTextStyle,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _Empty extends StatelessWidget {
+  const _Empty();
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Text(
+        NowPlayingScreen.emptyMessage,
+        textScaler: TextScaler.noScaling,
+        style: RotorTheme.of(context).listDetailTextStyle,
+      ),
+    );
+  }
+}

@@ -19,12 +19,25 @@ abstract final class TrackProgress {
   /// Spotify reports a new state only when something changes, such as a
   /// pause, a seek or a new track, so the position in between is worked out
   /// here.
-  static Duration positionAt(PlayerState player, DateTime now) {
-    Duration position = player.position;
-    final DateTime? reportedAt = player.reportedAt;
-    if (!player.isPaused && reportedAt != null) {
+  static Duration positionAt(PlayerState player, DateTime now) => advance(
+    player,
+    from: player.position,
+    since: player.reportedAt,
+    now: now,
+  );
+
+  /// Where [player] is at [now] if it was at [from] at [since]: moved on
+  /// while it plays, at its playback speed, and kept within the track.
+  static Duration advance(
+    PlayerState player, {
+    required Duration from,
+    required DateTime? since,
+    required DateTime now,
+  }) {
+    Duration position = from;
+    if (!player.isPaused && since != null) {
       final double speed = player.playbackSpeed > 0 ? player.playbackSpeed : 1;
-      final Duration elapsed = now.difference(reportedAt);
+      final Duration elapsed = now.difference(since);
       if (elapsed > Duration.zero) {
         position += elapsed * speed;
       }

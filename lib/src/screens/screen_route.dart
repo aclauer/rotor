@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/now_playing/now_playing_screen.dart';
 import 'package:rotor/src/screens/empty_screen.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 
@@ -8,6 +9,7 @@ import 'package:rotor/src/screens/list_screen.dart';
 Widget screenFor(ScreenSpec spec) => switch (spec) {
   ListSpec() => ListScreen(spec: spec),
   EmptySpec() => EmptyScreen(spec: spec),
+  NowPlayingSpec() => const NowPlayingScreen(),
 };
 
 /// The route that opens [ScreenSpec] on the app's navigator: the new screen

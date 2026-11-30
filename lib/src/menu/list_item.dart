@@ -3,8 +3,8 @@ import 'package:flutter/widgets.dart';
 
 /// What a screen shows. Selecting a [ListItem] opens one.
 ///
-/// Screens are data: [ListSpec] is a list screen and [EmptySpec] is an empty
-/// placeholder. `screenFor` in `lib/src/screens/screen_route.dart` turns a
+/// Screens are data: [ListSpec] is a list screen, [NowPlayingSpec] the Now
+/// Playing screen and [EmptySpec] an empty placeholder. `screenFor` in `lib/src/screens/screen_route.dart` turns a
 /// spec into a widget.
 @immutable
 sealed class ScreenSpec {
@@ -49,6 +49,11 @@ final class EmptySpec extends ScreenSpec {
   const EmptySpec({required super.title});
 }
 
+/// The Now Playing screen: what Spotify plays, with its progress.
+final class NowPlayingSpec extends ScreenSpec {
+  const NowPlayingSpec() : super(title: 'Now Playing');
+}
+
 /// One row of a list screen.
 @immutable
 class ListItem {
@@ -84,9 +89,9 @@ class ListItem {
   /// with an [onSelect], have none.
   bool get showsChevron => _showsChevron ?? (opens != null && onSelect == null);
 
-  /// Whether the row is left out of the list. Used for Now Playing, which
-  /// isn't shown until playback exists. [StaticListSource] leaves hidden
-  /// rows out; a source made for [ListSpec.source] leaves out its own.
+  /// Whether the row is left out of the list. [StaticListSource] leaves
+  /// hidden rows out; a source made for [ListSpec.source] leaves out its
+  /// own.
   final bool hidden;
 }
 
