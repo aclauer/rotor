@@ -11,8 +11,11 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 ///
 /// ```sh
 /// flutter run -t lib/main_spotify_login.dart \
-///   --dart-define-from-file=<path to a git-ignored JSON file>
+///   --dart-define-from-file=dart_defines.json
 /// ```
+///
+/// `dart_defines.json` holds `{"SPOTIFY_CLIENT_ID": "<id>"}` and is
+/// git-ignored, like every `dart_defines*.json` file.
 void main() {
   registerFontLicenses();
   final http.Client httpClient = http.Client();

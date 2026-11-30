@@ -41,7 +41,7 @@ final class SpotifyConfigMissing extends SpotifyAuthException {
     : super(
         'No Spotify Client ID. Build with '
         '--dart-define=SPOTIFY_CLIENT_ID=<id> or '
-        '--dart-define-from-file=<path>.',
+        '--dart-define-from-file=dart_defines.json.',
       );
 }
 

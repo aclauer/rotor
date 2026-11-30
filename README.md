@@ -29,22 +29,22 @@ Every color, gradient, font and size comes from a `RotorTheme` (`lib/src/theme/r
 
 ## Spotify login
 
-Rotor signs in with Spotify's Authorization Code flow with PKCE (`lib/src/spotify/`). It never uses a client secret. The sign-in page opens in the system auth session (`ASWebAuthenticationSession` on iOS, Custom Tabs on Android), Spotify redirects to `rotor://callback`, and the tokens are kept in the iOS Keychain or Android Keystore and refreshed automatically.
+Rotor signs in with Spotify's Authorization Code flow with PKCE (`lib/src/spotify/`). It never uses a client secret. The sign-in page opens in the system auth session (`ASWebAuthenticationSession` on iOS, Custom Tabs on Android), Spotify redirects to `rotor://callback`, and the tokens are kept in the iOS Keychain (on Android, encrypted with a Keystore key) and refreshed automatically.
 
-The Client ID from the Spotify developer dashboard is passed at build time and is never committed. Put it in a git-ignored JSON file:
+The Client ID from the Spotify developer dashboard is passed at build time and is never committed. Put it in a file named `dart_defines.json` in the repo root (any `dart_defines*.json` file is git-ignored):
 
 ```json
 {"SPOTIFY_CLIENT_ID": "your-client-id"}
 ```
 
-and build with `--dart-define-from-file=path/to/dart_defines.json`, or pass it directly with `--dart-define=SPOTIFY_CLIENT_ID=your-client-id`. Without it, login fails with an error saying the Client ID is missing.
+and build with `--dart-define-from-file=dart_defines.json`, or pass it directly with `--dart-define=SPOTIFY_CLIENT_ID=your-client-id`. Without it, login fails with an error saying the Client ID is missing.
 
 In the dashboard app, add the redirect URI `rotor://callback` and the app's bundle ID or package name.
 
 To try the login on a device, run the debug entry point:
 
 ```sh
-flutter run -t lib/main_spotify_login.dart --dart-define-from-file=path/to/dart_defines.json
+flutter run -t lib/main_spotify_login.dart --dart-define-from-file=dart_defines.json
 ```
 
 ## Fonts

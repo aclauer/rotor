@@ -2,7 +2,8 @@
 ///
 /// The Client ID is not a secret, but it is never committed. Pass it when
 /// building, either directly with `--dart-define=SPOTIFY_CLIENT_ID=<id>` or
-/// from a git-ignored JSON file with `--dart-define-from-file=<path>`
+/// from a git-ignored JSON file with
+/// `--dart-define-from-file=dart_defines.json`
 /// (`{"SPOTIFY_CLIENT_ID": "<id>"}`). Rotor uses the
 /// Authorization Code flow with PKCE, so no client secret is ever needed.
 abstract final class SpotifyConfig {
