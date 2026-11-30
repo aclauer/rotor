@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -52,6 +53,7 @@ void main() {
     required FutureOr<http.Response> Function(http.Request) handler,
     FakeAuthBrowser? browser,
     String id = clientId,
+    Duration requestTimeout = const Duration(seconds: 15),
   }) => SpotifyAuthService(
     clientId: id,
     httpClient: MockClient((http.Request request) async {
@@ -61,6 +63,7 @@ void main() {
     tokenStore: store,
     browser: browser ?? FakeAuthBrowser.approving(),
     clock: () => now,
+    requestTimeout: requestTimeout,
   );
 
   SpotifyTokens storedTokens({required DateTime expiresAt}) => SpotifyTokens(
@@ -310,6 +313,60 @@ void main() {
       );
       await expectLater(auth.accessToken(), throwsA(isA<SpotifyAuthFailed>()));
       expect(store.tokens, isNotNull);
+    });
+  });
+
+  group('network failures', () {
+    test('a hung refresh times out, keeps the tokens and can retry', () async {
+      store.tokens = storedTokens(expiresAt: now);
+      bool hang = true;
+      final SpotifyAuthService auth = service(
+        handler: (_) =>
+            hang ? Completer<http.Response>().future : tokenResponse(),
+        requestTimeout: const Duration(milliseconds: 10),
+      );
+      await expectLater(
+        auth.accessToken(),
+        throwsA(
+          isA<SpotifyAuthFailed>().having(
+            (SpotifyAuthFailed e) => e.message,
+            'message',
+            contains('too long'),
+          ),
+        ),
+      );
+      expect(store.tokens!.accessToken, 'access-old');
+
+      hang = false;
+      expect(await auth.accessToken(), 'access-new');
+    });
+
+    test('a socket error during refresh keeps the tokens', () async {
+      store.tokens = storedTokens(expiresAt: now);
+      final SpotifyAuthService auth = service(
+        handler: (_) => throw const SocketException('no route'),
+      );
+      await expectLater(auth.accessToken(), throwsA(isA<SpotifyAuthFailed>()));
+      expect(store.tokens!.refreshToken, 'refresh-old');
+      expect(await auth.isLoggedIn(), isTrue);
+    });
+
+    test('a client error during refresh keeps the tokens', () async {
+      store.tokens = storedTokens(expiresAt: now);
+      final SpotifyAuthService auth = service(
+        handler: (_) => throw http.ClientException('offline'),
+      );
+      await expectLater(auth.accessToken(), throwsA(isA<SpotifyAuthFailed>()));
+      expect(store.tokens!.refreshToken, 'refresh-old');
+    });
+
+    test('a hung login exchange times out', () async {
+      final SpotifyAuthService auth = service(
+        handler: (_) => Completer<http.Response>().future,
+        requestTimeout: const Duration(milliseconds: 10),
+      );
+      await expectLater(auth.logIn(), throwsA(isA<SpotifyAuthFailed>()));
+      expect(store.tokens, isNull);
     });
   });
 

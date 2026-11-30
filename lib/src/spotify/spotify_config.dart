@@ -28,6 +28,9 @@ abstract final class SpotifyConfig {
     '/api/token',
   );
 
+  /// How long a request to Spotify may take before it fails.
+  static const Duration requestTimeout = Duration(seconds: 15);
+
   /// The base of the Spotify Web API.
   static final Uri apiBase = Uri.https('api.spotify.com', '/v1/');
 }

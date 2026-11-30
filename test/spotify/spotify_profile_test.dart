@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -49,6 +51,31 @@ void main() {
     );
     expect((await client.fetchMe()).name, 'u');
     expect(calls, 2);
+  });
+
+  test('fetchMe rejects a body that is not JSON', () async {
+    final SpotifyProfileClient client = SpotifyProfileClient(
+      auth: FakeSpotifyAuth(loggedIn: true),
+      httpClient: MockClient((_) async => http.Response('<html>', 200)),
+    );
+    await expectLater(client.fetchMe(), throwsA(isA<SpotifyAuthFailed>()));
+  });
+
+  test('fetchMe times out', () async {
+    final SpotifyProfileClient client = SpotifyProfileClient(
+      auth: FakeSpotifyAuth(loggedIn: true),
+      httpClient: MockClient((_) => Completer<http.Response>().future),
+      requestTimeout: const Duration(milliseconds: 10),
+    );
+    await expectLater(client.fetchMe(), throwsA(isA<SpotifyAuthFailed>()));
+  });
+
+  test('fetchMe maps socket errors', () async {
+    final SpotifyProfileClient client = SpotifyProfileClient(
+      auth: FakeSpotifyAuth(loggedIn: true),
+      httpClient: MockClient((_) => throw const SocketException('down')),
+    );
+    await expectLater(client.fetchMe(), throwsA(isA<SpotifyAuthFailed>()));
   });
 
   test('fetchMe reports other errors', () async {

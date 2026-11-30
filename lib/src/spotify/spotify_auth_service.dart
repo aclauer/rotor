@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:http/http.dart' as http;
@@ -20,6 +21,7 @@ class SpotifyAuthService implements SpotifyAuth {
     required TokenStore tokenStore,
     this.browser = const SystemAuthBrowser(),
     this.scopes = SpotifyScopes.all,
+    this.requestTimeout = SpotifyConfig.requestTimeout,
     DateTime Function()? clock,
     Random? random,
   }) : _http = httpClient,
@@ -48,6 +50,9 @@ class SpotifyAuthService implements SpotifyAuth {
 
   /// The permissions requested at login.
   final List<String> scopes;
+
+  /// How long a token request may take before it fails.
+  final Duration requestTimeout;
 
   final http.Client _http;
   final TokenStore _store;
@@ -217,9 +222,15 @@ class SpotifyAuthService implements SpotifyAuth {
   }) async {
     final http.Response response;
     try {
-      response = await _http.post(SpotifyConfig.tokenEndpoint, body: body);
+      response = await _http
+          .post(SpotifyConfig.tokenEndpoint, body: body)
+          .timeout(requestTimeout);
+    } on TimeoutException {
+      throw const SpotifyAuthFailed('Spotify took too long to answer.');
     } on http.ClientException catch (error) {
       throw SpotifyAuthFailed('Could not reach Spotify: ${error.message}');
+    } on IOException {
+      throw const SpotifyAuthFailed('Could not reach Spotify.');
     }
 
     final Object? json = _decodeJson(response.body);

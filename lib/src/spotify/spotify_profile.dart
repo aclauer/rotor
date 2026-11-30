@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
@@ -24,10 +26,17 @@ class SpotifyProfile {
 
 /// Reads the logged-in user's profile from the Web API.
 class SpotifyProfileClient {
-  const SpotifyProfileClient({required this.auth, required this.httpClient});
+  const SpotifyProfileClient({
+    required this.auth,
+    required this.httpClient,
+    this.requestTimeout = SpotifyConfig.requestTimeout,
+  });
 
   final SpotifyAuth auth;
   final http.Client httpClient;
+
+  /// How long a request may take before it fails.
+  final Duration requestTimeout;
 
   /// The current user. Retries once with a refreshed token after a 401.
   ///
@@ -43,7 +52,12 @@ class SpotifyProfileClient {
         'Could not load your Spotify profile (HTTP ${response.statusCode}).',
       );
     }
-    final Object? json = jsonDecode(response.body);
+    final Object? json;
+    try {
+      json = jsonDecode(response.body);
+    } on FormatException {
+      throw const SpotifyAuthFailed('Unexpected profile from Spotify.');
+    }
     if (json is! Map<String, Object?> || json['id'] is! String) {
       throw const SpotifyAuthFailed('Unexpected profile from Spotify.');
     }
@@ -56,12 +70,18 @@ class SpotifyProfileClient {
 
   Future<http.Response> _get(Uri url, String accessToken) async {
     try {
-      return await httpClient.get(
-        url,
-        headers: <String, String>{'Authorization': 'Bearer $accessToken'},
-      );
+      return await httpClient
+          .get(
+            url,
+            headers: <String, String>{'Authorization': 'Bearer $accessToken'},
+          )
+          .timeout(requestTimeout);
+    } on TimeoutException {
+      throw const SpotifyAuthFailed('Spotify took too long to answer.');
     } on http.ClientException catch (error) {
       throw SpotifyAuthFailed('Could not reach Spotify: ${error.message}');
+    } on IOException {
+      throw const SpotifyAuthFailed('Could not reach Spotify.');
     }
   }
 }
