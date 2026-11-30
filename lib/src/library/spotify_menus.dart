@@ -10,6 +10,7 @@ import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
+import 'package:rotor/src/spotify/spotify_stats.dart';
 
 /// Spotify for the menus: the [account], the [library], and the lists
 /// loaded from it in this app session.
@@ -19,14 +20,23 @@ class RotorSpotify {
   RotorSpotify({
     required this.account,
     required this.library,
+    this.stats,
     DateTime Function()? clock,
-  }) : cache = LibraryCache(clock: clock),
+  }) : clock = clock ?? DateTime.now,
+       cache = LibraryCache(clock: clock),
        _session = account.session {
     account.addListener(_accountChanged);
   }
 
   final SpotifyAccount account;
   final SpotifyLibrary library;
+
+  /// The listening stats behind Main → Stats, or null in an app without
+  /// them, whose Stats lists then fail with [SpotifyNotLoggedIn].
+  final SpotifyStats? stats;
+
+  /// The current time, for retry gaps and Recently Played times.
+  final DateTime Function() clock;
 
   /// The lists loaded so far.
   final LibraryCache cache;
@@ -80,6 +90,52 @@ class RotorSpotify {
 
   CachedList<SpotifyTrack> showEpisodes(SpotifyShow show) =>
       _list('show:${show.id}', () => library.showEpisodes(show));
+
+  /// Top tracks over [range], kept for the session like the library.
+  CachedList<SpotifyRanked<SpotifyTrack>> topTracks(SpotifyTimeRange range) =>
+      _list('topTracks:${range.apiValue}', () => _stats.topTracks(range));
+
+  /// Top artists over [range], kept for the session like the library.
+  CachedList<SpotifyRanked<SpotifyArtist>> topArtists(SpotifyTimeRange range) =>
+      _list('topArtists:${range.apiValue}', () => _stats.topArtists(range));
+
+  /// The recently played songs, as a new list each time, never cached, so
+  /// opening Recently Played always shows the latest plays.
+  CachedList<SpotifyPlay> recentlyPlayed() => CachedList<SpotifyPlay>(
+    () async {
+      final List<SpotifyPlay> plays = await _stats.recentlyPlayed();
+      return SpotifyPage<SpotifyPlay>(items: plays, total: plays.length);
+    },
+    onError: _loadFailed,
+    retryGap: cache.retryGap,
+    clock: clock,
+  );
+
+  SpotifyStats get _stats => stats ?? const _NoStats();
+}
+
+/// The [SpotifyStats] of an app built without them: every list fails as
+/// logged out.
+class _NoStats implements SpotifyStats {
+  const _NoStats();
+
+  @override
+  Future<SpotifyPage<SpotifyRanked<SpotifyTrack>>> topTracks(
+    SpotifyTimeRange range,
+  ) => Future<SpotifyPage<SpotifyRanked<SpotifyTrack>>>.error(
+    const SpotifyNotLoggedIn(),
+  );
+
+  @override
+  Future<SpotifyPage<SpotifyRanked<SpotifyArtist>>> topArtists(
+    SpotifyTimeRange range,
+  ) => Future<SpotifyPage<SpotifyRanked<SpotifyArtist>>>.error(
+    const SpotifyNotLoggedIn(),
+  );
+
+  @override
+  Future<List<SpotifyPlay>> recentlyPlayed() =>
+      Future<List<SpotifyPlay>>.error(const SpotifyNotLoggedIn());
 }
 
 /// Provides [RotorSpotify] to the screens below it.

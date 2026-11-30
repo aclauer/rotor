@@ -50,14 +50,14 @@ What the screen shows:
 
 ## Stats
 
-Main → Stats needs a Spotify login. The lists load from the `SpotifyStats` that a `SpotifyStatsScope` provides above the app (`main.dart` builds the real one; see [Spotify stats](../README.md#spotify-stats)).
+Main → Stats (`StatsMenu` in `lib/src/stats/stats_menu.dart`) is built like the Spotify library menus, on the same `RotorSpotify`, which also holds the `SpotifyStats` (see [Spotify stats](../README.md#spotify-stats)).
 
-- **Logged out:** Stats shows one row, "Log in to Spotify", which starts the login. A failed login, such as a cancelled sign-in, shows its message below the row; a turn past the row doesn't log in again, only the center button does. Once logged in, Stats shows its menu. This is `LoginGatedListSource` with the `SpotifyLoginGate` from `SpotifyLoginGateScope` (`lib/src/spotify/spotify_login_gate.dart`). With no gate, the row does nothing.
+- **Logged out:** Stats shows the "Log in to Spotify" row (`SpotifyMenus.loginGate`), as Music does.
 - **Stats:** Top Tracks, Top Artists and Recently Played.
 - **Top Tracks** and **Top Artists:** 4 Weeks, 6 Months and All Time, each a ranked list. Rows start with the rank (`1. Title`); song rows show the artists on the right.
-- **Recently Played:** the last songs, newest first, with how long ago each played on the right: "Now", "5m ago", "2h ago", "3d ago" or "2w ago" (`timeAgo` in `lib/src/stats/stats_list_source.dart`).
+- **Recently Played:** the last songs, newest first, with how long ago each played on the right: "Now", "5m ago", "2h ago", "3d ago" or "2w ago" (`StatsMenu.timeAgo`, using `RotorSpotify.clock`).
 - Selecting a song or an artist does nothing yet.
-- The lists are `SpotifyPageListSource`s: they load a page as the highlight nears the end, show the Spotify error's message when loading fails, and retry on a turn past the end, as above. A failure because the login ended (`SpotifyNotLoggedIn`, `SpotifySessionExpired`) also rechecks the login, so going back to Stats shows the Log in row. Each list loads when it opens and isn't cached.
+- **Loading.** The lists are `CachedListSource`s, so they page, show errors and wait out the retry gap like the library lists, and a login that ended switches the menus to logged out. Top lists are kept in the `LibraryCache` for the session, by type and range. Recently Played is never cached: each time it opens, it loads again, so it's always current.
 
 ## List screen
 
@@ -121,6 +121,6 @@ The Spotify parts of the menus live in `lib/src/library/`.
 ## Tests
 
 - `test/navigation/navigation_test.dart` drives the whole app with simulated wheel turns and taps: every menu item opens and MENU comes back, one tick per move and none at the ends, steps reach only the screen on top, MENU and the Android back gesture at the root, and the screen reader adjustments.
-- `test/stats/stats_menu_test.dart` drives the Stats menus with a fake `SpotifyStats` and `SpotifyAuth`: logging in from the Log in row, the ranked lists and recently played times, paging, errors and a lost login, with golden images of a top tracks list, Recently Played and the logged-out row (`test/stats/goldens/`). `test/spotify/spotify_stats_test.dart` checks the Web API requests and parsing against made-up JSON fixtures.
+- `test/stats/stats_menu_test.dart` drives the Stats menus with a fake `SpotifyStats` and `SpotifyAuth`: logging in from the Log in row, the ranked lists and recently played times, paging, errors and the retry gap, caching, and a lost login, with golden images of a top tracks list, Recently Played and the logged-out row (`test/stats/goldens/`). `test/spotify/spotify_stats_test.dart` checks the Web API requests and parsing against made-up JSON fixtures.
 - `test/screens/list_screen_test.dart` checks scrolling a long list, async sources, the art panel and the rows, and has golden images of the Music menu and of a long list scrolled down (`test/screens/goldens/`). Golden images are made on Linux only; see [Device layout](device-layout.md#golden-images).
 - `test/library/` checks the Spotify menus on a fake library and login: logging in and out, every library list and what it opens, the followed-playlist message, paging, the cache, errors and the retry gap. It has golden images of the logged-out Music menu, Liked Songs and the followed-playlist message (`test/library/goldens/`).

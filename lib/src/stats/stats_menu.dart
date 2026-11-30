@@ -1,44 +1,19 @@
 import 'package:flutter/widgets.dart';
 
+import 'package:rotor/src/library/library_sources.dart';
+import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
-import 'package:rotor/src/spotify/spotify_library.dart';
-import 'package:rotor/src/spotify/spotify_login_gate.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_stats.dart';
-import 'package:rotor/src/stats/stats_list_source.dart';
-
-/// Provides the [SpotifyStats] the Stats lists load from, and the clock for
-/// Recently Played times.
-class SpotifyStatsScope extends InheritedWidget {
-  const SpotifyStatsScope({
-    required this.stats,
-    this.clock = DateTime.now,
-    required super.child,
-    super.key,
-  });
-
-  final SpotifyStats stats;
-
-  /// The current time, for "2h ago".
-  final DateTime Function() clock;
-
-  /// The nearest scope above [context], or null. Read once by each list
-  /// source, so it doesn't make [context] depend on it.
-  static SpotifyStatsScope? maybeOf(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<SpotifyStatsScope>();
-
-  @override
-  bool updateShouldNotify(SpotifyStatsScope oldWidget) =>
-      stats != oldWidget.stats || clock != oldWidget.clock;
-}
 
 /// The Stats menus, from Main → Stats down.
 ///
-/// Stats needs a Spotify login: logged out, it shows a "Log in to Spotify"
-/// row instead (see [LoginGatedListSource]). Its lists load from the
-/// [SpotifyStatsScope] above the screens. Selecting a song or an artist
-/// does nothing yet.
+/// Stats needs a Spotify login: logged out, it shows the "Log in to
+/// Spotify" row, like Music ([SpotifyMenus.loginGate]). Its lists load from
+/// the [RotorSpotify] in the [SpotifyScope] above the screens. Top lists
+/// are kept for the app session; Recently Played loads again each time it
+/// opens. Selecting a song or an artist does nothing yet.
 abstract final class StatsMenu {
   /// Stats: Top Tracks, Top Artists and Recently Played.
   static const ListSpec stats = ListSpec.source(
@@ -97,10 +72,11 @@ abstract final class StatsMenu {
     source: _recentlyPlayedSource,
   );
 
-  static ListSource _statsSource(BuildContext context) => LoginGatedListSource(
-    gate: SpotifyLoginGateScope.maybeOf(context),
-    whenLoggedIn: () => StaticListSource(items),
-  );
+  static ListSource _statsSource(BuildContext context) =>
+      SpotifyMenus.loginGate(
+        context,
+        (RotorSpotify spotify) => StaticListSource(items),
+      );
 
   static ListSource _topTracksShort(BuildContext context) =>
       _topTracks(context, SpotifyTimeRange.shortTerm);
@@ -116,44 +92,48 @@ abstract final class StatsMenu {
       _topArtists(context, SpotifyTimeRange.longTerm);
 
   static ListSource _topTracks(BuildContext context, SpotifyTimeRange range) =>
-      _source<SpotifyRanked<SpotifyTrack>>(
+      _withSpotify(
         context,
-        (SpotifyStats stats) => stats.topTracks(range),
-        (SpotifyRanked<SpotifyTrack> ranked, _) => trackRow(ranked),
+        (RotorSpotify spotify) => CachedListSource<SpotifyRanked<SpotifyTrack>>(
+          spotify.topTracks(range),
+          trackRow,
+        ),
       );
 
   static ListSource _topArtists(BuildContext context, SpotifyTimeRange range) =>
-      _source<SpotifyRanked<SpotifyArtist>>(
+      _withSpotify(
         context,
-        (SpotifyStats stats) => stats.topArtists(range),
-        (SpotifyRanked<SpotifyArtist> ranked, _) => artistRow(ranked),
+        (RotorSpotify spotify) =>
+            CachedListSource<SpotifyRanked<SpotifyArtist>>(
+              spotify.topArtists(range),
+              artistRow,
+            ),
       );
 
   static ListSource _recentlyPlayedSource(BuildContext context) =>
-      _source<SpotifyPlay>(context, (SpotifyStats stats) async {
-        final List<SpotifyPlay> plays = await stats.recentlyPlayed();
-        return SpotifyPage<SpotifyPlay>(items: plays, total: plays.length);
-      }, playRow);
+      _withSpotify(context, (RotorSpotify spotify) {
+        // Times are worked out as the list loads; it's only open briefly.
+        final DateTime Function() clock = spotify.clock;
+        return CachedListSource<SpotifyPlay>(
+          spotify.recentlyPlayed(),
+          (SpotifyPlay play) => playRow(play, clock()),
+        );
+      });
 
-  /// A source loading from the [SpotifyStatsScope] above [context]. With no
-  /// scope, the list fails as logged out.
-  static ListSource _source<T>(
+  /// A Stats list, which is already behind the login. Without a
+  /// [SpotifyScope], it shows that it isn't logged in.
+  static ListSource _withSpotify(
     BuildContext context,
-    Future<SpotifyPage<T>> Function(SpotifyStats stats) load,
-    ListItem Function(T item, DateTime now) toItem,
+    ListSource Function(RotorSpotify spotify) source,
   ) {
-    final SpotifyStatsScope? scope = SpotifyStatsScope.maybeOf(context);
-    final SpotifyLoginGate? gate = SpotifyLoginGateScope.maybeOf(context);
-    final DateTime Function() clock = scope?.clock ?? DateTime.now;
-    return SpotifyPageListSource<T>(
-      first: () => scope == null
-          ? Future<SpotifyPage<T>>.error(const SpotifyNotLoggedIn())
-          : load(scope.stats),
-      // Times are worked out as each page arrives; a list is only open for
-      // a short while.
-      toItem: (T item) => toItem(item, clock()),
-      onLoginLost: gate?.recheck,
-    );
+    final RotorSpotify? spotify = SpotifyScope.maybeOf(context);
+    if (spotify == null) {
+      return MessageListSource(
+        const SpotifyNotLoggedIn(),
+        SpotifyMenus.noSpotifyMessage,
+      );
+    }
+    return source(spotify);
   }
 
   /// A Top Tracks row: "1. Title", with the artists on the right. Selecting
@@ -171,6 +151,25 @@ abstract final class StatsMenu {
   /// it does nothing yet.
   static ListItem playRow(SpotifyPlay play, DateTime now) =>
       ListItem(title: play.track.name, detail: timeAgo(play.playedAt, now));
+
+  /// A short time since [time] for a list row: "Now" under a minute, then
+  /// "5m ago", "2h ago", "3d ago" and "2w ago".
+  static String timeAgo(DateTime time, DateTime now) {
+    final Duration age = now.difference(time);
+    if (age.inMinutes < 1) {
+      return 'Now';
+    }
+    if (age.inHours < 1) {
+      return '${age.inMinutes}m ago';
+    }
+    if (age.inDays < 1) {
+      return '${age.inHours}h ago';
+    }
+    if (age.inDays < 7) {
+      return '${age.inDays}d ago';
+    }
+    return '${age.inDays ~/ 7}w ago';
+  }
 
   static String? _orNull(String text) => text.isEmpty ? null : text;
 }

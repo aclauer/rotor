@@ -8,11 +8,9 @@ import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/spotify/spotify_auth_service.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
-import 'package:rotor/src/spotify/spotify_login_gate.dart';
 import 'package:rotor/src/spotify/spotify_profile.dart';
 import 'package:rotor/src/spotify/spotify_stats.dart';
 import 'package:rotor/src/spotify/spotify_web_api.dart';
-import 'package:rotor/src/stats/stats_menu.dart';
 import 'package:rotor/src/theme/font_licenses.dart';
 
 void main() {
@@ -33,16 +31,8 @@ void main() {
   final RotorSpotify spotify = RotorSpotify(
     account: account,
     library: SpotifyWebLibrary(api),
+    stats: SpotifyWebStats(api),
   );
   unawaited(account.start());
-  final SpotifyLoginGate gate = SpotifyLoginGate(auth)..start();
-  runApp(
-    SpotifyLoginGateScope(
-      gate: gate,
-      child: SpotifyStatsScope(
-        stats: SpotifyWebStats(api),
-        child: RotorApp(spotify: spotify),
-      ),
-    ),
-  );
+  runApp(RotorApp(spotify: spotify));
 }

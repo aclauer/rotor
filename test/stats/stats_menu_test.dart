@@ -1,17 +1,15 @@
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/device/title_bar.dart';
+import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/menu/menu_tree.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
-import 'package:rotor/src/spotify/spotify_login_gate.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_stats.dart';
-import 'package:rotor/src/stats/stats_list_source.dart';
 import 'package:rotor/src/stats/stats_menu.dart';
 
 import '../spotify/fakes.dart';
@@ -19,6 +17,7 @@ import '../support/fake_haptics.dart';
 import '../support/fake_spotify_stats.dart';
 import '../support/golden_comparator.dart';
 import '../support/phones.dart';
+import '../support/spotify.dart';
 import '../support/wheel.dart';
 
 String _title(WidgetTester tester) =>
@@ -41,7 +40,8 @@ final DateTime _now = DateTime.utc(2026, 11, 29, 12);
 void main() {
   late FakeHaptics haptics;
   late FakeSpotifyAuth auth;
-  late SpotifyLoginGate gate;
+  // The fake time: Recently Played times and the retry gap read it.
+  late DateTime now;
   late FakeSpotifyStats stats;
 
   final List<SpotifyTrack> tracks = <SpotifyTrack>[
@@ -53,7 +53,7 @@ void main() {
   setUp(() {
     haptics = FakeHaptics();
     auth = FakeSpotifyAuth(loggedIn: true);
-    gate = SpotifyLoginGate(auth);
+    now = _now;
     stats = FakeSpotifyStats(
       tracks: <SpotifyTimeRange, List<SpotifyTrack>>{
         SpotifyTimeRange.shortTerm: tracks,
@@ -89,30 +89,22 @@ void main() {
     );
   });
 
-  tearDown(() => gate.dispose());
-
-  /// Starts the app with the gate and stats above it, after the stored
-  /// login is read, and opens Main → Stats.
+  /// Starts the app with a fake Spotify (or none, without [withSpotify]) and
+  /// opens Main → Stats.
   Future<void> openStats(
     WidgetTester tester, {
-    bool scopes = true,
+    bool withSpotify = true,
     Phone phone = iPhone17Pro,
     double devicePixelRatio = 3,
   }) async {
     usePhone(tester, phone, devicePixelRatio: devicePixelRatio);
-    await gate.start();
-    final Widget app = RotorApp(haptics: haptics);
     await tester.pumpWidget(
-      scopes
-          ? SpotifyLoginGateScope(
-              gate: gate,
-              child: SpotifyStatsScope(
-                stats: stats,
-                clock: () => _now,
-                child: app,
-              ),
-            )
-          : app,
+      RotorApp(
+        haptics: haptics,
+        spotify: withSpotify
+            ? fakeSpotify(auth: auth, stats: stats, clock: () => now)
+            : null,
+      ),
     );
     await tester.pumpAndSettle();
     // Stats is the third item of the main menu.
@@ -281,10 +273,37 @@ void main() {
     expect(find.text(const SpotifyRateLimited().message), findsOneWidget);
     expect(stats.loads, hasLength(1));
 
+    // Within the retry gap, a turn past the end doesn't ask Spotify again.
     stats.error = null;
+    await turnWheel(tester, 1);
+    expect(stats.loads, hasLength(1));
+
+    now = now.add(const Duration(seconds: 3));
     await turnWheel(tester, 1);
     expect(stats.loads, hasLength(2));
     expect(_titles(tester), <String>['1. Recent Fave']);
+  });
+
+  testWidgets('top lists are kept, but Recently Played loads each time', (
+    WidgetTester tester,
+  ) async {
+    await openStats(tester);
+    await open(tester, 0);
+    await open(tester, 0);
+    await pressMenu(tester);
+    await open(tester, 0);
+    expect(stats.loads, <String>['topTracks short_term 0']);
+    expect(_titles(tester).first, '1. Fixture Anthem');
+
+    await pressMenu(tester);
+    await pressMenu(tester);
+    await open(tester, 2);
+    await pressMenu(tester);
+    await open(tester, 2);
+    expect(
+      stats.loads.where((String load) => load == 'recentlyPlayed'),
+      hasLength(2),
+    );
   });
 
   testWidgets('a lost login switches Stats to logged out', (
@@ -298,7 +317,7 @@ void main() {
 
     await pressMenu(tester);
     expect(_title(tester), 'Stats');
-    expect(_titles(tester), <String>[LoginGatedListSource.logInTitle]);
+    expect(_titles(tester), <String>[SpotifyMenus.logInTitle]);
   });
 
   group('logged out', () {
@@ -309,7 +328,7 @@ void main() {
     ) async {
       await openStats(tester);
 
-      expect(_titles(tester), <String>[LoginGatedListSource.logInTitle]);
+      expect(_titles(tester), <String>[SpotifyMenus.logInTitle]);
       expect(_rows(tester).single.item.showsChevron, isFalse);
       expect(stats.loads, isEmpty);
 
@@ -333,7 +352,7 @@ void main() {
 
       await pressCenter(tester);
 
-      expect(_titles(tester), <String>[LoginGatedListSource.logInTitle]);
+      expect(_titles(tester), <String>[SpotifyMenus.logInTitle]);
       expect(find.text(const SpotifyLoginCancelled().message), findsOneWidget);
 
       // Turning past the row doesn't log in again; the center button does.
@@ -348,64 +367,12 @@ void main() {
     testWidgets('without Spotify, the Log in row does nothing', (
       WidgetTester tester,
     ) async {
-      await openStats(tester, scopes: false);
+      await openStats(tester, withSpotify: false);
 
-      expect(_titles(tester), <String>[LoginGatedListSource.logInTitle]);
+      expect(_titles(tester), <String>[SpotifyMenus.logInTitle]);
       await pressCenter(tester);
       expect(_title(tester), 'Stats');
       expect(auth.logInCalls, 0);
-    });
-  });
-
-  group('the login gate', () {
-    test('is unknown until the stored login is read', () async {
-      expect(gate.isLoggedIn, isNull);
-      final LoginGatedListSource source = LoginGatedListSource(
-        gate: gate,
-        whenLoggedIn: () => StaticListSource(StatsMenu.items),
-      );
-      addTearDown(source.dispose);
-      expect(source.value.isLoading, isTrue);
-
-      await gate.start();
-      expect(gate.isLoggedIn, isTrue);
-      expect(source.value.items, hasLength(3));
-    });
-
-    test('a login that finished first wins over the startup read', () async {
-      auth.loggedIn = false;
-      final Future<void> start = gate.start();
-      await gate.logIn();
-      await start;
-      expect(gate.isLoggedIn, isTrue);
-    });
-
-    test('passes requests on to the logged-in list', () async {
-      auth.loggedIn = false;
-      await gate.start();
-      final List<int> requests = <int>[];
-      final LoginGatedListSource source = LoginGatedListSource(
-        gate: gate,
-        whenLoggedIn: () => SpotifyPageListSource<SpotifyRanked<SpotifyTrack>>(
-          first: () {
-            requests.add(0);
-            return stats.topTracks(SpotifyTimeRange.shortTerm);
-          },
-          toItem: StatsMenu.trackRow,
-        ),
-      );
-      addTearDown(source.dispose);
-      source.request(10);
-      expect(requests, isEmpty);
-
-      await gate.logIn();
-      expect(requests, <int>[0]);
-      await Future<void>.delayed(Duration.zero);
-      expect(source.value.items.map((ListItem item) => item.title), <String>[
-        '1. Fixture Anthem',
-        '2. Second Favorite',
-        '3. Third Wheel',
-      ]);
     });
   });
 
@@ -479,7 +446,7 @@ void main() {
   });
 
   test('timeAgo is short', () {
-    String ago(Duration age) => timeAgo(_now.subtract(age), _now);
+    String ago(Duration age) => StatsMenu.timeAgo(_now.subtract(age), _now);
     expect(ago(Duration.zero), 'Now');
     expect(ago(const Duration(seconds: 59)), 'Now');
     expect(ago(const Duration(minutes: -3)), 'Now');
