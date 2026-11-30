@@ -135,6 +135,66 @@ void main() {
       expect(page.hasNext, isFalse);
     });
 
+    test('takes ranks from Spotify\'s offset after a short page', () async {
+      final SpotifyStats api = stats(<String, http.Response Function()>{
+        'me/top/tracks?time_range=medium_term&limit=3': () =>
+            _fixture('top_tracks_short_page1'),
+        'me/top/tracks?time_range=medium_term&limit=3&offset=3': () =>
+            _fixture('top_tracks_short_page2'),
+      }, pageSize: 3);
+
+      final SpotifyPage<SpotifyRanked<SpotifyTrack>> first = await api
+          .topTracks(SpotifyTimeRange.mediumTerm);
+      expect(first.items.map((SpotifyRanked<SpotifyTrack> r) => r.rank), <int>[
+        1,
+        2,
+      ]);
+      // The first page held 2 of 3, but the second starts at offset 3.
+      final SpotifyPage<SpotifyRanked<SpotifyTrack>> second = await first
+          .next();
+      expect(
+        second.items.map(
+          (SpotifyRanked<SpotifyTrack> r) => '${r.rank} ${r.item.name}',
+        ),
+        <String>['4 Fourth By Offset', '5 Fifth By Offset'],
+      );
+    });
+
+    test('stops paging once the pages reach the total', () async {
+      final SpotifyStats api = stats(<String, http.Response Function()>{
+        'me/top/tracks?time_range=short_term&limit=2': () => http.Response(
+          '{"items": [{"id": "a", "uri": "spotify:track:a"}, '
+          '{"id": "b", "uri": "spotify:track:b"}], "total": 2, "offset": 0, '
+          '"next": "https://api.spotify.com/v1/me/top/tracks?'
+          'time_range=short_term&limit=2&offset=2"}',
+          200,
+        ),
+      }, pageSize: 2);
+
+      final SpotifyPage<SpotifyRanked<SpotifyTrack>> page = await api.topTracks(
+        SpotifyTimeRange.shortTerm,
+      );
+      expect(page.items, hasLength(2));
+      expect(page.hasNext, isFalse);
+    });
+
+    test('stops paging at an empty page, even with a next link', () async {
+      final SpotifyStats api = stats(<String, http.Response Function()>{
+        'me/top/tracks?time_range=short_term&limit=2': () => http.Response(
+          '{"items": [], "total": 9, "offset": 0, '
+          '"next": "https://api.spotify.com/v1/me/top/tracks?'
+          'time_range=short_term&limit=2&offset=2"}',
+          200,
+        ),
+      }, pageSize: 2);
+
+      final SpotifyPage<SpotifyRanked<SpotifyTrack>> page = await api.topTracks(
+        SpotifyTimeRange.shortTerm,
+      );
+      expect(page.items, isEmpty);
+      expect(page.hasNext, isFalse);
+    });
+
     test('a response without items is unexpected', () async {
       final SpotifyStats api = stats(<String, http.Response Function()>{
         'me/top/tracks?time_range=short_term&limit=50': () =>
@@ -166,6 +226,25 @@ void main() {
       );
       expect(page.items.first.item.images, hasLength(2));
       expect(page.hasNext, isFalse);
+    });
+
+    test('counts skipped artists by reason and keeps the ranks', () async {
+      final SpotifyStats api = stats(<String, http.Response Function()>{
+        'me/top/artists?time_range=short_term&limit=50': () => http.Response(
+          '{"items": [null, {"name": "No ID"}, '
+          '{"id": "c", "uri": "spotify:artist:c", "name": "Third"}], '
+          '"total": 3, "offset": 0, "next": null}',
+          200,
+        ),
+      });
+
+      final SpotifyPage<SpotifyRanked<SpotifyArtist>> page = await api
+          .topArtists(SpotifyTimeRange.shortTerm);
+      expect(page.skippedByReason, <SpotifySkipReason, int>{
+        SpotifySkipReason.nullItem: 1,
+        SpotifySkipReason.missingId: 1,
+      });
+      expect(page.items.single.rank, 3);
     });
   });
 

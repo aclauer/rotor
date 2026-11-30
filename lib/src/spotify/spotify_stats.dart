@@ -11,7 +11,8 @@ enum SpotifyTimeRange {
   /// About the last 6 months.
   mediumTerm('medium_term', '6 Months'),
 
-  /// About the last year, as Spotify counts "all time".
+  /// Spotify's long-term range: about the last year of data, including new
+  /// data as it comes in. Shown as "All Time".
   longTerm('long_term', 'All Time');
 
   const SpotifyTimeRange(this.apiValue, this.label);
@@ -80,12 +81,23 @@ class SpotifyWebStats implements SpotifyStats {
   @override
   Future<SpotifyPage<SpotifyRanked<SpotifyTrack>>> topTracks(
     SpotifyTimeRange range,
-  ) => _top('tracks', range, SpotifyTrack.tryParse);
+  ) => _top(
+    'tracks',
+    range,
+    SpotifyTrack.tryParse,
+    (Object? json) =>
+        SpotifyTrack.skipReason(json) ?? SpotifySkipReason.missingId,
+  );
 
   @override
   Future<SpotifyPage<SpotifyRanked<SpotifyArtist>>> topArtists(
     SpotifyTimeRange range,
-  ) => _top('artists', range, SpotifyArtist.tryParse);
+  ) => _top('artists', range, SpotifyArtist.tryParse, _artistSkipReason);
+
+  /// Why [SpotifyArtist.tryParse] rejected [json]: artists are only
+  /// skipped when null or without an ID.
+  static SpotifySkipReason _artistSkipReason(Object? json) =>
+      json == null ? SpotifySkipReason.nullItem : SpotifySkipReason.missingId;
 
   @override
   Future<List<SpotifyPlay>> recentlyPlayed() async {
@@ -122,22 +134,24 @@ class SpotifyWebStats implements SpotifyStats {
     String type,
     SpotifyTimeRange range,
     T? Function(Object? json) parse,
+    SpotifySkipReason Function(Object? json) skipReason,
   ) => _load(
     api.endpoint('me/top/$type', <String, String>{
       'time_range': range.apiValue,
       'limit': '$pageSize',
     }),
-    parse,
+    _Ranking<T>(parse, skipReason),
     0,
     <Uri>{},
   );
 
-  /// Loads the page at [url], whose first entry has rank [before] + 1.
-  /// [visited] holds the URLs of the pages before it, so a bad response that
+  /// Loads the page at [url]. Its first entry has rank `offset` + 1, from
+  /// Spotify's `offset`, or [before] + 1 when the page has none; [before]
+  /// counts the entries of the pages before it. [visited] holds the URLs of the pages before it, so a bad response that
   /// links in a cycle can't page forever.
   Future<SpotifyPage<SpotifyRanked<T>>> _load<T>(
     Uri url,
-    T? Function(Object? json) parse,
+    _Ranking<T> ranking,
     int before,
     Set<Uri> visited,
   ) async {
@@ -148,20 +162,22 @@ class SpotifyWebStats implements SpotifyStats {
     if (entries is! List<Object?> || total is! int) {
       throw const SpotifyUnexpectedResponse();
     }
+    // Spotify's own offset, so a short page can't shift the ranks after it.
+    final Object? offset = body['offset'];
+    final int start = offset is int && offset >= 0 ? offset : before;
     final List<SpotifyRanked<T>> items = <SpotifyRanked<T>>[];
     final Map<SpotifySkipReason, int> skipped = <SpotifySkipReason, int>{};
     for (int i = 0; i < entries.length; i++) {
       final Object? entry = entries[i];
-      final T? item = parse(entry);
+      final T? item = ranking.parse(entry);
       if (item == null) {
-        final SpotifySkipReason reason =
-            SpotifyTrack.skipReason(entry) ?? SpotifySkipReason.missingId;
+        final SpotifySkipReason reason = ranking.skipReason(entry);
         skipped[reason] = (skipped[reason] ?? 0) + 1;
       } else {
-        items.add(SpotifyRanked<T>(before + i + 1, item));
+        items.add(SpotifyRanked<T>(start + i + 1, item));
       }
     }
-    final int ranked = before + entries.length;
+    final int ranked = start + entries.length;
     final Object? next = body['next'];
     final Uri? nextUrl = next is String ? Uri.tryParse(next) : null;
     // Stop on an empty page, a link to a page already loaded, or once the
@@ -175,7 +191,18 @@ class SpotifyWebStats implements SpotifyStats {
       items: items,
       total: total,
       skippedByReason: skipped,
-      next: hasNext ? () => _load(nextUrl, parse, ranked, visited) : null,
+      next: hasNext ? () => _load(nextUrl, ranking, ranked, visited) : null,
     );
   }
+}
+
+/// How to read the entries of one kind of top list.
+class _Ranking<T> {
+  const _Ranking(this.parse, this.skipReason);
+
+  /// The item for an entry, or null to skip it.
+  final T? Function(Object? json) parse;
+
+  /// Why [parse] skipped an entry.
+  final SpotifySkipReason Function(Object? json) skipReason;
 }
