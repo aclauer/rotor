@@ -41,8 +41,9 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 /// Rotor reconnects quietly with its own token, [resumeSettle] after the
 /// resume, so Now Playing and the buttons work at once. It never switches
 /// to Spotify for this and shows no error if it fails: the next command
-/// connects as usual. It runs in the command queue, so a command pressed
-/// meanwhile waits for it.
+/// connects as usual (after a timeout, straight to Spotify). It runs in the
+/// command queue, so a command pressed meanwhile waits for it, showing
+/// [PlaybackConnection.connecting].
 ///
 /// **Cover images** ([fetchImage]) come from the Spotify app, only while
 /// connected, outside the command queue. The last [imageCacheSize] are kept.
@@ -57,13 +58,12 @@ class SpotifyPlayback implements Playback {
     this.authorizationGrace = const Duration(seconds: 3),
     this.startCheckTimeout = const Duration(seconds: 3),
     this.resumeSettle = const Duration(milliseconds: 500),
-  }) : _appLifecycle = appLifecycle {
+  }) {
     _lifecycleChanges = appLifecycle?.listen(_onLifecycle);
   }
 
   final SpotifyRemote _remote;
   final SpotifyAuth _auth;
-  final Stream<AppLifecycleState>? _appLifecycle;
   StreamSubscription<AppLifecycleState>? _lifecycleChanges;
 
   /// The Client ID from the Spotify dashboard. Empty when the build has none.
@@ -142,6 +142,15 @@ class SpotifyPlayback implements Playback {
 
   /// Whether Rotor switched to Spotify and waits for it to return.
   bool _authorizing = false;
+
+  /// Stops waiting for Spotify's return [authorizationGrace] after the user
+  /// comes back to Rotor.
+  Timer? _authorizationGraceTimer;
+
+  /// Whether the last quiet reconnect timed out, so Spotify is likely
+  /// suspended: the next command switches to Spotify without trying the
+  /// token first, and doesn't wait for a second timeout.
+  bool _quietConnectTimedOut = false;
 
   @override
   ValueListenable<PlaybackState> get state => _state;
@@ -279,6 +288,7 @@ class SpotifyPlayback implements Playback {
     }
     _disposed = true;
     _resumeReconnect?.cancel();
+    _authorizationGraceTimer?.cancel();
     unawaited(_lifecycleChanges?.cancel());
     unawaited(_events?.cancel());
     unawaited(_remote.cancelAuthorization().catchError((Object _) {}));
@@ -294,6 +304,11 @@ class SpotifyPlayback implements Playback {
   Future<void> _enqueue(Future<void> Function() command) {
     final int failedConnections = _failedConnections;
     _queuedCommands++;
+    if (_reconnecting &&
+        _state.value.connection == PlaybackConnection.disconnected) {
+      // Someone waits for the quiet reconnect now: it isn't quiet anymore.
+      _setConnection(PlaybackConnection.connecting);
+    }
     final Future<void> done = _tail.then((_) async {
       if (_disposed || _failedConnections != failedConnections) {
         return;
@@ -372,6 +387,7 @@ class SpotifyPlayback implements Playback {
 
   /// Marks the connection as made, and reads what Spotify allows and plays.
   Future<void> _connected() async {
+    _quietConnectTimedOut = false;
     _setConnection(PlaybackConnection.connected);
     try {
       _canPlayOnDemand = await _remote.canPlayOnDemand();
@@ -397,6 +413,13 @@ class SpotifyPlayback implements Playback {
     _lifecycle = state;
     switch (state) {
       case AppLifecycleState.resumed:
+        if (_authorizing) {
+          // Back without Spotify returning, perhaps: stop waiting soon.
+          _authorizationGraceTimer?.cancel();
+          _authorizationGraceTimer = Timer(authorizationGrace, () {
+            unawaited(_remote.cancelAuthorization().catchError((Object _) {}));
+          });
+        }
         final bool reconnect = _wasInBackground && _connectedWhenLeft;
         _wasInBackground = false;
         if (reconnect) {
@@ -418,6 +441,11 @@ class SpotifyPlayback implements Playback {
         _wasInBackground = true;
         _resumeReconnect?.cancel();
         _resumeReconnect = null;
+        if (_authorizing) {
+          // Rotor switched to Spotify: what happens on its return decides,
+          // also when the user declines there.
+          _connectedWhenLeft = false;
+        }
         // The bridge disconnects in the background unless it waits for
         // Spotify's return. Following it here doesn't depend on when its
         // disconnect event arrives.
@@ -462,7 +490,8 @@ class SpotifyPlayback implements Playback {
       _state.value.connection == PlaybackConnection.disconnected;
 
   /// The token connect only: no app switch, no error. Stays disconnected
-  /// if it fails, and the next command connects as usual.
+  /// if it fails, and the next command connects as usual. Not while Rotor
+  /// is in the background: the bridge disconnects there, as the SDK asks.
   Future<void> _connectQuietly() async {
     _events ??= _remote.events.listen(_onEvent);
     if (!await _remote.isSpotifyInstalled()) {
@@ -481,12 +510,20 @@ class SpotifyPlayback implements Playback {
           )
           .timeout(connectTimeout);
     } on TimeoutException {
-      // Spotify may be suspended. End the attempt so it can't connect
-      // behind Rotor's back; the next command connects as usual.
-      unawaited(_remote.disconnect().catchError((Object _) {}));
+      // Spotify may be suspended. The attempt isn't ended here: a late
+      // answer to a disconnect could fail the next command's connect in
+      // the bridge. Instead the next command switches to Spotify straight
+      // away, which ends it. A late success only connects the bridge,
+      // whose next connect then answers at once.
+      _quietConnectTimedOut = true;
       return;
     }
     if (_disposed) {
+      return;
+    }
+    if (_lifecycle != AppLifecycleState.resumed) {
+      // Rotor left again while connecting.
+      await _remote.disconnect().catchError((Object _) {});
       return;
     }
     await _connected();
@@ -509,7 +546,11 @@ class SpotifyPlayback implements Playback {
     if (!installed) {
       throw const SpotifyNotInstalled();
     }
-    final String? token = await _token();
+    // Right after a quiet reconnect timed out, the token would time out
+    // again: switch to Spotify at once.
+    final bool skipToken = _quietConnectTimedOut;
+    _quietConnectTimedOut = false;
+    final String? token = skipToken ? null : await _token();
     if (token != null) {
       try {
         await _remote
@@ -548,15 +589,7 @@ class SpotifyPlayback implements Playback {
   }
 
   Future<bool> _authorize(String playUri) async {
-    Timer? grace;
-    final StreamSubscription<AppLifecycleState>? resumes = _appLifecycle
-        ?.where((AppLifecycleState state) => state == AppLifecycleState.resumed)
-        .listen((_) {
-          grace?.cancel();
-          grace = Timer(authorizationGrace, () {
-            unawaited(_remote.cancelAuthorization().catchError((Object _) {}));
-          });
-        });
+    // The grace timer starts in [_onLifecycle] when the user comes back.
     _authorizing = true;
     try {
       return await _remote.authorize(
@@ -568,8 +601,8 @@ class SpotifyPlayback implements Playback {
       throw _connectionError(error);
     } finally {
       _authorizing = false;
-      grace?.cancel();
-      await resumes?.cancel();
+      _authorizationGraceTimer?.cancel();
+      _authorizationGraceTimer = null;
     }
   }
 
