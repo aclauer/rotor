@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/click_wheel/click_wheel.dart';
+import 'package:rotor/src/click_wheel/wheel_acceleration.dart';
 import 'package:rotor/src/device/device_layout.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/navigation/wheel_router.dart';
@@ -20,6 +21,11 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// shows only whole rows, however tall the screen is. The center button
 /// opens the highlighted item's [ListItem.opens].
 ///
+/// On a list longer than [WheelAccelerationConfig.minListScreens] screenfuls,
+/// a fast spin moves several rows per step (see [WheelAcceleration]), still
+/// with one tick per step. A step that would pass the first or last row
+/// stops on it.
+///
 /// The rows come from the spec's [ListSource], which the screen makes when
 /// it opens and disposes when it closes. As the highlight moves, the screen
 /// asks the source for the rows up to a screenful past it, so a source can
@@ -35,7 +41,12 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// A route always shows the same spec. If the screen is given a new one,
 /// such as on a hot reload, it starts over with a new source.
 class ListScreen extends StatefulWidget {
-  const ListScreen({required this.spec, this.artPanel, super.key});
+  const ListScreen({
+    required this.spec,
+    this.artPanel,
+    this.acceleration = const WheelAccelerationConfig(),
+    super.key,
+  });
 
   /// What the list shows.
   final ListSpec spec;
@@ -44,6 +55,9 @@ class ListScreen extends StatefulWidget {
   /// [DeviceLayout.showsArtPanel] is on. With no panel, or the setting off,
   /// the rows fill the width.
   final Widget? artPanel;
+
+  /// How fast spins speed up the highlight on long lists.
+  final WheelAccelerationConfig acceleration;
 
   /// The share of the screen's width the art panel takes.
   static const double artPanelFraction = 106 / 256;
@@ -70,6 +84,9 @@ class ListScreenState extends State<ListScreen> {
   late ListSource _source = widget.spec.createSource();
   final ScrollController _scroll = ScrollController();
   int _selected = 0;
+  late WheelAcceleration _acceleration = WheelAcceleration(
+    config: widget.acceleration,
+  );
 
   // Rows that fit on the screen, from the last layout. Until then, a guess.
   int _visibleRows = 20;
@@ -99,6 +116,10 @@ class ListScreenState extends State<ListScreen> {
   @override
   void didUpdateWidget(ListScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // New tuning, such as after a hot reload, takes effect at once.
+    if (oldWidget.acceleration != widget.acceleration) {
+      _acceleration = WheelAcceleration(config: widget.acceleration);
+    }
     // A route keeps its spec, but a hot reload can pass a new one: start
     // over with a new source.
     if (!identical(oldWidget.spec, widget.spec)) {
@@ -148,6 +169,11 @@ class ListScreenState extends State<ListScreen> {
   }
 
   bool _step(int direction) {
+    // Every step counts towards the wheel's speed, but only a long list
+    // moves more than one row.
+    final int rows = _acceleration.step(direction);
+    final bool long =
+        _items.length > _visibleRows * widget.acceleration.minListScreens;
     final int next = _selected + direction;
     if (next < 0) {
       return false;
@@ -166,7 +192,8 @@ class ListScreenState extends State<ListScreen> {
       }
       return false;
     }
-    setState(() => _selected = next);
+    final int target = long ? _selected + direction * rows : next;
+    setState(() => _selected = target.clamp(0, _items.length - 1));
     _reveal();
     _requestRows();
     return true;

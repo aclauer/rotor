@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:rotor/src/click_wheel/wheel_acceleration.dart';
 import 'package:rotor/src/device/device_layout.dart';
 import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/menu/menu_tree.dart';
 import 'package:rotor/src/navigation/wheel_router.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
@@ -135,8 +137,13 @@ Widget _bare(
   Widget? artPanel,
   DeviceLayout layout = DeviceLayout.classic,
   WheelRouter? router,
+  WheelAccelerationConfig acceleration = const WheelAccelerationConfig(),
 }) {
-  final Widget screen = ListScreen(spec: spec, artPanel: artPanel);
+  final Widget screen = ListScreen(
+    spec: spec,
+    artPanel: artPanel,
+    acceleration: acceleration,
+  );
   return Directionality(
     textDirection: TextDirection.ltr,
     child: DeviceLayoutScope(
@@ -191,6 +198,113 @@ void main() {
       expect(haptics.ticks, 78 + 59);
     });
   }
+
+  group('acceleration', () {
+    testWidgets('a fast spin through a long list moves several rows per step', (
+      WidgetTester tester,
+    ) async {
+      usePhone(tester, iPhone17Pro);
+      final FakeHaptics haptics = FakeHaptics();
+      await tester.pumpWidget(RotorApp(root: songs(300), haptics: haptics));
+
+      // One turn at three turns per second.
+      await spinWheel(tester, 24, stepsPerSecond: 72);
+      expect(_selected(tester), greaterThan(24));
+      // Still one tick per step.
+      expect(haptics.ticks, 24);
+      final (Rect viewport, Rect highlight) = _viewportAndHighlight(tester);
+      expect(viewport.expandToInclude(highlight), viewport);
+    });
+
+    testWidgets('a slow turn moves one row per step', (
+      WidgetTester tester,
+    ) async {
+      usePhone(tester, iPhone17Pro);
+      final FakeHaptics haptics = FakeHaptics();
+      await tester.pumpWidget(RotorApp(root: songs(300), haptics: haptics));
+
+      // Two turns at one turn per second.
+      await spinWheel(tester, 48, stepsPerSecond: 24);
+      expect(_selected(tester), 48);
+      expect(haptics.ticks, 48);
+      await spinWheel(tester, -20, stepsPerSecond: 24);
+      expect(_selected(tester), 28);
+      expect(haptics.ticks, 68);
+    });
+
+    testWidgets('a fast spin stops on the last row', (
+      WidgetTester tester,
+    ) async {
+      usePhone(tester, iPhone17Pro);
+      final FakeHaptics haptics = FakeHaptics();
+      await tester.pumpWidget(RotorApp(root: songs(300), haptics: haptics));
+
+      await spinWheel(tester, 120, stepsPerSecond: 72);
+      expect(_selected(tester), 299);
+      final (Rect viewport, Rect last) = _viewportAndHighlight(tester);
+      expect(last.bottom, closeTo(viewport.bottom, 0.001));
+      // Past the end, steps don't tick.
+      final int ticks = haptics.ticks;
+      expect(ticks, lessThan(120));
+      await spinWheel(tester, 24, stepsPerSecond: 72);
+      expect(haptics.ticks, ticks);
+      // Back up, slowly, one row per step.
+      await spinWheel(tester, -3, stepsPerSecond: 24);
+      expect(_selected(tester), 296);
+    });
+
+    testWidgets('a list of two screenfuls never accelerates', (
+      WidgetTester tester,
+    ) async {
+      usePhone(tester, iPhone17Pro);
+      await tester.pumpWidget(RotorApp(root: songs(1), haptics: FakeHaptics()));
+      final double rowHeight = RotorTheme.classic.listRowHeight;
+      final (Rect viewport, _) = _viewportAndHighlight(tester);
+      final int screen = (viewport.height / rowHeight).round();
+
+      final FakeHaptics haptics = FakeHaptics();
+      await tester.pumpWidget(
+        RotorApp(root: songs(2 * screen), haptics: haptics),
+      );
+      await spinWheel(tester, 2 * screen - 1, stepsPerSecond: 72);
+      expect(_selected(tester), 2 * screen - 1);
+      expect(haptics.ticks, 2 * screen - 1);
+    });
+
+    testWidgets('the main menu never accelerates', (WidgetTester tester) async {
+      usePhone(tester, iPhone17Pro);
+      final FakeHaptics haptics = FakeHaptics();
+      await tester.pumpWidget(RotorApp(haptics: haptics));
+      final int last =
+          MenuTree.main.items!.where((ListItem i) => !i.hidden).length - 1;
+
+      await spinWheel(tester, 24, stepsPerSecond: 72);
+      expect(_selected(tester), last);
+      expect(haptics.ticks, last);
+      await spinWheel(tester, -24, stepsPerSecond: 72);
+      expect(_selected(tester), 0);
+      expect(haptics.ticks, 2 * last);
+    });
+
+    testWidgets('a long list can turn acceleration off', (
+      WidgetTester tester,
+    ) async {
+      final WheelRouter router = WheelRouter();
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        _bare(
+          songs(300),
+          router: router,
+          acceleration: WheelAccelerationConfig.off,
+        ),
+      );
+      for (int i = 0; i < 50; i++) {
+        expect(router.step(1), isTrue);
+        await tester.pump(const Duration(milliseconds: 5));
+      }
+      expect(_selected(tester), 50);
+    });
+  });
 
   testWidgets('rows come from an async source', (WidgetTester tester) async {
     final FakeListSource source = FakeListSource();
