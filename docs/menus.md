@@ -72,6 +72,7 @@ Scrolling:
 
 - The list shows only whole rows. The space left below the last row that fits stays empty, so the screen's height doesn't have to be a multiple of the row height.
 - When the highlight would leave the screen, the list jumps by whole rows just far enough to keep it fully visible, as the hardware does.
+- When the row height changes, such as when Large Text is turned on or off, the row that was at the top stays at the top, whole.
 - Touch scrolling is off; the wheel drives the list.
 - The highlight stays where it was while another screen is on top, so going back returns to the same row.
 

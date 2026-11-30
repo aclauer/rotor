@@ -95,6 +95,9 @@ class ListScreenState extends State<ListScreen> {
   // Rows that fit on the screen, from the last layout. Until then, a guess.
   int _visibleRows = 20;
 
+  // The row height of the last layout, or null before the first.
+  double? _rowHeight;
+
   /// The index of the highlighted row.
   int get selectedIndex => _selected;
 
@@ -261,6 +264,25 @@ class ListScreenState extends State<ListScreen> {
     }
   }
 
+  /// After the row height changed from [previousRowHeight], scrolls so the
+  /// row that was at the top is at the top again, whole, so no row is cut
+  /// off at the top of the screen.
+  void _keepTopRow(double previousRowHeight) {
+    if (!_scroll.hasClients) {
+      return;
+    }
+    final ScrollPosition position = _scroll.position;
+    final double rowHeight = RotorTheme.of(context).listRowHeight;
+    final int top = (position.pixels / previousRowHeight).round();
+    final double offset = (top * rowHeight).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    if (offset != position.pixels) {
+      _scroll.jumpTo(offset);
+    }
+  }
+
   /// Scrolls just far enough that the highlighted row is fully visible, and
   /// on the last row, the status line after it too.
   void _reveal() {
@@ -324,12 +346,16 @@ class ListScreenState extends State<ListScreen> {
             );
             // Only read outside build, by the wheel and post-frame callbacks,
             // so changing it here doesn't need a rebuild.
-            if (fit != _visibleRows) {
+            final double previousRowHeight = _rowHeight ?? rowHeight;
+            if (fit != _visibleRows || previousRowHeight != rowHeight) {
               _visibleRows = fit;
-              // The screen changed size: keep the highlight in view, and
-              // make sure a screenful is loaded.
+              _rowHeight = rowHeight;
+              // The screen or the rows changed size, such as with Large
+              // Text: keep the same row at the top, now whole, keep the
+              // highlight in view, and make sure a screenful is loaded.
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 if (mounted) {
+                  _keepTopRow(previousRowHeight);
                   _reveal();
                   _requestRows();
                 }

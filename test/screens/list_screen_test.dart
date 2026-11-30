@@ -982,10 +982,9 @@ void main() {
         tester.widget<Text>(find.text('Song 1')).style!.fontSize,
         large.listSelectedTextStyle.fontSize,
       );
-      // Only whole rows are shown, and fewer than with the Classic sizes.
-      final double rows = viewport.height / large.listRowHeight;
-      expect(rows, rows.roundToDouble());
-      expect(rows, greaterThanOrEqualTo(4));
+      // Only whole rows are shown: 8 of 29 pt at 320 x 568, where the
+      // Classic sizes show 12 of 22 pt.
+      expect(viewport.height, 8 * large.listRowHeight);
 
       for (final int steps in <int>[5, 20, 14, -10, -29]) {
         await turnWheel(tester, steps);
@@ -1003,6 +1002,45 @@ void main() {
       final (Rect bottomViewport, Rect last) = _viewportAndHighlight(tester);
       expect(_selected(tester), 59);
       expect(last.bottom, closeTo(bottomViewport.bottom, 0.001));
+    });
+
+    testWidgets('turning it on with a scrolled list keeps whole rows', (
+      WidgetTester tester,
+    ) async {
+      usePhone(tester, narrowPhone);
+      final RotorSettings settings = RotorSettings.inMemory();
+      addTearDown(settings.dispose);
+      await tester.pumpWidget(
+        RotorApp(root: songs(60), haptics: FakeHaptics(), settings: settings),
+      );
+      ScrollPosition position() => tester
+          .state<ScrollableState>(
+            find.descendant(
+              of: find.byKey(ListScreen.rowsKey),
+              matching: find.byType(Scrollable),
+            ),
+          )
+          .position;
+      await turnWheel(tester, 30);
+      await turnWheel(tester, -11);
+      expect(_selected(tester), 19);
+      // Row 19 is at the top of the Classic list.
+      expect(position().pixels, 19 * RotorTheme.classic.listRowHeight);
+
+      settings.set(BoolSetting.largeText, true);
+      await tester.pumpAndSettle();
+
+      // The same row is at the top, whole, and so is the highlight.
+      expect(position().pixels, 19 * large.listRowHeight);
+      final (Rect viewport, Rect highlight) = _viewportAndHighlight(tester);
+      expect(highlight.top, closeTo(viewport.top, 0.001));
+      expect(viewport.height, 8 * large.listRowHeight);
+
+      // And back.
+      settings.set(BoolSetting.largeText, false);
+      await tester.pumpAndSettle();
+      expect(position().pixels, 19 * RotorTheme.classic.listRowHeight);
+      expect(_selected(tester), 19);
     });
 
     testWidgets('narrow phone: long titles and details end with an ellipsis', (
