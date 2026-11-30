@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -54,6 +56,64 @@ class FakeListSource implements ListSource {
     disposed = true;
     _rows.dispose();
   }
+}
+
+/// A source that follows the [ListSource] contract and fails every load
+/// after 10 ms, counting the loads it starts.
+class FailingListSource implements ListSource {
+  FailingListSource([List<ListItem> items = const <ListItem>[]])
+    : _rows = ValueNotifier<ListRows>(ListRows(items: items, error: 'offline'));
+
+  final ValueNotifier<ListRows> _rows;
+  int loads = 0;
+  Timer? _timer;
+
+  @override
+  ListRows get value => _rows.value;
+
+  @override
+  void request(int count) {
+    final ListRows rows = _rows.value;
+    if (rows.isLoading || count <= rows.items.length) {
+      return;
+    }
+    loads++;
+    _rows.value = ListRows(items: rows.items, isLoading: true);
+    _timer = Timer(const Duration(milliseconds: 10), () {
+      _rows.value = ListRows(items: rows.items, error: 'offline');
+    });
+  }
+
+  @override
+  void addListener(VoidCallback listener) => _rows.addListener(listener);
+
+  @override
+  void removeListener(VoidCallback listener) => _rows.removeListener(listener);
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _rows.dispose();
+  }
+}
+
+/// Lets a second pass, a frame at a time, with no input.
+Future<void> _idleSecond(WidgetTester tester) async {
+  for (int i = 0; i < 60; i++) {
+    await tester.pump(const Duration(milliseconds: 17));
+  }
+}
+
+/// Whether the status line is fully inside the rows' viewport.
+bool _statusInView(WidgetTester tester) {
+  final Finder status = find.byKey(ListScreen.statusKey);
+  if (status.evaluate().isEmpty) {
+    return false;
+  }
+  final Rect viewport = tester.getRect(find.byKey(ListScreen.rowsKey));
+  final Rect line = tester.getRect(status);
+  return line.top >= viewport.top - 0.001 &&
+      line.bottom <= viewport.bottom + 0.001;
 }
 
 ListItem _item(String title) => ListItem(title: title);
@@ -268,6 +328,133 @@ void main() {
 
     expect(find.text("This playlist can't be opened"), findsOneWidget);
     expect(find.text(ListRows.defaultErrorMessage), findsNothing);
+  });
+
+  for (final int loaded in <int>[0, 3]) {
+    testWidgets(
+      'a failing source with $loaded rows is retried only by a turn',
+      (WidgetTester tester) async {
+        final FailingListSource source = FailingListSource(<ListItem>[
+          for (int i = 0; i < loaded; i++) _item('Row $i'),
+        ]);
+        final WheelRouter router = WheelRouter();
+        addTearDown(router.dispose);
+        await tester.pumpWidget(
+          _bare(
+            ListSpec.source(title: 'Offline', source: (_) => source),
+            router: router,
+          ),
+        );
+
+        // It starts failed: nothing asks it to load while the screen is idle.
+        await _idleSecond(tester);
+        expect(source.loads, 0);
+
+        // Moving the highlight doesn't retry either.
+        for (int i = 0; i < loaded - 1; i++) {
+          expect(router.step(1), isTrue);
+        }
+        expect(router.step(-1), loaded > 1);
+        await _idleSecond(tester);
+        expect(source.loads, 0);
+
+        // A full turn past the end retries once, with no tick.
+        for (int i = 0; i < loaded; i++) {
+          router.step(1);
+        }
+        for (int i = 0; i < 24; i++) {
+          expect(router.step(1), isFalse);
+        }
+        expect(source.loads, 1);
+        await _idleSecond(tester);
+        expect(source.loads, 1);
+
+        // That retry failed again: the next turn may retry once more.
+        for (int i = 0; i < 24; i++) {
+          router.step(1);
+        }
+        await _idleSecond(tester);
+        expect(source.loads, 2);
+      },
+    );
+  }
+
+  for (final (String name, ListRows Function(List<ListItem>) end)
+      in <(String, ListRows Function(List<ListItem>))>[
+        (
+          'an error',
+          (List<ListItem> items) => ListRows(items: items, error: 'offline'),
+        ),
+        (
+          'loading',
+          (List<ListItem> items) => ListRows(items: items, isLoading: true),
+        ),
+      ]) {
+    testWidgets('a long list ending in $name shows its status line', (
+      WidgetTester tester,
+    ) async {
+      final FakeListSource source = FakeListSource();
+      final WheelRouter router = WheelRouter();
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        _bare(
+          ListSpec.source(title: 'Songs', source: (_) => source),
+          router: router,
+        ),
+      );
+      final List<ListItem> items = <ListItem>[
+        for (int i = 0; i < 30; i++) _item('Song $i'),
+      ];
+
+      // Reaching the last row brings the status line into view with it.
+      source.rows = end(items);
+      await tester.pump();
+      for (int i = 0; i < 29; i++) {
+        expect(router.step(1), isTrue);
+      }
+      await tester.pump();
+      expect(_selected(tester), 29);
+      expect(_statusInView(tester), isTrue);
+
+      // A status line that appears while the last row is highlighted
+      // scrolls into view too.
+      source.rows = ListRows(items: items);
+      await tester.pump();
+      expect(find.byKey(ListScreen.statusKey), findsNothing);
+      source.rows = end(items);
+      await tester.pump();
+      await tester.pump();
+      expect(_statusInView(tester), isTrue);
+      final (Rect viewport, Rect highlight) = _viewportAndHighlight(tester);
+      expect(viewport.expandToInclude(highlight), viewport);
+    });
+  }
+
+  testWidgets('a new spec starts the screen over with a new source', (
+    WidgetTester tester,
+  ) async {
+    final FakeListSource first = FakeListSource();
+    final WheelRouter router = WheelRouter();
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      _bare(
+        ListSpec.source(title: 'Old', source: (_) => first),
+        router: router,
+      ),
+    );
+    first.rows = ListRows(items: <ListItem>[_item('A'), _item('B')]);
+    await tester.pump();
+    expect(router.step(1), isTrue);
+
+    // As after a hot reload that edited the menu.
+    await tester.pumpWidget(_bare(songs(3), router: router));
+
+    expect(tester.takeException(), isNull);
+    expect(first.disposed, isTrue);
+    expect(find.text('Song 1'), findsOneWidget);
+    expect(find.text('A'), findsNothing);
+    expect(_selected(tester), 0);
+    expect(router.step(1), isTrue);
   });
 
   test('an error stops loading', () {

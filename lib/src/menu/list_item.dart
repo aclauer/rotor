@@ -149,7 +149,9 @@ class ListRows {
 ///   [ListRows.isLoading], keeping the rows it had.
 /// - [request] after an error retries, if it asks for more rows than the
 ///   source has, unless the error can't go away by trying again (such as a
-///   playlist Spotify won't share).
+///   playlist Spotify won't share). A source may also ignore requests for a
+///   short while after a failure. The list screen calls it after an error
+///   only when the user turns past the last row, once per error.
 /// - It may notify listeners at any time, including from inside [request].
 abstract interface class ListSource implements ValueListenable<ListRows> {
   /// Asks for at least the first [count] rows. A source that already has
