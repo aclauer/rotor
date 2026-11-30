@@ -42,6 +42,7 @@ void main() {
   late FakeSpotifyAuth auth;
   // The fake time: Recently Played times and the retry gap read it.
   late DateTime now;
+  RotorSpotify? spotify;
   late FakeSpotifyStats stats;
 
   final List<SpotifyTrack> tracks = <SpotifyTrack>[
@@ -54,6 +55,7 @@ void main() {
     haptics = FakeHaptics();
     auth = FakeSpotifyAuth(loggedIn: true);
     now = _now;
+    spotify = null;
     stats = FakeSpotifyStats(
       tracks: <SpotifyTimeRange, List<SpotifyTrack>>{
         SpotifyTimeRange.shortTerm: tracks,
@@ -102,7 +104,7 @@ void main() {
       RotorApp(
         haptics: haptics,
         spotify: withSpotify
-            ? fakeSpotify(auth: auth, stats: stats, clock: () => now)
+            ? spotify = fakeSpotify(auth: auth, stats: stats, clock: () => now)
             : null,
       ),
     );
@@ -306,6 +308,29 @@ void main() {
     );
   });
 
+  testWidgets('logging out and in again loads the top lists again', (
+    WidgetTester tester,
+  ) async {
+    await openStats(tester);
+    await open(tester, 0);
+    await open(tester, 0);
+    await pressMenu(tester);
+    await pressMenu(tester);
+    expect(stats.loads, <String>['topTracks short_term 0']);
+
+    await spotify!.account.logOut();
+    await tester.pumpAndSettle();
+    expect(_titles(tester), <String>[SpotifyMenus.logInTitle]);
+
+    await pressCenter(tester);
+    await open(tester, 0);
+    await open(tester, 0);
+    expect(stats.loads, <String>[
+      'topTracks short_term 0',
+      'topTracks short_term 0',
+    ]);
+  });
+
   testWidgets('a lost login switches Stats to logged out', (
     WidgetTester tester,
   ) async {
@@ -458,5 +483,14 @@ void main() {
     expect(ago(const Duration(days: 6)), '6d ago');
     expect(ago(const Duration(days: 7)), '1w ago');
     expect(ago(const Duration(days: 30)), '4w ago');
+    // A local now against a UTC play time compares the instants.
+    final DateTime localNow = DateTime(2026, 11, 29, 9);
+    expect(
+      StatsMenu.timeAgo(
+        localNow.toUtc().subtract(const Duration(hours: 2)),
+        localNow,
+      ),
+      '2h ago',
+    );
   });
 }

@@ -195,7 +195,7 @@ void main() {
           // Coming back keeps the highlight where it was.
           expect(_selected(tester), j);
         }
-      } else if (opened is EmptySpec) {
+      } else {
         expect(find.byType(EmptyScreen), findsOneWidget);
       }
 

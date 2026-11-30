@@ -22,49 +22,17 @@ abstract final class StatsMenu {
   );
 
   /// The rows of [stats] once logged in.
-  static const List<ListItem> items = <ListItem>[
+  static final List<ListItem> items = List<ListItem>.unmodifiable(<ListItem>[
     ListItem(title: 'Top Tracks', opens: topTracks),
     ListItem(title: 'Top Artists', opens: topArtists),
-    ListItem(title: 'Recently Played', opens: recentlyPlayed),
-  ];
+    const ListItem(title: 'Recently Played', opens: recentlyPlayed),
+  ]);
 
   /// Top Tracks: one list per time range.
-  static const ListSpec topTracks = ListSpec(
-    title: 'Top Tracks',
-    items: <ListItem>[
-      ListItem(
-        title: '4 Weeks',
-        opens: ListSpec.source(title: '4 Weeks', source: _topTracksShort),
-      ),
-      ListItem(
-        title: '6 Months',
-        opens: ListSpec.source(title: '6 Months', source: _topTracksMedium),
-      ),
-      ListItem(
-        title: 'All Time',
-        opens: ListSpec.source(title: 'All Time', source: _topTracksLong),
-      ),
-    ],
-  );
+  static final ListSpec topTracks = _ranges('Top Tracks', _topTracks);
 
   /// Top Artists: one list per time range.
-  static const ListSpec topArtists = ListSpec(
-    title: 'Top Artists',
-    items: <ListItem>[
-      ListItem(
-        title: '4 Weeks',
-        opens: ListSpec.source(title: '4 Weeks', source: _topArtistsShort),
-      ),
-      ListItem(
-        title: '6 Months',
-        opens: ListSpec.source(title: '6 Months', source: _topArtistsMedium),
-      ),
-      ListItem(
-        title: 'All Time',
-        opens: ListSpec.source(title: 'All Time', source: _topArtistsLong),
-      ),
-    ],
-  );
+  static final ListSpec topArtists = _ranges('Top Artists', _topArtists);
 
   /// Recently Played: the last songs, newest first, with how long ago.
   static const ListSpec recentlyPlayed = ListSpec.source(
@@ -72,24 +40,30 @@ abstract final class StatsMenu {
     source: _recentlyPlayedSource,
   );
 
+  /// A menu of the time ranges, each opening the list [source] makes for
+  /// it, titled with the range's label.
+  static ListSpec _ranges(
+    String title,
+    ListSource Function(BuildContext context, SpotifyTimeRange range) source,
+  ) => ListSpec(
+    title: title,
+    items: <ListItem>[
+      for (final SpotifyTimeRange range in SpotifyTimeRange.values)
+        ListItem(
+          title: range.label,
+          opens: ListSpec.source(
+            title: range.label,
+            source: (BuildContext context) => source(context, range),
+          ),
+        ),
+    ],
+  );
+
   static ListSource _statsSource(BuildContext context) =>
       SpotifyMenus.loginGate(
         context,
         (RotorSpotify spotify) => StaticListSource(items),
       );
-
-  static ListSource _topTracksShort(BuildContext context) =>
-      _topTracks(context, SpotifyTimeRange.shortTerm);
-  static ListSource _topTracksMedium(BuildContext context) =>
-      _topTracks(context, SpotifyTimeRange.mediumTerm);
-  static ListSource _topTracksLong(BuildContext context) =>
-      _topTracks(context, SpotifyTimeRange.longTerm);
-  static ListSource _topArtistsShort(BuildContext context) =>
-      _topArtists(context, SpotifyTimeRange.shortTerm);
-  static ListSource _topArtistsMedium(BuildContext context) =>
-      _topArtists(context, SpotifyTimeRange.mediumTerm);
-  static ListSource _topArtistsLong(BuildContext context) =>
-      _topArtists(context, SpotifyTimeRange.longTerm);
 
   static ListSource _topTracks(BuildContext context, SpotifyTimeRange range) =>
       _withSpotify(
