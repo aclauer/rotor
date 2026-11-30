@@ -1,0 +1,12 @@
+{
+  "artists": {
+    "href": "https://api.spotify.com/v1/me/following?type=artist&after=art030&limit=1",
+    "limit": 1,
+    "next": null,
+    "cursors": {"after": null, "before": null},
+    "total": 2,
+    "items": [
+      {"type": "artist", "id": "art031", "uri": "spotify:artist:art031", "name": "Second Follow", "images": []}
+    ]
+  }
+}

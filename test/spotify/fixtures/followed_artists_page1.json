@@ -1,0 +1,22 @@
+{
+  "artists": {
+    "href": "https://api.spotify.com/v1/me/following?type=artist&limit=1",
+    "limit": 1,
+    "next": "https://api.spotify.com/v1/me/following?type=artist&after=art030&limit=1",
+    "cursors": {"after": "art030", "before": null},
+    "total": 2,
+    "items": [
+      {
+        "type": "artist",
+        "id": "art030",
+        "uri": "spotify:artist:art030",
+        "name": "First Follow",
+        "genres": [],
+        "images": [
+          {"url": "https://i.example.test/art030-640", "width": 640, "height": 640},
+          {"url": "https://i.example.test/art030-160", "width": 160, "height": 160}
+        ]
+      }
+    ]
+  }
+}
