@@ -686,15 +686,20 @@ void main() {
   });
 
   group('Settings → Spotify', () {
+    // After the Haptics and Click Sound toggles.
+    final int spotifyRow = MenuTree.settings.items!.indexWhere(
+      (ListItem item) => item.title == 'Spotify',
+    );
+
     testWidgets('shows the account and logs out and in', (
       WidgetTester tester,
     ) async {
       await start(tester);
       await open(tester, 4);
       expect(_title(tester), 'Settings');
-      expect(_titles(tester), <String>['Spotify']);
+      expect(_titles(tester), <String>['Haptics', 'Click Sound', 'Spotify']);
 
-      await open(tester, 0);
+      await open(tester, spotifyRow);
       expect(_titles(tester), <String>['Test Listener', 'Log Out']);
       expect(_rows(tester).first.item.showsChevron, isFalse);
 
@@ -716,7 +721,7 @@ void main() {
       await pressMenu(tester);
 
       await open(tester, 4);
-      await open(tester, 0);
+      await open(tester, spotifyRow);
       await open(tester, 1);
       await open(tester, 0);
       await pressMenu(tester);

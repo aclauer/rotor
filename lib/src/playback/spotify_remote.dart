@@ -143,7 +143,7 @@ class SpotifyRemoteException implements Exception {
 /// [SpotifyRemote] on the platform channels of Rotor's Swift bridge
 /// (`ios/Runner/SpotifyRemoteBridge.swift`).
 ///
-/// Where there is no bridge (Android for now, and tests), every call fails
+/// Where there is no bridge (Android, and tests), every call fails
 /// with [SpotifyRemoteError.unavailable], so no platform check is needed.
 class MethodChannelSpotifyRemote implements SpotifyRemote {
   MethodChannelSpotifyRemote({

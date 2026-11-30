@@ -1,0 +1,110 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/settings/settings_store.dart';
+
+import '../support/fake_settings_store.dart';
+
+void main() {
+  test('haptics and the click sound are on by default', () {
+    final RotorSettings settings = RotorSettings(FakeSettingsStore());
+
+    expect(settings[BoolSetting.haptics], isTrue);
+    expect(settings[BoolSetting.clickSound], isTrue);
+    expect(BoolSetting.haptics.defaultValue, isTrue);
+    expect(BoolSetting.clickSound.defaultValue, isTrue);
+  });
+
+  test('the keys are stable', () {
+    // Renaming a key would lose what users saved under the old one.
+    expect(BoolSetting.haptics.key, 'haptics');
+    expect(BoolSetting.clickSound.key, 'click_sound');
+    expect(BoolSetting.keys, <String>{'haptics', 'click_sound'});
+  });
+
+  test('reads what was saved', () {
+    final RotorSettings settings = RotorSettings(
+      FakeSettingsStore(<String, bool>{'haptics': false, 'click_sound': true}),
+    );
+
+    expect(settings[BoolSetting.haptics], isFalse);
+    expect(settings[BoolSetting.clickSound], isTrue);
+  });
+
+  test('toggle flips a setting, notifies and saves it', () {
+    final FakeSettingsStore store = FakeSettingsStore();
+    final RotorSettings settings = RotorSettings(store);
+    int notified = 0;
+    settings.addListener(() => notified++);
+
+    settings.toggle(BoolSetting.clickSound);
+
+    expect(settings[BoolSetting.clickSound], isFalse);
+    expect(settings[BoolSetting.haptics], isTrue);
+    expect(notified, 1);
+    expect(store.writes, <(String, bool)>[('click_sound', false)]);
+
+    settings.toggle(BoolSetting.clickSound);
+
+    expect(settings[BoolSetting.clickSound], isTrue);
+    expect(notified, 2);
+    expect(store.writes.last, ('click_sound', true));
+  });
+
+  test('setting the same value does nothing', () {
+    final FakeSettingsStore store = FakeSettingsStore();
+    final RotorSettings settings = RotorSettings(store);
+    int notified = 0;
+    settings.addListener(() => notified++);
+
+    settings.set(BoolSetting.haptics, true);
+
+    expect(notified, 0);
+    expect(store.writes, isEmpty);
+  });
+
+  test('changes persist to the next launch', () {
+    final FakeSettingsStore store = FakeSettingsStore();
+    RotorSettings(store)
+      ..toggle(BoolSetting.haptics)
+      ..toggle(BoolSetting.clickSound);
+
+    final RotorSettings relaunched = RotorSettings(store);
+
+    expect(relaunched[BoolSetting.haptics], isFalse);
+    expect(relaunched[BoolSetting.clickSound], isFalse);
+  });
+
+  test('a failed save reports the error and keeps the change', () async {
+    final FakeSettingsStore store = FakeSettingsStore()..failWrites = true;
+    final RotorSettings settings = RotorSettings(store);
+    final List<FlutterErrorDetails> errors = <FlutterErrorDetails>[];
+    final FlutterExceptionHandler? onError = FlutterError.onError;
+    FlutterError.onError = errors.add;
+    addTearDown(() => FlutterError.onError = onError);
+
+    settings.toggle(BoolSetting.haptics);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(settings[BoolSetting.haptics], isFalse);
+    expect(errors, hasLength(1));
+    expect(errors.single.exception, isStateError);
+  });
+
+  test('MemorySettingsStore keeps values', () async {
+    final MemorySettingsStore store = MemorySettingsStore();
+    expect(store.getBool('haptics'), isNull);
+
+    await store.setBool('haptics', false);
+
+    expect(store.getBool('haptics'), isFalse);
+  });
+
+  test('RotorSettings.inMemory starts at the defaults', () {
+    final RotorSettings settings = RotorSettings.inMemory();
+    for (final BoolSetting setting in BoolSetting.values) {
+      expect(settings[setting], setting.defaultValue);
+    }
+  });
+}

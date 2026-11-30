@@ -27,7 +27,7 @@ SpotifyiOS (App Remote SDK) → the Spotify app
   - `track(uri)`: one track or episode on its own.
   - `inContext(contextUri, trackUri, index)`: a playlist, album or collection from the track at `index`.
   - `context(uri)`: a whole playlist.
-- **`SpotifyRemote`** is a thin wrapper over the SDK. All the logic lives in `SpotifyPlayback`, which is unit-tested on a fake remote. `MethodChannelSpotifyRemote` turns bridge errors into `SpotifyRemoteException`s. Where there's no bridge (Android for now, and tests), every call fails as `unavailable`, so no platform check is needed.
+- **`SpotifyRemote`** is a thin wrapper over the SDK. All the logic lives in `SpotifyPlayback`, which is unit-tested on a fake remote. `MethodChannelSpotifyRemote` turns bridge errors into `SpotifyRemoteException`s. Where there's no bridge (Android, and tests), every call fails as `unavailable`, so no platform check is needed.
 
 ## Connecting
 
@@ -106,7 +106,7 @@ Rotor doesn't use the `spotify_sdk` package from pub.dev. Its published iOS pack
 
 ## Android
 
-There's no App Remote on Android yet. Without a bridge, playing shows "Spotify isn't available on this device." The app still builds.
+Android has no App Remote bridge. Without one, playing shows "Spotify isn't available on this device." The app still builds.
 
 ## Tests
 

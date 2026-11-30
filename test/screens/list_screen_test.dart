@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:rotor/src/click_wheel/wheel_acceleration.dart';
 import 'package:rotor/src/device/device_layout.dart';
 import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/menu/menu_tree.dart';
 import 'package:rotor/src/navigation/wheel_router.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
@@ -130,14 +133,106 @@ int _selected(WidgetTester tester) =>
   return (viewport, highlight);
 }
 
+/// A source that loads [items] in pages of [pageSize], each [delay] after
+/// it's needed, as far as the screen asks, like the Spotify sources.
+class PagedListSource implements ListSource {
+  PagedListSource(
+    this.items, {
+    required this.delay,
+    this.pageSize = 50,
+    int initialPages = 1,
+  }) : _rows = ValueNotifier<ListRows>(
+         ListRows(items: items.take(initialPages * pageSize).toList()),
+       );
+
+  final List<ListItem> items;
+  final Duration delay;
+  final int pageSize;
+  final List<int> requests = <int>[];
+  final ValueNotifier<ListRows> _rows;
+  int _wanted = 0;
+  Timer? _timer;
+
+  @override
+  ListRows get value => _rows.value;
+
+  @override
+  void request(int count) {
+    requests.add(count);
+    if (count > _wanted) {
+      _wanted = count;
+    }
+    _loadIfNeeded();
+  }
+
+  void _loadIfNeeded() {
+    final int loaded = _rows.value.items.length;
+    if (_timer != null || loaded >= _wanted || loaded >= items.length) {
+      return;
+    }
+    // The timer is set first, since the screen can ask again from inside the
+    // notification.
+    _timer = Timer(delay, () {
+      _timer = null;
+      final int end = (loaded + pageSize).clamp(0, items.length);
+      final bool more = end < _wanted && end < items.length;
+      _rows.value = ListRows(items: items.sublist(0, end), isLoading: more);
+      _loadIfNeeded();
+    });
+    if (!_rows.value.isLoading) {
+      _rows.value = ListRows(items: _rows.value.items, isLoading: true);
+    }
+  }
+
+  @override
+  void addListener(VoidCallback listener) => _rows.addListener(listener);
+
+  @override
+  void removeListener(VoidCallback listener) => _rows.removeListener(listener);
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _rows.dispose();
+  }
+}
+
+/// Counts ticks and records the highlighted row at each one.
+class _SelectionHaptics extends FakeHaptics {
+  _SelectionHaptics(this.tester);
+
+  final WidgetTester tester;
+  final List<int> selections = <int>[];
+
+  @override
+  Future<void> tick() {
+    selections.add(_selected(tester));
+    return super.tick();
+  }
+}
+
+final Matcher _strictlyIncreasing = predicate<List<int>>((List<int> rows) {
+  for (int i = 1; i < rows.length; i++) {
+    if (rows[i] <= rows[i - 1]) {
+      return false;
+    }
+  }
+  return true;
+}, 'strictly increasing');
+
 /// A bare list screen, without the device or a navigator.
 Widget _bare(
   ListSpec spec, {
   Widget? artPanel,
   DeviceLayout layout = DeviceLayout.classic,
   WheelRouter? router,
+  WheelAccelerationConfig acceleration = const WheelAccelerationConfig(),
 }) {
-  final Widget screen = ListScreen(spec: spec, artPanel: artPanel);
+  final Widget screen = ListScreen(
+    spec: spec,
+    artPanel: artPanel,
+    acceleration: acceleration,
+  );
   return Directionality(
     textDirection: TextDirection.ltr,
     child: DeviceLayoutScope(
@@ -192,6 +287,267 @@ void main() {
       expect(haptics.ticks, 78 + 59);
     });
   }
+
+  group('acceleration', () {
+    testWidgets('a fast spin through a long list moves several rows per step', (
+      WidgetTester tester,
+    ) async {
+      usePhone(tester, iPhone17Pro);
+      final FakeHaptics haptics = FakeHaptics();
+      await tester.pumpWidget(RotorApp(root: songs(300), haptics: haptics));
+
+      // One turn at three turns per second.
+      await spinWheel(tester, 24, stepsPerSecond: 72);
+      expect(_selected(tester), greaterThan(24));
+      // Still one tick per step.
+      expect(haptics.ticks, 24);
+      final (Rect viewport, Rect highlight) = _viewportAndHighlight(tester);
+      expect(viewport.expandToInclude(highlight), viewport);
+    });
+
+    testWidgets('a slow turn moves one row per step', (
+      WidgetTester tester,
+    ) async {
+      usePhone(tester, iPhone17Pro);
+      final FakeHaptics haptics = FakeHaptics();
+      await tester.pumpWidget(RotorApp(root: songs(300), haptics: haptics));
+
+      // Two turns at one turn per second.
+      await spinWheel(tester, 48, stepsPerSecond: 24);
+      expect(_selected(tester), 48);
+      expect(haptics.ticks, 48);
+      await spinWheel(tester, -20, stepsPerSecond: 24);
+      expect(_selected(tester), 28);
+      expect(haptics.ticks, 68);
+    });
+
+    testWidgets('a fast spin stops on the last row with one tick', (
+      WidgetTester tester,
+    ) async {
+      usePhone(tester, iPhone17Pro);
+      final _SelectionHaptics haptics = _SelectionHaptics(tester);
+      await tester.pumpWidget(RotorApp(root: songs(300), haptics: haptics));
+
+      await spinWheel(tester, 120, stepsPerSecond: 72);
+      expect(_selected(tester), 299);
+      final (Rect viewport, Rect last) = _viewportAndHighlight(tester);
+      expect(last.bottom, closeTo(viewport.bottom, 0.001));
+      // Every tick moved the highlight down, the last one onto the last row;
+      // the steps after it were silent.
+      expect(haptics.ticks, 46);
+      expect(haptics.selections, _strictlyIncreasing);
+      expect(haptics.selections.where((int row) => row == 299), hasLength(1));
+
+      await spinWheel(tester, 24, stepsPerSecond: 72);
+      expect(haptics.ticks, 46);
+      // Back up, slowly, one row per step.
+      await spinWheel(tester, -3, stepsPerSecond: 24);
+      expect(_selected(tester), 296);
+    });
+
+    testWidgets('a fast spin up stops on the first row with one tick', (
+      WidgetTester tester,
+    ) async {
+      usePhone(tester, iPhone17Pro);
+      final _SelectionHaptics haptics = _SelectionHaptics(tester);
+      await tester.pumpWidget(RotorApp(root: songs(300), haptics: haptics));
+      await spinWheel(tester, 40, stepsPerSecond: 20);
+      expect(_selected(tester), 40);
+      haptics.selections.clear();
+
+      await spinWheel(tester, -48, stepsPerSecond: 72);
+      expect(_selected(tester), 0);
+      expect(haptics.selections, hasLength(14));
+      expect(haptics.selections.reversed.toList(), _strictlyIncreasing);
+      expect(haptics.selections.where((int row) => row == 0), hasLength(1));
+      // The step onto the first row moved several rows at once.
+      expect(haptics.selections[haptics.selections.length - 2], greaterThan(1));
+    });
+
+    testWidgets('only lists over 100 rows accelerate', (
+      WidgetTester tester,
+    ) async {
+      usePhone(tester, iPhone17Pro);
+      await tester.pumpWidget(
+        RotorApp(root: songs(100), haptics: FakeHaptics()),
+      );
+      await spinWheel(tester, 48, stepsPerSecond: 72);
+      expect(_selected(tester), 48);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        RotorApp(root: songs(101), haptics: FakeHaptics()),
+      );
+      await spinWheel(tester, 48, stepsPerSecond: 72);
+      expect(_selected(tester), greaterThan(48));
+    });
+
+    testWidgets('only lists over two screenfuls accelerate', (
+      WidgetTester tester,
+    ) async {
+      const WheelAccelerationConfig config = WheelAccelerationConfig(
+        minRows: 0,
+      );
+      final WheelRouter router = WheelRouter();
+      addTearDown(router.dispose);
+      await tester.pumpWidget(_bare(songs(1), router: router));
+      final int screen =
+          (tester.getSize(find.byKey(ListScreen.rowsKey)).height /
+                  RotorTheme.classic.listRowHeight)
+              .round();
+
+      Future<int> fastSteps(int rows) async {
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(
+          _bare(songs(rows), router: router, acceleration: config),
+        );
+        for (int i = 0; i < 2 * screen - 1; i++) {
+          router.step(1);
+          await tester.pump(const Duration(milliseconds: 10));
+        }
+        return _selected(tester);
+      }
+
+      expect(await fastSteps(2 * screen), 2 * screen - 1);
+      expect(await fastSteps(2 * screen + 50), greaterThan(2 * screen - 1));
+    });
+
+    testWidgets('the main menu never accelerates', (WidgetTester tester) async {
+      usePhone(tester, iPhone17Pro);
+      final FakeHaptics haptics = FakeHaptics();
+      await tester.pumpWidget(RotorApp(haptics: haptics));
+      final int last =
+          // Without a track, Now Playing doesn't show.
+          MenuTree.mainItems
+              .where((ListItem i) => !i.hidden && i.opens is! NowPlayingSpec)
+              .length -
+          1;
+
+      await spinWheel(tester, 24, stepsPerSecond: 72);
+      expect(_selected(tester), last);
+      expect(haptics.ticks, last);
+      await spinWheel(tester, -24, stepsPerSecond: 72);
+      expect(_selected(tester), 0);
+      expect(haptics.ticks, 2 * last);
+    });
+
+    testWidgets('screen reader adjustments move one row each', (
+      WidgetTester tester,
+    ) async {
+      usePhone(tester, iPhone17Pro);
+      final SemanticsHandle handle = tester.ensureSemantics();
+      final FakeHaptics haptics = FakeHaptics();
+      await tester.pumpWidget(RotorApp(root: songs(300), haptics: haptics));
+      final SemanticsFinder wheel = find.semantics.byLabel('Click wheel');
+
+      for (int i = 0; i < 30; i++) {
+        tester.semantics.increase(wheel);
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(_selected(tester), 30);
+      // A fast spin right after starts from one row per step.
+      await spinWheel(tester, 6, stepsPerSecond: 72);
+      expect(_selected(tester), 36);
+      for (int i = 0; i < 10; i++) {
+        tester.semantics.decrease(wheel);
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(_selected(tester), 26);
+      expect(haptics.ticks, 6);
+      handle.dispose();
+    });
+
+    testWidgets('a fast spin keeps going through a list loaded in pages', (
+      WidgetTester tester,
+    ) async {
+      final WheelRouter router = WheelRouter();
+      addTearDown(router.dispose);
+      final List<ListItem> items = songs(300).items!;
+
+      // 40 steps at 72 steps per second, returning the steps that moved.
+      Future<int> spin(ListSpec spec, WheelAccelerationConfig config) async {
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(
+          _bare(spec, router: router, acceleration: config),
+        );
+        await tester.pumpAndSettle();
+        int moved = 0;
+        for (int i = 0; i < 40; i++) {
+          if (router.step(1)) {
+            moved++;
+          }
+          await tester.pump(const Duration(microseconds: 13889));
+        }
+        return moved;
+      }
+
+      // Three pages are in when the spin starts, so the list accelerates
+      // from the start; the spin passes two more page boundaries.
+      PagedListSource paged() => PagedListSource(
+        items,
+        initialPages: 3,
+        delay: const Duration(milliseconds: 50),
+      );
+      ListSpec spec(PagedListSource source) =>
+          ListSpec.source(title: 'Songs', source: (_) => source);
+
+      expect(await spin(songs(300), const WheelAccelerationConfig()), 40);
+      final int allLoaded = _selected(tester);
+      expect(allLoaded, greaterThan(200));
+
+      final PagedListSource source = paged();
+      expect(await spin(spec(source), const WheelAccelerationConfig()), 40);
+      expect(_selected(tester), allLoaded);
+      // The screen asked further ahead as the rows per step grew.
+      expect(source.requests.reduce(math.max), greaterThan(250));
+
+      // Asking only a screenful ahead, the spin stops on the last loaded
+      // row at each page boundary.
+      expect(
+        await spin(
+          spec(paged()),
+          const WheelAccelerationConfig(lookaheadSteps: 0),
+        ),
+        lessThan(40),
+      );
+      expect(_selected(tester), lessThan(allLoaded));
+    });
+
+    testWidgets('a list that becomes long mid-spin climbs a level at a time', (
+      WidgetTester tester,
+    ) async {
+      final WheelRouter router = WheelRouter();
+      addTearDown(router.dispose);
+      final PagedListSource source = PagedListSource(<ListItem>[
+        for (int i = 1; i <= 2000; i++) ListItem(title: 'Song $i'),
+      ], delay: const Duration(milliseconds: 50));
+      await tester.pumpWidget(
+        _bare(
+          ListSpec.source(title: 'Songs', source: (_) => source),
+          router: router,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(source.value.items, hasLength(50));
+
+      // 60 steps per second, recording how far each step moved.
+      final List<int> moves = <int>[];
+      for (int i = 0; i < 60; i++) {
+        final int before = _selected(tester);
+        router.step(1);
+        moves.add(_selected(tester) - before);
+        await tester.pump(const Duration(microseconds: 16667));
+      }
+      // The list passed 100 loaded rows during the spin, loaded early
+      // because the wheel was fast; only then did the rows per step climb,
+      // one level at a time.
+      final int first = moves.indexWhere((int m) => m > 1);
+      expect(first, greaterThan(0));
+      expect(moves.take(first), everyElement(1));
+      expect(moves.sublist(first, first + 4), <int>[2, 4, 8, 8]);
+      expect(source.requests.reduce(math.max), greaterThan(250));
+    });
+  });
 
   testWidgets('rows come from an async source', (WidgetTester tester) async {
     final FakeListSource source = FakeListSource();

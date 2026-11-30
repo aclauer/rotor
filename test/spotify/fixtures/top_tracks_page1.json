@@ -1,0 +1,53 @@
+{
+  "href": "https://api.spotify.com/v1/me/top/tracks?time_range=short_term&limit=2",
+  "limit": 2,
+  "next": "https://api.spotify.com/v1/me/top/tracks?time_range=short_term&limit=2&offset=2",
+  "offset": 0,
+  "previous": null,
+  "total": 4,
+  "items": [
+    {
+      "type": "track",
+      "id": "top001",
+      "uri": "spotify:track:top001",
+      "name": "Fixture Anthem",
+      "duration_ms": 215000,
+      "is_local": false,
+      "artists": [
+        {"type": "artist", "id": "art101", "uri": "spotify:artist:art101", "name": "The Placeholders"},
+        {"type": "artist", "id": "art102", "uri": "spotify:artist:art102", "name": "Ñandú"}
+      ],
+      "album": {
+        "type": "album",
+        "id": "alb101",
+        "uri": "spotify:album:alb101",
+        "name": "Made-Up Hits",
+        "artists": [
+          {"type": "artist", "id": "art101", "uri": "spotify:artist:art101", "name": "The Placeholders"}
+        ],
+        "images": [
+          {"url": "https://i.example.test/alb101-300", "width": 300, "height": 300}
+        ]
+      }
+    },
+    {
+      "type": "track",
+      "id": "top002",
+      "uri": "spotify:track:top002",
+      "name": "Second Favorite",
+      "duration_ms": 190000,
+      "is_local": false,
+      "artists": [
+        {"type": "artist", "id": "art103", "uri": "spotify:artist:art103", "name": "Mock Orchestra"}
+      ],
+      "album": {
+        "type": "album",
+        "id": "alb102",
+        "uri": "spotify:album:alb102",
+        "name": "Sample Rate",
+        "artists": [],
+        "images": []
+      }
+    }
+  ]
+}

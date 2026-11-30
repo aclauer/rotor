@@ -89,7 +89,11 @@ The device (body, screen and click wheel) is placed by a `DeviceLayout` (`lib/sr
 
 ## Menus
 
-The screens are routes on one `Navigator` inside the device, and the click wheel drives them: turning moves the highlight, the center button opens the highlighted item, and MENU or the Android back gesture goes back. The menus are data (`MenuTree` in `lib/src/menu/menu_tree.dart`), and list rows can come from any `ListSource`. See [Menus and navigation](docs/menus.md). Music and Podcasts show the Spotify library once logged in; logged out, they offer "Log in to Spotify", and Settings → Spotify logs in and out (see [Spotify library menus](docs/menus.md#spotify-library-menus)).
+The screens are routes on one `Navigator` inside the device, and the click wheel drives them: turning moves the highlight, the center button opens the highlighted item, and MENU or the Android back gesture goes back. The menus are data (`MenuTree` in `lib/src/menu/menu_tree.dart`), and list rows can come from any `ListSource`. See [Menus and navigation](docs/menus.md). Music and Podcasts show the Spotify library once logged in; logged out, they offer "Log in to Spotify", and Settings → Spotify logs in and out (see [Spotify library menus](docs/menus.md#spotify-library-menus)). Music → Search searches Spotify with the phone keyboard (see [Search](docs/menus.md#search)).
+
+## Click sound and settings
+
+Each wheel step that moves plays a haptic tick and a soft click, which mixes with Spotify's audio without pausing or ducking it. Settings → Haptics and Click Sound turn them off, and the choices persist across launches. The click is synthesized by `tool/click_sound.dart`. See [Feedback and settings](docs/feedback-and-settings.md).
 
 ## Spotify login
 
@@ -130,7 +134,19 @@ Every call returns the first `SpotifyPage` of up to 50 items; `page.next()` load
 
 Endpoints used: `GET /me/playlists`, `GET /playlists/{id}/items`, `GET /me/tracks`, `GET /me/albums`, `GET /albums/{id}/tracks`, `GET /me/following?type=artist`, `GET /artists/{id}/albums` (albums, singles and compilations, at most 10 per page), `GET /me/shows` and `GET /shows/{id}/episodes`. Spotify only returns the items of playlists the user owns or collaborates on: `SpotifyPlaylist.itemsReadableBy(userId)` tells them apart, and for other playlists `playlistTracks` throws `SpotifyPlaylistNotReadable`. Any other 403 is a `SpotifyApiForbidden`; for an app in development mode, it usually means the account isn't on the app's user list in the dashboard.
 
+`SpotifyWebSearch` (`lib/src/spotify/spotify_search.dart`) searches the catalog with `GET /search`: one request for the first page of songs, albums, artists and playlists, then each kind's later pages by offset, for that kind only. Spotify returns at most 10 results per kind per page (since 2026) and accepts offsets up to 1000, so paging stops there. It also uses `market=from_token`, and skips the null entries Spotify sends among playlists.
+
 Once logged in, the login debug entry point (`lib/main_spotify_login.dart`) shows each category's count and first few names, and can page through every liked song.
+
+## Spotify stats
+
+`SpotifyStats` (`lib/src/spotify/spotify_stats.dart`) loads the user's top tracks and top artists for about 4 weeks, 6 months and 1 year (`GET /me/top/{tracks|artists}` with `time_range=short_term|medium_term|long_term`), and the recently played songs (`GET /me/player/recently-played`). `SpotifyWebStats` is built on the same `SpotifyWebApi`, so it shares its token refresh, rate-limit retries and errors.
+
+- The menus call the long-term range "All Time", but Spotify describes it as about the last year of data, including new data as it comes in.
+- Top lists load 50 at a time with Spotify's `next` link. Each item is a `SpotifyRanked`, which keeps its place in Spotify's ranking (from the page's `offset`), so a skipped entry or a short page doesn't shift the ranks after it.
+- Recently Played is one request: Spotify keeps only the last 50 plays, and no podcast episodes. Each `SpotifyPlay` has the track and when it was played.
+
+The app shows them under Main → Stats; see [Menus and navigation](docs/menus.md#stats).
 
 ## Spotify playback
 
@@ -138,7 +154,7 @@ Rotor controls the Spotify app through Spotify's App Remote SDK; Spotify plays t
 
 - The UI uses the `Playback` interface (`lib/src/playback/playback.dart`), whose `SpotifyPlayback` connects with the login's own token, or by switching to the Spotify app, which returns to the flavor's callback URI.
 - On iOS, a small Swift bridge (`ios/Runner/SpotifyRemoteBridge.swift`) talks to Spotify's official SDK, `SpotifyiOS` 5.0.1, which comes in as a Swift package from `github.com/spotify/ios-sdk`. Nothing from the SDK is committed.
-- On Android, there's no App Remote yet: playing shows "Spotify isn't available on this device."
+- On Android, there's no App Remote bridge: playing shows "Spotify isn't available on this device."
 
 See [Playback](docs/playback.md).
 
@@ -152,4 +168,5 @@ Rotor bundles [Source Sans 3](https://github.com/adobe-fonts/source-sans) by Ado
 - [Device layout](docs/device-layout.md): how the body, screen and wheel are drawn and scaled to the window
 - [Menus and navigation](docs/menus.md): the menu tree, the list screen, and how wheel input reaches the screen on top
 - [Playback](docs/playback.md): connecting to the Spotify app, playing selections, the wheel's playback buttons and playback errors
+- [Feedback and settings](docs/feedback-and-settings.md): the click sound, its audio session, and the Settings toggles
 - [Now Playing](docs/now-playing.md): the Now Playing screen, its progress, scrubbing with the wheel and cover art
