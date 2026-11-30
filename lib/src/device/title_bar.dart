@@ -1,17 +1,49 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:rotor/src/battery/battery.dart';
+import 'package:rotor/src/device/status_icons.dart';
+import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
-/// The bar across the top of the screen, with the screen's title centered.
+/// The bar across the top of the screen, with the screen's title centered,
+/// the play indicator on the left and the battery on the right.
+///
+/// The indicator follows the [Playback] in the [PlaybackScope]: ▶ while a
+/// track plays, ❚❚ while one is paused, and nothing when no track is loaded
+/// or there's no playback. The battery follows the [BatteryScope], and shows
+/// only while the phone reports a battery.
+///
+/// Both sides keep the same width whether their icon shows or not, so the
+/// title stays centered and still, and ellipsizes between them.
 class TitleBar extends StatelessWidget {
   const TitleBar({required this.title, super.key});
 
   /// The name of the current screen.
   final String title;
 
+  /// The width of each side of the bar, beside the title.
+  static const double sideWidth = 34;
+
+  /// The space between the left edge of the screen and the play indicator.
+  static const double playIndicatorInset = 9;
+
+  /// The space between the right edge of the screen and the battery.
+  static const double batteryInset = 6.5;
+
+  /// The play indicator, while it shows.
+  static const Key playIndicatorKey = Key('titleBar.playIndicator');
+
+  /// The battery, while it shows.
+  static const Key batteryKey = Key('titleBar.battery');
+
   @override
   Widget build(BuildContext context) {
     final RotorTheme theme = RotorTheme.of(context);
+    final Playback? playback = PlaybackScope.maybeOf(context);
+    final ValueListenable<BatteryReading?>? battery = BatteryScope.maybeOf(
+      context,
+    );
     return SizedBox(
       height: theme.titleBarHeight,
       child: DecoratedBox(
@@ -19,21 +51,118 @@ class TitleBar extends StatelessWidget {
           gradient: theme.titleBarGradient,
           border: Border(bottom: BorderSide(color: theme.titleBarDividerColor)),
         ),
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              // The bar has a fixed height, so its text doesn't grow with
-              // the text size setting.
-              textScaler: TextScaler.noScaling,
-              style: theme.titleTextStyle,
+        child: Row(
+          children: <Widget>[
+            SizedBox(
+              width: sideWidth,
+              child: playback == null
+                  ? null
+                  : _PlayIndicatorView(playback: playback, theme: theme),
             ),
-          ),
+            Expanded(
+              child: Center(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  // The bar has a fixed height, so its text doesn't grow with
+                  // the text size setting.
+                  textScaler: TextScaler.noScaling,
+                  style: theme.titleTextStyle,
+                ),
+              ),
+            ),
+            SizedBox(
+              width: sideWidth,
+              child: battery == null
+                  ? null
+                  : _BatteryView(battery: battery, theme: theme),
+            ),
+          ],
         ),
       ),
     );
   }
+}
+
+/// What the play indicator shows for [state], or null for nothing.
+PlayIndicator? playIndicatorFor(PlaybackState state) {
+  final PlayerState? player = state.player;
+  if (player == null || !player.hasTrack) {
+    return null;
+  }
+  return player.isPaused ? PlayIndicator.paused : PlayIndicator.playing;
+}
+
+class _PlayIndicatorView extends StatelessWidget {
+  const _PlayIndicatorView({required this.playback, required this.theme});
+
+  final Playback playback;
+  final RotorTheme theme;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<PlaybackState>(
+    valueListenable: playback.state,
+    builder: (BuildContext context, PlaybackState state, Widget? child) {
+      final PlayIndicator? indicator = playIndicatorFor(state);
+      if (indicator == null) {
+        return const SizedBox.shrink();
+      }
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: Padding(
+          padding: const EdgeInsets.only(left: TitleBar.playIndicatorInset),
+          child: Semantics(
+            label: indicator == PlayIndicator.playing ? 'Playing' : 'Paused',
+            child: CustomPaint(
+              key: TitleBar.playIndicatorKey,
+              size: kPlayIndicatorSize,
+              painter: PlayIndicatorPainter(
+                indicator: indicator,
+                color: theme.statusIconColor,
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _BatteryView extends StatelessWidget {
+  const _BatteryView({required this.battery, required this.theme});
+
+  final ValueListenable<BatteryReading?> battery;
+  final RotorTheme theme;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<BatteryReading?>(
+    valueListenable: battery,
+    builder: (BuildContext context, BatteryReading? reading, Widget? _) {
+      if (reading == null) {
+        return const SizedBox.shrink();
+      }
+      return Align(
+        alignment: Alignment.centerRight,
+        child: Padding(
+          padding: const EdgeInsets.only(right: TitleBar.batteryInset),
+          child: Semantics(
+            label:
+                'Battery ${reading.level}%'
+                '${reading.charging ? ', charging' : ''}',
+            child: CustomPaint(
+              key: TitleBar.batteryKey,
+              size: kBatteryIconSize,
+              painter: BatteryPainter(
+                level: reading.level,
+                charging: reading.charging,
+                outlineColor: theme.statusIconColor,
+                fillColor: theme.batteryFillColor,
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
 }
