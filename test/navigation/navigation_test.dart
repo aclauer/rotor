@@ -14,6 +14,7 @@ import 'package:rotor/src/screens/list_screen.dart';
 
 import '../support/fake_haptics.dart';
 import '../support/phones.dart';
+import '../support/spotify.dart';
 import '../support/wheel.dart';
 
 /// The title of the screen on top.
@@ -31,6 +32,13 @@ List<ListRow> _rows(WidgetTester tester) =>
 /// The visible items of a fixed list.
 List<ListItem> _visible(ListSpec spec) =>
     spec.items!.where((ListItem item) => !item.hidden).toList();
+
+/// The rows [spec] shows when logged in to an empty library.
+List<ListItem> _children(ListSpec spec) => identical(spec, MenuTree.music)
+    ? MenuTree.musicItems
+    : spec.items == null
+    ? const <ListItem>[]
+    : _visible(spec);
 
 /// Records the `SystemNavigator` calls: `pop` closes the app, and
 /// `setFrameworkHandlesBack` tells Android whether a back gesture (including
@@ -81,7 +89,7 @@ void main() {
   Future<void> start(WidgetTester tester) async {
     usePhone(tester, iPhone17Pro);
     haptics = FakeHaptics();
-    await tester.pumpWidget(RotorApp(haptics: haptics));
+    await tester.pumpWidget(RotorApp(haptics: haptics, spotify: fakeSpotify()));
     await tester.pumpAndSettle();
   }
 
@@ -170,7 +178,7 @@ void main() {
 
       final ScreenSpec opened = main[i].opens!;
       if (opened is ListSpec) {
-        final List<ListItem> children = _visible(opened);
+        final List<ListItem> children = _children(opened);
         expect(
           _rows(tester).map((ListRow row) => row.item.title),
           children.map((ListItem item) => item.title),
@@ -179,12 +187,9 @@ void main() {
           await turnWheel(tester, j - _selected(tester));
           await pressCenter(tester);
           expect(_title(tester), children[j].title);
-          expect(
-            find.byType(
-              children[j].opens is ClockSpec ? ClockScreen : EmptyScreen,
-            ),
-            findsOneWidget,
-          );
+          if (children[j].opens is ClockSpec) {
+            expect(find.byType(ClockScreen), findsOneWidget);
+          }
 
           await pressMenu(tester);
           expect(_title(tester), opened.title);
@@ -211,7 +216,7 @@ void main() {
       'Shuffle Songs',
       'Now Playing',
     ]);
-    expect(MenuTree.music.items!.map((ListItem item) => item.title), <String>[
+    expect(MenuTree.musicItems.map((ListItem item) => item.title), <String>[
       'Playlists',
       'Artists',
       'Albums',
@@ -230,15 +235,15 @@ void main() {
     WidgetTester tester,
   ) async {
     await start(tester);
-    await turnWheel(tester, 1);
+    await turnWheel(tester, 2);
     await pressCenter(tester);
-    expect(_title(tester), 'Podcasts');
+    expect(_title(tester), 'Stats');
     final int ticks = haptics.ticks;
 
     await turnWheel(tester, 3);
     await pressCenter(tester);
 
-    expect(_title(tester), 'Podcasts');
+    expect(_title(tester), 'Stats');
     expect(haptics.ticks, ticks);
   });
 
@@ -271,13 +276,13 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 80));
     expect(find.byType(ListScreen), findsNWidgets(2));
-    await turnWheel(tester, 1, settle: false);
-    expect(haptics.ticks, 2);
+    await turnWheel(tester, 2, settle: false);
+    expect(haptics.ticks, 3);
     await tester.pumpAndSettle();
     expect(_title(tester), 'Rotor');
-    expect(_selected(tester), 1);
+    expect(_selected(tester), 2);
 
-    // 80 ms into opening Podcasts, the empty screen sliding in gets the
+    // 80 ms into opening Stats, the empty screen sliding in gets the
     // steps: nothing moves and nothing ticks.
     await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
     await tester.pump();
@@ -285,12 +290,12 @@ void main() {
     expect(find.byType(EmptyScreen), findsOneWidget);
     expect(find.byType(ListScreen), findsOneWidget);
     await turnWheel(tester, 2, settle: false);
-    expect(haptics.ticks, 2);
+    expect(haptics.ticks, 3);
     await tester.pumpAndSettle();
-    expect(_title(tester), 'Podcasts');
+    expect(_title(tester), 'Stats');
 
     await pressMenu(tester);
-    expect(_selected(tester), 1);
+    expect(_selected(tester), 2);
   });
 
   testWidgets('MENU does nothing on the main menu', (

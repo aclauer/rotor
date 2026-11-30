@@ -1,0 +1,34 @@
+{
+  "href": "https://api.spotify.com/v1/artists/art030/albums?offset=0&limit=10",
+  "limit": 10,
+  "next": null,
+  "offset": 0,
+  "previous": null,
+  "total": 2,
+  "items": [
+    {
+      "album_type": "album",
+      "album_group": "album",
+      "id": "alb040",
+      "uri": "spotify:album:alb040",
+      "name": "Mocked Long Player",
+      "total_tracks": 11,
+      "release_date": "2021-04-02",
+      "release_date_precision": "day",
+      "images": [{"url": "https://i.example.test/alb040", "width": 300, "height": 300}],
+      "artists": [{"id": "art030", "uri": "spotify:artist:art030", "name": "First Follow"}]
+    },
+    {
+      "album_type": "single",
+      "album_group": "single",
+      "id": "alb041",
+      "uri": "spotify:album:alb041",
+      "name": "Stubbed Single",
+      "total_tracks": 1,
+      "release_date": "2023",
+      "release_date_precision": "year",
+      "images": [],
+      "artists": [{"id": "art030", "uri": "spotify:artist:art030", "name": "First Follow"}]
+    }
+  ]
+}
