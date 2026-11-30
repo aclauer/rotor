@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/click_wheel/wheel_stepper.dart';
 import 'package:rotor/src/haptics/haptics.dart';
+import 'package:rotor/src/theme/rotor_theme.dart';
 
 /// Called for each wheel step: +1 for clockwise, -1 for counter-clockwise.
 ///
@@ -362,18 +363,17 @@ class _DebugRing extends StatelessWidget {
 
   final double centerButtonFraction;
 
-  static const Color _line = Color(0xFF9E9E9E);
-
   @override
   Widget build(BuildContext context) {
+    final RotorTheme theme = RotorTheme.of(context);
     return CustomPaint(
       painter: _DebugRingPainter(
         centerButtonFraction: centerButtonFraction,
-        color: _line,
+        color: theme.wheelBorderColor,
       ),
-      child: const DefaultTextStyle(
-        style: TextStyle(color: _line, fontSize: 14),
-        child: Padding(
+      child: DefaultTextStyle(
+        style: theme.wheelLabelStyle,
+        child: const Padding(
           padding: EdgeInsets.all(12),
           child: Stack(
             children: <Widget>[
