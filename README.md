@@ -27,6 +27,10 @@ flutter test
 
 Every color, gradient, font and size comes from a `RotorTheme` (`lib/src/theme/rotor_theme.dart`). `RotorApp` provides it to the widget tree, and widgets read it with `RotorTheme.of(context)` instead of hard-coding values. `RotorTheme.classic` is the default. Make a variant with `copyWith`.
 
+## Device layout
+
+The device (body, screen and click wheel) is placed by a `DeviceLayout` (`lib/src/device/device_layout.dart`), the same way the theme sets its look. `RotorApp` provides `DeviceLayout.classic` by default. See [Device layout](docs/device-layout.md).
+
 ## Fonts
 
 Rotor bundles [Source Sans 3](https://github.com/adobe-fonts/source-sans) by Adobe, under the SIL Open Font License 1.1 (`assets/fonts/source_sans_3/OFL.txt`). The license is added to the app's license list at startup.
@@ -34,3 +38,4 @@ Rotor bundles [Source Sans 3](https://github.com/adobe-fonts/source-sans) by Ado
 ## Docs
 
 - [Click wheel](docs/click-wheel.md): how touches become steps, haptic ticks and button taps
+- [Device layout](docs/device-layout.md): how the body, screen and wheel are drawn and scaled to the window
