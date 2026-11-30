@@ -32,10 +32,16 @@ android {
             dimension = "app"
             applicationIdSuffix = ".dev"
             resValue("string", "app_name", "Rotor Dev")
+            // Login and App Remote callback scheme (rotor-dev://callback). Must
+            // match SpotifyConfig.callbackSchemeFor in spotify_config.dart.
+            manifestPlaceholders["appUrlScheme"] = "rotor-dev"
         }
         create("prod") {
             dimension = "app"
             resValue("string", "app_name", "Rotor")
+            // Login and App Remote callback scheme (rotor://callback). Must
+            // match SpotifyConfig.callbackSchemeFor in spotify_config.dart.
+            manifestPlaceholders["appUrlScheme"] = "rotor"
         }
     }
 
