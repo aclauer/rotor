@@ -326,6 +326,8 @@ void main() {
     expect(episode.album, isNull);
     expect(episode.artistNames, 'The Fixture Hour');
     expect(episode.images.single.url, 'https://i.example.test/ep001');
+    // Without the playback-position scope, Spotify sends no resume point.
+    expect(episode.resumePoint, isNull);
     expect(page.items.last.album, isNull);
     expect(page.items.last.images, isEmpty);
   });
@@ -490,12 +492,28 @@ void main() {
       ],
     );
     final SpotifyPage<SpotifyTrack> episodes = await lib.showEpisodes(show);
-    final SpotifyTrack first = episodes.items.single;
+    expect(episodes.items, hasLength(2));
+    final SpotifyTrack first = episodes.items.first;
     expect(first.name, 'Episode 120: Flaky Tests');
     expect(first.isEpisode, isTrue);
     expect(first.artistNames, 'The Fixture Hour');
     expect(first.duration, const Duration(minutes: 45, seconds: 30));
     expect(first.images.single.url, 'https://i.example.test/ep101');
+    expect(first.resumePoint?.fullyPlayed, isFalse);
+    expect(
+      first.resumePoint?.position,
+      const Duration(minutes: 25, seconds: 30),
+    );
+    expect(
+      first.resumePoint?.resumeAt,
+      const Duration(minutes: 25, seconds: 30),
+    );
+    // Played to the end: it starts over.
+    final SpotifyTrack played = episodes.items.last;
+    expect(played.resumePoint?.fullyPlayed, isTrue);
+    expect(played.resumePoint?.resumeAt, isNull);
+    // An episode with no image of its own shows the show's.
+    expect(played.images.single.url, 'https://i.example.test/show001');
     expect(episodes.skippedByReason, <SpotifySkipReason, int>{
       SpotifySkipReason.nullItem: 1,
       SpotifySkipReason.notPlayable: 1,
