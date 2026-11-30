@@ -23,6 +23,9 @@ android {
     }
 
     // Two side-by-side apps: "dev" (Rotor Dev) for test builds, "prod" (Rotor).
+    buildFeatures {
+        resValues = true
+    }
     flavorDimensions += "app"
     productFlavors {
         create("dev") {
