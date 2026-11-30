@@ -15,6 +15,50 @@ flutter pub get
 flutter run
 ```
 
+## Build variants
+
+Rotor has two flavors that install side by side as separate apps, so test builds never replace the everyday app.
+
+| Flavor | App name | Bundle ID / application ID |
+|---|---|---|
+| `dev` (default) | Rotor Dev | `com.andrewlauer.rotor.dev` |
+| `prod` | Rotor | `com.andrewlauer.rotor` |
+
+`dev` is the default (`default-flavor` in `pubspec.yaml`), so `flutter run` and `flutter build` without `--flavor` make Rotor Dev. Pass `--flavor prod` for Rotor.
+
+```sh
+flutter run                    # Rotor Dev
+flutter run --flavor prod      # Rotor
+flutter build ios --simulator --flavor dev
+flutter build apk --debug --flavor prod
+```
+
+Where the flavors are defined:
+
+- iOS: the `dev` and `prod` schemes use the `*-dev` and `*-prod` build configurations. `ios/Flutter/Dev.xcconfig` and `ios/Flutter/Prod.xcconfig` set the bundle ID and the app name.
+- Android: the `dev` and `prod` product flavors in `android/app/build.gradle.kts` set the application ID and the app name.
+
+### On an iPhone
+
+No signing team is committed. Pass yours through environment variables; a free Apple ID's Personal Team works, and Xcode registers each bundle ID the first time it is built:
+
+```sh
+export FLUTTER_XCODE_DEVELOPMENT_TEAM=<your team ID>
+export FLUTTER_XCODE_CODE_SIGN_STYLE=Automatic
+
+flutter build ios --release --flavor dev     # or --flavor prod
+xcrun devicectl device install app --device <device ID> build/ios/iphoneos/Runner.app
+```
+
+Both flavors build to `build/ios/iphoneos/Runner.app`, so install right after each build. `xcrun devicectl list devices` shows the device ID. `xcrun devicectl device install app` updates the app in place; `flutter install` uninstalls it first. For a debug session on the phone, use `flutter run -d <device ID>` (add `--flavor prod` for Rotor).
+
+### On an Android phone
+
+```sh
+flutter build apk --release --flavor dev     # or --flavor prod
+adb install -r build/app/outputs/flutter-apk/app-dev-release.apk
+```
+
 ## Checks
 
 ```sh
