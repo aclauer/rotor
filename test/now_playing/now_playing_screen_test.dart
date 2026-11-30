@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -17,6 +18,9 @@ import 'package:rotor/src/playback/playback_message.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/screens/screen_route.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/settings/settings_store.dart';
+import 'package:rotor/src/theme/rotor_theme.dart';
 
 import '../support/fake_haptics.dart';
 import '../support/fake_playback.dart';
@@ -146,18 +150,29 @@ void main() {
     double devicePixelRatio = 3,
     DeviceLayout layout = DeviceLayout.classic,
     ScreenSpec? root,
+    bool largeText = false,
   }) async {
     usePhone(tester, phone, devicePixelRatio: devicePixelRatio);
     playback = FakePlayback();
     haptics = FakeHaptics();
+    final RotorSettings settings = RotorSettings(
+      MemorySettingsStore(<String, bool>{'large_text': largeText}),
+    );
+    addTearDown(settings.dispose);
     await tester.pumpWidget(
       root == null
-          ? RotorApp(haptics: haptics, playback: playback, layout: layout)
+          ? RotorApp(
+              haptics: haptics,
+              playback: playback,
+              layout: layout,
+              settings: settings,
+            )
           : RotorApp(
               haptics: haptics,
               playback: playback,
               layout: layout,
               root: root,
+              settings: settings,
             ),
     );
     await tester.pumpAndSettle();
@@ -875,6 +890,90 @@ void main() {
     });
   });
 
+  group('Large Text', () {
+    final RotorTheme large = RotorTheme.classic.largeText();
+
+    /// A track with names far too long for a narrow screen.
+    const PlayerState longNames = PlayerState(
+      trackUri: 'spotify:track:long',
+      trackName:
+          'A Really Quite Long Track Title (Extended Version) - Remastered',
+      artistName: 'The Artist With An Unreasonably Long Name',
+      albumName: 'An Album Whose Name Goes On And On And On',
+      imageRef: 'spotify:image:drive',
+      position: Duration(minutes: 1, seconds: 24),
+      duration: Duration(hours: 1, minutes: 3, seconds: 22),
+      isPaused: true,
+    );
+
+    for (final bool art in <bool>[true, false]) {
+      testWidgets('narrow phone ${art ? 'with' : 'without'} art: bigger text, '
+          'nothing clipped', (WidgetTester tester) async {
+        await start(
+          tester,
+          phone: narrowPhone,
+          largeText: true,
+          layout: DeviceLayout.classic.copyWith(showsArtPanel: art),
+        );
+        await open(tester, longNames);
+
+        expect(
+          tester.widget<Text>(find.text(longNames.trackName)).style,
+          large.nowPlayingTitleStyle,
+        );
+        expect(
+          tester.widget<Text>(find.byKey(NowPlayingScreen.elapsedKey)).style,
+          large.progressTimeTextStyle,
+        );
+        expect(
+          tester.getSize(find.byType(TitleBar)).height,
+          large.titleBarHeight,
+        );
+        expect(
+          find.byKey(NowPlayingScreen.artKey),
+          art ? findsOne : findsNothing,
+        );
+
+        // The names end with an ellipsis, and everything is inside the
+        // screen, under the title bar.
+        for (final String name in <String>[
+          longNames.trackName,
+          longNames.artistName,
+          longNames.albumName,
+        ]) {
+          final RenderParagraph text = tester.renderObject<RenderParagraph>(
+            find.descendant(
+              of: find.text(name),
+              matching: find.byType(RichText),
+            ),
+          );
+          expect(text.didExceedMaxLines, isTrue, reason: name);
+        }
+        final Rect screen = tester.getRect(find.byType(NowPlayingScreen));
+        final double top = tester.getRect(find.byType(TitleBar)).bottom;
+        for (final Finder part in <Finder>[
+          find.text(longNames.trackName),
+          find.text(longNames.albumName),
+          find.byKey(NowPlayingScreen.progressKey),
+          find.byKey(NowPlayingScreen.elapsedKey),
+          find.byKey(NowPlayingScreen.remainingKey),
+          if (art) find.byKey(NowPlayingScreen.artKey),
+        ]) {
+          final Rect rect = tester.getRect(part);
+          expect(rect.top, greaterThanOrEqualTo(top), reason: '$part');
+          expect(
+            rect.bottom,
+            lessThanOrEqualTo(screen.bottom),
+            reason: '$part',
+          );
+          expect(rect.left, greaterThanOrEqualTo(screen.left), reason: '$part');
+          expect(rect.right, lessThanOrEqualTo(screen.right), reason: '$part');
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
+
   group('golden', () {
     useThresholdGoldenComparator();
 
@@ -920,6 +1019,31 @@ void main() {
           matchesGoldenFile('goldens/now_playing_scrubbing_small_375x667.png'),
         );
         await tester.pump(NowPlayingScreen.scrubIdle);
+      },
+    );
+
+    testWidgets(
+      'Classic Now Playing with Large Text on a narrow phone',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        await start(
+          tester,
+          phone: narrowPhone,
+          devicePixelRatio: 2,
+          largeText: true,
+        );
+        final Uint8List art = await _fakeArt(tester);
+        playback.images[_song.imageRef!] = art;
+        await open(tester);
+        await showArt(tester, art);
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile(
+            'goldens/now_playing_large_text_narrow_320x568.png',
+          ),
+        );
       },
     );
   });
