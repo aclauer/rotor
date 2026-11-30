@@ -17,6 +17,7 @@ import 'package:rotor/src/stats/stats_menu.dart';
 import '../spotify/fakes.dart';
 import '../support/fake_haptics.dart';
 import '../support/fake_spotify_stats.dart';
+import '../support/golden_comparator.dart';
 import '../support/phones.dart';
 import '../support/wheel.dart';
 
@@ -92,10 +93,15 @@ void main() {
 
   /// Starts the app with the gate and stats above it, after the stored
   /// login is read, and opens Main → Stats.
-  Future<void> openStats(WidgetTester tester, {bool scopes = true}) async {
-    usePhone(tester, iPhone17Pro);
+  Future<void> openStats(
+    WidgetTester tester, {
+    bool scopes = true,
+    Phone phone = iPhone17Pro,
+    double devicePixelRatio = 3,
+  }) async {
+    usePhone(tester, phone, devicePixelRatio: devicePixelRatio);
     await gate.start();
-    const Widget app = RotorApp();
+    final Widget app = RotorApp(haptics: haptics);
     await tester.pumpWidget(
       scopes
           ? SpotifyLoginGateScope(
@@ -103,7 +109,7 @@ void main() {
               child: SpotifyStatsScope(
                 stats: stats,
                 clock: () => _now,
-                child: RotorApp(haptics: haptics),
+                child: app,
               ),
             )
           : app,
@@ -401,6 +407,75 @@ void main() {
         '3. Third Wheel',
       ]);
     });
+  });
+
+  group('golden', () {
+    useThresholdGoldenComparator();
+
+    testWidgets(
+      'Classic Top Tracks list on an iPhone 17 Pro',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        stats = FakeSpotifyStats(
+          tracks: <SpotifyTimeRange, List<SpotifyTrack>>{
+            SpotifyTimeRange.shortTerm: <SpotifyTrack>[
+              ...tracks,
+              fakeTrack(
+                'A Song With a Very Long Title Indeed',
+                artist: 'An Artist With an Even Longer Name',
+              ),
+              for (int i = 5; i <= 30; i++)
+                fakeTrack('Song $i', artist: 'Artist $i'),
+            ],
+          },
+        );
+        await openStats(tester, devicePixelRatio: 2);
+        await open(tester, 0);
+        await open(tester, 0);
+        await turnWheel(tester, 3);
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile(
+            'goldens/stats_top_tracks_iphone_17_pro_402x874.png',
+          ),
+        );
+      },
+    );
+
+    testWidgets(
+      'Classic Recently Played on a small phone',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        await openStats(tester, phone: smallPhone, devicePixelRatio: 2);
+        await open(tester, 2);
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile('goldens/stats_recently_played_small_375x667.png'),
+        );
+      },
+    );
+
+    testWidgets(
+      'Classic Stats logged out after a failed login on a small phone',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        auth
+          ..loggedIn = false
+          ..logInError = const SpotifyLoginCancelled();
+        await openStats(tester, phone: smallPhone, devicePixelRatio: 2);
+        await pressCenter(tester);
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile('goldens/stats_logged_out_small_375x667.png'),
+        );
+      },
+    );
   });
 
   test('timeAgo is short', () {
