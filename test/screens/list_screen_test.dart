@@ -1004,44 +1004,57 @@ void main() {
       expect(last.bottom, closeTo(bottomViewport.bottom, 0.001));
     });
 
-    testWidgets('turning it on with a scrolled list keeps whole rows', (
-      WidgetTester tester,
-    ) async {
-      usePhone(tester, narrowPhone);
-      final RotorSettings settings = RotorSettings.inMemory();
-      addTearDown(settings.dispose);
-      await tester.pumpWidget(
-        RotorApp(root: songs(60), haptics: FakeHaptics(), settings: settings),
-      );
-      ScrollPosition position() => tester
-          .state<ScrollableState>(
-            find.descendant(
-              of: find.byKey(ListScreen.rowsKey),
-              matching: find.byType(Scrollable),
+    // On the iPhone 17 Pro, the Classic list fits exactly 20 rows, the
+    // screen's first guess, so the first layout changes nothing.
+    for (final (Phone phone, int count, int down) in <(Phone, int, int)>[
+      (narrowPhone, 60, 30),
+      (iPhone17Pro, 80, 40),
+    ]) {
+      testWidgets(
+        '${phone.name}: turning it on with a scrolled list keeps whole rows',
+        (WidgetTester tester) async {
+          usePhone(tester, phone);
+          final RotorSettings settings = RotorSettings.inMemory();
+          addTearDown(settings.dispose);
+          await tester.pumpWidget(
+            RotorApp(
+              root: songs(count),
+              haptics: FakeHaptics(),
+              settings: settings,
             ),
-          )
-          .position;
-      await turnWheel(tester, 30);
-      await turnWheel(tester, -11);
-      expect(_selected(tester), 19);
-      // Row 19 is at the top of the Classic list.
-      expect(position().pixels, 19 * RotorTheme.classic.listRowHeight);
+          );
+          ScrollPosition position() => tester
+              .state<ScrollableState>(
+                find.descendant(
+                  of: find.byKey(ListScreen.rowsKey),
+                  matching: find.byType(Scrollable),
+                ),
+              )
+              .position;
+          await turnWheel(tester, down);
+          await turnWheel(tester, 19 - down);
+          expect(_selected(tester), 19);
+          // Row 19 is at the top of the Classic list.
+          expect(position().pixels, 19 * RotorTheme.classic.listRowHeight);
 
-      settings.set(BoolSetting.largeText, true);
-      await tester.pumpAndSettle();
+          settings.set(BoolSetting.largeText, true);
+          await tester.pumpAndSettle();
 
-      // The same row is at the top, whole, and so is the highlight.
-      expect(position().pixels, 19 * large.listRowHeight);
-      final (Rect viewport, Rect highlight) = _viewportAndHighlight(tester);
-      expect(highlight.top, closeTo(viewport.top, 0.001));
-      expect(viewport.height, 8 * large.listRowHeight);
+          // The same row is at the top, whole, and so is the highlight.
+          expect(position().pixels, 19 * large.listRowHeight);
+          final (Rect viewport, Rect highlight) = _viewportAndHighlight(tester);
+          expect(highlight.top, closeTo(viewport.top, 0.001));
+          final double rows = viewport.height / large.listRowHeight;
+          expect(rows, rows.roundToDouble());
 
-      // And back.
-      settings.set(BoolSetting.largeText, false);
-      await tester.pumpAndSettle();
-      expect(position().pixels, 19 * RotorTheme.classic.listRowHeight);
-      expect(_selected(tester), 19);
-    });
+          // And back.
+          settings.set(BoolSetting.largeText, false);
+          await tester.pumpAndSettle();
+          expect(position().pixels, 19 * RotorTheme.classic.listRowHeight);
+          expect(_selected(tester), 19);
+        },
+      );
+    }
 
     testWidgets('narrow phone: long titles and details end with an ellipsis', (
       WidgetTester tester,

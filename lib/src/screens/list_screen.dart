@@ -346,10 +346,12 @@ class ListScreenState extends State<ListScreen> {
             );
             // Only read outside build, by the wheel and post-frame callbacks,
             // so changing it here doesn't need a rebuild.
+            // Recorded on every layout: the first may fit exactly the
+            // guessed number of rows.
             final double previousRowHeight = _rowHeight ?? rowHeight;
+            _rowHeight = rowHeight;
             if (fit != _visibleRows || previousRowHeight != rowHeight) {
               _visibleRows = fit;
-              _rowHeight = rowHeight;
               // The screen or the rows changed size, such as with Large
               // Text: keep the same row at the top, now whole, keep the
               // highlight in view, and make sure a screenful is loaded.
