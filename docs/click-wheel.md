@@ -30,8 +30,14 @@ The click wheel lives in `lib/src/click_wheel/`.
 - Only the first finger on the wheel drives steps and taps. Other fingers that land inside the circle are claimed too, so they never reach parents or scrollables, but they are ignored. Once the first finger lifts or is cancelled, the next finger to land takes over. A finger that was already down stays ignored.
 - The wheel claims any touch that lands inside its circle in the gesture arena as soon as the finger lands. Parent tap detectors don't fire for wheel taps, and an enclosing scrollable doesn't scroll while the ring turns. If another recognizer wins the touch anyway, or the touch is cancelled, the wheel stops at once, with no more steps, ticks or taps from that touch.
 
-## Debug screen
+## Look
 
-`WheelDebugScreen` (`lib/src/click_wheel/wheel_debug_screen.dart`) shows a step counter, the last button pressed and the wheel, for trying the ticks on a phone. The debug ring takes its colors from the `RotorTheme`.
-- The wheel's diameter is `kDebugWheelWidthFraction` (2/3) of the screen width inside the 24 pt side padding. That's about 236 pt on a 402 pt-wide phone.
-- It's horizontally centered near the bottom of the screen, where a thumb reaches, `kDebugWheelBottomMargin` (28 pt) above the bottom safe area. The margin keeps turns near the bottom from triggering the home indicator gesture.
+`ClickWheel.child` sets what the wheel looks like. The app passes `WheelFace` (see [Device layout](device-layout.md)). Without a child, the wheel draws a plain debug ring, which takes its colors from the `RotorTheme`.
+
+## Screen readers
+
+The wheel's look is hidden from screen readers. Instead, the wheel puts a button over each part of the ring, labeled Menu, Previous, Next, Play/Pause and Select (the center button). A screen reader tap on one calls the same callback as a real tap, with no haptic tick. These buttons don't take part in hit testing, so touches still reach the wheel.
+
+## Size and position
+
+The wheel's size and position on the screen come from `DeviceLayout`: 2/3 of the width inside the side margins, low on the screen above the bottom safe area. See [Device layout](device-layout.md).

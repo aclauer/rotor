@@ -2,26 +2,31 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/click_wheel/click_wheel.dart';
+import 'package:rotor/src/device/device_frame.dart';
+import 'package:rotor/src/device/device_layout.dart';
+import 'package:rotor/src/placeholder_screen.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
 void main() {
-  testWidgets('RotorApp shows the placeholder screen with a click wheel', (
+  testWidgets('RotorApp shows the device with a click wheel', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const RotorApp());
 
     expect(find.byType(PlaceholderScreen), findsOneWidget);
+    expect(find.byType(DeviceFrame), findsOneWidget);
     expect(find.byType(ClickWheel), findsOneWidget);
   });
 
-  testWidgets('RotorApp provides the Classic theme by default', (
+  testWidgets('RotorApp provides the Classic theme and layout by default', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const RotorApp());
 
     final BuildContext context = tester.element(find.byType(PlaceholderScreen));
     expect(RotorTheme.maybeOf(context), RotorTheme.classic);
+    expect(DeviceLayout.of(context), DeviceLayout.classic);
     expect(
       DefaultTextStyle.of(context).style.fontFamily,
       RotorFonts.sourceSans3,
@@ -40,12 +45,28 @@ void main() {
 
     final BuildContext context = tester.element(find.byType(PlaceholderScreen));
     expect(RotorTheme.of(context), dark);
-    final ColoredBox box = tester.widget(
+    final ColoredBox screen = tester.widget(
       find.descendant(
-        of: find.byType(PlaceholderScreen),
+        of: find.byType(ScreenFrame),
         matching: find.byType(ColoredBox),
       ),
     );
-    expect(box.color, black);
+    expect(screen.color, black);
+  });
+
+  testWidgets('RotorApp provides the layout it is given', (
+    WidgetTester tester,
+  ) async {
+    final DeviceLayout small = DeviceLayout.classic.copyWith(
+      wheelWidthFraction: 0.5,
+      centerButtonFraction: 0.3,
+    );
+
+    await tester.pumpWidget(RotorApp(layout: small));
+
+    final BuildContext context = tester.element(find.byType(PlaceholderScreen));
+    expect(DeviceLayout.of(context), small);
+    final ClickWheel wheel = tester.widget(find.byType(ClickWheel));
+    expect(wheel.centerButtonFraction, 0.3);
   });
 }
