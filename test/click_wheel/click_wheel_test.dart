@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -321,6 +322,136 @@ void main() {
       await tester.tapAt(wheel.topLeft + const Offset(10, 10));
 
       expect(harness.taps, <String>['behind']);
+    });
+  });
+
+  group('gesture arena', () {
+    Widget wheel(_Harness harness, {Widget? child}) => SizedBox(
+      width: _size,
+      height: _size,
+      child: ClickWheel(
+        haptics: harness.haptics,
+        onStep: (int direction) {
+          harness.steps.add(direction);
+          return true;
+        },
+        onMenu: () => harness.taps.add('menu'),
+        onCenter: () => harness.taps.add('center'),
+        child: child,
+      ),
+    );
+
+    testWidgets('a parent tap detector does not fire for wheel taps', (
+      WidgetTester tester,
+    ) async {
+      final _Harness harness = _Harness();
+      int parentTaps = 0;
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: GestureDetector(
+              onTap: () => parentTaps++,
+              child: wheel(harness),
+            ),
+          ),
+        ),
+      );
+      final Offset center = tester.getCenter(find.byType(ClickWheel));
+
+      await tester.tapAt(_pointAt(center, -90, 120));
+      await tester.tapAt(center);
+      await _turn(tester, from: 0, by: 30);
+
+      expect(harness.taps, <String>['menu', 'center']);
+      expect(harness.steps, <int>[1, 1]);
+      expect(parentTaps, 0);
+    });
+
+    testWidgets('an enclosing list does not scroll while the ring turns', (
+      WidgetTester tester,
+    ) async {
+      final _Harness harness = _Harness();
+      final ScrollController controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: ListView(
+            controller: controller,
+            children: <Widget>[
+              Center(child: wheel(harness)),
+              const SizedBox(height: 2000),
+            ],
+          ),
+        ),
+      );
+
+      await _turn(tester, from: 0, by: -90);
+      await _turn(tester, from: 180, by: 90);
+
+      expect(controller.offset, 0);
+      expect(harness.steps, <int>[
+        ...List<int>.filled(6, -1),
+        ...List<int>.filled(6, 1),
+      ]);
+      expect(harness.haptics.ticks, 12);
+    });
+
+    testWidgets('a cancelled touch stops stepping', (
+      WidgetTester tester,
+    ) async {
+      final _Harness harness = _Harness();
+      await tester.pumpWidget(harness.build());
+      final Offset center = tester.getCenter(find.byType(ClickWheel));
+
+      final TestGesture gesture = await tester.startGesture(
+        _pointAt(center, 0),
+      );
+      for (int degrees = 1; degrees <= 30; degrees++) {
+        await gesture.moveTo(_pointAt(center, degrees.toDouble()));
+      }
+      expect(harness.steps, <int>[1, 1]);
+      await gesture.cancel();
+
+      expect(harness.steps, <int>[1, 1]);
+      expect(harness.haptics.ticks, 2);
+      expect(harness.taps, isEmpty);
+    });
+
+    testWidgets('losing the arena gives no steps, ticks or taps', (
+      WidgetTester tester,
+    ) async {
+      final _Harness harness = _Harness();
+      // A child that claims every touch first, so the wheel is rejected.
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: wheel(
+              harness,
+              child: RawGestureDetector(
+                behavior: HitTestBehavior.opaque,
+                gestures: <Type, GestureRecognizerFactory<GestureRecognizer>>{
+                  EagerGestureRecognizer:
+                      GestureRecognizerFactoryWithHandlers<
+                        EagerGestureRecognizer
+                      >(EagerGestureRecognizer.new, (_) {}),
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      final Offset center = tester.getCenter(find.byType(ClickWheel));
+
+      await _turn(tester, from: 0, by: 90);
+      await tester.tapAt(_pointAt(center, -90, 120));
+      await tester.tapAt(center);
+
+      expect(harness.steps, isEmpty);
+      expect(harness.haptics.ticks, 0);
+      expect(harness.taps, isEmpty);
     });
   });
 

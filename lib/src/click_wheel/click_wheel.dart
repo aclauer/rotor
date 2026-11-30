@@ -189,11 +189,12 @@ class _ClickWheelState extends State<ClickWheel> {
     _reset();
   }
 
-  void _handleCancel(PointerCancelEvent event) {
-    if (event.pointer == _pointer) {
-      _reset();
-    }
+  void _handleCancel() {
+    _reset();
   }
+
+  bool _isInside(Offset localPosition) =>
+      _fromCenter(localPosition).distance <= _radius;
 
   void _reset() {
     _stepper.end();
@@ -207,12 +208,22 @@ class _ClickWheelState extends State<ClickWheel> {
     return AspectRatio(
       aspectRatio: 1,
       child: _CircleHitArea(
-        child: Listener(
+        child: RawGestureDetector(
           behavior: HitTestBehavior.opaque,
-          onPointerDown: _handleDown,
-          onPointerMove: _handleMove,
-          onPointerUp: _handleUp,
-          onPointerCancel: _handleCancel,
+          gestures: <Type, GestureRecognizerFactory<GestureRecognizer>>{
+            _WheelGestureRecognizer:
+                GestureRecognizerFactoryWithHandlers<_WheelGestureRecognizer>(
+                  () => _WheelGestureRecognizer(debugOwner: this),
+                  (_WheelGestureRecognizer recognizer) {
+                    recognizer
+                      ..isInside = _isInside
+                      ..onDown = _handleDown
+                      ..onMove = _handleMove
+                      ..onUp = _handleUp
+                      ..onCancel = _handleCancel;
+                  },
+                ),
+          },
           child:
               widget.child ??
               _DebugRing(centerButtonFraction: widget.centerButtonFraction),
@@ -220,6 +231,100 @@ class _ClickWheelState extends State<ClickWheel> {
       ),
     );
   }
+}
+
+/// Claims every touch that lands inside the wheel.
+///
+/// The wheel owns any touch on it, so the recognizer accepts the gesture as
+/// soon as a finger lands, and parent tap detectors and scrollables lose.
+/// It tracks one finger at a time and reports its events only once it has
+/// won the arena. If another recognizer wins instead, it reports a cancel.
+class _WheelGestureRecognizer extends OneSequenceGestureRecognizer {
+  _WheelGestureRecognizer({super.debugOwner});
+
+  bool Function(Offset localPosition)? isInside;
+  ValueChanged<PointerDownEvent>? onDown;
+  ValueChanged<PointerMoveEvent>? onMove;
+  ValueChanged<PointerUpEvent>? onUp;
+  VoidCallback? onCancel;
+
+  int? _pointer;
+  bool _accepted = false;
+  PointerDownEvent? _pendingDown;
+
+  @override
+  bool isPointerAllowed(PointerDownEvent event) =>
+      _pointer == null &&
+      super.isPointerAllowed(event) &&
+      (isInside?.call(event.localPosition) ?? false);
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    _pointer = event.pointer;
+    _accepted = false;
+    _pendingDown = event;
+    resolve(GestureDisposition.accepted);
+  }
+
+  @override
+  void acceptGesture(int pointer) {
+    if (pointer != _pointer || _accepted) {
+      return;
+    }
+    _accepted = true;
+    final PointerDownEvent? down = _pendingDown;
+    _pendingDown = null;
+    if (down != null) {
+      onDown?.call(down);
+    }
+  }
+
+  @override
+  void rejectGesture(int pointer) {
+    if (pointer != _pointer) {
+      return;
+    }
+    _finish(cancelled: true);
+    stopTrackingPointer(pointer);
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    if (event.pointer != _pointer) {
+      return;
+    }
+    if (event is PointerMoveEvent) {
+      if (_accepted) {
+        onMove?.call(event);
+      }
+    } else if (event is PointerUpEvent) {
+      if (_accepted) {
+        onUp?.call(event);
+      }
+      _finish(cancelled: false);
+      stopTrackingPointer(event.pointer);
+    } else if (event is PointerCancelEvent) {
+      _finish(cancelled: true);
+      stopTrackingPointer(event.pointer);
+    }
+  }
+
+  void _finish({required bool cancelled}) {
+    if (cancelled && _accepted) {
+      onCancel?.call();
+    }
+    _accepted = false;
+    _pendingDown = null;
+  }
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {
+    _pointer = null;
+  }
+
+  @override
+  String get debugDescription => 'click wheel';
 }
 
 /// Limits hit-testing of its child to the largest circle that fits inside it.
