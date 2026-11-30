@@ -40,7 +40,7 @@ The device lives in `lib/src/device/`. It draws the body, the screen in its fram
 
 - `test/device/device_layout_test.dart` checks the geometry at phone and tablet sizes, including that nothing overlaps or leaves the safe area.
 - `test/device/device_frame_test.dart` checks the same in the widget tree, and compares golden images of the device on the main menu at 320 x 568, 375 x 667, 402 x 874 and 440 x 956 pt at 2x, and on an 800 x 1280 tablet at 1x (`test/device/goldens/`).
-- `test/screens/list_screen_test.dart` has golden images of list screens (`test/screens/goldens/`), made and compared the same way.
+- `test/screens/list_screen_test.dart` and `test/screens/clock_screen_test.dart` have golden images of list screens and the clock (`test/screens/goldens/`), made and compared the same way.
 
 ### Golden images
 

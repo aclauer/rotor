@@ -1,0 +1,28 @@
+{
+  "href": "https://api.spotify.com/v1/me/top/artists?time_range=long_term&limit=50",
+  "limit": 50,
+  "next": null,
+  "offset": 0,
+  "previous": null,
+  "total": 2,
+  "items": [
+    {
+      "type": "artist",
+      "id": "art101",
+      "uri": "spotify:artist:art101",
+      "name": "The Placeholders",
+      "genres": [],
+      "images": [
+        {"url": "https://i.example.test/art101-640", "width": 640, "height": 640},
+        {"url": "https://i.example.test/art101-160", "width": 160, "height": 160}
+      ]
+    },
+    {
+      "type": "artist",
+      "id": "art103",
+      "uri": "spotify:artist:art103",
+      "name": "Mock Orchestra",
+      "images": []
+    }
+  ]
+}

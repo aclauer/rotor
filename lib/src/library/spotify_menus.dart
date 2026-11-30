@@ -12,6 +12,7 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_search.dart';
+import 'package:rotor/src/spotify/spotify_stats.dart';
 
 /// Spotify for the menus: the [account], the [library], and the lists
 /// loaded from it in this app session.
@@ -21,16 +22,23 @@ class RotorSpotify {
   RotorSpotify({
     required this.account,
     required this.library,
+    required this.stats,
     this.search,
     DateTime Function()? clock,
-  }) : cache = LibraryCache(clock: clock),
-       _clock = clock,
+  }) : clock = clock ?? DateTime.now,
+       cache = LibraryCache(clock: clock),
        _session = account.session {
     account.addListener(_accountChanged);
   }
 
   final SpotifyAccount account;
   final SpotifyLibrary library;
+
+  /// The listening stats behind Main → Stats.
+  final SpotifyStats stats;
+
+  /// The current time, for Recently Played times.
+  final DateTime Function() clock;
 
   /// The lists loaded so far.
   final LibraryCache cache;
@@ -43,12 +51,10 @@ class RotorSpotify {
     final SpotifySearch search => SearchCache(
       search,
       onError: _loadFailed,
-      clock: _clock,
+      clock: clock,
     ),
     null => null,
   };
-
-  final DateTime Function()? _clock;
 
   int _session;
 
@@ -100,6 +106,22 @@ class RotorSpotify {
 
   CachedList<SpotifyTrack> showEpisodes(SpotifyShow show) =>
       _list('show:${show.id}', () => library.showEpisodes(show));
+
+  /// Top tracks over [range], kept for the session like the library.
+  CachedList<SpotifyRanked<SpotifyTrack>> topTracks(SpotifyTimeRange range) =>
+      _list('topTracks:${range.apiValue}', () => stats.topTracks(range));
+
+  /// Top artists over [range], kept for the session like the library.
+  CachedList<SpotifyRanked<SpotifyArtist>> topArtists(SpotifyTimeRange range) =>
+      _list('topArtists:${range.apiValue}', () => stats.topArtists(range));
+
+  /// The recently played songs, as a new list each time, never cached, so
+  /// opening Recently Played always shows the latest plays.
+  CachedList<SpotifyPlay> recentlyPlayed() =>
+      cache.uncached<SpotifyPlay>(() async {
+        final List<SpotifyPlay> plays = await stats.recentlyPlayed();
+        return SpotifyPage<SpotifyPlay>(items: plays, total: plays.length);
+      }, onError: _loadFailed);
 }
 
 /// Provides [RotorSpotify] to the screens below it.

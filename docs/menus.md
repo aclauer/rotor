@@ -10,14 +10,15 @@
 
 The menus are data, in `lib/src/menu/`:
 
-- `ScreenSpec` is what a screen shows: a `ListSpec` (a list) or an `EmptySpec` (a title bar only, for items that don't do anything yet).
-- A `ListItem` is one row: a title, optional detail text on the right (such as a count), and the `ScreenSpec` it `opens`, or an `onSelect` action that runs in place instead (such as Log In). It shows a chevron when it opens something and has no `onSelect`, unless `showsChevron` says otherwise. `StaticListSource` leaves `hidden` items out; other sources leave out their own.
+- `ScreenSpec` is what a screen shows: a `ListSpec` (a list), a `ClockSpec` (the clock) or an `EmptySpec` (a title bar only, for items that don't do anything yet).
+- A `ListItem` is one row: a title, optional detail text on the right (such as a count), and the `ScreenSpec` it `opens`, or an `onSelect` action that runs in place instead (such as Log In). It shows a chevron when it opens something and has no `onSelect`, unless `showsChevron` says otherwise. A row whose `toggles` names a setting shows On or Off as its detail, and the center button changes it (see [Feedback and settings](feedback-and-settings.md#the-settings-menu)). Detail text longer than 45% of the row ends with an ellipsis, so the title always has room. `StaticListSource` leaves `hidden` items out; other sources leave out their own.
 - `MenuTree` (`menu_tree.dart`) is the whole tree:
   - Main: Music, Podcasts, Stats, Extras, Settings, Shuffle Songs, and Now Playing, which is hidden for now. Shuffle Songs has no chevron.
   - Music: Playlists, Artists, Albums, Songs, Liked Songs, Search (`musicItems`), once logged in to Spotify. See [Spotify library menus](#spotify-library-menus). Search opens the [search screen](#search), which isn't a list, through its `onSelect`, with a chevron.
   - Podcasts: the saved shows, once logged in.
-  - Settings: Spotify.
-  - Extras: Clock.
+  - Settings: Haptics and Click Sound, both toggles, then Spotify.
+  - Extras: Clock, which opens the [clock](#clock-screen).
+  - Stats (`StatsMenu` in `lib/src/stats/stats_menu.dart`): see [Stats](#stats).
   - Everything else opens an `EmptySpec` with the item's name.
 - `screenFor(spec)` (`lib/src/screens/screen_route.dart`) turns a spec into its screen, and `ScreenRoute` opens it with a short slide from the right.
 
@@ -48,6 +49,17 @@ What the screen shows:
 - **Failed after some rows:** those rows stay, followed by the message on its own line, which can't be highlighted and comes into view with the last row. A turn past the last row retries once; if loading fails again, the next turn past the end retries once more.
 - **An empty list:** nothing. Steps and the center button do nothing.
 
+## Stats
+
+Main → Stats (`StatsMenu` in `lib/src/stats/stats_menu.dart`) is built like the Spotify library menus, on the same `RotorSpotify`, which also holds the `SpotifyStats` (see [Spotify stats](../README.md#spotify-stats)).
+
+- **Logged out:** Stats shows the "Log in to Spotify" row (`SpotifyMenus.loginGate`), as Music does.
+- **Stats:** Top Tracks, Top Artists and Recently Played.
+- **Top Tracks** and **Top Artists:** 4 Weeks, 6 Months and All Time (the `SpotifyTimeRange` labels; All Time is Spotify's long-term range, about the last year of data), each a ranked list. Rows start with the rank (`1. Title`); song rows show the artists on the right.
+- **Recently Played:** the last songs, newest first, with how long ago each played on the right: "Now", "5m ago", "2h ago", "3d ago" or "2w ago" (`StatsMenu.timeAgo`, using `RotorSpotify.clock`).
+- Selecting a song or an artist does nothing yet.
+- **Loading.** The lists are `CachedListSource`s, so they page, show errors and wait out the retry gap like the library lists, and a login that ended switches the menus to logged out. Top lists are kept in the `LibraryCache` for the session, by type and range. Recently Played is never kept: each time it opens, `LibraryCache.uncached` makes a new list that loads again, so it's always current, and logging out or in still stops it.
+
 ## List screen
 
 `ListScreen` (`lib/src/screens/list_screen.dart`) shows:
@@ -67,6 +79,16 @@ Art panel: see [Device layout](device-layout.md#art-panel).
 
 `EmptyScreen` shows only the title bar.
 
+## Clock screen
+
+`ClockScreen` (`lib/src/screens/clock_screen.dart`) shows the title bar "Clock", then the time in `clockTimeTextStyle` with the date below it in `clockDateTextStyle`, centered. Both scale down to fit a narrow screen.
+
+- **Format.** The time and date follow the phone's locale (`PlatformDispatcher.locale`), formatted with `package:intl`, which has the date formats of every locale. The screen uses the first locale `intl` has of language, script and country; language and script; language and country; and the language alone, else US English, so Serbian in Latin script gets `sr_Latn`. `RotorApp` loads the date formats after its first frame, so opening Clock doesn't stutter. The app's `Localizations` aren't used, since the app doesn't declare its supported locales. The screen redraws when the phone's locale changes.
+- **12 or 24 hours.** `MediaQuery.alwaysUse24HourFormatOf` picks the locale's 24-hour form, such as "21:05", or its 12-hour form, such as "9:05 PM", even in a locale whose default is 24 hours. Japanese and Chinese put the period first, as the phone does ("午後9:05", "下午9:05"). The date has the weekday and the month's name, such as "Monday, November 30, 2026".
+- **Updates.** A timer fires at each minute boundary; each time, the screen reads the time and sets the next timer from it, so it can't drift. It also redraws when the app comes back to the foreground, since timers don't run while it's suspended. The timer is cancelled when the screen closes.
+- **Time source.** The screen reads the time from `ClockSpec.now`, `DateTime.now` by default. Tests pass a fixed time or one that follows the test's fake time.
+- **Wheel.** Steps do nothing and don't tick, the center button does nothing, and MENU goes back.
+
 ## Wheel input
 
 The shell owns a `WheelRouter` (`lib/src/navigation/wheel_router.dart`).
@@ -74,7 +96,10 @@ The shell owns a `WheelRouter` (`lib/src/navigation/wheel_router.dart`).
 - Each screen wraps itself in a `WheelInput` with its step and center button callbacks. The input registers with the router together with its route.
 - The router sends each step and center press to the input whose route is current. A screen that is covered, or sliding out after going back, gets nothing.
 - **Steps.** Clockwise (+1) moves the highlight down. The step callback returns whether the highlight moved, so the wheel plays exactly one tick per move, and none at the top or bottom of a list or on a screen with nothing to move.
-- **Center button.** Runs the highlighted item's `onSelect`, or else opens its `opens` spec. A row with neither does nothing.
+- **Acceleration.** On a list of more than 100 loaded rows and more than two screenfuls, the list screen asks a `WheelAcceleration` how many rows each step moves, so a fast spin moves up to 8 rows per step (see [Click wheel](click-wheel.md#acceleration)). It's still one tick per step. A step that would pass the first or last row stops on it; a step that starts there does nothing and doesn't tick, as before, and past the last loaded row it asks for more. Menus and other short lists always move one row per step. A list that is still loading counts once more than 100 rows are in: until then, the wheel's speed is measured but each step moves one row, and once the list qualifies the rows per step climb 2, 4, 8, never jumping straight from 1 to 8. `ListScreen.acceleration` holds the tuning.
+- **Loading ahead of a fast spin.** While the wheel turns at least as fast as the first acceleration band, the screen asks its source for 32 steps' worth of rows at the fastest band past the highlight (about half a second of spinning), on top of the usual screenful. This starts before a loading list is long enough to accelerate, so a long Spotify list loads its first pages early and qualifies within the first dozen or so rows of a fast spin. A source that loads more slowly than the spin moves can still make it stop on the last loaded row until the next page arrives.
+- **Screen reader adjustments** go to the input's `onAdjust`. A list moves exactly one row for each, so the row the screen reader announced as the next value is right, and they never count towards the wheel's speed.
+- **Center button.** Runs the highlighted item's `onSelect`, changes the setting a toggle row names, or else opens its `opens` spec. A row with none of these does nothing.
 - **Screen readers.** A `WheelInput` also gives the wheel's screen reader value: the highlighted row, with the rows above and below as the decreased and increased values. The router tells the shell after the frame, and the shell updates the wheel.
 - Previous, Next and Play/Pause do nothing yet.
 
@@ -141,6 +166,9 @@ The trade-off: while typing, the wheel is under the keyboard, so the user reache
 ## Tests
 
 - `test/navigation/navigation_test.dart` drives the whole app with simulated wheel turns and taps: every menu item opens and MENU comes back, one tick per move and none at the ends, steps reach only the screen on top, MENU and the Android back gesture at the root, and the screen reader adjustments.
-- `test/screens/list_screen_test.dart` checks scrolling a long list, async sources, the art panel and the rows, and has golden images of the Music menu and of a long list scrolled down (`test/screens/goldens/`). Golden images are made on Linux only; see [Device layout](device-layout.md#golden-images).
+- `test/screens/clock_screen_test.dart` checks the clock at a fixed time, in other locales and in 12 and 24 hours, the update at each minute boundary and on resume, that the timer is cancelled when the screen closes, and that the wheel does nothing but MENU. It has golden images of the clock (`test/screens/goldens/`).
+- `test/settings/settings_screen_test.dart` checks the Settings toggles; see [Feedback and settings](feedback-and-settings.md#tests).
+- `test/stats/stats_menu_test.dart` drives the Stats menus with a fake `SpotifyStats` and `SpotifyAuth`: logging in from the Log in row, the ranked lists and recently played times, paging, errors and the retry gap, caching, and a lost login, with golden images of a top tracks list, Recently Played and the logged-out row (`test/stats/goldens/`). `test/spotify/spotify_stats_test.dart` checks the Web API requests and parsing against made-up JSON fixtures.
+- `test/screens/list_screen_test.dart` checks scrolling a long list, acceleration (fast and slow spins, stopping at either end, which lists accelerate, the main menu, screen reader adjustments, and a list loaded in pages), async sources, the art panel and the rows, and has golden images of the Music menu and of a long list scrolled down (`test/screens/goldens/`). Golden images are made on Linux only; see [Device layout](device-layout.md#golden-images).
 - `test/library/` checks the Spotify menus on a fake library and login: logging in and out, every library list and what it opens, the followed-playlist message, paging, the cache, errors and the retry gap. It has golden images of the logged-out Music menu, Liked Songs and the followed-playlist message (`test/library/goldens/`).
 - `test/search/` checks search on a fake catalog (`fake_search.dart`) with fake time: the debounce, the minimum length, the Search key, the rows and counts, paging, opening each kind, errors and retries, the cache, logging out, and the wheel, MENU, back gesture and keyboard together, including that the keyboard never covers the rows. It has golden images of the results and of Songs (`test/search/goldens/`). `test/spotify/spotify_search_test.dart` checks the requests and parsing of `GET /search`.
