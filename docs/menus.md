@@ -26,7 +26,7 @@ To reorder or add a menu item, change `MenuTree`. No screen code changes.
 A `ListSpec` either holds fixed `items` (`ListSpec.new`) or a function that makes a `ListSource` (`ListSpec.source`).
 
 - A `ListSource` is a `ValueListenable<ListRows>`. `ListRows` holds the rows loaded so far, whether more are loading, and, if loading failed, the error and an optional `errorMessage` for the user (such as "This playlist can't be opened").
-- The list screen makes the source when it opens, listens to it, and disposes it when it closes. A list screen shows one spec for its whole life.
+- The list screen makes the source when it opens, listens to it, and disposes it when it closes. A route keeps its spec; if the screen gets a new spec anyway (a hot reload after editing `MenuTree`), it disposes the old source and starts over with a new one.
 - As the highlight moves, the screen calls `request(count)` with the highlight's index plus a screenful, so a source can load a page at a time, only as far as the user scrolls.
 - Fixed items use `StaticListSource`, which leaves out hidden items.
 
@@ -34,15 +34,15 @@ The rules a source follows:
 
 - Its rows never include hidden items.
 - When loading fails, it sets `error` and clears `isLoading`, keeping the rows it had.
-- A `request` after an error, for more rows than it has, tries again.
+- A `request` after an error, for more rows than it has, tries again. The screen never asks after an error by itself: only a turn past the last row retries, once per error.
 - It may notify its listeners at any time, including from inside `request`.
 
 What the screen shows:
 
 - **Loading the first rows:** an empty list. Steps do nothing.
-- **Loading more:** the rows so far, then a "Loading…" line. A turn past the last loaded row asks the source for more and doesn't tick, since the highlight didn't move. Once the rows arrive, the next turn moves on. The screen asks for a screenful ahead, so this is rare.
+- **Loading more:** the rows so far, then a "Loading…" line, scrolled into view along with the last row when it's highlighted. A turn past the last loaded row asks the source for more and doesn't tick, since the highlight didn't move. Once the rows arrive, the next turn moves on. The screen asks for a screenful ahead, so this is rare.
 - **Failed with no rows:** the `errorMessage` centered on the screen, or "Couldn't load this list" if there's none.
-- **Failed after some rows:** those rows stay, followed by the message on its own line, which can't be highlighted. A turn past the last row retries.
+- **Failed after some rows:** those rows stay, followed by the message on its own line, which can't be highlighted and comes into view with the last row. A turn past the last row retries once; if loading fails again, the next turn past the end retries once more.
 - **An empty list:** nothing. Steps and the center button do nothing.
 
 ## List screen

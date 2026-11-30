@@ -1,0 +1,70 @@
+/// A Web API request failed. Login problems, such as `SpotifyNotLoggedIn` or
+/// `SpotifySessionExpired`, are thrown as `SpotifyAuthException`s instead.
+sealed class SpotifyApiException implements Exception {
+  const SpotifyApiException(this.message);
+
+  /// A short explanation that can be shown to the user.
+  final String message;
+
+  @override
+  String toString() => '$runtimeType: $message';
+}
+
+/// The network failed or Spotify took too long to answer.
+final class SpotifyApiUnreachable extends SpotifyApiException {
+  const SpotifyApiUnreachable(super.message);
+}
+
+/// Spotify is rate limiting Rotor and asked it to wait longer than it will.
+final class SpotifyRateLimited extends SpotifyApiException {
+  const SpotifyRateLimited({this.retryAfter})
+    : super('Spotify is busy. Please try again in a moment.');
+
+  /// How long Spotify asked to wait, if it said.
+  final Duration? retryAfter;
+}
+
+/// Spotify still answered 401 after the access token was refreshed.
+final class SpotifyApiUnauthorized extends SpotifyApiException {
+  const SpotifyApiUnauthorized()
+    : super('Spotify did not accept the login. Please log in again.');
+}
+
+/// Spotify answered 403. For an app in development mode, this can mean the
+/// account isn't on the app's user list in the Spotify dashboard.
+final class SpotifyApiForbidden extends SpotifyApiException {
+  const SpotifyApiForbidden()
+    : super(
+        'Spotify refused the request (HTTP 403). The account may not be '
+        'allowed to use this app.',
+      );
+}
+
+/// Spotify only shares the items of playlists the user owns or
+/// collaborates on, and answered 403 for another one.
+final class SpotifyPlaylistNotReadable extends SpotifyApiException {
+  const SpotifyPlaylistNotReadable()
+    : super(
+        'Spotify only shares the songs of playlists you own or '
+        'collaborate on.',
+      );
+}
+
+/// Spotify answered 404.
+final class SpotifyApiNotFound extends SpotifyApiException {
+  const SpotifyApiNotFound() : super('Spotify could not find this.');
+}
+
+/// Spotify answered with another error status.
+final class SpotifyApiFailed extends SpotifyApiException {
+  const SpotifyApiFailed(this.statusCode)
+    : super('Spotify request failed (HTTP $statusCode).');
+
+  final int statusCode;
+}
+
+/// Spotify answered 200, but not with the JSON Rotor expected.
+final class SpotifyUnexpectedResponse extends SpotifyApiException {
+  const SpotifyUnexpectedResponse()
+    : super('Unexpected response from Spotify.');
+}

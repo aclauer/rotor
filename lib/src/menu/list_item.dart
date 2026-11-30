@@ -163,7 +163,8 @@ class ListRows {
 /// - When loading fails, it sets [ListRows.error] and clears
 ///   [ListRows.isLoading], keeping the rows it had.
 /// - [request] after an error retries, if it asks for more rows than the
-///   source has.
+///   source has. The list screen calls it after an error only when the user
+///   turns past the last row, once per error.
 /// - It may notify listeners at any time, including from inside [request].
 abstract interface class ListSource implements ValueListenable<ListRows> {
   /// Asks for at least the first [count] rows. A source that already has

@@ -33,11 +33,11 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// past the last loaded row asks the source for more and doesn't tick,
 /// since the highlight didn't move; once the rows arrive, the next turn
 /// moves on. If loading fails, the rows that loaded stay, followed by the
-/// error message, and a turn past the last row tries again. With no rows
+/// error message, and a turn past the last row tries again, once per error. With no rows
 /// at all, the message is centered on the screen.
 ///
-/// The spec is fixed for the screen's life: a route always shows the same
-/// list.
+/// A route always shows the same spec. If the screen is given a new one,
+/// such as on a hot reload, it starts over with a new source.
 class ListScreen extends StatefulWidget {
   const ListScreen({required this.spec, this.artPanel, super.key});
 
@@ -71,7 +71,7 @@ class ListScreen extends StatefulWidget {
 
 /// The state of a [ListScreen]. Public so tests can read the highlight.
 class ListScreenState extends State<ListScreen> {
-  late final ListSource _source = widget.spec.createSource();
+  late ListSource _source = widget.spec.createSource();
   final ScrollController _scroll = ScrollController();
   int _selected = 0;
 
@@ -81,7 +81,17 @@ class ListScreenState extends State<ListScreen> {
   /// The index of the highlighted row.
   int get selectedIndex => _selected;
 
+  // The failed rows a turn past the end last retried, so each error is
+  // retried at most once.
+  ListRows? _retried;
+
   List<ListItem> get _items => _source.value.items;
+
+  // Whether a "Loading…" or error line follows the last row.
+  bool get _showsStatusRow {
+    final ListRows rows = _source.value;
+    return rows.items.isNotEmpty && (rows.error != null || rows.isLoading);
+  }
 
   @override
   void initState() {
@@ -93,11 +103,20 @@ class ListScreenState extends State<ListScreen> {
   @override
   void didUpdateWidget(ListScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    assert(
-      identical(oldWidget.spec, widget.spec),
-      'A ListScreen shows one spec for its whole life; open a new route for '
-      'another list.',
-    );
+    // A route keeps its spec, but a hot reload can pass a new one: start
+    // over with a new source.
+    if (!identical(oldWidget.spec, widget.spec)) {
+      _source
+        ..removeListener(_rowsChanged)
+        ..dispose();
+      _source = widget.spec.createSource()..addListener(_rowsChanged);
+      _selected = 0;
+      _retried = null;
+      if (_scroll.hasClients) {
+        _scroll.jumpTo(0);
+      }
+      _requestRows();
+    }
   }
 
   @override
@@ -114,9 +133,23 @@ class ListScreenState extends State<ListScreen> {
       _selected = math.max(0, math.min(_selected, _items.length - 1));
     });
     _requestRows();
+    // A status line may have appeared below the highlighted last row: bring
+    // it into view once it's laid out.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _reveal();
+      }
+    });
   }
 
-  void _requestRows() => _source.request(_selected + _visibleRows + 1);
+  /// Asks for a screenful past the highlight. Never after an error: only a
+  /// turn past the last row retries, so a failing source isn't asked again
+  /// and again with no input.
+  void _requestRows() {
+    if (_source.value.error == null) {
+      _source.request(_selected + _visibleRows + 1);
+    }
+  }
 
   bool _step(int direction) {
     final int next = _selected + direction;
@@ -126,8 +159,13 @@ class ListScreenState extends State<ListScreen> {
     if (next >= _items.length) {
       // Past the last loaded row: ask for more (or retry after an error).
       // The highlight didn't move, so no tick.
+      // An error is retried once; a new error allows one more retry.
       final ListRows rows = _source.value;
-      if (rows.isLoading || rows.error != null) {
+      if (rows.isLoading ||
+          (rows.error != null && !identical(rows, _retried))) {
+        if (rows.error != null) {
+          _retried = rows;
+        }
         _source.request(_items.length + _visibleRows);
       }
       return false;
@@ -169,7 +207,8 @@ class ListScreenState extends State<ListScreen> {
     }
   }
 
-  /// Scrolls just far enough that the highlighted row is fully visible.
+  /// Scrolls just far enough that the highlighted row is fully visible, and
+  /// on the last row, the status line after it too.
   void _reveal() {
     if (!_scroll.hasClients) {
       return;
@@ -177,7 +216,9 @@ class ListScreenState extends State<ListScreen> {
     final ScrollPosition position = _scroll.position;
     final double rowHeight = RotorTheme.of(context).listRowHeight;
     final double top = _selected * rowHeight;
-    final double bottom = top + rowHeight;
+    final bool lastWithStatus =
+        _showsStatusRow && _selected == _items.length - 1;
+    final double bottom = top + rowHeight * (lastWithStatus ? 2 : 1);
     double offset = position.pixels;
     if (top < offset) {
       offset = top;

@@ -1,0 +1,34 @@
+{
+  "href": "https://api.spotify.com/v1/albums/alb020/tracks?offset=0&limit=50&market=from_token",
+  "limit": 50,
+  "next": null,
+  "offset": 0,
+  "previous": null,
+  "total": 2,
+  "items": [
+    {
+      "type": "track",
+      "id": "trk020",
+      "uri": "spotify:track:trk020",
+      "name": "Opening Assertion",
+        "is_playable": true,
+      "duration_ms": 150000,
+      "track_number": 1,
+      "disc_number": 1,
+      "is_local": false,
+      "artists": [{"type": "artist", "id": "art020", "uri": "spotify:artist:art020", "name": "Example Duo"}]
+    },
+    {
+      "type": "track",
+      "id": "trk021",
+      "uri": "spotify:track:trk021",
+      "name": "Closing Teardown",
+        "is_playable": true,
+      "duration_ms": 160000,
+      "track_number": 2,
+      "disc_number": 1,
+      "is_local": false,
+      "artists": [{"type": "artist", "id": "art020", "uri": "spotify:artist:art020", "name": "Example Duo"}]
+    }
+  ]
+}

@@ -1,0 +1,296 @@
+import 'package:rotor/src/spotify/spotify_api_exception.dart';
+import 'package:rotor/src/spotify/spotify_models.dart';
+import 'package:rotor/src/spotify/spotify_web_api.dart';
+
+/// One page of a library list. Call [next] to load the following page only
+/// when it is needed, since a library can hold thousands of songs.
+class SpotifyPage<T> {
+  SpotifyPage({
+    required List<T> items,
+    required this.total,
+    Map<SpotifySkipReason, int> skippedByReason =
+        const <SpotifySkipReason, int>{},
+    this._next,
+  }) : items = List<T>.unmodifiable(items),
+       skippedByReason = Map<SpotifySkipReason, int>.unmodifiable(
+         skippedByReason,
+       );
+
+  /// The items on this page that Rotor can show.
+  final List<T> items;
+
+  /// How many items the whole list has, as Spotify counts them, including
+  /// the ones Rotor skips. Don't size a list from it: fewer items may load.
+  final int total;
+
+  /// How many entries on this page were skipped, by reason. Reasons with
+  /// no skips are left out.
+  final Map<SpotifySkipReason, int> skippedByReason;
+
+  /// How many entries on this page were skipped: null entries, local files
+  /// and unplayable tracks.
+  int get skipped =>
+      skippedByReason.values.fold(0, (int sum, int count) => sum + count);
+
+  final Future<SpotifyPage<T>> Function()? _next;
+
+  Future<SpotifyPage<T>>? _loadingNext;
+
+  /// Whether there is another page.
+  bool get hasNext => _next != null;
+
+  /// Loads the next page. Calls made while it is loading share one request;
+  /// after a failure, calling again retries. Fails with a [StateError] on
+  /// the last page.
+  Future<SpotifyPage<T>> next() {
+    final Future<SpotifyPage<T>> Function()? next = _next;
+    if (next == null) {
+      return Future<SpotifyPage<T>>.error(StateError('This is the last page.'));
+    }
+    return _loadingNext ??= next().then(
+      (SpotifyPage<T> page) => page,
+      onError: (Object error, StackTrace stackTrace) {
+        _loadingNext = null;
+        return Future<SpotifyPage<T>>.error(error, stackTrace);
+      },
+    );
+  }
+
+  /// This page and then every following one, loaded one at a time as the
+  /// stream is listened to.
+  Stream<SpotifyPage<T>> andFollowing() async* {
+    SpotifyPage<T> page = this;
+    yield page;
+    while (page.hasNext) {
+      page = await page.next();
+      yield page;
+    }
+  }
+}
+
+/// The user's Spotify library. Every method returns the first page of a
+/// list; later pages load through [SpotifyPage.next].
+///
+/// The real implementation is [SpotifyWebLibrary]; tests use a fake.
+/// Methods throw `SpotifyApiException`s and `SpotifyAuthException`s.
+abstract interface class SpotifyLibrary {
+  /// Playlists the user owns or follows, in the order of the Spotify app.
+  Future<SpotifyPage<SpotifyPlaylist>> playlists();
+
+  /// The songs and episodes of a playlist the user owns or collaborates on.
+  /// Other playlists throw [SpotifyPlaylistNotReadable]; check
+  /// [SpotifyPlaylist.itemsReadableBy] first.
+  Future<SpotifyPage<SpotifyTrack>> playlistTracks(String playlistId);
+
+  /// Liked songs, most recently saved first.
+  Future<SpotifyPage<SpotifyTrack>> savedTracks();
+
+  /// Saved albums, most recently saved first.
+  Future<SpotifyPage<SpotifyAlbum>> savedAlbums();
+
+  /// The songs of [album], in album order. Each track carries [album].
+  Future<SpotifyPage<SpotifyTrack>> albumTracks(SpotifyAlbum album);
+
+  /// Followed artists.
+  Future<SpotifyPage<SpotifyArtist>> followedArtists();
+
+  /// Saved podcasts.
+  Future<SpotifyPage<SpotifyShow>> savedShows();
+}
+
+/// [SpotifyLibrary] backed by the Web API.
+class SpotifyWebLibrary implements SpotifyLibrary {
+  const SpotifyWebLibrary(this.api, {this.pageSize = maxPageSize});
+
+  /// The largest page Spotify returns for these endpoints.
+  static const int maxPageSize = 50;
+
+  final SpotifyWebApi api;
+
+  /// Items per request, at most [maxPageSize].
+  final int pageSize;
+
+  @override
+  Future<SpotifyPage<SpotifyPlaylist>> playlists() =>
+      _first('me/playlists', SpotifyPlaylist.tryParse);
+
+  @override
+  Future<SpotifyPage<SpotifyTrack>> playlistTracks(String playlistId) => _first(
+    'playlists/${Uri.encodeComponent(playlistId)}/items',
+    _playlistItem,
+    query: <String, String>{
+      'additional_types': 'track,episode',
+      'market': _fromToken,
+    },
+    // Spotify answers 403 for playlists the user doesn't own or collaborate
+    // on. On the first page, Spotify might also mean the account itself
+    // isn't allowed, but the playlist list loaded, so that's unlikely.
+    onForbidden: const SpotifyPlaylistNotReadable(),
+    skipReason: _playlistItemSkipReason,
+  );
+
+  @override
+  Future<SpotifyPage<SpotifyTrack>> savedTracks() => _first(
+    'me/tracks',
+    (Object? item) => _field(item, 'track', SpotifyTrack.tryParse),
+    query: <String, String>{'market': _fromToken},
+    skipReason: (Object? item) =>
+        _trackSkipReason(item is Map<String, Object?> ? item['track'] : null),
+  );
+
+  @override
+  Future<SpotifyPage<SpotifyAlbum>> savedAlbums() => _first(
+    'me/albums',
+    (Object? item) => _field(item, 'album', SpotifyAlbum.tryParse),
+    query: <String, String>{'market': _fromToken},
+  );
+
+  @override
+  Future<SpotifyPage<SpotifyTrack>> albumTracks(SpotifyAlbum album) => _first(
+    'albums/${Uri.encodeComponent(album.id)}/tracks',
+    (Object? item) => SpotifyTrack.tryParse(item, album: album),
+    query: <String, String>{'market': _fromToken},
+    skipReason: _trackSkipReason,
+  );
+
+  @override
+  Future<SpotifyPage<SpotifyArtist>> followedArtists() => _first(
+    'me/following',
+    SpotifyArtist.tryParse,
+    query: <String, String>{'type': 'artist'},
+    // This list is cursor-paged and wrapped in an `artists` object.
+    wrappedIn: 'artists',
+  );
+
+  @override
+  Future<SpotifyPage<SpotifyShow>> savedShows() => _first(
+    'me/shows',
+    (Object? item) => _field(item, 'show', SpotifyShow.tryParse),
+  );
+
+  /// The user's country. Spotify only says whether a track can play
+  /// (`is_playable`) when a market is given.
+  static const String _fromToken = 'from_token';
+
+  Future<SpotifyPage<T>> _first<T>(
+    String path,
+    T? Function(Object? item) parse, {
+    Map<String, String> query = const <String, String>{},
+    String? wrappedIn,
+    SpotifyApiException? onForbidden,
+    SpotifySkipReason Function(Object? item)? skipReason,
+  }) => _load(
+    api.endpoint(path, <String, String>{...query, 'limit': '$pageSize'}),
+    _Listing<T>(
+      parse,
+      wrappedIn: wrappedIn,
+      onForbidden: onForbidden,
+      skipReason: skipReason,
+    ),
+    <Uri>{},
+  );
+
+  /// Loads the page at [url]. [visited] holds the URLs of the pages before
+  /// it, so a bad response that links in a cycle can't page forever.
+  Future<SpotifyPage<T>> _load<T>(
+    Uri url,
+    _Listing<T> listing,
+    Set<Uri> visited,
+  ) async {
+    visited.add(url);
+    final Map<String, Object?> body;
+    try {
+      body = await api.getJson(url);
+    } on SpotifyApiForbidden {
+      throw listing.onForbidden ?? const SpotifyApiForbidden();
+    }
+    final String? wrappedIn = listing.wrappedIn;
+    final Object? paging = wrappedIn == null ? body : body[wrappedIn];
+    if (paging is! Map<String, Object?>) {
+      throw const SpotifyUnexpectedResponse();
+    }
+    final Object? entries = paging['items'];
+    final Object? total = paging['total'];
+    if (entries is! List<Object?> || total is! int) {
+      throw const SpotifyUnexpectedResponse();
+    }
+    final List<T> items = <T>[];
+    final Map<SpotifySkipReason, int> skipped = <SpotifySkipReason, int>{};
+    for (final Object? entry in entries) {
+      final T? item = listing.parse(entry);
+      if (item == null) {
+        final SpotifySkipReason reason = listing.skipReason(entry);
+        skipped[reason] = (skipped[reason] ?? 0) + 1;
+      } else {
+        items.add(item);
+      }
+    }
+    final Object? next = paging['next'];
+    final Uri? nextUrl = next is String ? Uri.tryParse(next) : null;
+    // Stop on an empty page, a link to a page already loaded, or more pages
+    // than the list could fill (every real page has at least one entry).
+    final bool hasNext =
+        nextUrl != null &&
+        entries.isNotEmpty &&
+        !visited.contains(nextUrl) &&
+        visited.length < total;
+    return SpotifyPage<T>(
+      items: items,
+      total: total,
+      skippedByReason: skipped,
+      next: hasNext ? () => _load(nextUrl, listing, visited) : null,
+    );
+  }
+
+  static SpotifySkipReason _trackSkipReason(Object? json) =>
+      SpotifyTrack.skipReason(json) ?? SpotifySkipReason.missingId;
+
+  static SpotifySkipReason _playlistItemSkipReason(Object? item) {
+    if (item is! Map<String, Object?>) {
+      return SpotifySkipReason.nullItem;
+    }
+    if (item['is_local'] == true) {
+      return SpotifySkipReason.localFile;
+    }
+    return _trackSkipReason(item['item'] ?? item['track']);
+  }
+
+  static SpotifyTrack? _playlistItem(Object? item) {
+    if (item is! Map<String, Object?> || item['is_local'] == true) {
+      return null;
+    }
+    // `item` replaced `track` in 2026; read either.
+    return SpotifyTrack.tryParse(item['item'] ?? item['track']);
+  }
+
+  static T? _field<T>(
+    Object? item,
+    String key,
+    T? Function(Object? json) parse,
+  ) => item is Map<String, Object?> ? parse(item[key]) : null;
+}
+
+/// How to read one kind of list.
+class _Listing<T> {
+  const _Listing(
+    this.parse, {
+    this.wrappedIn,
+    this.onForbidden,
+    this._skipReason,
+  });
+
+  final T? Function(Object? item) parse;
+
+  final SpotifySkipReason Function(Object? item)? _skipReason;
+
+  /// Why [parse] rejected [item].
+  SpotifySkipReason skipReason(Object? item) =>
+      _skipReason?.call(item) ??
+      (item == null ? SpotifySkipReason.nullItem : SpotifySkipReason.missingId);
+
+  /// The key the paging object is wrapped in, if any.
+  final String? wrappedIn;
+
+  /// Thrown instead of [SpotifyApiForbidden] when this list answers 403.
+  final SpotifyApiException? onForbidden;
+}
