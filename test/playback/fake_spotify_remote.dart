@@ -208,6 +208,15 @@ class FakeSpotifyRemote implements SpotifyRemote {
     }
   }
 
+  /// Whether Spotify's shuffle is on.
+  bool shuffling = false;
+
+  @override
+  Future<void> setShuffle(bool enabled) async {
+    await _command('setShuffle', '$enabled');
+    shuffling = enabled;
+  }
+
   @override
   Future<void> pause() => _command('pause');
 
