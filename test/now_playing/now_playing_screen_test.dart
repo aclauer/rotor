@@ -1,0 +1,748 @@
+import 'dart:async';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:rotor/src/click_wheel/click_wheel.dart';
+import 'package:rotor/src/device/device_layout.dart';
+import 'package:rotor/src/device/title_bar.dart';
+import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/now_playing/album_art.dart';
+import 'package:rotor/src/now_playing/now_playing_menu.dart';
+import 'package:rotor/src/now_playing/now_playing_screen.dart';
+import 'package:rotor/src/playback/playback.dart';
+import 'package:rotor/src/playback/playback_message.dart';
+import 'package:rotor/src/rotor_app.dart';
+import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/screens/screen_route.dart';
+
+import '../support/fake_haptics.dart';
+import '../support/fake_playback.dart';
+import '../support/golden_comparator.dart';
+import '../support/phones.dart';
+import '../support/wheel.dart';
+
+const PlayerState _song = PlayerState(
+  trackUri: 'spotify:track:drive',
+  trackName: 'Midnight Drive',
+  artistName: 'The Placeholders',
+  albumName: 'Night Routes',
+  imageRef: 'spotify:image:drive',
+  position: Duration(minutes: 1, seconds: 24),
+  duration: Duration(minutes: 3, seconds: 22),
+  isPaused: true,
+);
+
+/// [_song], changed.
+PlayerState _songWith({
+  String trackUri = 'spotify:track:drive',
+  String trackName = 'Midnight Drive',
+  Duration position = const Duration(minutes: 1, seconds: 24),
+  bool paused = true,
+  bool canSeek = true,
+}) => PlayerState(
+  trackUri: trackUri,
+  trackName: trackName,
+  artistName: _song.artistName,
+  albumName: _song.albumName,
+  imageRef: _song.imageRef,
+  position: position,
+  duration: _song.duration,
+  isPaused: paused,
+  canSeek: canSeek,
+);
+
+/// No track loaded, as Spotify reports it.
+const PlayerState _nothing = PlayerState(
+  trackUri: '',
+  trackName: '',
+  artistName: '',
+  albumName: '',
+  position: Duration.zero,
+  duration: Duration.zero,
+  isPaused: true,
+);
+
+String _title(WidgetTester tester) =>
+    tester.widget<TitleBar>(find.byType(TitleBar)).title;
+
+List<String> _rows(WidgetTester tester) => tester
+    .widgetList<ListRow>(find.byType(ListRow))
+    .map((ListRow row) => row.item.title)
+    .toList();
+
+NowPlayingScreenState _screen(WidgetTester tester) =>
+    tester.state<NowPlayingScreenState>(find.byType(NowPlayingScreen));
+
+String _text(WidgetTester tester, Key key) =>
+    tester.widget<Text>(find.byKey(key)).data!;
+
+String _elapsed(WidgetTester tester) =>
+    _text(tester, NowPlayingScreen.elapsedKey);
+
+String _remaining(WidgetTester tester) =>
+    _text(tester, NowPlayingScreen.remainingKey);
+
+/// Lets a route slide in or out. Now Playing keeps animating while a track
+/// plays, so it can't settle.
+Future<void> _slide(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(ScreenRoute.duration + const Duration(milliseconds: 50));
+}
+
+/// Presses the center button on a screen that may not settle.
+Future<void> _center(WidgetTester tester) async {
+  await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
+  await _slide(tester);
+}
+
+Future<void> _press(WidgetTester tester, double degrees) async {
+  await tester.tapAt(wheelPoint(tester, degrees));
+  await tester.pump();
+}
+
+/// A small PNG for the cover, made with the engine.
+Future<Uint8List> _fakeArt(WidgetTester tester) async {
+  final Uint8List? bytes = await tester.runAsync(() async {
+    final ui.PictureRecorder recorder = ui.PictureRecorder();
+    const Rect area = Rect.fromLTWH(0, 0, 64, 64);
+    Canvas(recorder)
+      ..drawRect(
+        area,
+        Paint()
+          ..shader = ui.Gradient.linear(
+            Offset.zero,
+            const Offset(64, 64),
+            const <Color>[Color(0xFF2B5876), Color(0xFFE96443)],
+          ),
+      )
+      ..drawCircle(
+        const Offset(32, 32),
+        14,
+        Paint()
+          ..color = const Color(0x66FFFFFF)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2,
+      );
+    final ui.Image image = await recorder.endRecording().toImage(64, 64);
+    final ByteData? data = await image.toByteData(
+      format: ui.ImageByteFormat.png,
+    );
+    image.dispose();
+    return data!.buffer.asUint8List();
+  });
+  return bytes!;
+}
+
+void main() {
+  late FakePlayback playback;
+  late FakeHaptics haptics;
+
+  Future<void> start(
+    WidgetTester tester, {
+    Phone phone = iPhone17Pro,
+    double devicePixelRatio = 3,
+    DeviceLayout layout = DeviceLayout.classic,
+    ScreenSpec? root,
+  }) async {
+    usePhone(tester, phone, devicePixelRatio: devicePixelRatio);
+    playback = FakePlayback();
+    haptics = FakeHaptics();
+    await tester.pumpWidget(
+      root == null
+          ? RotorApp(haptics: haptics, playback: playback, layout: layout)
+          : RotorApp(
+              haptics: haptics,
+              playback: playback,
+              layout: layout,
+              root: root,
+            ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  /// Reports [player] and opens Now Playing from the main menu.
+  Future<void> open(WidgetTester tester, [PlayerState player = _song]) async {
+    playback.report(player);
+    await tester.pump();
+    await turnWheel(tester, _rows(tester).length - 1);
+    await _center(tester);
+    expect(_title(tester), NowPlayingScreen.title);
+  }
+
+  group('the main menu', () {
+    testWidgets('shows Now Playing only while a track is loaded', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      expect(_rows(tester), isNot(contains('Now Playing')));
+
+      playback.report(_song);
+      await tester.pump();
+      expect(_rows(tester).last, 'Now Playing');
+
+      // Still while paused, and after a disconnect, as last known.
+      playback.setConnection(PlaybackConnection.disconnected);
+      await tester.pump();
+      expect(_rows(tester).last, 'Now Playing');
+
+      playback.report(_nothing);
+      await tester.pump();
+      expect(_rows(tester), isNot(contains('Now Playing')));
+    });
+
+    testWidgets('Now Playing opens the screen, and MENU comes back', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+
+      await open(tester);
+      expect(find.text('Midnight Drive'), findsOneWidget);
+      expect(find.text('The Placeholders'), findsOneWidget);
+      expect(find.text('Night Routes'), findsOneWidget);
+
+      await pressMenu(tester);
+      expect(_title(tester), 'Rotor');
+      expect(_rows(tester).last, 'Now Playing');
+    });
+
+    testWidgets('the highlight stays put when Now Playing goes', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      playback.report(_song);
+      await tester.pump();
+      await turnWheel(tester, 6);
+      expect(
+        tester.state<ListScreenState>(find.byType(ListScreen)).selectedIndex,
+        6,
+      );
+
+      playback.report(_nothing);
+      await tester.pump();
+
+      // Back on the last row left.
+      expect(
+        tester.state<ListScreenState>(find.byType(ListScreen)).selectedIndex,
+        5,
+      );
+    });
+  });
+
+  group('progress', () {
+    testWidgets('shows the elapsed and remaining time', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester);
+
+      expect(_elapsed(tester), '1:24');
+      expect(_remaining(tester), '-1:58');
+    });
+
+    testWidgets('moves on between player states while playing', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester);
+
+      playback.report(
+        _songWith(position: const Duration(minutes: 1), paused: false),
+      );
+      await tester.pump();
+      expect(_elapsed(tester), '1:00');
+
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(_elapsed(tester), '1:02');
+      expect(_remaining(tester), '-2:20');
+      expect(
+        _screen(tester).position,
+        const Duration(minutes: 1, seconds: 2, milliseconds: 100),
+      );
+
+      // A pause stops it.
+      playback.report(
+        _songWith(position: const Duration(minutes: 1, seconds: 30)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 5));
+      expect(_elapsed(tester), '1:30');
+    });
+
+    testWidgets('stops at the end of the track', (WidgetTester tester) async {
+      await start(tester);
+      await open(tester);
+      playback.report(
+        _songWith(
+          position: const Duration(minutes: 3, seconds: 20),
+          paused: false,
+        ),
+      );
+      await tester.pump();
+
+      await tester.pump(const Duration(seconds: 10));
+
+      expect(_elapsed(tester), '3:22');
+      expect(_remaining(tester), '-0:00');
+      // Stop the ticker before the test ends.
+      playback.report(_song);
+      await tester.pump();
+    });
+
+    testWidgets('a new track starts over', (WidgetTester tester) async {
+      await start(tester);
+      await open(tester);
+
+      playback.report(
+        _songWith(
+          trackUri: 'spotify:track:next',
+          trackName: 'Paper Satellites',
+          position: Duration.zero,
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Paper Satellites'), findsOneWidget);
+      expect(_elapsed(tester), '0:00');
+      expect(_remaining(tester), '-3:22');
+    });
+
+    testWidgets('with no track, it says nothing is playing', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      unawaited(
+        tester
+            .state<NavigatorState>(find.byType(Navigator))
+            .push(ScreenRoute<void>(const NowPlayingSpec())),
+      );
+      await tester.pumpAndSettle();
+
+      expect(_title(tester), NowPlayingScreen.title);
+      expect(find.text(NowPlayingScreen.emptyMessage), findsOneWidget);
+
+      await turnWheel(tester, 3);
+      expect(haptics.ticks, 0);
+      expect(playback.seeks, isEmpty);
+
+      // A track arrives.
+      playback.report(_song);
+      await tester.pump();
+      expect(find.text('Midnight Drive'), findsOneWidget);
+    });
+  });
+
+  group('scrubbing', () {
+    testWidgets('each step scrubs with a tick, and the seek waits for a rest', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester);
+      final int ticks = haptics.ticks;
+
+      await turnWheel(tester, 3, settle: false);
+      await tester.pump();
+
+      expect(haptics.ticks, ticks + 3);
+      expect(_screen(tester).isScrubbing, isTrue);
+      expect(_elapsed(tester), '1:39');
+      expect(playback.seeks, isEmpty);
+
+      await tester.pump(NowPlayingScreen.seekDelay);
+      expect(playback.seeks, <Duration>[
+        const Duration(minutes: 1, seconds: 39),
+      ]);
+
+      await turnWheel(tester, -5, settle: false);
+      await tester.pump(NowPlayingScreen.seekDelay);
+      expect(haptics.ticks, ticks + 8);
+      expect(_elapsed(tester), '1:14');
+      expect(playback.seeks.last, const Duration(minutes: 1, seconds: 14));
+
+      await tester.pump(NowPlayingScreen.scrubIdle);
+      expect(_screen(tester).isScrubbing, isFalse);
+      expect(playback.seeks, hasLength(2));
+    });
+
+    testWidgets('no tick past the start or the end', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester, _songWith(position: const Duration(seconds: 3)));
+      haptics.ticks = 0;
+
+      await turnWheel(tester, -1, settle: false);
+      await tester.pump();
+      expect(_elapsed(tester), '0:00');
+      expect(haptics.ticks, 1);
+      await turnWheel(tester, -2, settle: false);
+      expect(haptics.ticks, 1);
+      await tester.pump(NowPlayingScreen.scrubIdle);
+
+      // Spotify moved near the end.
+      playback.report(
+        _songWith(position: const Duration(minutes: 3, seconds: 20)),
+      );
+      await tester.pump();
+      await turnWheel(tester, 1, settle: false);
+      await tester.pump();
+      expect(_elapsed(tester), '3:22');
+      expect(haptics.ticks, 2);
+      await turnWheel(tester, 1, settle: false);
+      expect(haptics.ticks, 2);
+      await tester.pump(NowPlayingScreen.scrubIdle);
+    });
+
+    testWidgets('a track Spotify won\'t seek in doesn\'t scrub', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester, _songWith(canSeek: false));
+      final int ticks = haptics.ticks;
+
+      await turnWheel(tester, 3, settle: false);
+      await tester.pump(NowPlayingScreen.scrubIdle);
+
+      expect(haptics.ticks, ticks);
+      expect(playback.seeks, isEmpty);
+      expect(_elapsed(tester), '1:24');
+    });
+
+    testWidgets('the center button sends the scrub at once', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester);
+
+      await turnWheel(tester, 2, settle: false);
+      await _center(tester);
+
+      expect(playback.seeks, <Duration>[
+        const Duration(minutes: 1, seconds: 34),
+      ]);
+      expect(_screen(tester).isScrubbing, isFalse);
+      // It's still Now Playing.
+      expect(_title(tester), NowPlayingScreen.title);
+    });
+
+    testWidgets('shows the seek until Spotify reports, for a while', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester);
+
+      await turnWheel(tester, 2, settle: false);
+      await tester.pump(NowPlayingScreen.scrubIdle);
+      // Spotify hasn't reported the seek yet.
+      expect(_elapsed(tester), '1:34');
+
+      // Spotify never reports it: back to its last state.
+      await tester.pump(NowPlayingScreen.seekSettle);
+      expect(_elapsed(tester), '1:24');
+
+      await turnWheel(tester, 2, settle: false);
+      await tester.pump(NowPlayingScreen.seekDelay);
+      playback.report(
+        _songWith(position: const Duration(minutes: 1, seconds: 33)),
+      );
+      await tester.pump();
+      // Spotify's report wins.
+      expect(_elapsed(tester), '1:33');
+      await tester.pump(NowPlayingScreen.scrubIdle);
+    });
+
+    testWidgets('a new track drops a scrub not sent yet', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester);
+
+      await turnWheel(tester, 2, settle: false);
+      playback.report(
+        _songWith(trackUri: 'spotify:track:next', position: Duration.zero),
+      );
+      await tester.pump(NowPlayingScreen.scrubIdle);
+
+      expect(playback.seeks, isEmpty);
+      expect(_screen(tester).isScrubbing, isFalse);
+      expect(_elapsed(tester), '0:00');
+    });
+
+    testWidgets('MENU right after a scrub still seeks', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester);
+
+      await turnWheel(tester, 1, settle: false);
+      await pressMenu(tester);
+
+      expect(_title(tester), 'Rotor');
+      expect(playback.seeks, <Duration>[
+        const Duration(minutes: 1, seconds: 29),
+      ]);
+    });
+
+    testWidgets('a screen reader hears the time and the step', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester);
+
+      final WheelSemanticsValue? value = tester
+          .widget<ClickWheel>(find.byType(ClickWheel))
+          .semanticsValue;
+      expect(value?.value, '1:24 of 3:22');
+      expect(value?.increased, '1:29 of 3:22');
+      expect(value?.decreased, '1:19 of 3:22');
+    });
+  });
+
+  testWidgets('⏯ ⏮ ⏭ work on Now Playing', (WidgetTester tester) async {
+    await start(tester);
+    await open(tester);
+
+    await _press(tester, 90);
+    await _press(tester, 180);
+    await _press(tester, 0);
+
+    expect(playback.commands, <Object>['playPause', 'previous', 'next']);
+    expect(_title(tester), NowPlayingScreen.title);
+  });
+
+  group('cover art', () {
+    testWidgets('shows the track\'s cover from the playback', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      playback.images[_song.imageRef!] = await _fakeArt(tester);
+
+      await open(tester);
+
+      expect(playback.imageRequests, <String>[_song.imageRef!]);
+      expect(find.byKey(AlbumArt.imageKey), findsOneWidget);
+    });
+
+    testWidgets('a missing cover shows a plain square', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+
+      await open(tester);
+
+      expect(find.byKey(NowPlayingScreen.artKey), findsOneWidget);
+      expect(find.byKey(AlbumArt.imageKey), findsNothing);
+    });
+
+    testWidgets('a cover that failed is asked for again', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester);
+      expect(playback.imageRequests, hasLength(1));
+      playback.images[_song.imageRef!] = await _fakeArt(tester);
+
+      playback.setConnection(PlaybackConnection.connected);
+      playback.report(_songWith(position: const Duration(minutes: 2)));
+      await tester.pump();
+      await tester.pump();
+
+      expect(playback.imageRequests, hasLength(2));
+      expect(find.byKey(AlbumArt.imageKey), findsOneWidget);
+    });
+
+    testWidgets('a new track keeps the old cover until the new one loads', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      playback.images[_song.imageRef!] = await _fakeArt(tester);
+      await open(tester);
+      final Completer<void> gate = Completer<void>();
+      playback.imageGate = gate;
+
+      playback.report(
+        const PlayerState(
+          trackUri: 'spotify:track:next',
+          trackName: 'Next',
+          artistName: 'Someone',
+          albumName: 'Else',
+          imageRef: 'spotify:image:next',
+          position: Duration.zero,
+          duration: Duration(minutes: 2),
+          isPaused: true,
+        ),
+      );
+      await tester.pump();
+      expect(find.byKey(AlbumArt.imageKey), findsOneWidget);
+
+      gate.complete();
+      await tester.pump();
+      await tester.pump();
+      // The new one has none.
+      expect(find.byKey(AlbumArt.imageKey), findsNothing);
+    });
+
+    testWidgets('isn\'t shown when the layout has no art panel', (
+      WidgetTester tester,
+    ) async {
+      await start(
+        tester,
+        layout: DeviceLayout.classic.copyWith(showsArtPanel: false),
+      );
+
+      await open(tester);
+
+      expect(find.byKey(NowPlayingScreen.artKey), findsNothing);
+      expect(playback.imageRequests, isEmpty);
+      expect(find.text('Midnight Drive'), findsOneWidget);
+    });
+  });
+
+  group('after a selection', () {
+    ListSpec songs() => ListSpec(
+      title: 'Songs',
+      items: <ListItem>[
+        ListItem(
+          title: 'Midnight Drive',
+          onSelect: (BuildContext context) => unawaited(
+            playAndOpenNowPlaying(
+              context,
+              const PlayRequest.track('spotify:track:drive'),
+            ),
+          ),
+        ),
+      ],
+    );
+
+    testWidgets('Now Playing opens once the play starts', (
+      WidgetTester tester,
+    ) async {
+      await start(tester, root: songs());
+
+      await _center(tester);
+
+      expect(playback.requests, <PlayRequest>[
+        const PlayRequest.track('spotify:track:drive'),
+      ]);
+      expect(_title(tester), NowPlayingScreen.title);
+
+      await pressMenu(tester);
+      expect(_title(tester), 'Songs');
+    });
+
+    testWidgets('a failed play stays on the list with the error', (
+      WidgetTester tester,
+    ) async {
+      await start(tester, root: songs());
+      playback.error = const PlayRefused();
+
+      await _center(tester);
+
+      expect(_title(tester), 'Songs');
+      expect(find.text(const PlayRefused().message), findsOneWidget);
+      await tester.pump(PlaybackMessage.defaultDuration);
+    });
+
+    testWidgets('doesn\'t open over a screen the user moved on to', (
+      WidgetTester tester,
+    ) async {
+      final Completer<void> slow = Completer<void>();
+      usePhone(tester, iPhone17Pro);
+      playback = _SlowPlayback(slow.future);
+      await tester.pumpWidget(
+        RotorApp(haptics: FakeHaptics(), playback: playback, root: songs()),
+      );
+      await tester.pumpAndSettle();
+      await _center(tester);
+
+      unawaited(
+        tester
+            .state<NavigatorState>(find.byType(Navigator))
+            .push(ScreenRoute<void>(const EmptySpec(title: 'Elsewhere'))),
+      );
+      await tester.pumpAndSettle();
+      slow.complete();
+      await tester.pumpAndSettle();
+
+      expect(_title(tester), 'Elsewhere');
+      expect(find.byType(NowPlayingScreen), findsNothing);
+    });
+
+    testWidgets('without playback, nothing happens', (
+      WidgetTester tester,
+    ) async {
+      usePhone(tester, iPhone17Pro);
+      await tester.pumpWidget(RotorApp(haptics: FakeHaptics(), root: songs()));
+      await tester.pumpAndSettle();
+
+      await _center(tester);
+
+      expect(_title(tester), 'Songs');
+    });
+  });
+
+  group('golden', () {
+    useThresholdGoldenComparator();
+
+    Future<void> showArt(WidgetTester tester, Uint8List art) async {
+      final BuildContext context = tester.element(find.byType(AlbumArt));
+      await tester.runAsync(() => precacheImage(MemoryImage(art), context));
+      await tester.pump();
+    }
+
+    testWidgets(
+      'Classic Now Playing on an iPhone 17 Pro',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        await start(tester, devicePixelRatio: 2);
+        final Uint8List art = await _fakeArt(tester);
+        playback.images[_song.imageRef!] = art;
+        await open(tester);
+        await showArt(tester, art);
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile('goldens/now_playing_iphone_17_pro_402x874.png'),
+        );
+      },
+    );
+
+    testWidgets(
+      'Classic Now Playing scrubbing on a small phone',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        await start(tester, phone: smallPhone, devicePixelRatio: 2);
+        final Uint8List art = await _fakeArt(tester);
+        playback.images[_song.imageRef!] = art;
+        await open(tester);
+        await showArt(tester, art);
+        await turnWheel(tester, 4, settle: false);
+        await tester.pump();
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile('goldens/now_playing_scrubbing_small_375x667.png'),
+        );
+        await tester.pump(NowPlayingScreen.scrubIdle);
+      },
+    );
+  });
+}
+
+/// A [FakePlayback] whose plays end only when [done] completes.
+class _SlowPlayback extends FakePlayback {
+  _SlowPlayback(this.done);
+
+  final Future<void> done;
+
+  @override
+  Future<void> play(PlayRequest request) async {
+    await super.play(request);
+    await done;
+  }
+}

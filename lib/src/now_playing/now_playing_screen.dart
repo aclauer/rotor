@@ -84,6 +84,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   bool _scrubbing = false;
   Timer? _seekTimer;
   Timer? _idleTimer;
+  Timer? _settleTimer;
 
   /// The position shown.
   Duration get position => _position;
@@ -110,6 +111,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     _sendSeek();
     _seekTimer?.cancel();
     _idleTimer?.cancel();
+    _settleTimer?.cancel();
     _ticker.dispose();
     _fraction.dispose();
     super.dispose();
@@ -130,12 +132,14 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
       _scrubbing = false;
       _seekTimer?.cancel();
       _idleTimer?.cancel();
+      _settleTimer?.cancel();
     } else {
       final ({Duration position, DateTime at})? sent = _sent;
       final DateTime? reportedAt = player?.reportedAt;
-      if (sent != null && reportedAt != null && reportedAt.isAfter(sent.at)) {
+      if (sent != null && reportedAt != null && !reportedAt.isBefore(sent.at)) {
         // Spotify reported after the seek: trust it again.
         _sent = null;
+        _settleTimer?.cancel();
       }
     }
     _player = player;
@@ -159,7 +163,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     }
     final DateTime now = clock.now();
     final ({Duration position, DateTime at})? sent = _sent;
-    if (sent != null && now.difference(sent.at) < NowPlayingScreen.seekSettle) {
+    if (sent != null) {
       return TrackProgress.advance(
         player,
         from: sent.position,
@@ -234,7 +238,17 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     _pending = null;
     _seekTimer?.cancel();
     _sent = (position: pending, at: clock.now());
+    _settleTimer?.cancel();
+    _settleTimer = Timer(NowPlayingScreen.seekSettle, _seekSettled);
     unawaited(playback.seek(pending));
+  }
+
+  /// Spotify didn't report the seek in time: show its last state again.
+  void _seekSettled() {
+    _sent = null;
+    if (mounted) {
+      setState(_refresh);
+    }
   }
 
   void _endScrub() {
