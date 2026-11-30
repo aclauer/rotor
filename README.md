@@ -38,6 +38,12 @@ Where the flavors are defined:
 - iOS: the `dev` and `prod` schemes use the `*-dev` and `*-prod` build configurations. `ios/Flutter/Dev.xcconfig` and `ios/Flutter/Prod.xcconfig` set the bundle ID and the app name.
 - Android: the `dev` and `prod` product flavors in `android/app/build.gradle.kts` set the application ID and the app name.
 
+Things to know:
+
+- Both flavors share the `rotor` URL scheme for the login callback.
+- Flutter's project migrations only update `Runner.xcscheme`, so after a Flutter upgrade, check the `dev` and `prod` schemes by hand (compare them with the scheme from a fresh `flutter create`).
+- There is no CocoaPods `Podfile`; plugins come in through Swift Package Manager. If a `Podfile` is ever added, map all six configurations in its `project 'Runner', {...}` block (`Debug-dev` and `Debug-prod` to `:debug`; `Profile-*` and `Release-*` to `:release`), and make sure each configuration includes its own `Pods-Runner.<configuration>.xcconfig`. Otherwise the pods' build settings are silently left out.
+
 ### On an iPhone
 
 No signing team is committed. Pass yours through environment variables; a free Apple ID's Personal Team works, and Xcode registers each bundle ID the first time it is built:
@@ -55,8 +61,11 @@ Both flavors build to `build/ios/iphoneos/Runner.app`, so install right after ea
 ### On an Android phone
 
 ```sh
-flutter build apk --release --flavor dev     # or --flavor prod
+flutter build apk --release --flavor dev
 adb install -r build/app/outputs/flutter-apk/app-dev-release.apk
+
+flutter build apk --release --flavor prod
+adb install -r build/app/outputs/flutter-apk/app-prod-release.apk
 ```
 
 ## Checks
