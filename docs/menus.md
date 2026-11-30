@@ -71,6 +71,7 @@ The shell owns a `WheelRouter` (`lib/src/navigation/wheel_router.dart`).
 - Each screen wraps itself in a `WheelInput` with its step and center button callbacks. The input registers with the router together with its route.
 - The router sends each step and center press to the input whose route is current. A screen that is covered, or sliding out after going back, gets nothing.
 - **Steps.** Clockwise (+1) moves the highlight down. The step callback returns whether the highlight moved, so the wheel plays exactly one tick per move, and none at the top or bottom of a list or on a screen with nothing to move.
+- **Acceleration.** On a list longer than two screenfuls, the list screen asks a `WheelAcceleration` how many rows each step moves, so a fast spin moves up to 8 rows per step (see [Click wheel](click-wheel.md#acceleration)). It's still one tick per step. A step that would pass the first or last row stops on it; a step that starts there does nothing and doesn't tick, as before, and past the last loaded row it asks for more. Menus and other short lists always move one row per step. `ListScreen.acceleration` holds the tuning.
 - **Center button.** Opens the highlighted item's `opens` spec. A row that opens nothing does nothing.
 - **Screen readers.** A `WheelInput` also gives the wheel's screen reader value: the highlighted row, with the rows above and below as the decreased and increased values. The router tells the shell after the frame, and the shell updates the wheel.
 - Previous, Next and Play/Pause do nothing yet.
@@ -83,4 +84,4 @@ The shell owns a `WheelRouter` (`lib/src/navigation/wheel_router.dart`).
 ## Tests
 
 - `test/navigation/navigation_test.dart` drives the whole app with simulated wheel turns and taps: every menu item opens and MENU comes back, one tick per move and none at the ends, steps reach only the screen on top, MENU and the Android back gesture at the root, and the screen reader adjustments.
-- `test/screens/list_screen_test.dart` checks scrolling a long list, async sources, the art panel and the rows, and has golden images of the Music menu and of a long list scrolled down (`test/screens/goldens/`). Golden images are made on Linux only; see [Device layout](device-layout.md#golden-images).
+- `test/screens/list_screen_test.dart` checks scrolling a long list, acceleration (fast and slow spins, stopping at the end, short lists and the main menu), async sources, the art panel and the rows, and has golden images of the Music menu and of a long list scrolled down (`test/screens/goldens/`). Golden images are made on Linux only; see [Device layout](device-layout.md#golden-images).

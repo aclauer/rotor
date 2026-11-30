@@ -16,9 +16,34 @@ The click wheel lives in `lib/src/click_wheel/`.
 - A fast move between two samples can produce several steps at once. `onStep` is still called once per step.
 - While the finger is closer to the center than half the center button's radius, its angle isn't reliable, so tracking pauses. It resumes, without producing steps for the jump, when the finger moves back out.
 
+## Acceleration
+
+A fast, sustained spin through a long list moves several rows per step. Normal turning is unchanged: one row per 15° step.
+
+- `WheelAcceleration` (`lib/src/click_wheel/wheel_acceleration.dart`, pure Dart) is told about each step and returns how many rows it moves. The wheel and `WheelStepper` don't know about it: the list screen applies it (see [Menus](menus.md#wheel-input)).
+- It measures speed from when the steps arrive. Steps are a fixed 15° apart, so steps per second is the wheel's angular speed: 24 steps per second is one turn per second.
+- The speed is taken over the steps of the last 150 ms (`window`). It counts only once those steps span at least 100 ms (`minSpan`); until then, each step moves one row. So a spin has to last a moment before it speeds up, and a burst of steps that arrive together, such as from one fast touch sample, never does.
+- Speed bands (`levels`), at 15° per step:
+
+  | Speed | Rows per step |
+  |---|---|
+  | below 1.5 turns per second (36 steps per second) | 1 |
+  | from 1.5 turns per second (36) | 2 |
+  | from 2 turns per second (48) | 4 |
+  | from 2.5 turns per second (60) | 8 |
+
+- The rows per step climb at most one band per step, so they grow 1, 2, 4, 8 rather than jumping.
+- A band is kept until the speed falls below 80% of the speed that reached it (`holdFactor`), so a speed near a band's edge doesn't flicker. Below that, it drops at once, so slowing down to stop on a row doesn't overshoot.
+- After a pause longer than the window, the next step moves one row. Reversing direction starts over at one row.
+- Only lists longer than two screenfuls of rows accelerate (`minListScreens`), so menus always move one row per step.
+
+All the numbers are in `WheelAccelerationConfig`. One turn per second (24 rows a second) is already about as fast as rows can be read, so acceleration starts well above it. The defaults are a starting point, to be tuned on a phone. `WheelAccelerationConfig.off` turns acceleration off.
+
+Time comes from `package:clock`, so widget tests control it with `tester.pump`. `test/click_wheel/wheel_acceleration_test.dart` tests the policy. In widget tests, `turnWheel` (`test/support/`) makes all its moves at the same instant, so it never accelerates; `spinWheel` turns the wheel at a given speed.
+
 ## Haptics
 
-`onStep` returns whether the step did something. The wheel ticks only when it returns `true`, so a step that can't move the selection (for example at the end of a list) is silent. There is exactly one tick per accepted step and none between steps.
+`onStep` returns whether the step did something. The wheel ticks only when it returns `true`, so a step that can't move the selection (for example at the end of a list) is silent. There is exactly one tick per accepted step and none between steps. A step that moves several rows, on a fast spin, still plays one tick, as the hardware does: the ticks follow the wheel, not the rows.
 
 ## Touch areas
 
