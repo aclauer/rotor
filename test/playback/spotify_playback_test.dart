@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/playback/playback.dart';
@@ -35,10 +37,12 @@ const PlayRequest _inPlaylist = PlayRequest.inContext(
   trackName: 'Song',
 );
 
+const Duration _settle = Duration(milliseconds: 20);
+
 void main() {
   late FakeSpotifyRemote remote;
   late FakeSpotifyAuth auth;
-  late StreamController<void> resumes;
+  late StreamController<AppLifecycleState> lifecycle;
   late SpotifyPlayback playback;
   late List<PlaybackError> errors;
 
@@ -46,16 +50,18 @@ void main() {
     String clientId = 'client',
     Duration connectTimeout = const Duration(seconds: 5),
     Duration startCheckTimeout = const Duration(milliseconds: 50),
+    Duration authorizationGrace = const Duration(milliseconds: 20),
   }) {
     final SpotifyPlayback made = SpotifyPlayback(
       remote: remote,
       auth: auth,
       clientId: clientId,
       redirectUri: Uri.parse('rotor-dev://callback'),
-      appResumed: resumes.stream,
+      appLifecycle: lifecycle.stream,
       connectTimeout: connectTimeout,
-      authorizationGrace: const Duration(milliseconds: 20),
+      authorizationGrace: authorizationGrace,
       startCheckTimeout: startCheckTimeout,
+      resumeSettle: _settle,
     );
     made.errors.listen(errors.add);
     return made;
@@ -64,14 +70,14 @@ void main() {
   setUp(() {
     remote = FakeSpotifyRemote();
     auth = FakeSpotifyAuth(loggedIn: true);
-    resumes = StreamController<void>.broadcast();
+    lifecycle = StreamController<AppLifecycleState>.broadcast();
     errors = <PlaybackError>[];
     playback = make();
   });
 
   tearDown(() {
     playback.dispose();
-    unawaited(resumes.close());
+    unawaited(lifecycle.close());
   });
 
   group('connecting', () {
@@ -183,7 +189,7 @@ void main() {
       );
       await pumpEventQueue();
       expect(playback.state.value.connection, PlaybackConnection.connecting);
-      resumes.add(null);
+      lifecycle.add(AppLifecycleState.resumed);
       await played;
 
       expect(remote.calls, contains('cancelAuthorization'));
@@ -323,7 +329,7 @@ void main() {
       final Future<void> replaced = playback.play(
         const PlayRequest.track('spotify:track:b'),
       );
-      resumes.add(null);
+      lifecycle.add(AppLifecycleState.resumed);
       await Future.wait(<Future<void>>[played, skipped, paused, replaced]);
 
       expect(errors, <PlaybackError>[const ConnectionCancelled()]);
@@ -346,14 +352,14 @@ void main() {
         const PlayRequest.track('spotify:track:a'),
       );
       await pumpEventQueue();
-      expect(resumes.hasListener, isTrue);
+      expect(lifecycle.hasListener, isTrue);
 
       playback.dispose();
       await played;
 
       expect(remote.calls, contains('cancelAuthorization'));
       expect(remote.calls.last, 'disconnect');
-      expect(resumes.hasListener, isFalse);
+      expect(lifecycle.hasListener, isFalse);
       expect(errors, isEmpty);
     });
 
@@ -383,6 +389,622 @@ void main() {
       await playback.skipNext();
 
       expect(playback.state.value.player?.trackUri, 'spotify:track:now');
+    });
+  });
+
+  group('coming back to the foreground', () {
+    // Runs [body] in fake time, on a playback made inside it, so its
+    // timers are fake too.
+    void inFakeTime(
+      void Function(FakeAsync async) body, {
+      String clientId = 'client',
+      Duration connectTimeout = const Duration(seconds: 5),
+      Duration authorizationGrace = const Duration(seconds: 3),
+    }) {
+      fakeAsync((FakeAsync async) {
+        playback.dispose();
+        playback = make(
+          clientId: clientId,
+          connectTimeout: connectTimeout,
+          authorizationGrace: authorizationGrace,
+        );
+        remote.calls.clear();
+        body(async);
+        playback.dispose();
+        async.flushMicrotasks();
+      });
+    }
+
+    // As on iOS: inactive first, then the background. With [drop], the
+    // bridge's disconnect event arrives too.
+    void leave({bool drop = true}) {
+      lifecycle
+        ..add(AppLifecycleState.inactive)
+        ..add(AppLifecycleState.hidden)
+        ..add(AppLifecycleState.paused);
+      if (drop && remote.connected) {
+        remote.dropConnection();
+      }
+    }
+
+    void comeBack() {
+      lifecycle
+        ..add(AppLifecycleState.hidden)
+        ..add(AppLifecycleState.inactive)
+        ..add(AppLifecycleState.resumed);
+    }
+
+    void settle(FakeAsync async) => async.elapse(_settle * 2);
+
+    // Lets [future] finish, and checks that it did.
+    void finish(FakeAsync async, Future<void> future) {
+      bool done = false;
+      future.whenComplete(() => done = true);
+      async.flushMicrotasks();
+      expect(done, isTrue);
+    }
+
+    PlaybackConnection connection() => playback.state.value.connection;
+
+    Iterable<String> connects() =>
+        remote.calls.where((String call) => call == 'connect');
+
+    Iterable<String> switches() =>
+        remote.calls.where((String call) => call.startsWith('authorize'));
+
+    // Connected and playing, then in the background and cleared calls.
+    void playThenLeave(FakeAsync async, {bool drop = true}) {
+      finish(async, playback.play(const PlayRequest.track('spotify:track:a')));
+      leave(drop: drop);
+      async.flushMicrotasks();
+      remote.calls.clear();
+    }
+
+    test('reconnects quietly with the token after a background', () {
+      inFakeTime((FakeAsync async) {
+        playThenLeave(async);
+        expect(connection(), PlaybackConnection.disconnected);
+        remote.player = _state('spotify:track:b');
+
+        comeBack();
+        // Not before the app settles.
+        async.elapse(_settle ~/ 2);
+        expect(remote.calls, isEmpty);
+        settle(async);
+
+        expect(remote.calls, <String>['isSpotifyInstalled', 'connect']);
+        expect(remote.token, 'fake-access-token');
+        expect(connection(), PlaybackConnection.connected);
+        // Now Playing gets the fresh state.
+        expect(playback.state.value.player?.trackUri, 'spotify:track:b');
+        expect(errors, isEmpty);
+      });
+    });
+
+    test('the background alone marks it disconnected', () {
+      inFakeTime((FakeAsync async) {
+        // No disconnect event from the bridge.
+        playThenLeave(async, drop: false);
+        expect(connection(), PlaybackConnection.disconnected);
+
+        comeBack();
+        settle(async);
+
+        expect(remote.calls, <String>['isSpotifyInstalled', 'connect']);
+        expect(connection(), PlaybackConnection.connected);
+      });
+    });
+
+    test('a late disconnect event still ends connected', () {
+      inFakeTime((FakeAsync async) {
+        playThenLeave(async, drop: false);
+
+        comeBack();
+        // The bridge's event arrives after the resume.
+        remote.dropConnection();
+        async.flushMicrotasks();
+        settle(async);
+
+        expect(connects(), hasLength(1));
+        expect(connection(), PlaybackConnection.connected);
+      });
+    });
+
+    test('detached counts as a background', () {
+      inFakeTime((FakeAsync async) {
+        finish(
+          async,
+          playback.play(const PlayRequest.track('spotify:track:a')),
+        );
+        lifecycle
+          ..add(AppLifecycleState.inactive)
+          ..add(AppLifecycleState.detached);
+        async.flushMicrotasks();
+        expect(connection(), PlaybackConnection.disconnected);
+        remote.calls.clear();
+
+        comeBack();
+        settle(async);
+
+        expect(connects(), hasLength(1));
+      });
+    });
+
+    test('never shows connecting while nobody waits', () {
+      inFakeTime((FakeAsync async) {
+        playThenLeave(async);
+        final List<PlaybackConnection> seen = <PlaybackConnection>[];
+        playback.state.addListener(() => seen.add(connection()));
+
+        comeBack();
+        settle(async);
+
+        expect(seen, isNot(contains(PlaybackConnection.connecting)));
+        expect(connection(), PlaybackConnection.connected);
+      });
+    });
+
+    test('reconnects when Spotify was playing without a connection', () {
+      inFakeTime((FakeAsync async) {
+        finish(
+          async,
+          playback.play(const PlayRequest.track('spotify:track:a')),
+        );
+        remote.dropConnection();
+        async.flushMicrotasks();
+        remote.calls.clear();
+
+        leave();
+        comeBack();
+        settle(async);
+
+        expect(connects(), hasLength(1));
+        expect(connection(), PlaybackConnection.connected);
+      });
+    });
+
+    test('doesn\'t connect when it wasn\'t connected or playing', () {
+      inFakeTime((FakeAsync async) {
+        remote.report(_state('spotify:track:a', paused: true));
+        leave();
+        comeBack();
+        settle(async);
+
+        expect(remote.calls, isEmpty);
+        expect(connection(), PlaybackConnection.disconnected);
+      });
+    });
+
+    test('doesn\'t connect without a Client ID', () {
+      inFakeTime((FakeAsync async) {
+        finish(
+          async,
+          playback.play(const PlayRequest.track('spotify:track:a')),
+        );
+        errors.clear();
+        leave();
+        comeBack();
+        settle(async);
+
+        expect(remote.calls, isEmpty);
+        expect(errors, isEmpty);
+      }, clientId: '');
+    });
+
+    test('a failure shows no error and doesn\'t switch to Spotify', () {
+      inFakeTime((FakeAsync async) {
+        playThenLeave(async);
+        remote.running = false;
+
+        comeBack();
+        settle(async);
+
+        expect(remote.calls, <String>['isSpotifyInstalled', 'connect']);
+        expect(switches(), isEmpty);
+        expect(errors, isEmpty);
+        expect(connection(), PlaybackConnection.disconnected);
+
+        // The next command connects as usual, which may switch to Spotify.
+        finish(async, playback.skipNext());
+        expect(switches(), hasLength(1));
+        expect(remote.calls.last, 'skipNext');
+        expect(errors, isEmpty);
+      });
+    });
+
+    test('a timed-out reconnect makes the next command switch at once', () {
+      inFakeTime((FakeAsync async) {
+        playThenLeave(async);
+        remote.connectHangs = true;
+
+        comeBack();
+        settle(async);
+        async.elapse(const Duration(seconds: 5));
+        expect(remote.calls, <String>['isSpotifyInstalled', 'connect']);
+        expect(errors, isEmpty);
+        expect(connection(), PlaybackConnection.disconnected);
+
+        // No second token connect and no second timeout.
+        finish(async, playback.skipNext());
+        expect(remote.calls, <String>[
+          'isSpotifyInstalled',
+          'connect',
+          'isSpotifyInstalled',
+          'authorize ',
+          'skipNext',
+        ]);
+        expect(errors, isEmpty);
+      });
+    });
+
+    test('a command during a reconnect that times out switches at once', () {
+      inFakeTime((FakeAsync async) {
+        playThenLeave(async);
+        remote.connectHangs = true;
+
+        comeBack();
+        settle(async);
+        final Future<void> skipped = playback.skipNext();
+        async.flushMicrotasks();
+        expect(connection(), PlaybackConnection.connecting);
+        async.elapse(const Duration(seconds: 5));
+        finish(async, skipped);
+
+        expect(connects(), hasLength(1));
+        expect(switches(), hasLength(1));
+        expect(remote.calls.last, 'skipNext');
+        expect(errors, isEmpty);
+      });
+    });
+
+    test('doesn\'t connect when logged out or without Spotify', () {
+      inFakeTime((FakeAsync async) {
+        playThenLeave(async);
+        auth.loggedIn = false;
+        comeBack();
+        settle(async);
+        expect(remote.calls, <String>['isSpotifyInstalled']);
+
+        remote.installed = false;
+        auth.loggedIn = true;
+        remote.calls.clear();
+        leave();
+        comeBack();
+        settle(async);
+        expect(remote.calls, <String>['isSpotifyInstalled']);
+        expect(errors, isEmpty);
+      });
+    });
+
+    test('doesn\'t connect while waiting for Spotify\'s return', () {
+      inFakeTime((FakeAsync async) {
+        finish(
+          async,
+          playback.play(const PlayRequest.track('spotify:track:a')),
+        );
+        remote.dropConnection();
+        remote.running = false;
+        remote.authorizes = false;
+        final Future<void> skipped = playback.skipNext();
+        async.flushMicrotasks();
+        expect(remote.isAuthorizing, isTrue);
+        remote.calls.clear();
+
+        // Rotor switches to Spotify, then the user comes back.
+        leave();
+        comeBack();
+        settle(async);
+
+        expect(remote.calls, isEmpty);
+        remote.returnFromSpotify();
+        finish(async, skipped);
+        expect(connects(), isEmpty);
+        expect(errors, isEmpty);
+      });
+    });
+
+    test('doesn\'t connect after the user declined in Spotify', () {
+      inFakeTime((FakeAsync async) {
+        finish(
+          async,
+          playback.play(const PlayRequest.track('spotify:track:a')),
+        );
+        remote.dropConnection();
+        remote.running = false;
+        remote.authorizes = false;
+        final Future<void> skipped = playback.skipNext();
+        async.flushMicrotasks();
+
+        leave();
+        async.flushMicrotasks();
+        comeBack();
+        async.flushMicrotasks();
+        // Spotify returns at once with a refusal.
+        unawaited(remote.cancelAuthorization());
+        finish(async, skipped);
+        expect(errors, <PlaybackError>[const ConnectionCancelled()]);
+        remote.calls.clear();
+        settle(async);
+
+        expect(remote.calls, isEmpty);
+      });
+    });
+
+    test('the grace after coming back stops waiting for Spotify', () {
+      inFakeTime((FakeAsync async) {
+        remote.running = false;
+        remote.authorizes = false;
+        final Future<void> played = playback.play(
+          const PlayRequest.track('spotify:track:a'),
+        );
+        async.flushMicrotasks();
+        leave();
+        comeBack();
+        async.elapse(const Duration(milliseconds: 900));
+        expect(remote.calls, isNot(contains('cancelAuthorization')));
+
+        async.elapse(const Duration(milliseconds: 200));
+        finish(async, played);
+        expect(remote.calls, contains('cancelAuthorization'));
+        expect(errors, <PlaybackError>[const ConnectionCancelled()]);
+      }, authorizationGrace: const Duration(seconds: 1));
+    });
+
+    test('doesn\'t connect while a connection is being made', () {
+      inFakeTime((FakeAsync async) {
+        playThenLeave(async);
+        final Completer<void> gate = Completer<void>();
+        remote.connectGate = gate;
+
+        comeBack();
+        // A command connects before the reconnect starts.
+        final Future<void> skipped = playback.skipNext();
+        async.flushMicrotasks();
+        expect(connection(), PlaybackConnection.connecting);
+        settle(async);
+        gate.complete();
+        finish(async, skipped);
+
+        expect(connects(), hasLength(1));
+        expect(remote.calls.last, 'skipNext');
+        expect(errors, isEmpty);
+      });
+    });
+
+    test('a command pressed during the reconnect waits for it', () {
+      inFakeTime((FakeAsync async) {
+        playThenLeave(async);
+        final Completer<void> gate = Completer<void>();
+        remote.connectGate = gate;
+
+        comeBack();
+        settle(async);
+        expect(remote.calls, <String>['isSpotifyInstalled', 'connect']);
+        final Future<void> skipped = playback.skipNext();
+        async.flushMicrotasks();
+        // Someone waits now, so it shows.
+        expect(connection(), PlaybackConnection.connecting);
+        expect(remote.calls, isNot(contains('skipNext')));
+
+        gate.complete();
+        finish(async, skipped);
+
+        expect(remote.calls, <String>[
+          'isSpotifyInstalled',
+          'connect',
+          'skipNext',
+        ]);
+        expect(switches(), isEmpty);
+        expect(errors, isEmpty);
+      });
+    });
+
+    test('a newer selection replaces one waiting behind the reconnect', () {
+      inFakeTime((FakeAsync async) {
+        playThenLeave(async);
+        final Completer<void> gate = Completer<void>();
+        remote.connectGate = gate;
+
+        comeBack();
+        settle(async);
+        final Future<void> first = playback.play(
+          const PlayRequest.track('spotify:track:first'),
+        );
+        final Future<void> second = playback.play(
+          const PlayRequest.track('spotify:track:second'),
+        );
+        gate.complete();
+        finish(async, Future.wait(<Future<void>>[first, second]));
+
+        expect(remote.calls, contains('play spotify:track:second'));
+        expect(remote.calls, isNot(contains('play spotify:track:first')));
+        expect(errors, isEmpty);
+      });
+    });
+
+    test('a failed reconnect doesn\'t drop a command waiting for it', () {
+      inFakeTime((FakeAsync async) {
+        playThenLeave(async);
+        final Completer<void> gate = Completer<void>();
+        remote.connectGate = gate;
+        remote.running = false;
+
+        comeBack();
+        settle(async);
+        final Future<void> skipped = playback.skipNext();
+        gate.complete();
+        remote.connectGate = null;
+        finish(async, skipped);
+
+        expect(remote.calls, <String>[
+          'isSpotifyInstalled',
+          'connect',
+          'isSpotifyInstalled',
+          'connect',
+          'authorize ',
+          'skipNext',
+        ]);
+        expect(errors, isEmpty);
+      });
+    });
+
+    test('leaving again while it connects disconnects', () {
+      inFakeTime((FakeAsync async) {
+        playThenLeave(async);
+        // Paused, so only the disconnect makes the next return reconnect.
+        remote.report(_state('spotify:track:a', paused: true));
+        async.flushMicrotasks();
+        final Completer<void> gate = Completer<void>();
+        remote.connectGate = gate;
+
+        comeBack();
+        settle(async);
+        leave(drop: false);
+        async.flushMicrotasks();
+        gate.complete();
+        async.flushMicrotasks();
+
+        expect(remote.calls, <String>[
+          'isSpotifyInstalled',
+          'connect',
+          'disconnect',
+        ]);
+        expect(remote.connected, isFalse);
+        expect(connection(), PlaybackConnection.disconnected);
+        expect(errors, isEmpty);
+
+        // The next return reconnects, though Spotify is paused.
+        remote.connectGate = null;
+        remote.calls.clear();
+        comeBack();
+        settle(async);
+        expect(connects(), hasLength(1));
+        expect(connection(), PlaybackConnection.connected);
+      });
+    });
+
+    test('Control Center while it connects keeps the connection', () {
+      inFakeTime((FakeAsync async) {
+        playThenLeave(async);
+        final Completer<void> gate = Completer<void>();
+        remote.connectGate = gate;
+
+        comeBack();
+        settle(async);
+        lifecycle.add(AppLifecycleState.inactive);
+        async.flushMicrotasks();
+        gate.complete();
+        async.flushMicrotasks();
+        lifecycle.add(AppLifecycleState.resumed);
+        async.flushMicrotasks();
+
+        expect(remote.calls, <String>['isSpotifyInstalled', 'connect']);
+        expect(remote.connected, isTrue);
+        expect(connection(), PlaybackConnection.connected);
+      });
+    });
+
+    test('a quiet timeout counts only until Rotor leaves again', () {
+      inFakeTime((FakeAsync async) {
+        playThenLeave(async);
+        remote.connectHangs = true;
+        comeBack();
+        settle(async);
+        async.elapse(const Duration(seconds: 5));
+        expect(remote.calls, <String>['isSpotifyInstalled', 'connect']);
+
+        // Paused meanwhile, so the next return doesn't reconnect.
+        remote.report(_state('spotify:track:a', paused: true));
+        async.flushMicrotasks();
+        remote.connectHangs = false;
+        leave();
+        comeBack();
+        settle(async);
+        remote.calls.clear();
+
+        // Spotify may be running again: the token is tried first.
+        finish(async, playback.skipNext());
+        expect(remote.calls, <String>[
+          'isSpotifyInstalled',
+          'connect',
+          'skipNext',
+        ]);
+        expect(switches(), isEmpty);
+        expect(errors, isEmpty);
+      });
+    });
+
+    test('a quick flip back to the background cancels it', () {
+      inFakeTime((FakeAsync async) {
+        playThenLeave(async);
+
+        for (int flip = 0; flip < 5; flip++) {
+          comeBack();
+          async.elapse(_settle ~/ 2);
+          leave();
+        }
+        settle(async);
+        expect(remote.calls, isEmpty);
+
+        comeBack();
+        settle(async);
+        expect(connects(), hasLength(1));
+      });
+    });
+
+    test('Control Center and notifications don\'t reconnect', () {
+      inFakeTime((FakeAsync async) {
+        finish(
+          async,
+          playback.play(const PlayRequest.track('spotify:track:a')),
+        );
+        remote.calls.clear();
+
+        for (int pull = 0; pull < 5; pull++) {
+          lifecycle
+            ..add(AppLifecycleState.inactive)
+            ..add(AppLifecycleState.resumed);
+        }
+        settle(async);
+
+        expect(remote.calls, isEmpty);
+        expect(connection(), PlaybackConnection.connected);
+      });
+    });
+
+    test('several resumes reconnect once', () {
+      inFakeTime((FakeAsync async) {
+        playThenLeave(async);
+        final Completer<void> gate = Completer<void>();
+        remote.connectGate = gate;
+
+        comeBack();
+        settle(async);
+        // Back again while the reconnect runs.
+        lifecycle
+          ..add(AppLifecycleState.inactive)
+          ..add(AppLifecycleState.hidden)
+          ..add(AppLifecycleState.inactive)
+          ..add(AppLifecycleState.resumed);
+        settle(async);
+        gate.complete();
+        settle(async);
+
+        expect(connects(), hasLength(1));
+      });
+    });
+
+    test('dispose cancels a reconnect and stops listening', () {
+      inFakeTime((FakeAsync async) {
+        playThenLeave(async);
+
+        comeBack();
+        playback.dispose();
+        settle(async);
+
+        expect(remote.calls, <String>['cancelAuthorization', 'disconnect']);
+        expect(lifecycle.hasListener, isFalse);
+      });
     });
   });
 
@@ -460,6 +1082,7 @@ void main() {
       await playback.play(_inPlaylist).timeout(const Duration(seconds: 5));
 
       expect(remote.calls.skip(4), <String>[
+        'setShuffle false',
         'playInContext spotify:playlist:p 3',
         'play spotify:track:t',
       ]);
@@ -497,6 +1120,7 @@ void main() {
       );
 
       expect(remote.calls.skip(2), <String>[
+        'setShuffle false',
         'playInContext spotify:user:me:collection 4',
         'playInContext spotify:collection:tracks 4',
       ]);
@@ -521,6 +1145,7 @@ void main() {
         await playback.play(_inPlaylist);
 
         expect(remote.calls.skip(2), <String>[
+          'setShuffle false',
           'playInContext spotify:playlist:p 3',
         ]);
         expect(errors, isEmpty);
@@ -543,6 +1168,7 @@ void main() {
       await playback.play(_inPlaylist);
 
       expect(remote.calls.skip(2), <String>[
+        'setShuffle false',
         'playInContext spotify:playlist:p 3',
       ]);
     });
@@ -553,6 +1179,7 @@ void main() {
       await playback.play(_inPlaylist);
 
       expect(remote.calls.skip(2), <String>[
+        'setShuffle false',
         'playInContext spotify:playlist:p 3',
         'play spotify:track:t',
       ]);
@@ -571,6 +1198,7 @@ void main() {
       );
 
       expect(remote.calls.skip(2), <String>[
+        'setShuffle false',
         'playInContext spotify:user:me:collection 0',
         'play spotify:track:t',
       ]);
@@ -602,6 +1230,194 @@ void main() {
         'skipNext',
         'skipPrevious',
       ]);
+    });
+  });
+
+  group('shuffle for a selection', () {
+    test('a song in a context turns shuffle off first', () async {
+      remote.shuffling = true;
+      remote.stateAfterPlay = (String uri) => _state('spotify:track:t');
+
+      await playback.play(_inPlaylist);
+
+      expect(remote.calls.skip(2), <String>[
+        'setShuffle false',
+        'playInContext spotify:playlist:p 3',
+      ]);
+      expect(remote.shuffling, isFalse);
+    });
+
+    test('a refused shuffle off still plays the song', () async {
+      remote.failNext['setShuffle'] = SpotifyRemoteError.requestFailed;
+      remote.stateAfterPlay = (String uri) => _state('spotify:track:t');
+
+      await playback.play(_inPlaylist);
+
+      expect(remote.calls.last, 'playInContext spotify:playlist:p 3');
+      expect(errors, isEmpty);
+    });
+
+    test('a track or a whole playlist leaves shuffle as it is', () async {
+      remote.shuffling = true;
+
+      await playback.play(const PlayRequest.track('spotify:track:a'));
+      await playback.play(const PlayRequest.context('spotify:playlist:p'));
+
+      expect(remote.calls, isNot(contains(startsWith('setShuffle'))));
+      expect(remote.shuffling, isTrue);
+    });
+  });
+
+  group('shuffling', () {
+    const PlayRequest likedSongs = PlayRequest.shuffle(
+      'spotify:user:me:collection',
+      alternativeContextUri: 'spotify:collection:tracks',
+      fallbackTrackUri: 'spotify:track:liked',
+    );
+
+    test('turns shuffle on, then plays the context', () async {
+      await playback.play(likedSongs);
+
+      expect(remote.calls.skip(2), <String>[
+        'setShuffle true',
+        'play spotify:user:me:collection',
+      ]);
+      expect(remote.shuffling, isTrue);
+      expect(errors, isEmpty);
+    });
+
+    test('plays the context again after a switch to Spotify', () async {
+      remote.running = false;
+
+      await playback.play(likedSongs);
+
+      // The switch started it before shuffle was on.
+      expect(remote.calls, <String>[
+        'isSpotifyInstalled',
+        'connect',
+        'authorize spotify:user:me:collection',
+        'setShuffle true',
+        'play spotify:user:me:collection',
+      ]);
+    });
+
+    test('a refused context tries the other name', () async {
+      remote.failNext['play'] = SpotifyRemoteError.contextFailed;
+
+      await playback.play(likedSongs);
+
+      expect(remote.calls.skip(2), <String>[
+        'setShuffle true',
+        'play spotify:user:me:collection',
+        'play spotify:collection:tracks',
+      ]);
+      expect(errors, isEmpty);
+    });
+
+    test('plays the fallback track when both names are refused', () async {
+      remote.refusedUris.addAll(<String>[
+        'spotify:user:me:collection',
+        'spotify:collection:tracks',
+      ]);
+
+      await playback.play(likedSongs);
+
+      expect(remote.calls.skip(2), <String>[
+        'setShuffle true',
+        'play spotify:user:me:collection',
+        'play spotify:collection:tracks',
+        'play spotify:track:liked',
+      ]);
+      expect(remote.shuffling, isTrue);
+      expect(errors, isEmpty);
+    });
+
+    test('a context accepted but never started moves on', () async {
+      remote.player = _state('spotify:track:old');
+      remote.silentUris.add('spotify:user:me:collection');
+
+      await playback.play(likedSongs);
+
+      expect(remote.calls.skip(2), <String>[
+        'setShuffle true',
+        'play spotify:user:me:collection',
+        'play spotify:collection:tracks',
+      ]);
+      expect(errors, isEmpty);
+    });
+
+    test('plays the fallback track when no context starts', () async {
+      remote.player = _state('spotify:track:old');
+      remote.silentUris.addAll(<String>[
+        'spotify:user:me:collection',
+        'spotify:collection:tracks',
+      ]);
+
+      await playback.play(likedSongs);
+
+      expect(remote.calls.last, 'play spotify:track:liked');
+      expect(errors, isEmpty);
+    });
+
+    test('a context Spotify reports starting counts, by its URI', () async {
+      remote.player = _state('spotify:track:old');
+      // The same track as before, but now from the collection.
+      remote.stateAfterPlay = (String uri) =>
+          _state('spotify:track:old', context: uri);
+
+      await playback.play(likedSongs);
+
+      expect(remote.calls.skip(2), <String>[
+        'setShuffle true',
+        'play spotify:user:me:collection',
+      ]);
+    });
+
+    test('fails when nothing starts and there is no fallback', () async {
+      remote.player = _state('spotify:track:old');
+      remote.silentUris.add('spotify:collection:tracks');
+
+      await playback.play(
+        const PlayRequest.shuffle('spotify:collection:tracks'),
+      );
+
+      expect(errors, <PlaybackError>[const PlayRefused()]);
+    });
+
+    test('fails when every URI is refused', () async {
+      remote.alwaysFail['play'] = SpotifyRemoteError.contextFailed;
+
+      await playback.play(
+        const PlayRequest.shuffle(
+          'spotify:user:me:collection',
+          alternativeContextUri: 'spotify:collection:tracks',
+        ),
+      );
+
+      expect(remote.calls.skip(2), <String>[
+        'setShuffle true',
+        'play spotify:user:me:collection',
+        'play spotify:collection:tracks',
+      ]);
+      expect(errors, <PlaybackError>[const PlayRefused()]);
+    });
+
+    test('plays nothing when shuffle can\'t be turned on', () async {
+      remote.failNext['setShuffle'] = SpotifyRemoteError.requestFailed;
+
+      await playback.play(likedSongs);
+
+      expect(remote.calls.skip(2), <String>['setShuffle true']);
+      expect(errors, <PlaybackError>[const PlayRefused()]);
+    });
+
+    test('needs Premium', () async {
+      remote.premium = false;
+
+      await playback.play(likedSongs);
+
+      expect(remote.calls, isNot(contains('setShuffle true')));
+      expect(errors, <PlaybackError>[const PremiumRequired()]);
     });
   });
 

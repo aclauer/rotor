@@ -144,6 +144,20 @@ void main() {
     expect(calls.single.arguments, <String, Object?>{'positionMs': 61500});
   });
 
+  test('turns shuffle on and off', () async {
+    answer((MethodCall call) async => null);
+
+    await remote.setShuffle(true);
+    await remote.setShuffle(false);
+
+    expect(calls.map((MethodCall call) => call.method), <String>[
+      'setShuffle',
+      'setShuffle',
+    ]);
+    expect(calls[0].arguments, <String, Object?>{'enabled': true});
+    expect(calls[1].arguments, <String, Object?>{'enabled': false});
+  });
+
   test('fetches an image as bytes', () async {
     final Uint8List png = Uint8List.fromList(<int>[1, 2, 3]);
     answer((MethodCall call) async => png);

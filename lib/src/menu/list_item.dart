@@ -63,12 +63,14 @@ final class ClockSpec extends ScreenSpec {
 
 /// The Now Playing screen: what Spotify plays, with its progress.
 final class NowPlayingSpec extends ScreenSpec {
-  const NowPlayingSpec({this.startingUri}) : super(title: 'Now Playing');
+  const NowPlayingSpec({this.startingUris = const <String>{}})
+    : super(title: 'Now Playing');
 
-  /// The track, episode or context just asked to play, if any. Until
-  /// Spotify reports it, for a short while, the screen shows nothing
+  /// The tracks, episodes or contexts just asked to play, if any, such as a
+  /// context and its fallbacks. Until Spotify reports one of them as the
+  /// track or the context, for a short while, the screen shows nothing
   /// rather than the track before.
-  final String? startingUri;
+  final Set<String> startingUris;
 }
 
 /// One row of a list screen.

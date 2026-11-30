@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/widgets.dart';
 
@@ -8,6 +9,7 @@ import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/now_playing/now_playing_menu.dart';
 import 'package:rotor/src/playback/playback.dart';
+import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/search/search_cache.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
@@ -233,6 +235,74 @@ abstract final class SpotifyMenus {
       _likedSong(spotify),
     ),
   );
+
+  /// The title of Main → Shuffle Songs, and of the screen it opens while
+  /// logged out.
+  static const String shuffleSongsTitle = 'Shuffle Songs';
+
+  /// Main → Shuffle Songs: shuffle-plays the liked songs
+  /// ([shuffleLikedSongs]) and opens Now Playing, like the hardware. If it
+  /// fails, the menu stays and the error shows in the error bar.
+  ///
+  /// While not logged in (also while the login is still being checked, or
+  /// without a [SpotifyScope]), it opens [shuffleSongsGate] instead, whose
+  /// one row starts the login, as in Music.
+  static void shuffleSongs(BuildContext context) {
+    final RotorSpotify? spotify = SpotifyScope.maybeOf(context);
+    if (spotify == null || !spotify.account.isLoggedIn) {
+      unawaited(
+        Navigator.of(context).push(ScreenRoute<void>(shuffleSongsGate)),
+      );
+      return;
+    }
+    _play(context, shuffleLikedSongs(spotify));
+  }
+
+  /// What Shuffle Songs opens while logged out: Log in to Spotify, and once
+  /// logged in, a Shuffle Songs row that shuffle-plays.
+  static const ListSpec shuffleSongsGate = ListSpec.source(
+    title: shuffleSongsTitle,
+    source: _shuffleSongsGate,
+  );
+
+  static ListSource _shuffleSongsGate(BuildContext context) => loginGate(
+    context,
+    (_) => StaticListSource(const <ListItem>[
+      ListItem(
+        title: shuffleSongsTitle,
+        onSelect: shuffleSongs,
+        showsChevron: false,
+      ),
+    ]),
+  );
+
+  /// Picks the fallback track of [shuffleLikedSongs]. Tests replace it.
+  @visibleForTesting
+  static Random random = Random();
+
+  /// All liked songs with shuffle on: `spotify:user:<id>:collection`, then
+  /// [likedSongsAlternativeUri], as when a liked song is selected. Without
+  /// the profile, only [likedSongsAlternativeUri]. If Spotify refuses both,
+  /// a random liked song plays, picked from those loaded so far, if any.
+  static PlayRequest shuffleLikedSongs(RotorSpotify spotify) {
+    final String? userId = spotify.account.profile?.id;
+    final List<SpotifyTrack> loaded = spotify.savedTracks.items
+        .where((SpotifyTrack track) => !track.isEpisode)
+        .toList();
+    final String? fallback = loaded.isEmpty
+        ? null
+        : loaded[random.nextInt(loaded.length)].uri;
+    return userId == null
+        ? PlayRequest.shuffle(
+            likedSongsAlternativeUri,
+            fallbackTrackUri: fallback,
+          )
+        : PlayRequest.shuffle(
+            likedSongsUri(userId),
+            alternativeContextUri: likedSongsAlternativeUri,
+            fallbackTrackUri: fallback,
+          );
+  }
 
   /// Settings → Spotify: the account's name and Log Out, or Log In.
   static ListSource account(BuildContext context) {
