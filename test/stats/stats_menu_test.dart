@@ -45,7 +45,7 @@ final SpotifyAlbum _album = SpotifyAlbum(
   id: 'alb1',
   uri: 'spotify:album:alb1',
   name: 'Mock Sessions',
-  artists: <SpotifyArtist>[fakeArtist('Recent Fave')],
+  artists: <SpotifyArtist>[fakeArtist('Runner Up')],
   releaseDate: '2024-03-01',
 );
 
@@ -124,7 +124,7 @@ void main() {
                 stats: stats,
                 library: FakeSpotifyLibrary(
                   artistAlbumLists: <String, List<SpotifyAlbum>>{
-                    'Recent Fave': <SpotifyAlbum>[_album],
+                    'Runner Up': <SpotifyAlbum>[_album],
                   },
                 ),
                 clock: () => now,
@@ -278,6 +278,7 @@ void main() {
     ]);
     expect(_title(tester), '4 Weeks');
     expect(_selected(tester), 2);
+    expect(find.text(const ConnectionFailed().message), findsOneWidget);
   });
 
   testWidgets('a top artist opens their albums, like Music → Artists', (
@@ -285,15 +286,17 @@ void main() {
   ) async {
     await openStats(tester);
     await open(tester, 1);
-    await open(tester, 0);
+    await open(tester, 1);
+    expect(_title(tester), '6 Months');
+    expect(_titles(tester), <String>['1. Half Year', '2. Runner Up']);
     expect(
       _rows(tester).map((ListRow row) => row.item.showsChevron),
       everyElement(isTrue),
     );
 
-    await open(tester, 0);
+    await open(tester, 1);
 
-    expect(_title(tester), 'Recent Fave');
+    expect(_title(tester), 'Runner Up');
     expect(_titles(tester), <String>['Mock Sessions']);
     expect(_details(tester), <String>['2024']);
     expect(playback.requests, isEmpty);
