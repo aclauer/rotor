@@ -851,12 +851,16 @@ void main() {
     test('leaving again while it connects disconnects', () {
       inFakeTime((FakeAsync async) {
         playThenLeave(async);
+        // Paused, so only the disconnect makes the next return reconnect.
+        remote.report(_state('spotify:track:a', paused: true));
+        async.flushMicrotasks();
         final Completer<void> gate = Completer<void>();
         remote.connectGate = gate;
 
         comeBack();
         settle(async);
         leave(drop: false);
+        async.flushMicrotasks();
         gate.complete();
         async.flushMicrotasks();
 
@@ -869,13 +873,64 @@ void main() {
         expect(connection(), PlaybackConnection.disconnected);
         expect(errors, isEmpty);
 
-        // The next return reconnects, as Spotify was playing.
+        // The next return reconnects, though Spotify is paused.
         remote.connectGate = null;
         remote.calls.clear();
         comeBack();
         settle(async);
         expect(connects(), hasLength(1));
         expect(connection(), PlaybackConnection.connected);
+      });
+    });
+
+    test('Control Center while it connects keeps the connection', () {
+      inFakeTime((FakeAsync async) {
+        playThenLeave(async);
+        final Completer<void> gate = Completer<void>();
+        remote.connectGate = gate;
+
+        comeBack();
+        settle(async);
+        lifecycle.add(AppLifecycleState.inactive);
+        async.flushMicrotasks();
+        gate.complete();
+        async.flushMicrotasks();
+        lifecycle.add(AppLifecycleState.resumed);
+        async.flushMicrotasks();
+
+        expect(remote.calls, <String>['isSpotifyInstalled', 'connect']);
+        expect(remote.connected, isTrue);
+        expect(connection(), PlaybackConnection.connected);
+      });
+    });
+
+    test('a quiet timeout counts only until Rotor leaves again', () {
+      inFakeTime((FakeAsync async) {
+        playThenLeave(async);
+        remote.connectHangs = true;
+        comeBack();
+        settle(async);
+        async.elapse(const Duration(seconds: 5));
+        expect(remote.calls, <String>['isSpotifyInstalled', 'connect']);
+
+        // Paused meanwhile, so the next return doesn't reconnect.
+        remote.report(_state('spotify:track:a', paused: true));
+        async.flushMicrotasks();
+        remote.connectHangs = false;
+        leave();
+        comeBack();
+        settle(async);
+        remote.calls.clear();
+
+        // Spotify may be running again: the token is tried first.
+        finish(async, playback.skipNext());
+        expect(remote.calls, <String>[
+          'isSpotifyInstalled',
+          'connect',
+          'skipNext',
+        ]);
+        expect(switches(), isEmpty);
+        expect(errors, isEmpty);
       });
     });
 

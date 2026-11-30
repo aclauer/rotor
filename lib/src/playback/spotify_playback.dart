@@ -149,7 +149,8 @@ class SpotifyPlayback implements Playback {
 
   /// Whether the last quiet reconnect timed out, so Spotify is likely
   /// suspended: the next command switches to Spotify without trying the
-  /// token first, and doesn't wait for a second timeout.
+  /// token first, and doesn't wait for a second timeout. Only until Rotor
+  /// leaves the foreground, after which Spotify may be running again.
   bool _quietConnectTimedOut = false;
 
   @override
@@ -430,6 +431,7 @@ class SpotifyPlayback implements Playback {
         // Leaving the foreground: inactive comes first, while the bridge is
         // still connected. Control Center and notifications stop here.
         if (previous == AppLifecycleState.resumed) {
+          _quietConnectTimedOut = false;
           final PlayerState? player = _state.value.player;
           _connectedWhenLeft =
               _state.value.connection == PlaybackConnection.connected ||
@@ -521,8 +523,11 @@ class SpotifyPlayback implements Playback {
     if (_disposed) {
       return;
     }
-    if (_lifecycle != AppLifecycleState.resumed) {
-      // Rotor left again while connecting.
+    if (_wasInBackground) {
+      // Rotor went to the background again while connecting, and hasn't
+      // come back yet. (Control Center or notifications don't count: the
+      // connection stays.) The next return reconnects.
+      _connectedWhenLeft = true;
       await _remote.disconnect().catchError((Object _) {});
       return;
     }
