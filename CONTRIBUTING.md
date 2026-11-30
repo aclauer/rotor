@@ -1,6 +1,6 @@
 # Contributing
 
-All changes reach `main` through a pull request, which is squash-merged.
+All changes reach `main` through a pull request, which is squash-merged. CI checks the rules below on every pull request.
 
 ## Commits on branches
 
@@ -27,7 +27,7 @@ The PR title becomes the commit message on `main`.
 | `perf`  | Speed or memory improvements                         |
 | `chore` | Everything else: docs, tests, refactors, CI, tooling |
 
-The description is lowercase, except for proper nouns and other words that are normally capitalized (Spotify, iOS, Android).
+The description is lowercase, except for proper nouns and other words that are normally capitalized (Spotify, iOS, Android). If a description starts with a proper noun that CI rejects, add it to `proper_nouns` in `.github/scripts/check-conventions.sh`.
 
 ```
 feat: add haptic ticks to the click wheel
