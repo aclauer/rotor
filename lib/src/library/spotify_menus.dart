@@ -93,8 +93,14 @@ class RotorSpotify {
   CachedList<SpotifyAlbum> get savedAlbums =>
       _list('savedAlbums', library.savedAlbums);
 
-  CachedList<SpotifyTrack> albumTracks(SpotifyAlbum album) =>
-      _list('album:${album.id}', () => library.albumTracks(album));
+  /// The songs of [album]. A saved album starts with the songs Spotify
+  /// sent with it, so only later pages are requested.
+  CachedList<SpotifyTrack> albumTracks(SpotifyAlbum album) => cache.list(
+    'album:${album.id}',
+    () => library.albumTracks(album),
+    onError: _loadFailed,
+    first: album is SpotifySavedAlbum ? album.firstTracks : null,
+  );
 
   CachedList<SpotifyArtist> get followedArtists =>
       _list('followedArtists', library.followedArtists);

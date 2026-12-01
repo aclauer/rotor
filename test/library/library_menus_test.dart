@@ -14,6 +14,7 @@ import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
+import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_profile.dart';
 
@@ -300,6 +301,80 @@ void main() {
       await open(tester, 0);
       expect(_titles(tester), <String>['Mocked']);
       expect(_details(tester), <String?>['The Fakes']);
+    });
+
+    testWidgets('a saved album opens with the songs it came with', (
+      WidgetTester tester,
+    ) async {
+      int laterPages = 0;
+      final SpotifySavedAlbum saved = SpotifySavedAlbum(
+        _album,
+        firstTracks: SpotifyPage<SpotifyTrack>(
+          items: <SpotifyTrack>[
+            fakeTrack('One', artist: 'The Fakes').atPosition(0),
+            fakeTrack('Two', artist: 'The Fakes').atPosition(1),
+          ],
+          total: 3,
+          next: () async {
+            laterPages++;
+            return SpotifyPage<SpotifyTrack>(
+              items: <SpotifyTrack>[
+                fakeTrack('Three', artist: 'The Fakes').atPosition(2),
+              ],
+              total: 3,
+            );
+          },
+        ),
+      );
+      final FakeSpotifyLibrary withEmbedded = FakeSpotifyLibrary(
+        savedAlbumList: <SpotifyAlbum>[saved],
+        albumTrackLists: <String, List<SpotifyTrack>>{
+          'alb1': <SpotifyTrack>[fakeTrack('Requested')],
+        },
+      );
+      await start(tester, withLibrary: withEmbedded);
+      await open(tester, 0);
+      await open(tester, 2);
+      await open(tester, 0);
+      expect(_title(tester), 'Stubs');
+      // The first page came with the album; only the rest is asked for.
+      expect(_titles(tester), <String>['One', 'Two', 'Three']);
+      expect(library.calls['albumTracks'], isNull);
+      expect(laterPages, 1);
+
+      await turnWheel(tester, 1);
+      await pressCenter(tester);
+      expect(
+        playback.requests.single,
+        const PlayRequest.inContext(
+          contextUri: 'spotify:album:alb1',
+          trackUri: 'spotify:track:Two',
+          index: 1,
+          trackName: 'Two',
+        ),
+      );
+    });
+
+    testWidgets('a saved album with all its songs asks for none', (
+      WidgetTester tester,
+    ) async {
+      final SpotifySavedAlbum saved = SpotifySavedAlbum(
+        _album,
+        firstTracks: SpotifyPage<SpotifyTrack>(
+          items: <SpotifyTrack>[fakeTrack('Only').atPosition(0)],
+          total: 1,
+        ),
+      );
+      await start(
+        tester,
+        withLibrary: FakeSpotifyLibrary(savedAlbumList: <SpotifyAlbum>[saved]),
+      );
+      await open(tester, 0);
+      await open(tester, 2);
+      await open(tester, 0);
+      expect(_titles(tester), <String>['Only']);
+      expect(_status(tester), isNull);
+      expect(library.calls['albumTracks'], isNull);
     });
 
     testWidgets('Songs are A–Z and Liked Songs in Spotify\'s order', (
