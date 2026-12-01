@@ -140,6 +140,7 @@ class SpotifyWebLibrary implements SpotifyLibrary {
     // isn't allowed, but the playlist list loaded, so that's unlikely.
     onForbidden: const SpotifyPlaylistNotReadable(),
     skipReason: _playlistItemSkipReason,
+    positioned: _trackAt,
   );
 
   @override
@@ -149,6 +150,7 @@ class SpotifyWebLibrary implements SpotifyLibrary {
     query: <String, String>{'market': _fromToken},
     skipReason: (Object? item) =>
         _trackSkipReason(item is Map<String, Object?> ? item['track'] : null),
+    positioned: _trackAt,
   );
 
   @override
@@ -164,6 +166,7 @@ class SpotifyWebLibrary implements SpotifyLibrary {
     (Object? item) => SpotifyTrack.tryParse(item, album: album),
     query: <String, String>{'market': _fromToken},
     skipReason: _trackSkipReason,
+    positioned: _trackAt,
   );
 
   @override
@@ -199,6 +202,7 @@ class SpotifyWebLibrary implements SpotifyLibrary {
     (Object? item) => SpotifyTrack.tryParse(item, show: show),
     query: <String, String>{'market': _fromToken},
     skipReason: _trackSkipReason,
+    positioned: _trackAt,
   );
 
   /// The user's country. Spotify only says whether a track can play
@@ -212,6 +216,7 @@ class SpotifyWebLibrary implements SpotifyLibrary {
     String? wrappedIn,
     SpotifyApiException? onForbidden,
     SpotifySkipReason Function(Object? item)? skipReason,
+    T Function(T item, int position)? positioned,
     int maxLimit = maxPageSize,
   }) => _load(
     api.endpoint(path, <String, String>{
@@ -223,16 +228,21 @@ class SpotifyWebLibrary implements SpotifyLibrary {
       wrappedIn: wrappedIn,
       onForbidden: onForbidden,
       skipReason: skipReason,
+      positioned: positioned,
     ),
     <Uri>{},
+    0,
   );
 
   /// Loads the page at [url]. [visited] holds the URLs of the pages before
   /// it, so a bad response that links in a cycle can't page forever.
+  /// [start] is the position of the page's first entry, unless Spotify says
+  /// otherwise (`offset`).
   Future<SpotifyPage<T>> _load<T>(
     Uri url,
     _Listing<T> listing,
     Set<Uri> visited,
+    int start,
   ) async {
     visited.add(url);
     final Map<String, Object?> body;
@@ -253,13 +263,17 @@ class SpotifyWebLibrary implements SpotifyLibrary {
     }
     final List<T> items = <T>[];
     final Map<SpotifySkipReason, int> skipped = <SpotifySkipReason, int>{};
-    for (final Object? entry in entries) {
+    final Object? offset = paging['offset'];
+    final int first = offset is int ? offset : start;
+    final T Function(T item, int position)? positioned = listing.positioned;
+    for (int i = 0; i < entries.length; i++) {
+      final Object? entry = entries[i];
       final T? item = listing.parse(entry);
       if (item == null) {
         final SpotifySkipReason reason = listing.skipReason(entry);
         skipped[reason] = (skipped[reason] ?? 0) + 1;
       } else {
-        items.add(item);
+        items.add(positioned == null ? item : positioned(item, first + i));
       }
     }
     final Object? next = paging['next'];
@@ -275,7 +289,9 @@ class SpotifyWebLibrary implements SpotifyLibrary {
       items: items,
       total: total,
       skippedByReason: skipped,
-      next: hasNext ? () => _load(nextUrl, listing, visited) : null,
+      next: hasNext
+          ? () => _load(nextUrl, listing, visited, first + entries.length)
+          : null,
     );
   }
 
@@ -300,6 +316,9 @@ class SpotifyWebLibrary implements SpotifyLibrary {
     return SpotifyTrack.tryParse(item['item'] ?? item['track']);
   }
 
+  static SpotifyTrack _trackAt(SpotifyTrack track, int position) =>
+      track.atPosition(position);
+
   static T? _field<T>(
     Object? item,
     String key,
@@ -314,6 +333,7 @@ class _Listing<T> {
     this.wrappedIn,
     this.onForbidden,
     this._skipReason,
+    this.positioned,
   });
 
   final T? Function(Object? item) parse;
@@ -330,4 +350,7 @@ class _Listing<T> {
 
   /// Thrown instead of [SpotifyApiForbidden] when this list answers 403.
   final SpotifyApiException? onForbidden;
+
+  /// Records an item's position in the list, counting skipped entries.
+  final T Function(T item, int position)? positioned;
 }

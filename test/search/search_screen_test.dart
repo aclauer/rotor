@@ -6,11 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/title_bar.dart';
-import 'package:rotor/src/library/library_sources.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/menu/menu_tree.dart';
 import 'package:rotor/src/navigation/wheel_router.dart';
+import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/search/search_screen.dart';
@@ -19,6 +19,7 @@ import 'package:rotor/src/spotify/spotify_models.dart';
 
 import '../spotify/fakes.dart';
 import '../support/fake_haptics.dart';
+import '../support/fake_playback.dart';
 import '../support/golden_comparator.dart';
 import '../support/phones.dart';
 import '../support/spotify.dart';
@@ -47,11 +48,6 @@ final Finder _placeholder = find.descendant(
 
 String? _status(WidgetTester tester) {
   final Finder status = find.byKey(SearchScreen.statusKey);
-  return status.evaluate().isEmpty ? null : tester.widget<Text>(status).data;
-}
-
-String? _listStatus(WidgetTester tester) {
-  final Finder status = find.byKey(ListScreen.statusKey);
   return status.evaluate().isEmpty ? null : tester.widget<Text>(status).data;
 }
 
@@ -116,6 +112,7 @@ void main() {
   late FakeSpotifyLibrary library;
   late RotorSpotify spotify;
   late DateTime now;
+  late FakePlayback playback;
 
   /// Starts the app and opens Music → Search.
   Future<void> openSearch(
@@ -136,7 +133,10 @@ void main() {
       search: search,
       clock: () => now,
     );
-    await tester.pumpWidget(RotorApp(haptics: haptics, spotify: spotify));
+    playback = FakePlayback();
+    await tester.pumpWidget(
+      RotorApp(haptics: haptics, spotify: spotify, playback: playback),
+    );
     await tester.pumpAndSettle();
     // Music.
     await pressCenter(tester);
@@ -417,10 +417,13 @@ void main() {
       // No new search.
       expect(search.queries, <String>['mock']);
 
-      // Selecting a song does nothing yet.
+      // Selecting a song plays it on its own.
       await pressCenter(tester);
       await pressCenter(tester);
       expect(_title(tester), 'Songs');
+      expect(playback.requests, <PlayRequest>[
+        const PlayRequest.track('spotify:track:Mock Song 1'),
+      ]);
     });
 
     testWidgets('an album opens its songs', (WidgetTester tester) async {
@@ -464,11 +467,14 @@ void main() {
       await pressCenter(tester);
       expect(_titles(tester), <String>['Mix Track']);
 
+      // A playlist Spotify won't share plays as a whole.
       await pressMenu(tester);
       await turnWheel(tester, 1);
       await pressCenter(tester);
-      expect(_title(tester), 'Mock Hits');
-      expect(_listStatus(tester), unreadablePlaylistMessage);
+      expect(_title(tester), 'Playlists');
+      expect(playback.requests, <PlayRequest>[
+        const PlayRequest.context('spotify:playlist:followed'),
+      ]);
       expect(library.calls['playlistTracks'], 1);
     });
   });
