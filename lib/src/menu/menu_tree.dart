@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/stats/stats_menu.dart';
 
 /// Rotor's menus, from the main menu down.
 ///
@@ -88,10 +89,7 @@ abstract final class MenuTree {
     items: <ListItem>[
       ListItem(title: 'Music', opens: music),
       ListItem(title: 'Podcasts', opens: podcasts),
-      ListItem(
-        title: 'Stats',
-        opens: EmptySpec(title: 'Stats'),
-      ),
+      ListItem(title: 'Stats', opens: StatsMenu.stats),
       ListItem(title: 'Extras', opens: extras),
       ListItem(title: 'Settings', opens: settings),
       // Starts playback, so no chevron.

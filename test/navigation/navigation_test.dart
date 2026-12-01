@@ -10,6 +10,7 @@ import 'package:rotor/src/menu/menu_tree.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/empty_screen.dart';
 import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/stats/stats_menu.dart';
 
 import '../support/fake_haptics.dart';
 import '../support/phones.dart';
@@ -35,6 +36,8 @@ List<ListItem> _visible(ListSpec spec) =>
 /// The rows [spec] shows when logged in to an empty library.
 List<ListItem> _children(ListSpec spec) => identical(spec, MenuTree.music)
     ? MenuTree.musicItems
+    : identical(spec, StatsMenu.stats)
+    ? StatsMenu.items
     : spec.items == null
     ? const <ListItem>[]
     : _visible(spec);
@@ -277,15 +280,15 @@ void main() {
     WidgetTester tester,
   ) async {
     await start(tester);
-    await turnWheel(tester, 2);
+    await turnWheel(tester, 5);
     await pressCenter(tester);
-    expect(_title(tester), 'Stats');
+    expect(_title(tester), 'Shuffle Songs');
     final int ticks = haptics.ticks;
 
     await turnWheel(tester, 3);
     await pressCenter(tester);
 
-    expect(_title(tester), 'Stats');
+    expect(_title(tester), 'Shuffle Songs');
     expect(haptics.ticks, ticks);
   });
 
@@ -318,13 +321,13 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 80));
     expect(find.byType(ListScreen), findsNWidgets(2));
-    await turnWheel(tester, 2, settle: false);
-    expect(haptics.ticks, 3);
+    await turnWheel(tester, 5, settle: false);
+    expect(haptics.ticks, 6);
     await tester.pumpAndSettle();
     expect(_title(tester), 'Rotor');
-    expect(_selected(tester), 2);
+    expect(_selected(tester), 5);
 
-    // 80 ms into opening Stats, the empty screen sliding in gets the
+    // 80 ms into opening Shuffle Songs, the empty screen sliding in gets the
     // steps: nothing moves and nothing ticks.
     await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
     await tester.pump();
@@ -332,12 +335,12 @@ void main() {
     expect(find.byType(EmptyScreen), findsOneWidget);
     expect(find.byType(ListScreen), findsOneWidget);
     await turnWheel(tester, 2, settle: false);
-    expect(haptics.ticks, 3);
+    expect(haptics.ticks, 6);
     await tester.pumpAndSettle();
-    expect(_title(tester), 'Stats');
+    expect(_title(tester), 'Shuffle Songs');
 
     await pressMenu(tester);
-    expect(_selected(tester), 2);
+    expect(_selected(tester), 5);
   });
 
   testWidgets('MENU does nothing on the main menu', (

@@ -1,0 +1,38 @@
+{
+  "href": "https://api.spotify.com/v1/me/top/tracks?time_range=short_term&limit=2&offset=2",
+  "limit": 2,
+  "next": null,
+  "offset": 2,
+  "previous": "https://api.spotify.com/v1/me/top/tracks?time_range=short_term&limit=2&offset=0",
+  "total": 4,
+  "items": [
+    {
+      "type": "track",
+      "id": null,
+      "uri": null,
+      "name": "No Longer Available",
+      "duration_ms": 100000,
+      "is_local": false,
+      "artists": []
+    },
+    {
+      "type": "track",
+      "id": "top004",
+      "uri": "spotify:track:top004",
+      "name": "Fourth Place",
+      "duration_ms": 200000,
+      "is_local": false,
+      "artists": [
+        {"type": "artist", "id": "art104", "uri": "spotify:artist:art104", "name": "Test Signal"}
+      ],
+      "album": {
+        "type": "album",
+        "id": "alb104",
+        "uri": "spotify:album:alb104",
+        "name": "Bench",
+        "artists": [],
+        "images": []
+      }
+    }
+  ]
+}
