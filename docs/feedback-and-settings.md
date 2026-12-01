@@ -53,11 +53,11 @@ Settings → Large Text makes the text on the screen bigger. It's a theme transf
 
 - the list rows' title, selected title and detail text, and `listRowHeight` (24 → 28 pt)
 - the title bar's text and `titleBarHeight` (22 → 26 pt)
-- the Now Playing title, artist, album and times
+- the theme's Now Playing text styles: `nowPlayingTitleStyle`, `nowPlayingArtistStyle`, `nowPlayingAlbumStyle` and `progressTimeTextStyle`
 
 Classic's screen text, rows and title bar are 1.1 times the hardware's proportions (`RotorTheme.textScale`), since those read a little small on a phone. Large Text is 1.3 times the hardware's proportions, so it scales Classic by 1.3 / `textScale`.
 
-The heights are rounded to whole points, so the highlight and the title bar keep crisp edges. Everything else stays as it is: MENU and the wheel icons are printed on the hardware, the status icons and progress bar keep their size, and the Clock is already large.
+The heights are rounded to whole points, so the highlight and the title bar keep crisp edges. Everything else stays as it is: MENU and the wheel icons are printed on the hardware, and the Clock is already large. The theme's other sizes, such as the progress bar's height, don't change either.
 
 `RotorApp` listens to the settings and provides `theme.largeText()` in the `RotorThemeScope` while the setting is on, so every screen gets it through `RotorTheme.of`, and changes at once when the setting does. No screen checks the setting itself. List screens fit fewer, taller rows, still whole ones, and long titles and detail text still end with an ellipsis.
 

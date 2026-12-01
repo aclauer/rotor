@@ -12,8 +12,8 @@ enum BoolSetting {
   /// A click sound on each wheel step that moves.
   clickSound(key: 'click_sound', defaultValue: true),
 
-  /// Bigger text on the screen: list rows, the title bar and Now Playing.
-  /// See `RotorTheme.largeText`.
+  /// Bigger text on the screen: list rows and the title bar, and the
+  /// theme's Now Playing text. See `RotorTheme.largeText`.
   largeText(key: 'large_text', defaultValue: false);
 
   const BoolSetting({required this.key, required this.defaultValue});
