@@ -124,7 +124,7 @@ void main() {
   }
 
   test('Stats is in the main menu', () {
-    final ListItem item = MenuTree.main.items!.firstWhere(
+    final ListItem item = MenuTree.mainItems.firstWhere(
       (ListItem item) => item.title == 'Stats',
     );
     expect(item.opens, same(StatsMenu.stats));

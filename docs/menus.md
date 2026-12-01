@@ -10,10 +10,10 @@
 
 The menus are data, in `lib/src/menu/`:
 
-- `ScreenSpec` is what a screen shows: a `ListSpec` (a list), a `ClockSpec` (the clock) or an `EmptySpec` (a title bar only, for items that don't do anything yet).
+- `ScreenSpec` is what a screen shows: a `ListSpec` (a list), a `ClockSpec` (the clock), the `NowPlayingSpec` (see [Now Playing](now-playing.md)) or an `EmptySpec` (a title bar only, for items that don't do anything yet).
 - A `ListItem` is one row: a title, optional detail text on the right (such as a count), and the `ScreenSpec` it `opens`, or an `onSelect` action that runs in place instead (such as Log In). It shows a chevron when it opens something and has no `onSelect`, unless `showsChevron` says otherwise. A row whose `toggles` names a setting shows On or Off as its detail, and the center button changes it (see [Feedback and settings](feedback-and-settings.md#the-settings-menu)). Detail text longer than 45% of the row ends with an ellipsis, so the title always has room. `StaticListSource` leaves `hidden` items out; other sources leave out their own.
 - `MenuTree` (`menu_tree.dart`) is the whole tree:
-  - Main: Music, Podcasts, Stats, Extras, Settings, Shuffle Songs, and Now Playing, which is hidden for now. Shuffle Songs has no chevron.
+  - Main (`mainItems`): Music, Podcasts, Stats, Extras, Settings, Shuffle Songs, and Now Playing, which shows only while Spotify has a track loaded (`NowPlayingGateSource`). Shuffle Songs has no chevron.
   - Music: Playlists, Artists, Albums, Songs, Liked Songs, Search (`musicItems`), once logged in to Spotify. See [Spotify library menus](#spotify-library-menus). Search opens the [search screen](#search), which isn't a list, through its `onSelect`, with a chevron.
   - Podcasts: the saved shows, once logged in.
   - Settings: Haptics and Click Sound, both toggles, then Spotify.
@@ -131,7 +131,7 @@ The Spotify parts of the menus live in `lib/src/library/`.
 - **Playlists Spotify won't share.** Spotify only lists the songs of playlists the user owns or collaborates on. When the owner says Rotor can't list a playlist's songs, its row has no chevron, and selecting it plays the whole playlist without a request (`SpotifyMenus.unreadablePlaylist`, the one place that handles them). Without the profile, Rotor can't tell, so it opens the playlist, and Spotify's 403 shows "Spotify doesn't share this playlist's songs."
 - **Caching.** Each list is a `CachedList`, loaded a page at a time as far as the screen asks and kept for the app session, so going back to a list doesn't load it again. Liked Songs and Songs share one list; Songs loads every page and then sorts. A list stops before its next page when no screen shows it any more (such as MENU while Songs loads), and picks up from there when asked again. Logging in or out clears the cache and cancels every list in it, so a page that arrives afterwards is dropped, and a screen still showing one says the login ended instead of "Loading…".
 - **Errors.** `CachedListSource` follows the `ListSource` contract, with the Spotify exception's message as the `errorMessage`. A playlist Spotify won't share and a 404 aren't retried. After any other failure, requests are ignored for 2 seconds (`CachedList.retryGap`, with an injectable clock), or for as long as Spotify asked after a rate limit (`SpotifyRateLimited.retryAfter`), if that's longer. Then the next request tries again.
-- **Selecting a song or an episode** plays it in Spotify: a playlist or album from that song, Liked Songs from that song (also from Songs), or an episode on its own. See [Playback](playback.md#playing-a-selection).
+- **Selecting a song or an episode** plays it in Spotify: a playlist or album from that song, Liked Songs from that song (also from Songs), or an episode on its own. See [Playback](playback.md#playing-a-selection). Once it starts, Now Playing opens over the list, as it does for a followed playlist; if it fails, the list stays. See [Now Playing](now-playing.md#getting-there).
 
 ## Search
 

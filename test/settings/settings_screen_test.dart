@@ -68,7 +68,7 @@ void main() {
 
   /// Opens Settings from the main menu.
   Future<void> openSettings(WidgetTester tester) async {
-    final int index = MenuTree.main.items!.indexWhere(
+    final int index = MenuTree.mainItems.indexWhere(
       (ListItem item) => item.title == 'Settings',
     );
     await turnWheel(tester, index - _selected(tester));
