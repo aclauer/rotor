@@ -298,10 +298,14 @@ abstract final class SpotifyMenus {
   /// Plays [contextUri] (or, if Spotify refuses it, [alternativeContextUri])
   /// from [track], or the track on its own when there's no context or Rotor
   /// doesn't know where the track sits in it.
+  ///
+  /// [loaded] is the list loaded so far, to tell whether the track is in it
+  /// more than once.
   static PlayRequest playFrom(
     String? contextUri,
     SpotifyTrack track, {
     String? alternativeContextUri,
+    Iterable<SpotifyTrack> loaded = const <SpotifyTrack>[],
   }) {
     final int? position = track.position;
     if (contextUri == null || position == null) {
@@ -313,6 +317,9 @@ abstract final class SpotifyMenus {
       index: position,
       trackName: track.name,
       alternativeContextUri: alternativeContextUri,
+      trackRepeats:
+          loaded.where((SpotifyTrack other) => other.uri == track.uri).length >
+          1,
     );
   }
 
@@ -333,10 +340,17 @@ abstract final class SpotifyMenus {
     }
   }
 
-  /// A row of a list of tracks played as [contextUri].
-  static ListItem Function(SpotifyTrack track) _inContext(String contextUri) =>
-      (SpotifyTrack track) =>
-          trackRow(track, play: () => playFrom(contextUri, track));
+  /// A row of [list], played as [contextUri].
+  static CachedListSource<SpotifyTrack> _inContext(
+    String contextUri,
+    CachedList<SpotifyTrack> list,
+  ) => CachedListSource<SpotifyTrack>(
+    list,
+    (SpotifyTrack track) => trackRow(
+      track,
+      play: () => playFrom(contextUri, track, loaded: list.items),
+    ),
+  );
 
   /// A liked song's row: it plays Liked Songs from that song. Without the
   /// profile, Rotor doesn't know the user's ID, so the song plays alone.
@@ -398,10 +412,8 @@ abstract final class SpotifyMenus {
         detail: count?.toString(),
         opens: ListSpec.source(
           title: playlist.name,
-          source: (_) => CachedListSource<SpotifyTrack>(
-            spotify.playlistTracks(playlist),
-            _inContext(playlist.uri),
-          ),
+          source: (_) =>
+              _inContext(playlist.uri, spotify.playlistTracks(playlist)),
         ),
       );
     };
@@ -456,10 +468,7 @@ abstract final class SpotifyMenus {
         detail: detail(album),
         opens: ListSpec.source(
           title: album.name,
-          source: (_) => CachedListSource<SpotifyTrack>(
-            spotify.albumTracks(album),
-            _inContext(album.uri),
-          ),
+          source: (_) => _inContext(album.uri, spotify.albumTracks(album)),
         ),
       );
 

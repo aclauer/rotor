@@ -1,0 +1,834 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import 'package:rotor/src/library/spotify_account.dart';
+import 'package:rotor/src/playback/playback.dart';
+import 'package:rotor/src/playback/spotify_playback.dart';
+import 'package:rotor/src/playback/spotify_web_player.dart';
+import 'package:rotor/src/spotify/spotify_profile.dart';
+import 'package:rotor/src/spotify/spotify_web_api.dart';
+
+import '../spotify/fakes.dart';
+import '../support/fake_settings_store.dart';
+import 'fake_spotify_remote.dart';
+
+/// The Web API player endpoints, answering like Spotify for a phone with
+/// the device ID [phoneId], which is reachable while [phoneAlive].
+class _FakePlayerApi {
+  String phoneId = 'phone-1';
+  bool phoneAlive = true;
+  bool premium = true;
+
+  /// Whether `GET /me/player/devices` lists the phone.
+  bool listsPhone = true;
+
+  /// Other devices `GET /me/player/devices` lists.
+  List<Map<String, Object?>> otherDevices = <Map<String, Object?>>[];
+
+  /// What `GET /me/player` answers with, or null for 204.
+  Map<String, Object?>? player;
+
+  /// Context URIs refused with a 400.
+  Set<String> badContexts = <String>{};
+
+  /// Context URIs refused with a 404 that isn't about the device.
+  Set<String> missingContexts = <String>{};
+
+  /// Whether a play with a URI offset is refused with a 400.
+  bool refusesUriOffset = false;
+
+  /// The status shuffle requests get, if not the usual one.
+  int? shuffleStatus;
+
+  /// Whether a missing device's 404 gives a reason code and a message that
+  /// doesn't name the device.
+  bool reasonOnly = false;
+
+  /// How many of the next requests get a 401.
+  int unauthorizedNext = 0;
+
+  /// Whether the next request fails with a network error.
+  bool throwNext = false;
+
+  /// Each request, as `METHOD path?query`, with the body of a play.
+  final List<String> calls = <String>[];
+
+  /// When set, the next request waits for it before answering.
+  Completer<void>? hangNext;
+
+  Map<String, Object?> get phone => <String, Object?>{
+    'id': phoneId,
+    'is_active': false,
+    'is_restricted': false,
+    'name': 'Phone',
+    'type': 'Smartphone',
+  };
+
+  http.Response _json(Object body) =>
+      http.Response.bytes(utf8.encode(jsonEncode(body)), 200);
+
+  http.Response _error(int status, String message, [String? reason]) =>
+      _json(<String, Object>{
+        'error': <String, Object>{
+          'status': status,
+          'message': message,
+          'reason': ?reason,
+        },
+      }).withStatus(status);
+
+  Future<http.Response> handle(http.Request request) async {
+    final Uri url = request.url;
+    final String query = url.query.isEmpty ? '' : '?${url.query}';
+    final String body = request.body.isEmpty ? '' : ' ${request.body}';
+    calls.add('${request.method} ${url.path}$query$body');
+    final Completer<void>? hang = hangNext;
+    hangNext = null;
+    await hang?.future;
+    if (throwNext) {
+      throwNext = false;
+      throw http.ClientException('Connection reset');
+    }
+    if (unauthorizedNext > 0) {
+      unauthorizedNext--;
+      return http.Response('', 401);
+    }
+    switch ((request.method, url.path)) {
+      case ('GET', '/v1/me/player/devices'):
+        return _json(<String, Object?>{
+          'devices': <Map<String, Object?>>[
+            ...otherDevices,
+            if (listsPhone && phoneAlive) phone,
+          ],
+        });
+      case ('GET', '/v1/me/player'):
+        final Map<String, Object?>? answer = player;
+        return answer == null ? http.Response('', 204) : _json(answer);
+      case ('PUT', '/v1/me/player/shuffle' || '/v1/me/player/play'):
+        if (!premium) {
+          return _error(403, 'Player command failed: Premium required');
+        }
+        if (!phoneAlive || url.queryParameters['device_id'] != phoneId) {
+          return reasonOnly
+              ? _error(404, 'Player command failed', 'NO_ACTIVE_DEVICE')
+              : _error(404, 'Device not found');
+        }
+        if (url.path.endsWith('shuffle') && shuffleStatus != null) {
+          return _error(shuffleStatus!, 'Player command failed');
+        }
+        final Object? json = request.body.isEmpty
+            ? null
+            : jsonDecode(request.body);
+        if (json is Map<String, Object?>) {
+          final Object? context = json['context_uri'];
+          final Object? offset = json['offset'];
+          if (badContexts.contains(context) ||
+              (refusesUriOffset &&
+                  offset is Map<String, Object?> &&
+                  offset.containsKey('uri'))) {
+            return _error(400, 'Invalid context uri');
+          }
+          if (missingContexts.contains(context)) {
+            return _error(404, 'Not found.', 'UNKNOWN');
+          }
+        }
+        return http.Response('', 204);
+    }
+    return http.Response('', 404);
+  }
+}
+
+extension on http.Response {
+  http.Response withStatus(int status) =>
+      http.Response.bytes(bodyBytes, status, headers: headers);
+}
+
+/// A login whose token refresh takes [delay].
+class _SlowRefreshAuth extends FakeSpotifyAuth {
+  _SlowRefreshAuth(this.delay) : super(loggedIn: true);
+
+  final Duration delay;
+
+  @override
+  Future<String> accessToken({bool forceRefresh = false}) async {
+    if (forceRefresh) {
+      await Future<void>.delayed(delay);
+    }
+    return super.accessToken(forceRefresh: forceRefresh);
+  }
+}
+
+Map<String, Object?> _playing(
+  String trackUri, {
+  String type = 'Smartphone',
+  String id = 'phone-1',
+  String? contextUri,
+}) => <String, Object?>{
+  'device': <String, Object?>{
+    'id': id,
+    'is_active': true,
+    'name': 'Phone',
+    'type': type,
+  },
+  'item': <String, Object?>{'uri': trackUri, 'name': trackUri},
+  if (contextUri != null) 'context': <String, Object?>{'uri': contextUri},
+};
+
+const PlayRequest _inPlaylist = PlayRequest.inContext(
+  contextUri: 'spotify:playlist:p',
+  trackUri: 'spotify:track:t',
+  index: 3,
+  trackName: 'Song',
+);
+
+void main() {
+  late _FakePlayerApi spotify;
+  late FakeSpotifyAuth auth;
+  late FakeSettingsStore store;
+  late PhoneDeviceCache devices;
+  late SpotifyWebPlayer player;
+
+  const String playUrl = 'PUT /v1/me/player/play?device_id=phone-1';
+  const String shuffleOff =
+      'PUT /v1/me/player/shuffle?state=false&device_id=phone-1';
+
+  SpotifyWebPlayer make({Duration timeout = const Duration(seconds: 2)}) =>
+      SpotifyWebPlayer(
+        api: SpotifyWebApi(
+          auth: auth,
+          httpClient: MockClient(spotify.handle),
+          maxRateLimitRetries: 0,
+        ),
+        devices: devices,
+        timeout: timeout,
+        rememberDelay: Duration.zero,
+      );
+
+  setUp(() {
+    spotify = _FakePlayerApi();
+    auth = FakeSpotifyAuth(loggedIn: true);
+    store = FakeSettingsStore();
+    devices = PhoneDeviceCache(store);
+    player = make();
+  });
+
+  group('SpotifyWebPlayer', () {
+    test('plays on the saved device without a lookup', () async {
+      await devices.remember('phone-1', 'Phone');
+
+      final WebPlayPath? path = await player.play(
+        const PlayRequest.track('spotify:track:a'),
+      );
+
+      expect(path, WebPlayPath.cachedDevice);
+      expect(spotify.calls, <String>['$playUrl {"uris":["spotify:track:a"]}']);
+    });
+
+    test(
+      'turns shuffle off, then plays a playlist from the track\'s URI',
+      () async {
+        await devices.remember('phone-1', 'Phone');
+
+        await player.play(_inPlaylist);
+
+        expect(spotify.calls, <String>[
+          shuffleOff,
+          '$playUrl {"context_uri":"spotify:playlist:p",'
+              '"offset":{"uri":"spotify:track:t"}}',
+        ]);
+      },
+    );
+
+    test('a refused shuffle still plays, then asks again', () async {
+      await devices.remember('phone-1', 'Phone');
+      spotify.shuffleStatus = 403;
+
+      final WebPlayPath? path = await player.play(_inPlaylist);
+      await pumpEventQueue();
+
+      expect(path, WebPlayPath.cachedDevice);
+      expect(spotify.calls, <String>[
+        shuffleOff,
+        '$playUrl {"context_uri":"spotify:playlist:p",'
+            '"offset":{"uri":"spotify:track:t"}}',
+        shuffleOff,
+      ]);
+    });
+
+    group('the shuffle retry after the play', () {
+      setUp(() async {
+        await devices.remember('phone-1', 'Phone');
+        spotify.shuffleStatus = 403;
+      });
+
+      int plays() =>
+          spotify.calls.where((String call) => call.startsWith(playUrl)).length;
+
+      test('a slow one doesn\'t delay or change the answer', () async {
+        player = make(timeout: const Duration(milliseconds: 30));
+        final WebPlayPath? path = await player.play(_inPlaylist);
+        final Completer<void> hang = Completer<void>();
+        spotify.hangNext = hang;
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+
+        expect(path, WebPlayPath.cachedDevice);
+        expect(spotify.calls.last, shuffleOff);
+        hang.complete();
+        await pumpEventQueue();
+        expect(plays(), 1);
+      });
+
+      test('a throwing one is only logged', () async {
+        final WebPlayPath? path = await player.play(_inPlaylist);
+        spotify.throwNext = true;
+        await pumpEventQueue();
+
+        expect(path, WebPlayPath.cachedDevice);
+        expect(spotify.calls, hasLength(3));
+        expect(plays(), 1);
+      });
+
+      test('isn\'t sent after a newer selection', () async {
+        await player.play(_inPlaylist);
+        player.supersede();
+        await pumpEventQueue();
+
+        expect(spotify.calls, hasLength(2));
+      });
+
+      test('isn\'t sent after a logout', () async {
+        await player.play(_inPlaylist);
+        await devices.forget();
+        await pumpEventQueue();
+
+        expect(spotify.calls, hasLength(2));
+      });
+    });
+
+    test('a shuffle 404 doesn\'t look the phone up', () async {
+      await devices.remember('phone-1', 'Phone');
+      spotify.shuffleStatus = 404;
+
+      expect(await player.play(_inPlaylist), WebPlayPath.cachedDevice);
+      expect(spotify.calls, isNot(contains('GET /v1/me/player/devices')));
+    });
+
+    test('falls back to the position when a URI offset is refused', () async {
+      await devices.remember('phone-1', 'Phone');
+      spotify.refusesUriOffset = true;
+
+      await player.play(_inPlaylist);
+
+      expect(
+        spotify.calls.last,
+        '$playUrl {"context_uri":"spotify:playlist:p","offset":{"position":3}}',
+      );
+    });
+
+    test('a track in the list more than once starts at its position', () async {
+      await devices.remember('phone-1', 'Phone');
+
+      await player.play(
+        const PlayRequest.inContext(
+          contextUri: 'spotify:playlist:p',
+          trackUri: 'spotify:track:t',
+          index: 5,
+          trackRepeats: true,
+        ),
+      );
+
+      expect(
+        spotify.calls.last,
+        '$playUrl {"context_uri":"spotify:playlist:p","offset":{"position":5}}',
+      );
+    });
+
+    test('a 404 with a device reason code is a stale device at once', () async {
+      await devices.remember('old-id', 'Phone');
+      spotify.reasonOnly = true;
+
+      final WebPlayPath? path = await player.play(_inPlaylist);
+
+      expect(path, WebPlayPath.lookedUpDevice);
+      expect(
+        spotify.calls[1],
+        startsWith('PUT /v1/me/player/play?device_id=old-id'),
+      );
+      expect(spotify.calls[2], 'GET /v1/me/player/devices');
+    });
+
+    test('plays a whole context and an episode', () async {
+      await devices.remember('phone-1', 'Phone');
+
+      await player.play(const PlayRequest.context('spotify:album:a'));
+      await player.play(const PlayRequest.track('spotify:episode:e'));
+
+      expect(spotify.calls, <String>[
+        '$playUrl {"context_uri":"spotify:album:a"}',
+        '$playUrl {"uris":["spotify:episode:e"]}',
+      ]);
+    });
+
+    test(
+      'Liked Songs starts at the position, then tries the alternative '
+      'and the track, on a 400 or a 404 that isn\'t about the device',
+      () async {
+        await devices.remember('phone-1', 'Phone');
+        spotify
+          ..badContexts = <String>{'spotify:user:u:collection'}
+          ..missingContexts = <String>{'spotify:collection:tracks'};
+
+        final WebPlayPath? path = await player.play(
+          const PlayRequest.inContext(
+            contextUri: 'spotify:user:u:collection',
+            alternativeContextUri: 'spotify:collection:tracks',
+            trackUri: 'spotify:track:t',
+            index: 7,
+          ),
+        );
+
+        expect(path, WebPlayPath.cachedDevice);
+        expect(spotify.calls, <String>[
+          shuffleOff,
+          '$playUrl {"context_uri":"spotify:user:u:collection",'
+              '"offset":{"position":7}}',
+          '$playUrl {"context_uri":"spotify:collection:tracks",'
+              '"offset":{"position":7}}',
+          '$playUrl {"uris":["spotify:track:t"]}',
+        ]);
+      },
+    );
+
+    test(
+      'looks the phone up by name when the saved ID is stale, then retries',
+      () async {
+        await devices.remember('old-id', 'Phone');
+
+        final WebPlayPath? path = await player.play(_inPlaylist);
+
+        expect(path, WebPlayPath.lookedUpDevice);
+        expect(spotify.calls, <String>[
+          'PUT /v1/me/player/shuffle?state=false&device_id=old-id',
+          // A 404 about the device: no other ways to start are tried.
+          'PUT /v1/me/player/play?device_id=old-id {"context_uri":'
+              '"spotify:playlist:p","offset":{"uri":"spotify:track:t"}}',
+          'GET /v1/me/player/devices',
+          shuffleOff,
+          '$playUrl {"context_uri":"spotify:playlist:p",'
+              '"offset":{"uri":"spotify:track:t"}}',
+        ]);
+        expect(devices.id, 'phone-1');
+      },
+    );
+
+    test('plays nothing and sends nothing without a saved phone', () async {
+      expect(
+        await player.play(const PlayRequest.track('spotify:track:a')),
+        isNull,
+      );
+      expect(spotify.calls, isEmpty);
+      expect(devices.id, isNull);
+    });
+
+    test('plays nothing when the phone isn\'t listed', () async {
+      await devices.remember('old-id', 'Phone');
+      spotify.listsPhone = false;
+
+      expect(
+        await player.play(const PlayRequest.track('spotify:track:a')),
+        isNull,
+      );
+      expect(spotify.calls, <String>[
+        'PUT /v1/me/player/play?device_id=old-id {"uris":["spotify:track:a"]}',
+        'GET /v1/me/player/devices',
+      ]);
+    });
+
+    test('never picks a phone with another name, or a computer', () async {
+      spotify
+        ..listsPhone = false
+        ..otherDevices = <Map<String, Object?>>[
+          <String, Object?>{
+            'id': 'laptop',
+            'is_active': true,
+            'name': 'Phone',
+            'type': 'Computer',
+          },
+          <String, Object?>{
+            'id': 'phone-2',
+            'is_active': true,
+            'name': 'Other phone',
+            'type': 'Smartphone',
+          },
+        ];
+      await devices.remember('old-id', 'Phone');
+
+      expect(
+        await player.play(const PlayRequest.track('spotify:track:a')),
+        isNull,
+      );
+      expect(devices.id, 'old-id');
+    });
+
+    test('plays nothing without Premium', () async {
+      await devices.remember('phone-1', 'Phone');
+      spotify.premium = false;
+
+      expect(
+        await player.play(const PlayRequest.track('spotify:track:a')),
+        isNull,
+      );
+      // A 403 isn't a stale device: no lookup.
+      expect(spotify.calls, hasLength(1));
+    });
+
+    test('plays nothing when logged out', () async {
+      await devices.remember('phone-1', 'Phone');
+      auth.loggedIn = false;
+
+      expect(
+        await player.play(const PlayRequest.track('spotify:track:a')),
+        isNull,
+      );
+      expect(spotify.calls, isEmpty);
+    });
+
+    test('sends nothing more once its time is up', () async {
+      player = make(timeout: const Duration(milliseconds: 30));
+      await devices.remember('old-id', 'Phone');
+      final Completer<void> hang = Completer<void>();
+      spotify.hangNext = hang;
+
+      expect(await player.play(_inPlaylist), isNull);
+      // The stale ID's answers arrive late; they would lead to the play,
+      // a lookup and a retry.
+      hang.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(spotify.calls, <String>[
+        'PUT /v1/me/player/shuffle?state=false&device_id=old-id',
+      ]);
+      expect(devices.id, 'old-id');
+    });
+
+    test(
+      'sends nothing after a token refresh that ends past the deadline',
+      () async {
+        auth = _SlowRefreshAuth(const Duration(milliseconds: 60));
+        player = make(timeout: const Duration(milliseconds: 30));
+        await devices.remember('phone-1', 'Phone');
+        spotify.unauthorizedNext = 1;
+
+        expect(
+          await player.play(const PlayRequest.track('spotify:track:a')),
+          isNull,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+
+        // The 401 retry would send the play again with the new token.
+        expect(spotify.calls, <String>[
+          '$playUrl {"uris":["spotify:track:a"]}',
+        ]);
+      },
+    );
+
+    test('saves the active phone when it plays the selection', () async {
+      spotify.player = _playing('spotify:track:a', id: 'phone-9');
+
+      await player.rememberActiveDevice(
+        const PlayRequest.track('spotify:track:a'),
+      );
+
+      expect(devices.id, 'phone-9');
+      expect(devices.name, 'Phone');
+    });
+
+    test(
+      'matches a selection in a context by track, a context by URI',
+      () async {
+        spotify.player = _playing('spotify:track:t', id: 'phone-9');
+        await player.rememberActiveDevice(_inPlaylist);
+        expect(devices.id, 'phone-9');
+
+        spotify.player = _playing(
+          'spotify:track:x',
+          id: 'phone-8',
+          contextUri: 'spotify:album:a',
+        );
+        await player.rememberActiveDevice(
+          const PlayRequest.context('spotify:album:a'),
+        );
+        expect(devices.id, 'phone-8');
+      },
+    );
+
+    test('doesn\'t save a device playing something else', () async {
+      spotify.player = _playing('spotify:track:other');
+
+      await player.rememberActiveDevice(
+        const PlayRequest.track('spotify:track:a'),
+      );
+
+      expect(devices.id, isNull);
+    });
+
+    test('doesn\'t save an active computer or an empty player', () async {
+      spotify.player = _playing('spotify:track:a', type: 'Computer');
+      await player.rememberActiveDevice(
+        const PlayRequest.track('spotify:track:a'),
+      );
+      spotify.player = null;
+      await player.rememberActiveDevice(
+        const PlayRequest.track('spotify:track:a'),
+      );
+
+      expect(devices.id, isNull);
+    });
+  });
+
+  group('PhoneDeviceCache', () {
+    late SpotifyAccount account;
+
+    setUp(() async {
+      account = SpotifyAccount(
+        auth: auth,
+        loadProfile: () async =>
+            const SpotifyProfile(id: 'u', displayName: 'User'),
+      );
+      await account.start();
+      devices.forgetOnLoginChange(account);
+    });
+
+    tearDown(() => account.dispose());
+
+    test('keeps the device in the settings store', () async {
+      await devices.remember('phone-1', 'Phone');
+
+      expect(PhoneDeviceCache(store).id, 'phone-1');
+      expect(store.strings, <String, String>{
+        PhoneDeviceCache.idKey: 'phone-1',
+        PhoneDeviceCache.nameKey: 'Phone',
+      });
+    });
+
+    test('forgets the device on logout', () async {
+      await devices.remember('phone-1', 'Phone');
+
+      await account.logOut();
+      await pumpEventQueue();
+
+      expect(devices.id, isNull);
+      expect(devices.name, isNull);
+    });
+
+    test('a save that started before a logout is skipped', () async {
+      spotify.player = _playing('spotify:track:a');
+      final Completer<void> hang = Completer<void>();
+      spotify.hangNext = hang;
+      final Future<void> remembering = player.rememberActiveDevice(
+        const PlayRequest.track('spotify:track:a'),
+      );
+      await pumpEventQueue();
+
+      await account.logOut();
+      hang.complete();
+      await remembering;
+
+      expect(devices.id, isNull);
+    });
+
+    test('a failed save is only logged', () async {
+      store.failWrites = true;
+
+      await devices.remember('phone-1', 'Phone');
+
+      expect(devices.id, isNull);
+    });
+  });
+
+  group('SpotifyPlayback with the Web API', () {
+    late FakeSpotifyRemote remote;
+    late SpotifyPlayback playback;
+    late List<PlaybackError> errors;
+    late List<String> logs;
+    late DebugPrintCallback originalDebugPrint;
+
+    setUp(() {
+      remote = FakeSpotifyRemote();
+      errors = <PlaybackError>[];
+      logs = <String>[];
+      originalDebugPrint = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) {
+        if (message != null && message.startsWith('Playback: played')) {
+          logs.add(message);
+        }
+      };
+      playback = SpotifyPlayback(
+        remote: remote,
+        auth: auth,
+        clientId: 'client',
+        redirectUri: Uri.parse('rotor-dev://callback'),
+        webPlayer: player,
+        startCheckTimeout: const Duration(milliseconds: 50),
+      );
+      playback.errors.listen(errors.add);
+    });
+
+    tearDown(() {
+      playback.dispose();
+      debugPrint = originalDebugPrint;
+    });
+
+    test('plays through the saved device, then connects quietly', () async {
+      await devices.remember('phone-1', 'Phone');
+
+      await playback.play(_inPlaylist);
+
+      expect(spotify.calls, <String>[
+        shuffleOff,
+        '$playUrl {"context_uri":"spotify:playlist:p",'
+            '"offset":{"uri":"spotify:track:t"}}',
+      ]);
+      // No play through App Remote and no switch to Spotify.
+      expect(remote.calls, <String>['connect']);
+      expect(playback.state.value.connection, PlaybackConnection.connected);
+      expect(logs, <String>[
+        'Playback: played through the Web API on the saved device',
+      ]);
+      expect(errors, isEmpty);
+    });
+
+    test('logs a play after a device lookup', () async {
+      await devices.remember('old-id', 'Phone');
+
+      await playback.play(const PlayRequest.track('spotify:track:a'));
+
+      expect(logs, <String>[
+        'Playback: played through the Web API after a device lookup',
+      ]);
+    });
+
+    test('a failed quiet connect shows no error', () async {
+      await devices.remember('phone-1', 'Phone');
+      remote.running = false;
+
+      await playback.play(const PlayRequest.track('spotify:track:a'));
+
+      expect(remote.calls, <String>['connect']);
+      expect(playback.state.value.connection, PlaybackConnection.disconnected);
+      expect(errors, isEmpty);
+    });
+
+    test(
+      'falls back to App Remote without a saved phone, and learns it',
+      () async {
+        spotify.player = _playing('spotify:track:a');
+
+        await playback.play(const PlayRequest.track('spotify:track:a'));
+        await pumpEventQueue();
+
+        expect(remote.calls, <String>[
+          'isSpotifyInstalled',
+          'connect',
+          'play spotify:track:a',
+        ]);
+        expect(logs, <String>['Playback: played through App Remote']);
+        expect(spotify.calls, <String>['GET /v1/me/player']);
+        expect(devices.id, 'phone-1');
+      },
+    );
+
+    test('falls back when the phone isn\'t found', () async {
+      await devices.remember('old-id', 'Phone');
+      spotify.listsPhone = false;
+
+      await playback.play(const PlayRequest.track('spotify:track:a'));
+
+      expect(remote.calls, contains('play spotify:track:a'));
+      expect(logs, <String>['Playback: played through App Remote']);
+    });
+
+    test('switches to Spotify when nothing else works', () async {
+      remote.running = false;
+
+      await playback.play(const PlayRequest.track('spotify:track:a'));
+
+      expect(remote.calls, contains('authorize spotify:track:a'));
+      expect(logs, <String>['Playback: played after switching to Spotify']);
+    });
+
+    test('falls back without Premium, which App Remote reports', () async {
+      await devices.remember('phone-1', 'Phone');
+      spotify.premium = false;
+      remote.premium = false;
+
+      await playback.play(const PlayRequest.track('spotify:track:a'));
+
+      expect(spotify.calls.first, startsWith('PUT /v1/me/player/play'));
+      expect(remote.calls, contains('connect'));
+      expect(errors, <PlaybackError>[const PremiumRequired()]);
+    });
+
+    test('while connected, plays through App Remote only', () async {
+      await devices.remember('phone-1', 'Phone');
+      await playback.play(const PlayRequest.track('spotify:track:a'));
+      spotify.calls.clear();
+
+      await playback.play(const PlayRequest.track('spotify:track:b'));
+
+      expect(spotify.calls, isNot(contains(startsWith('PUT'))));
+      expect(remote.calls.last, 'play spotify:track:b');
+    });
+
+    test('a newer selection during the Web API attempt plays next', () async {
+      await devices.remember('phone-1', 'Phone');
+      final Completer<void> hang = Completer<void>();
+      spotify.hangNext = hang;
+
+      final Future<void> first = playback.play(
+        const PlayRequest.track('spotify:track:a'),
+      );
+      await pumpEventQueue();
+      final Future<void> second = playback.play(
+        const PlayRequest.track('spotify:track:b'),
+      );
+      hang.complete();
+      await Future.wait(<Future<void>>[first, second]);
+
+      expect(spotify.calls, <String>['$playUrl {"uris":["spotify:track:a"]}']);
+      // Connected after the first, so the newer one goes through App Remote.
+      expect(remote.calls, <String>['connect', 'play spotify:track:b']);
+      expect(errors, isEmpty);
+    });
+
+    test(
+      'a newer selection replaces one whose fallback is still to come',
+      () async {
+        await devices.remember('old-id', 'Phone');
+        spotify.listsPhone = false;
+        remote.running = false;
+        final Completer<void> hang = Completer<void>();
+        spotify.hangNext = hang;
+
+        final Future<void> first = playback.play(
+          const PlayRequest.track('spotify:track:a'),
+        );
+        await pumpEventQueue();
+        final Future<void> second = playback.play(
+          const PlayRequest.track('spotify:track:b'),
+        );
+        hang.complete();
+        await Future.wait(<Future<void>>[first, second]);
+
+        // The switch to Spotify starts the newer selection only.
+        expect(remote.calls, contains('authorize spotify:track:b'));
+        expect(remote.calls, isNot(contains('authorize spotify:track:a')));
+        expect(errors, isEmpty);
+      },
+    );
+  });
+}

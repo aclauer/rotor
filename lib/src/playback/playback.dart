@@ -199,6 +199,7 @@ sealed class PlayRequest {
     required int index,
     String? trackName,
     String? alternativeContextUri,
+    bool trackRepeats,
   }) = PlayInContext;
 
   /// A whole playlist or album from the start.
@@ -233,6 +234,7 @@ final class PlayInContext extends PlayRequest {
     required this.index,
     this.trackName,
     this.alternativeContextUri,
+    this.trackRepeats = false,
   });
 
   final String contextUri;
@@ -244,6 +246,10 @@ final class PlayInContext extends PlayRequest {
   /// [contextUri].
   final String? alternativeContextUri;
 
+  /// Whether the track is in the context more than once, so only [index]
+  /// tells which one starts.
+  final bool trackRepeats;
+
   @override
   String get startUri => trackUri;
 
@@ -254,7 +260,8 @@ final class PlayInContext extends PlayRequest {
       other.trackUri == trackUri &&
       other.index == index &&
       other.trackName == trackName &&
-      other.alternativeContextUri == alternativeContextUri;
+      other.alternativeContextUri == alternativeContextUri &&
+      other.trackRepeats == trackRepeats;
 
   @override
   int get hashCode => Object.hash(
@@ -263,6 +270,7 @@ final class PlayInContext extends PlayRequest {
     index,
     trackName,
     alternativeContextUri,
+    trackRepeats,
   );
 
   @override

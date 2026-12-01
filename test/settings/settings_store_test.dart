@@ -48,6 +48,24 @@ void main() {
       }
     });
 
+    test('saves text and removes it', () async {
+      const Set<String> keys = <String>{'device'};
+      final SharedPreferencesSettingsStore store =
+          await SharedPreferencesSettingsStore.open(keys);
+      expect(store.getString('device'), isNull);
+      await store.setString('device', 'phone-1');
+
+      final SharedPreferencesSettingsStore reopened =
+          await SharedPreferencesSettingsStore.open(keys);
+      expect(reopened.getString('device'), 'phone-1');
+
+      await reopened.setString('device', null);
+      expect(
+        (await SharedPreferencesSettingsStore.open(keys)).getString('device'),
+        isNull,
+      );
+    });
+
     test('RotorSettings on it persist across a relaunch', () async {
       RotorSettings(await SharedPreferencesSettingsStore.open(BoolSetting.keys))
           .toggle(BoolSetting.clickSound);

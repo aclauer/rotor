@@ -845,6 +845,29 @@ void main() {
       },
     );
   });
+
+  test('playFrom marks a track that is in the loaded list more than once', () {
+    SpotifyTrack track(String uri, int position) => SpotifyTrack(
+      id: uri,
+      uri: uri,
+      name: uri,
+      duration: const Duration(minutes: 3),
+      position: position,
+    );
+    final List<SpotifyTrack> loaded = <SpotifyTrack>[
+      track('spotify:track:a', 0),
+      track('spotify:track:b', 1),
+      track('spotify:track:a', 2),
+    ];
+
+    PlayInContext from(SpotifyTrack selected) =>
+        SpotifyMenus.playFrom('spotify:playlist:p', selected, loaded: loaded)
+            as PlayInContext;
+
+    expect(from(loaded[2]).trackRepeats, isTrue);
+    expect(from(loaded[2]).index, 2);
+    expect(from(loaded[1]).trackRepeats, isFalse);
+  });
 }
 
 /// A [FakeSpotifyAuth] whose login waits for [done].
