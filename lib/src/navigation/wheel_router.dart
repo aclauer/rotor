@@ -38,6 +38,16 @@ class WheelRouter extends ChangeNotifier {
   /// false.
   bool step(int direction) => _current?.widget.onStep(direction) ?? false;
 
+  /// Sends a screen reader's increase (+1) or decrease (-1) to the current
+  /// screen's [WheelInput.onAdjust], or its [WheelInput.onStep] without one.
+  bool adjust(int direction) {
+    final WheelInput? input = _current?.widget;
+    if (input == null) {
+      return false;
+    }
+    return (input.onAdjust ?? input.onStep)(direction);
+  }
+
   /// Sends a center button press to the current screen.
   void select() => _current?.widget.onSelect?.call();
 
@@ -102,6 +112,7 @@ class WheelInput extends StatefulWidget {
   const WheelInput({
     required this.onStep,
     required this.child,
+    this.onAdjust,
     this.onSelect,
     this.semanticsValue,
     super.key,
@@ -111,6 +122,10 @@ class WheelInput extends StatefulWidget {
   /// Returns whether it did something, such as move the highlight; the
   /// wheel ticks only then.
   final WheelStepCallback onStep;
+
+  /// Called for a screen reader's increase (+1) or decrease (-1) instead of
+  /// [onStep], such as to move exactly one row. Defaults to [onStep].
+  final WheelStepCallback? onAdjust;
 
   /// Called when the center button is pressed.
   final VoidCallback? onSelect;
