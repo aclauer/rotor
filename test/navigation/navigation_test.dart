@@ -92,6 +92,44 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('a title with a colon opens, and MENU goes back', (
+    WidgetTester tester,
+  ) async {
+    // Flutter reads a route name as a URL, so a title like this used to
+    // throw while opening the screen and left the navigator locked: a blank
+    // screen that MENU couldn't leave.
+    const String podcast = "Leicester City: When You're Smiling";
+    usePhone(tester, iPhone17Pro);
+    haptics = FakeHaptics();
+    await tester.pumpWidget(
+      RotorApp(
+        haptics: haptics,
+        spotify: fakeSpotify(),
+        root: const ListSpec(
+          title: 'Podcasts',
+          items: <ListItem>[
+            ListItem(
+              title: podcast,
+              opens: ListSpec(
+                title: podcast,
+                items: <ListItem>[ListItem(title: 'Episode 1')],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await pressCenter(tester);
+    expect(tester.takeException(), isNull);
+    expect(_title(tester), podcast);
+    expect(_rows(tester).single.item.title, 'Episode 1');
+
+    await pressMenu(tester);
+    expect(_title(tester), 'Podcasts');
+  });
+
   testWidgets('the main menu lists the menu tree', (WidgetTester tester) async {
     await start(tester);
 
