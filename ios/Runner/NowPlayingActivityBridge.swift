@@ -115,13 +115,17 @@ final class NowPlayingActivityBridge: NSObject {
     return true
   }
 
+  /// Ends the activities that exist now. They're listed before the request
+  /// is queued, so an activity started right after is never among them.
   private func end() {
     activity = nil
     content = nil
+    let existing = Activity<NowPlayingAttributes>.activities
+    guard !existing.isEmpty else { return }
     let previous = lastRequest
     lastRequest = Task {
       await previous?.value
-      for activity in Activity<NowPlayingAttributes>.activities {
+      for activity in existing {
         await activity.end(nil, dismissalPolicy: .immediate)
       }
     }
@@ -199,11 +203,39 @@ final class NowPlayingActivityBridge: NSObject {
         return shorter
       }
     }
-    return shortened(trimmed, to: 10)
+    // One character can hold any number of combining marks, so the last
+    // resort limits bytes instead of characters.
+    var capped = shortened(trimmed, to: 10)
+    capped.title = byteClipped(capped.title, 200)
+    capped.artist = byteClipped(capped.artist, 200)
+    capped.album = byteClipped(capped.album, 200)
+    if fits(capped) {
+      return capped
+    }
+    capped.title = byteClipped(capped.title, 20)
+    capped.artist = ""
+    capped.album = ""
+    capped.trackUri = nil
+    return capped
   }
 
   private static func clipped(_ text: String, _ length: Int) -> String {
     text.count > length ? String(text.prefix(length - 1)) + "…" : text
+  }
+
+  /// [text] cut to at most [bytes] bytes of UTF-8, on a Unicode scalar
+  /// boundary.
+  private static func byteClipped(_ text: String, _ bytes: Int) -> String {
+    guard text.utf8.count > bytes else { return text }
+    var scalars = String.UnicodeScalarView()
+    var count = 0
+    for scalar in text.unicodeScalars {
+      let size = String(scalar).utf8.count
+      if count + size > bytes { break }
+      scalars.append(scalar)
+      count += size
+    }
+    return String(scalars)
   }
 
   /// Fetches the art the content asks for, unless it's shown or loading,
