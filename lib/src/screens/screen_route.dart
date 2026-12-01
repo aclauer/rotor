@@ -16,9 +16,8 @@ Widget screenFor(ScreenSpec spec) => switch (spec) {
 class ScreenRoute<T> extends PageRouteBuilder<T> {
   ScreenRoute(this.spec)
     : super(
-        // No route name: Flutter reads one as a URL, and a title such as
-        // "Leicester City: When You're Smiling" isn't a valid one, so
-        // opening the screen would throw. The title lives on [spec].
+        // No route name: Flutter parses route names as URLs, and screen
+        // titles are free text, so they can't be used as names.
         transitionDuration: duration,
         reverseTransitionDuration: duration,
         pageBuilder: (

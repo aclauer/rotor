@@ -95,9 +95,8 @@ void main() {
   testWidgets('a title with a colon opens, and MENU goes back', (
     WidgetTester tester,
   ) async {
-    // Flutter reads a route name as a URL, so a title like this used to
-    // throw while opening the screen and left the navigator locked: a blank
-    // screen that MENU couldn't leave.
+    // Titles are free text and may not be valid URLs, which route names
+    // must be.
     const String podcast = "Leicester City: When You're Smiling";
     usePhone(tester, iPhone17Pro);
     haptics = FakeHaptics();
