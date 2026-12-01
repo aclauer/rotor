@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/search/search_screen.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/stats/stats_menu.dart';
 
@@ -43,10 +44,8 @@ abstract final class MenuTree {
         source: SpotifyMenus.likedSongs,
       ),
     ),
-    ListItem(
-      title: 'Search',
-      opens: EmptySpec(title: 'Search'),
-    ),
+    // The search screen has a text field, so it isn't a list spec.
+    ListItem(title: 'Search', onSelect: SearchScreen.open, showsChevron: true),
   ];
 
   static ListSource _music(BuildContext context) =>
