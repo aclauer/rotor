@@ -982,9 +982,9 @@ void main() {
         tester.widget<Text>(find.text('Song 1')).style!.fontSize,
         large.listSelectedTextStyle.fontSize,
       );
-      // Only whole rows are shown: 8 of 29 pt at 320 x 568, where the
-      // Classic sizes show 12 of 22 pt.
-      expect(viewport.height, 8 * large.listRowHeight);
+      // Only whole rows are shown: 9 of 28 pt at 320 x 568, where the
+      // Classic sizes show 10 of 24 pt.
+      expect(viewport.height, 9 * large.listRowHeight);
 
       for (final int steps in <int>[5, 20, 14, -10, -29]) {
         await turnWheel(tester, steps);
@@ -1004,11 +1004,11 @@ void main() {
       expect(last.bottom, closeTo(bottomViewport.bottom, 0.001));
     });
 
-    // On the iPhone 17 Pro, the Classic list fits exactly 20 rows, the
+    // On the large phone, the Classic list fits exactly 20 rows, the
     // screen's first guess, so the first layout changes nothing.
     for (final (Phone phone, int count, int down) in <(Phone, int, int)>[
       (narrowPhone, 60, 30),
-      (iPhone17Pro, 80, 40),
+      (largePhone, 80, 40),
     ]) {
       testWidgets(
         '${phone.name}: turning it on with a scrolled list keeps whole rows',
