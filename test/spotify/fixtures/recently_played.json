@@ -1,0 +1,58 @@
+{
+  "href": "https://api.spotify.com/v1/me/player/recently-played?limit=50",
+  "limit": 50,
+  "next": "https://api.spotify.com/v1/me/player/recently-played?before=1795930000000&limit=50",
+  "cursors": {"after": "1795939200000", "before": "1795930000000"},
+  "items": [
+    {
+      "track": {
+        "type": "track",
+        "id": "top002",
+        "uri": "spotify:track:top002",
+        "name": "Second Favorite",
+        "duration_ms": 190000,
+        "is_local": false,
+        "artists": [
+          {"type": "artist", "id": "art103", "uri": "spotify:artist:art103", "name": "Mock Orchestra"}
+        ],
+        "album": {"type": "album", "id": "alb102", "uri": "spotify:album:alb102", "name": "Sample Rate", "artists": [], "images": []}
+      },
+      "played_at": "2026-11-29T10:00:00.123Z",
+      "context": {"type": "playlist", "uri": "spotify:playlist:pl001", "href": "https://api.spotify.com/v1/playlists/pl001", "external_urls": {}}
+    },
+    {
+      "track": {
+        "type": "track",
+        "id": "top001",
+        "uri": "spotify:track:top001",
+        "name": "Fixture Anthem",
+        "duration_ms": 215000,
+        "is_local": false,
+        "artists": [
+          {"type": "artist", "id": "art101", "uri": "spotify:artist:art101", "name": "The Placeholders"}
+        ],
+        "album": {"type": "album", "id": "alb101", "uri": "spotify:album:alb101", "name": "Made-Up Hits", "artists": [], "images": []}
+      },
+      "played_at": "2026-11-28T22:30:00Z",
+      "context": null
+    },
+    {
+      "track": null,
+      "played_at": "2026-11-28T21:00:00Z",
+      "context": null
+    },
+    {
+      "track": {
+        "type": "track",
+        "id": "top004",
+        "uri": "spotify:track:top004",
+        "name": "No Timestamp",
+        "duration_ms": 200000,
+        "is_local": false,
+        "artists": []
+      },
+      "played_at": "yesterday",
+      "context": null
+    }
+  ]
+}
