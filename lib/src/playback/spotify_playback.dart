@@ -39,9 +39,11 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 /// the phone's Spotify app without leaving Rotor as long as its process is
 /// alive. If that plays, Rotor then connects with its own token, without a
 /// switch and without an error if it fails, so the player state and the
-/// buttons work. If it doesn't play, the selection connects as above. After
-/// a selection plays through the connection, the Web API's active device is
-/// saved, so the next selection can reach the phone directly.
+/// buttons work. If it doesn't play, the selection connects as above. The
+/// selection stays replaceable meanwhile, and a newer one that replaced it
+/// plays next. After a selection plays through the connection, the Web
+/// API's active device is saved if it is a phone playing that selection, so
+/// the next selection can reach the phone directly.
 ///
 /// Each selection logs which way it played, in release builds too.
 class SpotifyPlayback implements Playback {
@@ -143,18 +145,24 @@ class SpotifyPlayback implements Playback {
 
   Future<void> _playPending(_PendingPlay pending) async {
     final SpotifyWebPlayer? webPlayer = _webPlayer;
-    if (webPlayer != null &&
+    // The selection stays replaceable while the Web API tries it and Rotor
+    // connects after it, and a newer one that replaced it plays next.
+    while (webPlayer != null &&
         _state.value.connection != PlaybackConnection.connected) {
-      _take(pending);
-      final WebPlayPath? path = await webPlayer.play(pending.request);
-      if (path != null) {
-        debugPrint(switch (path) {
-          WebPlayPath.cachedDevice =>
-            'Playback: played through the Web API on the saved device',
-          WebPlayPath.lookedUpDevice =>
-            'Playback: played through the Web API after a device lookup',
-        });
-        await _connectQuietly();
+      final PlayRequest request = pending.request;
+      final WebPlayPath? path = await webPlayer.play(request);
+      if (path == null) {
+        break;
+      }
+      debugPrint(switch (path) {
+        WebPlayPath.cachedDevice =>
+          'Playback: played through the Web API on the saved device',
+        WebPlayPath.lookedUpDevice =>
+          'Playback: played through the Web API after a device lookup',
+      });
+      await _connectQuietly();
+      if (identical(pending.request, request)) {
+        _take(pending);
         return;
       }
     }
@@ -182,7 +190,7 @@ class SpotifyPlayback implements Playback {
             : 'Playback: played after switching to Spotify',
       );
       if (webPlayer != null) {
-        unawaited(webPlayer.rememberActiveDevice());
+        unawaited(webPlayer.rememberActiveDevice(request));
       }
     });
   }

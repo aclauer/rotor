@@ -6,7 +6,6 @@ import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/settings/settings_store.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
-import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_web_api.dart';
 
 /// The Spotify Connect device of this phone's Spotify app, as the Web API
@@ -22,15 +21,24 @@ class PhoneDeviceCache {
   /// Every key it saves under, for opening the store.
   static const Set<String> keys = <String>{idKey, nameKey};
 
+  /// Changes each time the device is forgotten. A save that started before
+  /// passes the old value and is skipped, so it can't outlive a login
+  /// change.
+  int get generation => _generation;
+  int _generation = 0;
+
   /// The device's ID, or null if none is known.
   String? get id => _store.getString(idKey);
 
   /// The device's name, or null if none is known.
   String? get name => _store.getString(nameKey);
 
-  /// Saves the device. A failed save is only logged: the device is looked
-  /// up again next time.
-  Future<void> remember(String id, String? name) async {
+  /// Saves the device, unless it was forgotten since [generation]. A failed
+  /// save is only logged: the device is looked up again next time.
+  Future<void> remember(String id, String? name, {int? generation}) async {
+    if (generation != null && generation != _generation) {
+      return;
+    }
     if (this.id == id && this.name == name) {
       return;
     }
@@ -44,6 +52,7 @@ class PhoneDeviceCache {
 
   /// Removes the saved device.
   Future<void> forget() async {
+    _generation++;
     try {
       await _store.setString(idKey, null);
       await _store.setString(nameKey, null);
@@ -72,7 +81,7 @@ enum WebPlayPath {
   /// The saved device ID.
   cachedDevice,
 
-  /// A device found in `GET /me/player/devices`.
+  /// The saved device's name, found in `GET /me/player/devices`.
   lookedUpDevice,
 }
 
@@ -80,18 +89,20 @@ enum WebPlayPath {
 /// endpoints, without switching apps.
 ///
 /// Spotify reactivates an idle device that is sent a play command directly,
-/// as long as its app is still running. A device only appears in
-/// `GET /me/player/devices` while it has an active session, so the ID is
-/// saved in a [PhoneDeviceCache] whenever the Web API shows this phone
-/// playing, and the list is only read when the saved ID fails.
+/// as long as its app is still running. The phone's device is learned only
+/// from [rememberActiveDevice], after something played on the phone through
+/// the Spotify app. When its ID goes stale, `GET /me/player/devices` finds
+/// it again by its saved name; a phone with another name is never used.
 ///
-/// The endpoints need Premium. Every attempt ends within [timeout], and any
-/// failure answers null, so the caller can fall back to the Spotify app.
+/// The endpoints need Premium. An attempt sends nothing more once [timeout]
+/// has passed, and any failure answers null, so the caller can fall back to
+/// the Spotify app.
 class SpotifyWebPlayer {
   SpotifyWebPlayer({
     required this._api,
     required this._devices,
     this.timeout = const Duration(seconds: 2),
+    this.rememberDelay = const Duration(seconds: 2),
   });
 
   final SpotifyWebApi _api;
@@ -100,180 +111,310 @@ class SpotifyWebPlayer {
   /// How long a whole attempt may take, all requests included.
   final Duration timeout;
 
+  /// How long [rememberActiveDevice] waits before reading the player, so
+  /// the Web API reports the new playback.
+  final Duration rememberDelay;
+
   /// The Spotify Connect device type of a phone.
   static const String smartphone = 'Smartphone';
 
   /// Plays [request] on the phone, and answers how it reached it, or null
   /// if it didn't play.
   ///
-  /// For a selection in a context, it turns shuffle off first and waits for
-  /// that, so the selected track plays on in order.
+  /// For a selection in a context, it asks for shuffle off first, so the
+  /// selected track plays on in order. A refused shuffle doesn't stop the
+  /// play: it is asked again after the play.
   Future<WebPlayPath?> play(PlayRequest request) async {
+    final _Attempt attempt = _Attempt(timeout, _devices.generation);
     try {
-      return await _play(request).timeout(timeout);
+      return await _play(request, attempt).timeout(timeout);
     } on TimeoutException {
       debugPrint('Playback: the Web API took too long');
-    } on SpotifyApiException catch (error) {
-      debugPrint('Playback: the Web API refused: $error');
-    } on SpotifyAuthException catch (error) {
-      debugPrint('Playback: no login for the Web API: $error');
+    } on _Abandoned {
+      debugPrint('Playback: the Web API took too long');
+    } on Object catch (error) {
+      debugPrint('Playback: the Web API failed: ${error.runtimeType}');
+    } finally {
+      attempt.abandoned = true;
     }
     return null;
   }
 
-  /// Reads `GET /me/player` and saves its device if it is a phone that is
-  /// active. Never fails.
-  Future<void> rememberActiveDevice() async {
+  /// Reads `GET /me/player` after [rememberDelay], and saves its device if
+  /// it is an active phone playing [played]. Never fails.
+  Future<void> rememberActiveDevice(PlayRequest played) async {
+    final int generation = _devices.generation;
     try {
+      await Future<void>.delayed(rememberDelay);
       final Map<String, Object?>? player = await _api
           .send('GET', _api.endpoint('me/player'))
           .timeout(timeout);
-      await _rememberIfPhone(player?['device']);
+      if (player == null || !_isPlaying(player, played)) {
+        return;
+      }
+      final Object? device = player['device'];
+      if (device is Map<String, Object?> &&
+          device['type'] == smartphone &&
+          device['is_active'] == true &&
+          device['id'] is String) {
+        final Object? name = device['name'];
+        await _devices.remember(
+          device['id']! as String,
+          name is String ? name : null,
+          generation: generation,
+        );
+      }
     } on Object catch (error) {
-      debugPrint("Playback: couldn't read the active device: $error");
+      debugPrint(
+        "Playback: couldn't read the active device: ${error.runtimeType}",
+      );
     }
   }
 
-  Future<WebPlayPath?> _play(PlayRequest request) async {
+  /// Whether the player state [player] from `GET /me/player` plays
+  /// [request].
+  static bool _isPlaying(Map<String, Object?> player, PlayRequest request) {
+    final Object? item = player['item'];
+    final Object? context = player['context'];
+    final Object? itemUri = item is Map<String, Object?> ? item['uri'] : null;
+    final Object? itemName = item is Map<String, Object?> ? item['name'] : null;
+    final Object? contextUri = context is Map<String, Object?>
+        ? context['uri']
+        : null;
+    return switch (request) {
+      PlayTrack(:final String uri) => itemUri == uri,
+      PlayContext(:final String uri) => contextUri == uri,
+      PlayInContext() =>
+        itemUri == request.trackUri ||
+            (request.trackName != null && itemName == request.trackName),
+    };
+  }
+
+  Future<WebPlayPath?> _play(PlayRequest request, _Attempt attempt) async {
     final String? cached = _devices.id;
-    if (cached != null) {
-      try {
-        await _playOn(cached, request);
-        return WebPlayPath.cachedDevice;
-      } on SpotifyApiNotFound {
-        // A stale ID: look the phone up.
-      } on SpotifyApiFailed catch (error) {
-        // Spotify can answer a server error for a device that isn't
-        // reachable: look it up. Other failures fall back.
-        if (error.statusCode < 500) {
-          rethrow;
-        }
-      }
-    }
-    final String? found = await _lookUpPhone();
-    if (found == null || found == cached) {
-      debugPrint('Playback: no phone in the Web API devices');
+    final String? name = _devices.name;
+    if (cached == null) {
+      debugPrint('Playback: no saved phone for the Web API');
       return null;
     }
-    await _playOn(found, request);
+    try {
+      await _playOn(cached, request, attempt);
+      return WebPlayPath.cachedDevice;
+    } on _StaleDevice {
+      // Look the phone up below.
+    }
+    if (name == null) {
+      return null;
+    }
+    final String? found = await _lookUpPhone(name, attempt);
+    if (found == null || found == cached) {
+      debugPrint('Playback: the saved phone is not in the Web API devices');
+      return null;
+    }
+    await _playOn(found, request, attempt);
     return WebPlayPath.lookedUpDevice;
   }
 
-  /// Turns shuffle off when [request] is a selection in a context, then
-  /// plays it on [deviceId]. Throws the [SpotifyApiException] of a refusal.
-  Future<void> _playOn(String deviceId, PlayRequest request) async {
-    if (request is PlayInContext) {
-      await _api.send(
-        'PUT',
-        _api.endpoint('me/player/shuffle', <String, String>{
-          'state': 'false',
-          'device_id': deviceId,
-        }),
-      );
-    }
+  /// Plays [request] on [deviceId]. Throws [_StaleDevice] when the device
+  /// isn't found, and the [SpotifyApiException] of any other refusal.
+  Future<void> _playOn(
+    String deviceId,
+    PlayRequest request,
+    _Attempt attempt,
+  ) async {
     final Uri url = _api.endpoint('me/player/play', <String, String>{
       'device_id': deviceId,
     });
     switch (request) {
       case PlayTrack(:final String uri):
-        await _api.send(
-          'PUT',
-          url,
-          body: <String, Object>{
-            'uris': <String>[uri],
-          },
-        );
+        await _put(url, <String, Object>{
+          'uris': <String>[uri],
+        }, attempt);
       case PlayContext(:final String uri):
-        await _api.send('PUT', url, body: <String, Object>{'context_uri': uri});
+        await _put(url, <String, Object>{'context_uri': uri}, attempt);
       case PlayInContext():
-        await _playInContext(url, request);
+        final bool shuffleOff = await _shuffleOff(deviceId, attempt);
+        await _playInContext(url, request, attempt);
+        if (!shuffleOff) {
+          await _shuffleOff(deviceId, attempt);
+        }
     }
   }
 
-  /// Plays the context from the track's position. If Spotify refuses the
-  /// context as a bad request, tries the alternative context, then the
-  /// track on its own.
-  Future<void> _playInContext(Uri url, PlayInContext request) async {
+  /// Asks for shuffle off on [deviceId], and answers whether Spotify did.
+  /// An idle device may refuse it, so a refusal is only logged.
+  Future<bool> _shuffleOff(String deviceId, _Attempt attempt) async {
+    try {
+      await _send(
+        'PUT',
+        _api.endpoint('me/player/shuffle', <String, String>{
+          'state': 'false',
+          'device_id': deviceId,
+        }),
+        attempt,
+      );
+      return true;
+    } on SpotifyApiException catch (error) {
+      debugPrint(
+        "Playback: the Web API didn't turn shuffle off: "
+        '${error.runtimeType}',
+      );
+      return false;
+    }
+  }
+
+  /// Plays the context from the selected track, trying each context URI
+  /// and each way of giving the start, then the track on its own. A
+  /// context refused with a 400 or a 404 that isn't about the device moves
+  /// on to the next try.
+  ///
+  /// Albums and playlists start at the track's URI, which is exact. Other
+  /// contexts, such as the saved tracks collection, start at its position,
+  /// as does an album or playlist that refuses the URI.
+  Future<void> _playInContext(
+    Uri url,
+    PlayInContext request,
+    _Attempt attempt,
+  ) async {
     for (final String contextUri in <String>[
       request.contextUri,
       ?request.alternativeContextUri,
     ]) {
-      try {
-        await _api.send(
-          'PUT',
-          url,
-          body: <String, Object>{
-            'context_uri': contextUri,
-            'offset': <String, int>{'position': request.index},
-          },
-        );
-        return;
-      } on SpotifyApiFailed catch (error) {
-        if (error.statusCode != 400) {
-          rethrow;
+      final bool startsAtUri =
+          contextUri.startsWith('spotify:album:') ||
+          contextUri.startsWith('spotify:playlist:');
+      for (final Map<String, Object> offset in <Map<String, Object>>[
+        if (startsAtUri) <String, Object>{'uri': request.trackUri},
+        <String, Object>{'position': request.index},
+      ]) {
+        try {
+          await _put(
+            url,
+            <String, Object>{'context_uri': contextUri, 'offset': offset},
+            attempt,
+            contextMayBeRefused: true,
+          );
+          return;
+        } on SpotifyApiFailed catch (error) {
+          if (error.statusCode != 400) {
+            rethrow;
+          }
+        } on _ContextNotFound {
+          // Try the next way.
         }
-        debugPrint('Playback: the Web API refused the context $contextUri');
+        if (kDebugMode) {
+          debugPrint(
+            'Playback: the Web API refused $contextUri with offset $offset',
+          );
+        }
       }
     }
-    await _api.send(
-      'PUT',
-      url,
-      body: <String, Object>{
-        'uris': <String>[request.trackUri],
-      },
-    );
+    await _put(url, <String, Object>{
+      'uris': <String>[request.trackUri],
+    }, attempt);
   }
 
-  /// The ID of this phone in `GET /me/player/devices`, which it also saves,
-  /// or null if it isn't there. With a saved name, only a phone of that
-  /// name counts; without one, only a single phone does, so another phone
-  /// of the same account is never picked.
-  Future<String?> _lookUpPhone() async {
-    final Map<String, Object?>? answer = await _api.send(
+  /// A play request. A 404 throws [_StaleDevice], except that with
+  /// [contextMayBeRefused], one whose message isn't about the device throws
+  /// [_ContextNotFound], so other ways to start can be tried first.
+  Future<void> _put(
+    Uri url,
+    Map<String, Object> body,
+    _Attempt attempt, {
+    bool contextMayBeRefused = false,
+  }) async {
+    try {
+      await _send('PUT', url, attempt, body: body);
+    } on SpotifyApiNotFound catch (error) {
+      final bool aboutDevice =
+          error.detail?.toLowerCase().contains('device') ?? false;
+      if (contextMayBeRefused && !aboutDevice) {
+        throw const _ContextNotFound();
+      }
+      throw const _StaleDevice();
+    } on SpotifyApiFailed catch (error) {
+      // Spotify can answer a server error for a device that isn't
+      // reachable.
+      if (error.statusCode >= 500) {
+        throw const _StaleDevice();
+      }
+      rethrow;
+    }
+  }
+
+  /// Sends a request unless [attempt] is over.
+  Future<Map<String, Object?>?> _send(
+    String method,
+    Uri url,
+    _Attempt attempt, {
+    Object? body,
+  }) {
+    attempt.check();
+    return _api.send(method, url, body: body);
+  }
+
+  /// The ID of the phone named [name] in `GET /me/player/devices`, which
+  /// it also saves, or null if exactly one such phone isn't there.
+  Future<String?> _lookUpPhone(String name, _Attempt attempt) async {
+    final Map<String, Object?>? answer = await _send(
       'GET',
       _api.endpoint('me/player/devices'),
+      attempt,
     );
     final Object? list = answer?['devices'];
     if (list is! List<Object?>) {
       return null;
     }
-    final List<Map<String, Object?>> phones = <Map<String, Object?>>[
+    final List<String> ids = <String>[
       for (final Object? device in list)
         if (device is Map<String, Object?> &&
             device['type'] == smartphone &&
+            device['name'] == name &&
             device['id'] is String &&
             device['is_restricted'] != true)
-          device,
+          device['id']! as String,
     ];
-    final String? name = _devices.name;
-    final List<Map<String, Object?>> matching = name == null
-        ? phones
-        : <Map<String, Object?>>[
-            for (final Map<String, Object?> phone in phones)
-              if (phone['name'] == name) phone,
-          ];
-    if (matching.length != 1) {
+    if (ids.length != 1) {
       return null;
     }
-    final Map<String, Object?> phone = matching.single;
-    final String id = phone['id']! as String;
-    await _devices.remember(
-      id,
-      phone['name'] is String ? phone['name']! as String : name,
-    );
-    return id;
+    attempt.check();
+    await _devices.remember(ids.single, name, generation: attempt.generation);
+    return ids.single;
   }
+}
 
-  Future<void> _rememberIfPhone(Object? device) async {
-    if (device is Map<String, Object?> &&
-        device['type'] == smartphone &&
-        device['is_active'] == true &&
-        device['id'] is String) {
-      final Object? name = device['name'];
-      await _devices.remember(
-        device['id']! as String,
-        name is String ? name : null,
-      );
+/// One [SpotifyWebPlayer.play]: it sends nothing more once its time is up
+/// or it is [abandoned], so a late request can't replace what the fallback
+/// plays.
+class _Attempt {
+  _Attempt(this.limit, this.generation);
+
+  final Duration limit;
+
+  /// The [PhoneDeviceCache.generation] when it started.
+  final int generation;
+  final Stopwatch _watch = Stopwatch()..start();
+  bool abandoned = false;
+
+  /// Throws [_Abandoned] if the attempt is over.
+  void check() {
+    if (abandoned || _watch.elapsed >= limit) {
+      abandoned = true;
+      throw const _Abandoned();
     }
   }
+}
+
+class _Abandoned implements Exception {
+  const _Abandoned();
+}
+
+/// The device ID isn't valid any more.
+class _StaleDevice implements Exception {
+  const _StaleDevice();
+}
+
+/// Spotify didn't find what a play request asked for.
+class _ContextNotFound implements Exception {
+  const _ContextNotFound();
 }

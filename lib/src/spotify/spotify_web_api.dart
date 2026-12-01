@@ -111,7 +111,7 @@ class SpotifyWebApi {
         case 403:
           throw const SpotifyApiForbidden();
         case 404:
-          throw const SpotifyApiNotFound();
+          throw SpotifyApiNotFound(detail: _errorMessage(response.bodyBytes));
         default:
           throw SpotifyApiFailed(response.statusCode);
       }
@@ -168,6 +168,19 @@ class SpotifyWebApi {
     } on HttpException {
       return defaultRetryAfter;
     }
+  }
+
+  /// The `error.message` of an error answer, or null.
+  static String? _errorMessage(List<int> body) {
+    try {
+      final Object? error = _decode(body)['error'];
+      if (error is Map<String, Object?> && error['message'] is String) {
+        return error['message']! as String;
+      }
+    } on SpotifyUnexpectedResponse {
+      // No JSON body.
+    }
+    return null;
   }
 
   /// Decodes as UTF-8 whatever the `Content-Type` says, as JSON requires.

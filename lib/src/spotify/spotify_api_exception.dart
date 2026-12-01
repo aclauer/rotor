@@ -52,7 +52,12 @@ final class SpotifyPlaylistNotReadable extends SpotifyApiException {
 
 /// Spotify answered 404.
 final class SpotifyApiNotFound extends SpotifyApiException {
-  const SpotifyApiNotFound() : super('Spotify could not find this.');
+  const SpotifyApiNotFound({this.detail})
+    : super('Spotify could not find this.');
+
+  /// The error message in Spotify's answer, if it gave one. Not for the
+  /// user.
+  final String? detail;
 }
 
 /// Spotify answered with another error status.

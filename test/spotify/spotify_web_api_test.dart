@@ -238,6 +238,38 @@ void main() {
     }
   });
 
+  test('a 404 carries Spotify\'s error message', () async {
+    final SpotifyWebApi client = api(
+      (_) => json(<String, Object>{
+        'error': <String, Object>{'status': 404, 'message': 'Device not found'},
+      }, 404),
+    );
+    await expectLater(
+      client.send('PUT', meTracks),
+      throwsA(
+        isA<SpotifyApiNotFound>().having(
+          (SpotifyApiNotFound e) => e.detail,
+          'detail',
+          'Device not found',
+        ),
+      ),
+    );
+  });
+
+  test('send PUTs a JSON body and answers null for 204', () async {
+    final SpotifyWebApi client = api((_) => http.Response('', 204));
+    expect(
+      await client.send('PUT', meTracks, body: <String, int>{'a': 1}),
+      isNull,
+    );
+    expect(requests.single.method, 'PUT');
+    expect(requests.single.body, '{"a":1}');
+    expect(
+      requests.single.headers['Content-Type'],
+      startsWith('application/json'),
+    );
+  });
+
   test('rejects bodies that are not a JSON object', () async {
     for (final String body in <String>['<html>', '[1, 2]', '']) {
       final SpotifyWebApi client = api((_) => http.Response(body, 200));
