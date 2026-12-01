@@ -1,0 +1,32 @@
+import 'package:rotor/src/library/spotify_account.dart';
+import 'package:rotor/src/library/spotify_menus.dart';
+import 'package:rotor/src/spotify/spotify_library.dart';
+import 'package:rotor/src/spotify/spotify_profile.dart';
+
+import '../spotify/fakes.dart';
+
+/// The logged-in user of [fakeSpotify].
+const SpotifyProfile fakeProfile = SpotifyProfile(
+  id: 'me',
+  displayName: 'Test Listener',
+);
+
+/// A [RotorSpotify] on fakes, with no network or platform code. Its account
+/// starts at once; pump to let it read the login.
+RotorSpotify fakeSpotify({
+  FakeSpotifyAuth? auth,
+  SpotifyLibrary? library,
+  Future<SpotifyProfile> Function()? loadProfile,
+  DateTime Function()? clock,
+}) {
+  final SpotifyAccount account = SpotifyAccount(
+    auth: auth ?? FakeSpotifyAuth(loggedIn: true),
+    loadProfile: loadProfile ?? () async => fakeProfile,
+  );
+  account.start();
+  return RotorSpotify(
+    account: account,
+    library: library ?? FakeSpotifyLibrary(),
+    clock: clock,
+  );
+}
