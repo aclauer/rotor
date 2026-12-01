@@ -14,15 +14,22 @@ fail() {
 
 # --- No AI co-authors (checked first) -------------------------------------
 ai_pattern='claude|anthropic|openai|chatgpt|gpt-[0-9]|copilot|gemini|codex|cursor|devin|\[bot\]'
+# GitHub's automation account, which merges branches to keep the PR stack up
+# to date, is not an AI tool. Its merge commits are allowed because squash
+# merges drop them from main.
+stack_bot='github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>'
 while read -r sha; do
   [[ -z "$sha" ]] && continue
   short="${sha:0:7}"
   message="$(git log -1 --format=%B "$sha")"
   identities="$(git log -1 --format='%an <%ae>%n%cn <%ce>' "$sha")"
+  parents="$(git log -1 --format=%p "$sha" | wc -w)"
   if grep -qiE '^[[:space:]]*co-authored-by:' <<<"$message"; then
     fail "Commit $short has a Co-authored-by trailer. Co-author trailers are not allowed."
   fi
-  if grep -qiE "$ai_pattern" <<<"$identities"; then
+  if ((parents >= 2)) && [[ "$identities" == "$stack_bot"$'\n'"$stack_bot" ]]; then
+    : # Allowed; the trailer and attribution checks still apply.
+  elif grep -qiE "$ai_pattern" <<<"$identities"; then
     fail "Commit $short is authored or committed by an AI tool. AI authors are not allowed."
   fi
   if grep -qiE '(generated|written|created) (with|by) ' <<<"$message"; then
