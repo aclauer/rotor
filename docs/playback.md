@@ -8,6 +8,7 @@ Rotor doesn't play audio itself. It controls the Spotify app on the phone throug
 Menus, wheel buttons       SpotifyMenus, PlaybackButtons, PlaybackMessage
         │  Playback (interface, from PlaybackScope)
 SpotifyPlayback            connecting, fallbacks, errors      lib/src/playback/spotify_playback.dart
+        │  SpotifyWebPlayer (Web API player endpoints)        lib/src/playback/spotify_web_player.dart
         │  SpotifyRemote (interface, one call per SDK command)
 MethodChannelSpotifyRemote platform channels                  lib/src/playback/spotify_remote.dart
         │  rotor/spotify_remote, rotor/spotify_remote/events
@@ -27,6 +28,43 @@ SpotifyiOS (App Remote SDK) → the Spotify app
   - `inContext(contextUri, trackUri, index)`: a playlist, album or collection from the track at `index`.
   - `context(uri)`: a whole playlist.
 - **`SpotifyRemote`** is a thin wrapper over the SDK. All the logic lives in `SpotifyPlayback`, which is unit-tested on a fake remote. `MethodChannelSpotifyRemote` turns bridge errors into `SpotifyRemoteException`s. Where there's no bridge (Android, and tests), every call fails as `unavailable`, so no platform check is needed.
+
+## Playing through the Web API first
+
+A selection made while App Remote isn't connected first goes through the Web API player endpoints (`SpotifyWebPlayer`). Spotify reactivates an idle phone that is sent a play command directly, as long as the Spotify app's process is still alive, so this starts music without switching apps. It needs Premium and the `user-modify-playback-state` scope, which the login asks for.
+
+1. **The saved device.** `PUT /me/player/play?device_id=<id>` with the phone's saved device ID. A selection in a playlist, album or Liked Songs sends `PUT /me/player/shuffle?state=false&device_id=<id>` first and waits for it, so the selected track plays on in order.
+2. **A lookup.** If no ID is saved, the saved ID gets a 404 (it goes stale when Spotify restarts) or a server error, Rotor reads `GET /me/player/devices` once. It takes the device of type `Smartphone` with the saved name; without a saved name, only a single phone counts, so another phone of the same account is never picked. It saves that device and plays on it.
+3. **The fallback.** If that fails too, or the answer is a 403 (no Premium), the login is missing, or nothing answers within 2 seconds in all (`SpotifyWebPlayer.timeout`), the selection connects as below, which may switch to Spotify.
+
+What each selection sends:
+
+| Request | Body of `PUT /me/player/play` |
+|---|---|
+| `track(uri)`, a song or episode | `{"uris": [uri]}` |
+| `context(uri)` | `{"context_uri": uri}` |
+| `inContext(...)` | `{"context_uri": contextUri, "offset": {"position": index}}`. A 400 for the context tries `alternativeContextUri`, then the track on its own |
+
+The index is the track's place in the Web API list, which is what `offset.position` counts.
+
+**After it plays**, Rotor connects App Remote with its own token, without a switch and without an error if it fails, so the player state, cover art and wheel buttons work as before. While App Remote is connected, selections go through it only.
+
+**The saved device** (`PhoneDeviceCache`) is the device ID and name, in the settings store (`spotify_phone_device_id`, `spotify_phone_device_name`). It's saved after a lookup, and after a selection plays through App Remote, when `GET /me/player` shows an active `Smartphone`. It's removed whenever the login changes, logout included.
+
+**The Web API client** for playback has its own limits: 1.5 seconds per request and no waiting after a 429, so a slow answer falls back quickly.
+
+**Logs.** Each selection logs which way it played, in release builds too (`debugPrint`, which goes to the device log):
+
+- `Playback: played through the Web API on the saved device`
+- `Playback: played through the Web API after a device lookup`
+- `Playback: played through App Remote`
+- `Playback: played after switching to Spotify`
+
+**Limits.**
+- The Web API adds about 300–800 ms before music starts, more when it falls back.
+- Spotify doesn't guarantee the order of player commands. Rotor waits for each answer before the next request, but Spotify may still apply shuffle after the play.
+- A request that times out may still reach Spotify, so the fallback can start the same selection a second time.
+- Only an exact name match, or a single phone, is picked, but two phones of one account with the same name can't be told apart.
 
 ## Connecting
 
@@ -108,6 +146,7 @@ Android has no App Remote bridge. Without one, playing shows "Spotify isn't avai
 ## Tests
 
 - `test/playback/spotify_playback_test.dart` covers `SpotifyPlayback` on a `FakeSpotifyRemote`: connecting with the token, the switch to Spotify, the connect timeout, not installed, no bridge, no Client ID, declining, coming back without approving, Premium, the newest selection while connecting, dropping commands after a failed connection, dispose, an unexpected error, reconnecting and a disconnect during a command, the context checks and fallbacks (including the second Liked Songs URI), the buttons, and the order of commands.
+- `test/playback/spotify_web_player_test.dart` covers the Web API path on a fake HTTP client: the saved device, shuffle off before playing, each kind of selection, a stale ID's lookup and retry, which devices count, no Premium, no login, the timeout, saving the active device, forgetting it on logout, and the fallbacks in `SpotifyPlayback` with the path each one logs.
 - `test/playback/spotify_remote_test.dart` covers the channel calls, their arguments, the answers, the error codes and a missing bridge.
 - `test/playback/playback_wiring_test.dart` covers ⏯ ⏮ ⏭ on any screen, the error bar and the connecting message. It has a golden image of the bar (`test/playback/goldens/`).
 - `test/library/library_menus_test.dart` covers what each selection plays, with a `FakePlayback` (`test/support/fake_playback.dart`).

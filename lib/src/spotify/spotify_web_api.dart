@@ -8,7 +8,7 @@ import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_config.dart';
 
-/// Sends authorized GET requests to the Spotify Web API and decodes the JSON.
+/// Sends authorized requests to the Spotify Web API and decodes the JSON.
 ///
 /// - Gets the token from [auth]; after a 401 it refreshes the token and
 ///   retries once.
@@ -62,7 +62,18 @@ class SpotifyWebApi {
   }
 
   /// GETs [url] and returns the JSON object it answers with.
-  Future<Map<String, Object?>> getJson(Uri url) async {
+  Future<Map<String, Object?>> getJson(Uri url) async =>
+      await send('GET', url) ?? (throw const SpotifyUnexpectedResponse());
+
+  /// Sends [method] to [url], with [body] encoded as JSON if given, and
+  /// returns the JSON object of a successful answer, or null when the
+  /// answer has no body. Only a GET fails on a body that isn't a JSON
+  /// object; other methods answer null for it.
+  Future<Map<String, Object?>?> send(
+    String method,
+    Uri url, {
+    Object? body,
+  }) async {
     if (!_isUnderBase(url)) {
       // Never send the token anywhere else, even if a response links there.
       throw const SpotifyUnexpectedResponse();
@@ -71,10 +82,20 @@ class SpotifyWebApi {
     int rateLimitRetries = 0;
     String token = await auth.accessToken();
     while (true) {
-      final http.Response response = await _get(url, token);
+      final http.Response response = await _send(method, url, token, body);
       switch (response.statusCode) {
-        case 200:
-          return _decode(response.bodyBytes);
+        case >= 200 && < 300:
+          if (response.bodyBytes.isEmpty) {
+            return null;
+          }
+          try {
+            return _decode(response.bodyBytes);
+          } on SpotifyUnexpectedResponse {
+            if (method == 'GET') {
+              rethrow;
+            }
+            return null;
+          }
         case 401 when !refreshed:
           refreshed = true;
           token = await auth.accessToken(forceRefresh: true);
@@ -104,13 +125,23 @@ class SpotifyWebApi {
       url.userInfo.isEmpty &&
       url.path.startsWith(baseUrl.path);
 
-  Future<http.Response> _get(Uri url, String accessToken) async {
+  Future<http.Response> _send(
+    String method,
+    Uri url,
+    String accessToken,
+    Object? body,
+  ) async {
+    final http.Request request = http.Request(method, url)
+      ..headers['Authorization'] = 'Bearer $accessToken';
+    if (body != null) {
+      request
+        ..headers['Content-Type'] = 'application/json'
+        ..body = jsonEncode(body);
+    }
     try {
       return await httpClient
-          .get(
-            url,
-            headers: <String, String>{'Authorization': 'Bearer $accessToken'},
-          )
+          .send(request)
+          .then(http.Response.fromStream)
           .timeout(requestTimeout);
     } on TimeoutException {
       throw const SpotifyApiUnreachable('Spotify took too long to answer.');

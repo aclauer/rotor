@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/playback/spotify_remote.dart';
+import 'package:rotor/src/playback/spotify_web_player.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
 
 /// [Playback] through the Spotify app, on a [SpotifyRemote].
@@ -32,6 +33,17 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 /// [PlayInContext.alternativeContextUri], if any. If Spotify starts another
 /// track of the context, or doesn't report the track within
 /// [startCheckTimeout], the track plays on its own instead.
+///
+/// **Playing without a connection.** With a [SpotifyWebPlayer], a selection
+/// made while not connected first goes through the Web API, which starts
+/// the phone's Spotify app without leaving Rotor as long as its process is
+/// alive. If that plays, Rotor then connects with its own token, without a
+/// switch and without an error if it fails, so the player state and the
+/// buttons work. If it doesn't play, the selection connects as above. After
+/// a selection plays through the connection, the Web API's active device is
+/// saved, so the next selection can reach the phone directly.
+///
+/// Each selection logs which way it played, in release builds too.
 class SpotifyPlayback implements Playback {
   SpotifyPlayback({
     required this._remote,
@@ -39,6 +51,7 @@ class SpotifyPlayback implements Playback {
     required this.clientId,
     required this.redirectUri,
     this._appResumed,
+    this._webPlayer,
     this.connectTimeout = const Duration(seconds: 5),
     this.authorizationGrace = const Duration(seconds: 3),
     this.startCheckTimeout = const Duration(seconds: 3),
@@ -47,6 +60,7 @@ class SpotifyPlayback implements Playback {
   final SpotifyRemote _remote;
   final SpotifyAuth _auth;
   final Stream<void>? _appResumed;
+  final SpotifyWebPlayer? _webPlayer;
 
   /// The Client ID from the Spotify dashboard. Empty when the build has none.
   final String clientId;
@@ -127,27 +141,59 @@ class SpotifyPlayback implements Playback {
     return pending.done;
   }
 
-  Future<void> _playPending(_PendingPlay pending) =>
-      _withConnection(() => pending.request.startUri, (String? started) async {
-        // Taken once connected, so the newest selection plays.
-        pending.taken = true;
-        if (identical(_replaceablePlay, pending)) {
-          _replaceablePlay = null;
-        }
-        final PlayRequest request = pending.request;
-        if (!_canPlayOnDemand) {
-          throw const PremiumRequired();
-        }
-        switch (request) {
-          case PlayTrack(:final String uri) || PlayContext(:final String uri):
-            // After a switch, Spotify may have started it already.
-            if (started != uri) {
-              await _remote.play(uri);
-            }
-          case PlayInContext():
-            await _playInContext(request);
-        }
-      });
+  Future<void> _playPending(_PendingPlay pending) async {
+    final SpotifyWebPlayer? webPlayer = _webPlayer;
+    if (webPlayer != null &&
+        _state.value.connection != PlaybackConnection.connected) {
+      _take(pending);
+      final WebPlayPath? path = await webPlayer.play(pending.request);
+      if (path != null) {
+        debugPrint(switch (path) {
+          WebPlayPath.cachedDevice =>
+            'Playback: played through the Web API on the saved device',
+          WebPlayPath.lookedUpDevice =>
+            'Playback: played through the Web API after a device lookup',
+        });
+        await _connectQuietly();
+        return;
+      }
+    }
+    await _withConnection(() => pending.request.startUri, (
+      String? started,
+    ) async {
+      // Taken once connected, so the newest selection plays.
+      _take(pending);
+      final PlayRequest request = pending.request;
+      if (!_canPlayOnDemand) {
+        throw const PremiumRequired();
+      }
+      switch (request) {
+        case PlayTrack(:final String uri) || PlayContext(:final String uri):
+          // After a switch, Spotify may have started it already.
+          if (started != uri) {
+            await _remote.play(uri);
+          }
+        case PlayInContext():
+          await _playInContext(request);
+      }
+      debugPrint(
+        started == null
+            ? 'Playback: played through App Remote'
+            : 'Playback: played after switching to Spotify',
+      );
+      if (webPlayer != null) {
+        unawaited(webPlayer.rememberActiveDevice());
+      }
+    });
+  }
+
+  /// Stops [pending] from being replaced by a newer selection.
+  void _take(_PendingPlay pending) {
+    pending.taken = true;
+    if (identical(_replaceablePlay, pending)) {
+      _replaceablePlay = null;
+    }
+  }
 
   @override
   Future<void> togglePlayPause() => _enqueue(
@@ -261,21 +307,7 @@ class SpotifyPlayback implements Playback {
     _setConnection(PlaybackConnection.connecting);
     try {
       final String? started = await _connect(startUri);
-      _setConnection(PlaybackConnection.connected);
-      try {
-        _canPlayOnDemand = await _remote.canPlayOnDemand();
-      } on SpotifyRemoteException {
-        // Assume it can; a refused command says so anyway.
-        _canPlayOnDemand = true;
-      }
-      try {
-        final PlayerState? player = await _remote.playerState();
-        if (player != null) {
-          _setPlayer(player);
-        }
-      } on SpotifyRemoteException {
-        // The subscription reports it soon.
-      }
+      await _connected();
       return started;
     } on Object {
       _failedConnections++;
@@ -284,6 +316,57 @@ class SpotifyPlayback implements Playback {
       _replaceablePlay = null;
       _setConnection(PlaybackConnection.disconnected);
       rethrow;
+    }
+  }
+
+  /// Marks the connection made, and reads whether the account can choose
+  /// what to play and what Spotify is playing.
+  Future<void> _connected() async {
+    _setConnection(PlaybackConnection.connected);
+    try {
+      _canPlayOnDemand = await _remote.canPlayOnDemand();
+    } on SpotifyRemoteException {
+      // Assume it can; a refused command says so anyway.
+      _canPlayOnDemand = true;
+    }
+    try {
+      final PlayerState? player = await _remote.playerState();
+      if (player != null) {
+        _setPlayer(player);
+      }
+    } on SpotifyRemoteException {
+      // The subscription reports it soon.
+    }
+  }
+
+  /// Connects with Rotor's token only: never switches to Spotify and never
+  /// reports an error. Stays disconnected if it fails, and the next command
+  /// connects as usual.
+  Future<void> _connectQuietly() async {
+    if (_disposed || clientId.isEmpty) {
+      return;
+    }
+    _events ??= _remote.events.listen(_onEvent);
+    final String? token = await _token();
+    if (token == null) {
+      return;
+    }
+    try {
+      await _remote
+          .connect(
+            clientId: clientId,
+            redirectUri: redirectUri,
+            accessToken: token,
+          )
+          .timeout(connectTimeout);
+    } on Object catch (error) {
+      // A connect still running is ended by the next command's switch to
+      // Spotify, if it needs one.
+      debugPrint("Playback: couldn't connect after the Web API: $error");
+      return;
+    }
+    if (!_disposed) {
+      await _connected();
     }
   }
 
