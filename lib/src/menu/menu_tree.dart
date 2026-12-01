@@ -70,6 +70,8 @@ abstract final class MenuTree {
     items: <ListItem>[
       ListItem(title: 'Haptics', toggles: BoolSetting.haptics),
       ListItem(title: 'Click Sound', toggles: BoolSetting.clickSound),
+      // Keeps the Live Activity current while locked. Its buttons only show
+      // while this is on, since they need Rotor running in the background.
       ListItem(title: 'Background Updates', toggles: BoolSetting.keepalive),
       ListItem(
         title: 'Spotify',

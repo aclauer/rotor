@@ -52,10 +52,14 @@ class FakeBackgroundKeepalive implements BackgroundKeepalive {
   bool running = false;
   int starts = 0;
 
+  /// Makes starts fail when false.
+  bool canStart = true;
+
   @override
-  Future<void> start() async {
-    running = true;
+  Future<bool> start() async {
     starts++;
+    running = canStart;
+    return canStart;
   }
 
   @override
@@ -129,6 +133,8 @@ void main() {
             positionAt: clock.now(),
             isPaused: false,
             imageRef: 'image:spotify:track:a',
+            trackUri: 'spotify:track:a',
+            controlsEnabled: true,
           ),
         );
         expect(controller.isShowing, isTrue);
@@ -209,15 +215,43 @@ void main() {
       });
     });
 
-    test('does not update for a connection change alone', () {
+    test('stays on a disconnect, hiding the buttons', () {
       run((FakeAsync async) {
         playback.report(_player());
         async.flushMicrotasks();
+        expect(activity.content?.controlsEnabled, isTrue);
+
         playback.setConnection(PlaybackConnection.disconnected);
         async.flushMicrotasks();
 
-        expect(activity.calls, <String>['start']);
+        expect(activity.calls, <String>['start', 'update']);
         expect(activity.shown, isTrue);
+        expect(activity.content?.controlsEnabled, isFalse);
+      });
+    });
+
+    test('shows the buttons only while the keepalive runs', () {
+      run((FakeAsync async) {
+        settings.set(BoolSetting.keepalive, false);
+        playback.report(_player());
+        async.flushMicrotasks();
+        expect(activity.content?.controlsEnabled, isFalse);
+
+        settings.set(BoolSetting.keepalive, true);
+        async.flushMicrotasks();
+        expect(activity.content?.controlsEnabled, isTrue);
+        expect(activity.calls, <String>['start', 'update']);
+      });
+    });
+
+    test('hides the buttons when the keepalive fails to start', () {
+      run((FakeAsync async) {
+        keepalive.canStart = false;
+        playback.report(_player());
+        async.flushMicrotasks();
+
+        expect(activity.shown, isTrue);
+        expect(activity.content?.controlsEnabled, isFalse);
       });
     });
 
@@ -272,6 +306,20 @@ void main() {
         async.flushMicrotasks();
 
         expect(activity.calls, isEmpty);
+      });
+    });
+
+    test('starts again at once when dismissed in the foreground', () {
+      run((FakeAsync async) {
+        playback.report(_player());
+        async.flushMicrotasks();
+        activity.dismissed = true;
+        playback.report(_player(uri: 'spotify:track:b'));
+        async.flushMicrotasks();
+
+        expect(activity.calls, <String>['start', 'update', 'start']);
+        expect(activity.content?.title, 'Song A');
+        expect(controller.isShowing, isTrue);
       });
     });
 
@@ -401,6 +449,21 @@ void main() {
       });
     });
 
+    test('tries again on the next change when it fails to start', () {
+      run((FakeAsync async) {
+        keepalive.canStart = false;
+        playback.report(_player());
+        async.flushMicrotasks();
+        expect(controller.isKeepaliveRunning, isFalse);
+
+        keepalive.canStart = true;
+        playback.report(_player(uri: 'spotify:track:b'));
+        async.flushMicrotasks();
+        expect(controller.isKeepaliveRunning, isTrue);
+        expect(keepalive.starts, 2);
+      });
+    });
+
     test('stops on logout', () {
       run((FakeAsync async) {
         playback.report(_player());
@@ -457,6 +520,8 @@ void main() {
         'positionAtMs': 1000,
         'isPaused': true,
         'imageId': 'image',
+        'trackUri': null,
+        'controlsEnabled': false,
       });
     });
 
@@ -477,7 +542,7 @@ void main() {
         isFalse,
       );
       await bridge.end();
-      await keepalive.start();
+      expect(await keepalive.start(), isFalse);
       await keepalive.stop();
     });
   });

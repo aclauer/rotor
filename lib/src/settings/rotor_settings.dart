@@ -13,7 +13,9 @@ enum BoolSetting {
   clickSound(key: 'click_sound', defaultValue: true),
 
   /// Keeping Rotor running in the background while Spotify plays, so the
-  /// Live Activity stays current. See `BackgroundKeepalive`.
+  /// Live Activity stays current. Its play/pause and next buttons need it:
+  /// with it off they're hidden, and a tap on the activity opens Rotor. See
+  /// `BackgroundKeepalive`.
   keepalive(key: 'background_keepalive', defaultValue: true);
 
   const BoolSetting({required this.key, required this.defaultValue});

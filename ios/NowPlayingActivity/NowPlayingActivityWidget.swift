@@ -16,7 +16,8 @@ struct NowPlayingActivityBundle: WidgetBundle {
 /// Times and progress run from the content state's dates, so they move
 /// without updates while playing and stand still while paused. Spotify's
 /// policy asks for its name wherever playback is shown, so every view with
-/// room for it says "Spotify". Tapping the activity opens Rotor.
+/// room for it says "Spotify", as a link to Spotify. Tapping elsewhere opens
+/// Rotor. The buttons only show when `controlsEnabled` says they can work.
 struct NowPlayingActivityWidget: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: NowPlayingAttributes.self) { context in
@@ -31,8 +32,10 @@ struct NowPlayingActivityWidget: Widget {
         }
         DynamicIslandExpandedRegion(.trailing) {
           VStack(alignment: .trailing, spacing: 6) {
-            Controls(isPaused: context.state.isPaused, tint: .white)
-            Attribution(color: .gray)
+            if context.state.controlsEnabled {
+              Controls(isPaused: context.state.isPaused, tint: .white)
+            }
+            Attribution(trackUri: context.state.trackUri, color: .gray)
           }
           .padding(.trailing, 4)
         }
@@ -81,7 +84,7 @@ private struct LockScreenView: View {
         HStack {
           PlayStateGlyph(isPaused: state.isPaused, color: Palette.text)
           Spacer()
-          Attribution(color: Palette.secondaryText)
+          Attribution(trackUri: state.trackUri, color: Palette.secondaryText)
         }
       }
       .padding(.horizontal, 12)
@@ -94,7 +97,9 @@ private struct LockScreenView: View {
         Artwork(data: state.artwork, size: 64)
         TrackText(state: state, primary: Palette.text, secondary: Palette.secondaryText)
         Spacer(minLength: 0)
-        Controls(isPaused: state.isPaused, tint: Palette.text)
+        if state.controlsEnabled {
+          Controls(isPaused: state.isPaused, tint: Palette.text)
+        }
       }
       .padding(.horizontal, 12)
       .padding(.top, 10)
@@ -227,13 +232,21 @@ private struct PlayStateGlyph: View {
   }
 }
 
+/// "Spotify", linking to the track in Spotify, or to Spotify itself.
 private struct Attribution: View {
+  let trackUri: String?
   let color: Color
 
   var body: some View {
-    Text("Spotify")
-      .font(.system(size: 10, weight: .medium))
-      .foregroundStyle(color)
+    Link(destination: destination) {
+      Text("Spotify")
+        .font(.system(size: 10, weight: .medium))
+        .foregroundStyle(color)
+    }
+  }
+
+  private var destination: URL {
+    trackUri.flatMap(URL.init(string:)) ?? URL(string: "https://open.spotify.com")!
   }
 }
 

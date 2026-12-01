@@ -19,20 +19,27 @@ class NowPlayingContent {
     required this.positionAt,
     required this.isPaused,
     this.imageRef,
+    this.trackUri,
+    this.controlsEnabled = false,
   });
 
   /// The content for [player], which Spotify reported at [at].
-  NowPlayingContent.of(PlayerState player, {required DateTime at})
-    : this(
-        title: player.trackName,
-        artist: player.artistName,
-        album: player.albumName,
-        duration: player.duration,
-        position: player.position,
-        positionAt: at,
-        isPaused: player.isPaused,
-        imageRef: player.imageRef,
-      );
+  NowPlayingContent.of(
+    PlayerState player, {
+    required DateTime at,
+    bool controlsEnabled = false,
+  }) : this(
+         title: player.trackName,
+         artist: player.artistName,
+         album: player.albumName,
+         duration: player.duration,
+         position: player.position,
+         positionAt: at,
+         isPaused: player.isPaused,
+         imageRef: player.imageRef,
+         trackUri: player.trackUri,
+         controlsEnabled: controlsEnabled,
+       );
 
   final String title;
   final String artist;
@@ -48,6 +55,14 @@ class NowPlayingContent {
   /// Spotify's identifier for the cover image, which the bridge loads.
   final String? imageRef;
 
+  /// The track's Spotify URI, which the activity's "Spotify" link opens.
+  final String? trackUri;
+
+  /// Whether the activity shows its play/pause and next buttons. They only
+  /// work while Rotor runs in the background, so they show only while the
+  /// keepalive runs; without them a tap on the activity opens Rotor.
+  final bool controlsEnabled;
+
   /// The map the Swift bridge reads.
   Map<String, Object?> toMap() => <String, Object?>{
     'title': title,
@@ -58,6 +73,8 @@ class NowPlayingContent {
     'positionAtMs': positionAt.millisecondsSinceEpoch,
     'isPaused': isPaused,
     'imageId': imageRef,
+    'trackUri': trackUri,
+    'controlsEnabled': controlsEnabled,
   };
 
   @override
@@ -70,7 +87,9 @@ class NowPlayingContent {
       other.position == position &&
       other.positionAt == positionAt &&
       other.isPaused == isPaused &&
-      other.imageRef == imageRef;
+      other.imageRef == imageRef &&
+      other.trackUri == trackUri &&
+      other.controlsEnabled == controlsEnabled;
 
   @override
   int get hashCode => Object.hash(
@@ -82,6 +101,8 @@ class NowPlayingContent {
     positionAt,
     isPaused,
     imageRef,
+    trackUri,
+    controlsEnabled,
   );
 
   @override
@@ -113,7 +134,8 @@ abstract interface class NowPlayingActivity {
 /// The real one is [MethodChannelBackgroundKeepalive]; tests use a fake. No
 /// method throws.
 abstract interface class BackgroundKeepalive {
-  Future<void> start();
+  /// Starts the silence. Answers whether it plays.
+  Future<bool> start();
   Future<void> stop();
 }
 
@@ -160,19 +182,20 @@ class MethodChannelBackgroundKeepalive implements BackgroundKeepalive {
   final MethodChannel channel;
 
   @override
-  Future<void> start() => _call('start');
+  Future<bool> start() async => await _call('start') == true;
 
   @override
   Future<void> stop() => _call('stop');
 
-  Future<void> _call(String method) async {
+  Future<Object?> _call(String method) async {
     try {
-      await channel.invokeMethod<Object?>(method);
+      return await channel.invokeMethod<Object?>(method);
     } on MissingPluginException {
       // No keepalive on this platform.
     } on PlatformException {
       // It just doesn't run.
     }
+    return null;
   }
 }
 
@@ -226,8 +249,10 @@ class NowPlayingActivityController {
   Timer? _pauseTimer;
   bool _wasPlaying = false;
 
-  /// The player state the activity shows, or null when there's none.
+  /// The player state the activity shows, or null when there's none, and
+  /// whether it shows the buttons.
   PlayerState? _shown;
+  bool _shownControls = false;
   bool _keepaliveRunning = false;
 
   bool _syncing = false;
@@ -279,8 +304,9 @@ class NowPlayingActivityController {
     try {
       do {
         _dirty = false;
-        await _syncActivity();
+        // The keepalive first: whether it runs decides the buttons.
         await _syncKeepalive();
+        await _syncActivity();
       } while (_dirty);
     } finally {
       _syncing = false;
@@ -297,22 +323,28 @@ class NowPlayingActivityController {
       }
       return;
     }
-    if (player == _shown) {
+    final bool controls = _keepaliveRunning;
+    if (player == _shown && controls == _shownControls) {
       return;
     }
     final NowPlayingContent content = NowPlayingContent.of(
       player,
       at: _playerAt ?? clock.now(),
+      controlsEnabled: controls,
     );
     if (_shown != null) {
       if (await _activity.update(content)) {
         _shown = player;
-      } else {
-        _shown = null;
+        _shownControls = controls;
+        return;
       }
-    } else if (!player.isPaused && _inForeground.value) {
+      // The user dismissed it. In the foreground it comes back at once.
+      _shown = null;
+    }
+    if (!player.isPaused && _inForeground.value) {
       if (await _activity.start(content)) {
         _shown = player;
+        _shownControls = controls;
       }
     }
   }
@@ -327,8 +359,13 @@ class NowPlayingActivityController {
     if (wanted == _keepaliveRunning) {
       return;
     }
-    _keepaliveRunning = wanted;
-    await (wanted ? _keepalive.start() : _keepalive.stop());
+    if (wanted) {
+      // If it doesn't start, the next check tries again.
+      _keepaliveRunning = await _keepalive.start();
+    } else {
+      _keepaliveRunning = false;
+      await _keepalive.stop();
+    }
   }
 
   /// Stops listening, ends the activity and stops the keepalive.
