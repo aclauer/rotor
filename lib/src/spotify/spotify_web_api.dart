@@ -69,10 +69,15 @@ class SpotifyWebApi {
   /// returns the JSON object of a successful answer, or null when the
   /// answer has no body. Only a GET fails on a body that isn't a JSON
   /// object; other methods answer null for it.
+  ///
+  /// [beforeSend], if given, runs after each access token is read and right
+  /// before each request goes out, retries included; it stops the request
+  /// by throwing.
   Future<Map<String, Object?>?> send(
     String method,
     Uri url, {
     Object? body,
+    void Function()? beforeSend,
   }) async {
     if (!_isUnderBase(url)) {
       // Never send the token anywhere else, even if a response links there.
@@ -82,6 +87,7 @@ class SpotifyWebApi {
     int rateLimitRetries = 0;
     String token = await auth.accessToken();
     while (true) {
+      beforeSend?.call();
       final http.Response response = await _send(method, url, token, body);
       switch (response.statusCode) {
         case >= 200 && < 300:
@@ -111,7 +117,11 @@ class SpotifyWebApi {
         case 403:
           throw const SpotifyApiForbidden();
         case 404:
-          throw SpotifyApiNotFound(detail: _errorMessage(response.bodyBytes));
+          final Map<String, Object?>? error = _error(response.bodyBytes);
+          throw SpotifyApiNotFound(
+            detail: _text(error?['message']),
+            reason: _text(error?['reason']),
+          );
         default:
           throw SpotifyApiFailed(response.statusCode);
       }
@@ -170,18 +180,17 @@ class SpotifyWebApi {
     }
   }
 
-  /// The `error.message` of an error answer, or null.
-  static String? _errorMessage(List<int> body) {
+  /// The `error` object of an error answer, or null.
+  static Map<String, Object?>? _error(List<int> body) {
     try {
       final Object? error = _decode(body)['error'];
-      if (error is Map<String, Object?> && error['message'] is String) {
-        return error['message']! as String;
-      }
+      return error is Map<String, Object?> ? error : null;
     } on SpotifyUnexpectedResponse {
-      // No JSON body.
+      return null;
     }
-    return null;
   }
+
+  static String? _text(Object? value) => value is String ? value : null;
 
   /// Decodes as UTF-8 whatever the `Content-Type` says, as JSON requires.
   static Map<String, Object?> _decode(List<int> body) {

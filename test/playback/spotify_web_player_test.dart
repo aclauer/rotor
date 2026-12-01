@@ -45,6 +45,16 @@ class _FakePlayerApi {
   /// The status shuffle requests get, if not the usual one.
   int? shuffleStatus;
 
+  /// Whether a missing device's 404 gives a reason code and a message that
+  /// doesn't name the device.
+  bool reasonOnly = false;
+
+  /// How many of the next requests get a 401.
+  int unauthorizedNext = 0;
+
+  /// Whether the next request fails with a network error.
+  bool throwNext = false;
+
   /// Each request, as `METHOD path?query`, with the body of a play.
   final List<String> calls = <String>[];
 
@@ -62,9 +72,14 @@ class _FakePlayerApi {
   http.Response _json(Object body) =>
       http.Response.bytes(utf8.encode(jsonEncode(body)), 200);
 
-  http.Response _error(int status, String message) => _json(<String, Object>{
-    'error': <String, Object>{'status': status, 'message': message},
-  }).withStatus(status);
+  http.Response _error(int status, String message, [String? reason]) =>
+      _json(<String, Object>{
+        'error': <String, Object>{
+          'status': status,
+          'message': message,
+          'reason': ?reason,
+        },
+      }).withStatus(status);
 
   Future<http.Response> handle(http.Request request) async {
     final Uri url = request.url;
@@ -74,6 +89,14 @@ class _FakePlayerApi {
     final Completer<void>? hang = hangNext;
     hangNext = null;
     await hang?.future;
+    if (throwNext) {
+      throwNext = false;
+      throw http.ClientException('Connection reset');
+    }
+    if (unauthorizedNext > 0) {
+      unauthorizedNext--;
+      return http.Response('', 401);
+    }
     switch ((request.method, url.path)) {
       case ('GET', '/v1/me/player/devices'):
         return _json(<String, Object?>{
@@ -90,7 +113,9 @@ class _FakePlayerApi {
           return _error(403, 'Player command failed: Premium required');
         }
         if (!phoneAlive || url.queryParameters['device_id'] != phoneId) {
-          return _error(404, 'Device not found');
+          return reasonOnly
+              ? _error(404, 'Player command failed', 'NO_ACTIVE_DEVICE')
+              : _error(404, 'Device not found');
         }
         if (url.path.endsWith('shuffle') && shuffleStatus != null) {
           return _error(shuffleStatus!, 'Player command failed');
@@ -108,7 +133,7 @@ class _FakePlayerApi {
             return _error(400, 'Invalid context uri');
           }
           if (missingContexts.contains(context)) {
-            return _error(404, 'Not found.');
+            return _error(404, 'Not found.', 'UNKNOWN');
           }
         }
         return http.Response('', 204);
@@ -120,6 +145,21 @@ class _FakePlayerApi {
 extension on http.Response {
   http.Response withStatus(int status) =>
       http.Response.bytes(bodyBytes, status, headers: headers);
+}
+
+/// A login whose token refresh takes [delay].
+class _SlowRefreshAuth extends FakeSpotifyAuth {
+  _SlowRefreshAuth(this.delay) : super(loggedIn: true);
+
+  final Duration delay;
+
+  @override
+  Future<String> accessToken({bool forceRefresh = false}) async {
+    if (forceRefresh) {
+      await Future<void>.delayed(delay);
+    }
+    return super.accessToken(forceRefresh: forceRefresh);
+  }
 }
 
 Map<String, Object?> _playing(
@@ -208,6 +248,7 @@ void main() {
       spotify.shuffleStatus = 403;
 
       final WebPlayPath? path = await player.play(_inPlaylist);
+      await pumpEventQueue();
 
       expect(path, WebPlayPath.cachedDevice);
       expect(spotify.calls, <String>[
@@ -216,6 +257,56 @@ void main() {
             '"offset":{"uri":"spotify:track:t"}}',
         shuffleOff,
       ]);
+    });
+
+    group('the shuffle retry after the play', () {
+      setUp(() async {
+        await devices.remember('phone-1', 'Phone');
+        spotify.shuffleStatus = 403;
+      });
+
+      int plays() =>
+          spotify.calls.where((String call) => call.startsWith(playUrl)).length;
+
+      test('a slow one doesn\'t delay or change the answer', () async {
+        player = make(timeout: const Duration(milliseconds: 30));
+        final WebPlayPath? path = await player.play(_inPlaylist);
+        final Completer<void> hang = Completer<void>();
+        spotify.hangNext = hang;
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+
+        expect(path, WebPlayPath.cachedDevice);
+        expect(spotify.calls.last, shuffleOff);
+        hang.complete();
+        await pumpEventQueue();
+        expect(plays(), 1);
+      });
+
+      test('a throwing one is only logged', () async {
+        final WebPlayPath? path = await player.play(_inPlaylist);
+        spotify.throwNext = true;
+        await pumpEventQueue();
+
+        expect(path, WebPlayPath.cachedDevice);
+        expect(spotify.calls, hasLength(3));
+        expect(plays(), 1);
+      });
+
+      test('isn\'t sent after a newer selection', () async {
+        await player.play(_inPlaylist);
+        player.supersede();
+        await pumpEventQueue();
+
+        expect(spotify.calls, hasLength(2));
+      });
+
+      test('isn\'t sent after a logout', () async {
+        await player.play(_inPlaylist);
+        await devices.forget();
+        await pumpEventQueue();
+
+        expect(spotify.calls, hasLength(2));
+      });
     });
 
     test('a shuffle 404 doesn\'t look the phone up', () async {
@@ -236,6 +327,38 @@ void main() {
         spotify.calls.last,
         '$playUrl {"context_uri":"spotify:playlist:p","offset":{"position":3}}',
       );
+    });
+
+    test('a track in the list more than once starts at its position', () async {
+      await devices.remember('phone-1', 'Phone');
+
+      await player.play(
+        const PlayRequest.inContext(
+          contextUri: 'spotify:playlist:p',
+          trackUri: 'spotify:track:t',
+          index: 5,
+          trackRepeats: true,
+        ),
+      );
+
+      expect(
+        spotify.calls.last,
+        '$playUrl {"context_uri":"spotify:playlist:p","offset":{"position":5}}',
+      );
+    });
+
+    test('a 404 with a device reason code is a stale device at once', () async {
+      await devices.remember('old-id', 'Phone');
+      spotify.reasonOnly = true;
+
+      final WebPlayPath? path = await player.play(_inPlaylist);
+
+      expect(path, WebPlayPath.lookedUpDevice);
+      expect(
+        spotify.calls[1],
+        startsWith('PUT /v1/me/player/play?device_id=old-id'),
+      );
+      expect(spotify.calls[2], 'GET /v1/me/player/devices');
     });
 
     test('plays a whole context and an episode', () async {
@@ -391,6 +514,27 @@ void main() {
       ]);
       expect(devices.id, 'old-id');
     });
+
+    test(
+      'sends nothing after a token refresh that ends past the deadline',
+      () async {
+        auth = _SlowRefreshAuth(const Duration(milliseconds: 60));
+        player = make(timeout: const Duration(milliseconds: 30));
+        await devices.remember('phone-1', 'Phone');
+        spotify.unauthorizedNext = 1;
+
+        expect(
+          await player.play(const PlayRequest.track('spotify:track:a')),
+          isNull,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+
+        // The 401 retry would send the play again with the new token.
+        expect(spotify.calls, <String>[
+          '$playUrl {"uris":["spotify:track:a"]}',
+        ]);
+      },
+    );
 
     test('saves the active phone when it plays the selection', () async {
       spotify.player = _playing('spotify:track:a', id: 'phone-9');

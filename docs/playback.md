@@ -35,7 +35,7 @@ A selection made while App Remote isn't connected first goes through the Web API
 
 1. **The saved device.** `PUT /me/player/play?device_id=<id>` with the phone's saved device ID. With no saved device, the selection goes straight to the fallback.
 2. **A lookup.** If the saved ID gets a 404 about the device (it goes stale when Spotify restarts) or a server error, Rotor reads `GET /me/player/devices` once. It takes the one device of type `Smartphone` with the saved name, saves its new ID and plays on it. A phone with another name is never used, so another phone of the same account isn't picked.
-3. **The fallback.** If that fails too, or the answer is a 403 (no Premium), the login is missing, or 2 seconds have passed (`SpotifyWebPlayer.timeout`), the selection connects as below, which may switch to Spotify. Once the time is up the attempt sends no more requests, so a late one can't replace what the fallback plays.
+3. **The fallback.** If that fails too, or the answer is a 403 (no Premium), the login is missing, or 2 seconds have passed (`SpotifyWebPlayer.timeout`), the selection connects as below, which may switch to Spotify. Once the time is up the attempt sends no more requests, the token refresh's retry included, so a late one can't replace what the fallback plays.
 
 What each selection sends:
 
@@ -43,12 +43,12 @@ What each selection sends:
 |---|---|
 | `track(uri)`, a song or episode | `{"uris": [uri]}` |
 | `context(uri)` | `{"context_uri": uri}` |
-| `inContext(...)` in an album or playlist | `{"context_uri": contextUri, "offset": {"uri": trackUri}}`, which starts at exactly that track. If refused, `"offset": {"position": index}` |
+| `inContext(...)` in an album or playlist | `{"context_uri": contextUri, "offset": {"uri": trackUri}}`, which starts at exactly that track. If refused, or if the track is in the loaded list more than once (`PlayInContext.trackRepeats`), `"offset": {"position": index}` |
 | `inContext(...)` in another context, such as Liked Songs | `{"context_uri": contextUri, "offset": {"position": index}}` |
 
-- **Refusals.** A 400, or a 404 whose message isn't about the device, moves on: to the position offset, then `alternativeContextUri`, then the track on its own. Only a 404 for the track on its own, or one about the device, counts as a stale device.
+- **Refusals.** A 400, or a 404 that isn't about the device, moves on: to the position offset, then `alternativeContextUri`, then the track on its own. Only a 404 for the track on its own, or one about the device, counts as a stale device. Whether a 404 is about the device comes from Spotify's `error.reason` (such as `NO_ACTIVE_DEVICE`), or from its message when the reason is missing or `UNKNOWN`.
 - **The index** is the track's place in the Web API list, which is what `offset.position` counts.
-- **Shuffle.** For `inContext`, Rotor first sends `PUT /me/player/shuffle?state=false&device_id=<id>` and waits for it, so the selected track plays on in order. An idle device may refuse it; then the play goes on, and shuffle off is asked once more after it.
+- **Shuffle.** For `inContext`, Rotor first sends `PUT /me/player/shuffle?state=false&device_id=<id>` and waits for it, so the selected track plays on in order. An idle device may refuse it; then the play goes on. Once the play has succeeded, shuffle off is asked once more on its own: its answer never turns the play into a fallback, it isn't bound by the 2 seconds, and it isn't sent after a newer selection or a login change.
 
 **Newer selections.** The selection stays replaceable while the Web API tries it and while Rotor connects after it. If a newer one replaced it, the newer one plays next, the same way.
 

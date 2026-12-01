@@ -126,6 +126,7 @@ class SpotifyPlayback implements Playback {
 
   @override
   Future<void> play(PlayRequest request) {
+    _webPlayer?.supersede();
     // A newer selection replaces one that hasn't started yet, such as while
     // connecting, as long as nothing was queued after it. Behind a button
     // press, it queues, so the press keeps its place.

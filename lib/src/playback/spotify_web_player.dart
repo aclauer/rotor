@@ -94,9 +94,10 @@ enum WebPlayPath {
 /// the Spotify app. When its ID goes stale, `GET /me/player/devices` finds
 /// it again by its saved name; a phone with another name is never used.
 ///
-/// The endpoints need Premium. An attempt sends nothing more once [timeout]
-/// has passed, and any failure answers null, so the caller can fall back to
-/// the Spotify app.
+/// The endpoints need Premium. An attempt sends no request once [timeout]
+/// has passed, including the token refresh's retry, and any failure answers
+/// null, so the caller can fall back to the Spotify app. A request already
+/// sent may still reach Spotify.
 class SpotifyWebPlayer {
   SpotifyWebPlayer({
     required this._api,
@@ -115,6 +116,10 @@ class SpotifyWebPlayer {
   /// the Web API reports the new playback.
   final Duration rememberDelay;
 
+  /// Counts selections, so a step still to come for an older one isn't sent
+  /// once a newer one was made.
+  int _selections = 0;
+
   /// The Spotify Connect device type of a phone.
   static const String smartphone = 'Smartphone';
 
@@ -123,11 +128,24 @@ class SpotifyWebPlayer {
   ///
   /// For a selection in a context, it asks for shuffle off first, so the
   /// selected track plays on in order. A refused shuffle doesn't stop the
-  /// play: it is asked again after the play.
+  /// play. It is asked once more after the play has succeeded, on its own:
+  /// that never changes the answer, isn't bound by [timeout], and isn't
+  /// sent after a newer selection or a login change.
   Future<WebPlayPath?> play(PlayRequest request) async {
-    final _Attempt attempt = _Attempt(timeout, _devices.generation);
+    final int selection = ++_selections;
+    final int generation = _devices.generation;
+    final _Attempt attempt = _Attempt(timeout, generation);
     try {
-      return await _play(request, attempt).timeout(timeout);
+      final WebPlayPath? path = await _play(request, attempt).timeout(timeout);
+      final String? device = attempt.shuffleRetryDevice;
+      if (path != null && device != null) {
+        // After the current event, so a newer selection made meanwhile
+        // stops it.
+        Timer.run(
+          () => unawaited(_retryShuffleOff(device, selection, generation)),
+        );
+      }
+      return path;
     } on TimeoutException {
       debugPrint('Playback: the Web API took too long');
     } on _Abandoned {
@@ -139,6 +157,37 @@ class SpotifyWebPlayer {
     }
     return null;
   }
+
+  /// Marks a newer selection, made elsewhere, so steps still to come for
+  /// older ones aren't sent.
+  void supersede() => _selections++;
+
+  Future<void> _retryShuffleOff(
+    String deviceId,
+    int selection,
+    int generation,
+  ) async {
+    try {
+      await _api.send(
+        'PUT',
+        _shuffleOffUrl(deviceId),
+        beforeSend: () {
+          if (_selections != selection || _devices.generation != generation) {
+            throw const _Abandoned();
+          }
+        },
+      );
+    } on Object catch (error) {
+      debugPrint(
+        "Playback: the Web API didn't turn shuffle off: ${error.runtimeType}",
+      );
+    }
+  }
+
+  Uri _shuffleOffUrl(String deviceId) => _api.endpoint(
+    'me/player/shuffle',
+    <String, String>{'state': 'false', 'device_id': deviceId},
+  );
 
   /// Reads `GET /me/player` after [rememberDelay], and saves its device if
   /// it is an active phone playing [played]. Never fails.
@@ -235,9 +284,7 @@ class SpotifyWebPlayer {
       case PlayInContext():
         final bool shuffleOff = await _shuffleOff(deviceId, attempt);
         await _playInContext(url, request, attempt);
-        if (!shuffleOff) {
-          await _shuffleOff(deviceId, attempt);
-        }
+        attempt.shuffleRetryDevice = shuffleOff ? null : deviceId;
     }
   }
 
@@ -245,14 +292,7 @@ class SpotifyWebPlayer {
   /// An idle device may refuse it, so a refusal is only logged.
   Future<bool> _shuffleOff(String deviceId, _Attempt attempt) async {
     try {
-      await _send(
-        'PUT',
-        _api.endpoint('me/player/shuffle', <String, String>{
-          'state': 'false',
-          'device_id': deviceId,
-        }),
-        attempt,
-      );
+      await _send('PUT', _shuffleOffUrl(deviceId), attempt);
       return true;
     } on SpotifyApiException catch (error) {
       debugPrint(
@@ -268,9 +308,9 @@ class SpotifyWebPlayer {
   /// context refused with a 400 or a 404 that isn't about the device moves
   /// on to the next try.
   ///
-  /// Albums and playlists start at the track's URI, which is exact. Other
-  /// contexts, such as the saved tracks collection, start at its position,
-  /// as does an album or playlist that refuses the URI.
+  /// Albums and playlists start at the track's URI, which is exact, unless
+  /// the track is in the list more than once. Other contexts start at its
+  /// position, as does an album or playlist that refuses the URI.
   Future<void> _playInContext(
     Uri url,
     PlayInContext request,
@@ -281,8 +321,9 @@ class SpotifyWebPlayer {
       ?request.alternativeContextUri,
     ]) {
       final bool startsAtUri =
-          contextUri.startsWith('spotify:album:') ||
-          contextUri.startsWith('spotify:playlist:');
+          !request.trackRepeats &&
+          (contextUri.startsWith('spotify:album:') ||
+              contextUri.startsWith('spotify:playlist:'));
       for (final Map<String, Object> offset in <Map<String, Object>>[
         if (startsAtUri) <String, Object>{'uri': request.trackUri},
         <String, Object>{'position': request.index},
@@ -315,8 +356,10 @@ class SpotifyWebPlayer {
   }
 
   /// A play request. A 404 throws [_StaleDevice], except that with
-  /// [contextMayBeRefused], one whose message isn't about the device throws
-  /// [_ContextNotFound], so other ways to start can be tried first.
+  /// [contextMayBeRefused], one that isn't about the device throws
+  /// [_ContextNotFound], so other ways to start can be tried first. Whether
+  /// it's about the device comes from Spotify's reason code, or from its
+  /// message when the code is missing or unspecific.
   Future<void> _put(
     Uri url,
     Map<String, Object> body,
@@ -326,8 +369,10 @@ class SpotifyWebPlayer {
     try {
       await _send('PUT', url, attempt, body: body);
     } on SpotifyApiNotFound catch (error) {
-      final bool aboutDevice =
-          error.detail?.toLowerCase().contains('device') ?? false;
+      final String? reason = error.reason;
+      final bool aboutDevice = reason != null && reason != 'UNKNOWN'
+          ? reason.contains('DEVICE')
+          : error.detail?.toLowerCase().contains('device') ?? false;
       if (contextMayBeRefused && !aboutDevice) {
         throw const _ContextNotFound();
       }
@@ -342,7 +387,8 @@ class SpotifyWebPlayer {
     }
   }
 
-  /// Sends a request unless [attempt] is over.
+  /// Sends a request, checking before each send, retries included, that
+  /// [attempt] isn't over.
   Future<Map<String, Object?>?> _send(
     String method,
     Uri url,
@@ -350,7 +396,7 @@ class SpotifyWebPlayer {
     Object? body,
   }) {
     attempt.check();
-    return _api.send(method, url, body: body);
+    return _api.send(method, url, body: body, beforeSend: attempt.check);
   }
 
   /// The ID of the phone named [name] in `GET /me/player/devices`, which
@@ -395,6 +441,10 @@ class _Attempt {
   final int generation;
   final Stopwatch _watch = Stopwatch()..start();
   bool abandoned = false;
+
+  /// The device to ask for shuffle off again once the play has succeeded,
+  /// if Spotify refused it before the play.
+  String? shuffleRetryDevice;
 
   /// Throws [_Abandoned] if the attempt is over.
   void check() {
