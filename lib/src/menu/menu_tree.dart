@@ -61,12 +61,7 @@ abstract final class MenuTree {
   /// Extras: small tools.
   static const ListSpec extras = ListSpec(
     title: 'Extras',
-    items: <ListItem>[
-      ListItem(
-        title: 'Clock',
-        opens: EmptySpec(title: 'Clock'),
-      ),
-    ],
+    items: <ListItem>[ListItem(title: 'Clock', opens: ClockSpec())],
   );
 
   /// Settings: the toggles, which show On or Off and change with the center
