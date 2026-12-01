@@ -500,12 +500,7 @@ void main() {
 
       // Now Playing
       _expectText(classic.nowPlayingTitleStyle, 14.3, FontWeight.w700, text);
-      _expectText(
-        classic.nowPlayingArtistStyle,
-        12.65,
-        FontWeight.w400,
-        text,
-      );
+      _expectText(classic.nowPlayingArtistStyle, 12.65, FontWeight.w400, text);
       _expectText(
         classic.nowPlayingAlbumStyle,
         12.1,
