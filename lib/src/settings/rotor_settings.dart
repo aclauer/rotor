@@ -10,7 +10,11 @@ enum BoolSetting {
   haptics(key: 'haptics', defaultValue: true),
 
   /// A click sound on each wheel step that moves.
-  clickSound(key: 'click_sound', defaultValue: true);
+  clickSound(key: 'click_sound', defaultValue: true),
+
+  /// Keeping Rotor running in the background while Spotify plays, so the
+  /// Live Activity stays current. See `BackgroundKeepalive`.
+  keepalive(key: 'background_keepalive', defaultValue: true);
 
   const BoolSetting({required this.key, required this.defaultValue});
 
