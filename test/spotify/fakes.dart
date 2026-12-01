@@ -130,6 +130,8 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
     this.albumTrackLists = const <String, List<SpotifyTrack>>{},
     this.artistList = const <SpotifyArtist>[],
     this.showList = const <SpotifyShow>[],
+    this.artistAlbumLists = const <String, List<SpotifyAlbum>>{},
+    this.showEpisodeLists = const <String, List<SpotifyTrack>>{},
     this.pageSize = 50,
   });
 
@@ -140,6 +142,8 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
   final Map<String, List<SpotifyTrack>> albumTrackLists;
   final List<SpotifyArtist> artistList;
   final List<SpotifyShow> showList;
+  final Map<String, List<SpotifyAlbum>> artistAlbumLists;
+  final Map<String, List<SpotifyTrack>> showEpisodeLists;
   final int pageSize;
 
   /// Errors thrown by the method of the same name, such as `savedShows`.
@@ -151,6 +155,9 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
   /// When set, every load waits for it to complete.
   Completer<void>? gate;
 
+  /// How many pages were asked for, including failed ones, by method name.
+  final Map<String, int> calls = <String, int>{};
+
   /// How many pages were loaded, by method name.
   final Map<String, int> pagesLoaded = <String, int>{};
 
@@ -160,6 +167,7 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
     int from = 0,
   ]) async {
     await gate?.future;
+    calls[method] = (calls[method] ?? 0) + 1;
     final Exception? error = errors[method];
     if (error != null) {
       throw error;
@@ -201,6 +209,14 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
   @override
   Future<SpotifyPage<SpotifyShow>> savedShows() =>
       _page('savedShows', showList);
+
+  @override
+  Future<SpotifyPage<SpotifyAlbum>> artistAlbums(SpotifyArtist artist) =>
+      _page('artistAlbums', artistAlbumLists[artist.id] ?? <SpotifyAlbum>[]);
+
+  @override
+  Future<SpotifyPage<SpotifyTrack>> showEpisodes(SpotifyShow show) =>
+      _page('showEpisodes', showEpisodeLists[show.id] ?? <SpotifyTrack>[]);
 }
 
 /// A made-up track for widget tests.

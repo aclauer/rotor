@@ -6,7 +6,7 @@ The click wheel lives in `lib/src/click_wheel/`.
 
 - `WheelStepper` (pure Dart) turns touch points, relative to the wheel's center, into signed steps. Clockwise is +1 and counter-clockwise is -1.
 - `ClickWheel` is the widget. It reports steps through `onStep`, and taps through `onMenu` (top), `onNext` (right), `onPlayPause` (bottom), `onPrevious` (left) and `onCenter`.
-- `Haptics` (`lib/src/haptics/`) plays the tick. `SystemHaptics` uses `HapticFeedback.selectionClick`. Tests use `FakeHaptics` from `test/support/`, which counts ticks.
+- `Haptics` (`lib/src/haptics/`) plays the tick. `SystemHaptics` uses `HapticFeedback.selectionClick`. Tests use `FakeHaptics` from `test/support/`, which counts ticks. In the app, the wheel's `Haptics` is a `WheelFeedback`, which plays the tick and the click sound as the settings allow (see [Feedback and settings](feedback-and-settings.md)).
 
 ## Steps
 
@@ -36,7 +36,11 @@ The click wheel lives in `lib/src/click_wheel/`.
 
 ## Screen readers
 
-The wheel's look is hidden from screen readers. Instead, the wheel puts a button over each part of the ring, labeled Menu, Previous, Next, Play/Pause and Select (the center button). A screen reader tap on one calls the same callback as a real tap, with no haptic tick. These buttons don't take part in hit testing, so touches still reach the wheel.
+The wheel's look is hidden from screen readers. Instead:
+
+- The wheel is an adjustable control labeled Click wheel. A screen reader's increase calls `onStep(1)` and decrease calls `onStep(-1)`, so a list can be scrolled without a drag. Its value is `ClickWheel.semanticsValue`: the app sets it to the highlighted row, and the rows a step away as the increased and decreased values.
+- Inside it, a button over each part of the ring is labeled Menu, Previous, Next, Play/Pause and Select (the center button). A screen reader tap on one calls the same callback as a real tap.
+- Screen reader actions play no haptic tick. These nodes don't take part in hit testing, so touches still reach the wheel.
 
 ## Size and position
 

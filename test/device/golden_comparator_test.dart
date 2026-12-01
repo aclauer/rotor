@@ -7,7 +7,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/click_wheel/click_wheel.dart';
-import 'package:rotor/src/placeholder_screen.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
@@ -25,10 +24,7 @@ Future<ByteData> _render(WidgetTester tester, RotorTheme theme) async {
   await tester.pumpWidget(
     RepaintBoundary(
       key: _boundary,
-      child: RotorApp(
-        theme: theme,
-        home: PlaceholderScreen(haptics: FakeHaptics()),
-      ),
+      child: RotorApp(theme: theme, haptics: FakeHaptics()),
     ),
   );
   final RenderRepaintBoundary boundary = tester.renderObject(

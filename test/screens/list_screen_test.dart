@@ -1,0 +1,641 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:rotor/src/device/device_layout.dart';
+import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/navigation/wheel_router.dart';
+import 'package:rotor/src/rotor_app.dart';
+import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/theme/rotor_theme.dart';
+
+import '../support/fake_haptics.dart';
+import '../support/golden_comparator.dart';
+import '../support/phones.dart';
+import '../support/spotify.dart';
+import '../support/wheel.dart';
+
+/// A list of [count] songs, each with a length; every third opens a screen.
+ListSpec songs(int count) => ListSpec(
+  title: 'Songs',
+  items: <ListItem>[
+    for (int i = 1; i <= count; i++)
+      ListItem(
+        title: 'Song $i',
+        detail: '${i % 5 + 2}:${(i * 7 % 60).toString().padLeft(2, '0')}',
+        opens: i % 3 == 0 ? EmptySpec(title: 'Song $i') : null,
+      ),
+  ],
+);
+
+/// A source whose rows the test sets, recording what the screen requests.
+class FakeListSource implements ListSource {
+  final ValueNotifier<ListRows> _rows = ValueNotifier<ListRows>(
+    ListRows.loading,
+  );
+  final List<int> requests = <int>[];
+  bool disposed = false;
+
+  set rows(ListRows rows) => _rows.value = rows;
+
+  @override
+  ListRows get value => _rows.value;
+
+  @override
+  void request(int count) => requests.add(count);
+
+  @override
+  void addListener(VoidCallback listener) => _rows.addListener(listener);
+
+  @override
+  void removeListener(VoidCallback listener) => _rows.removeListener(listener);
+
+  @override
+  void dispose() {
+    disposed = true;
+    _rows.dispose();
+  }
+}
+
+/// A source that follows the [ListSource] contract and fails every load
+/// after 10 ms, counting the loads it starts.
+class FailingListSource implements ListSource {
+  FailingListSource([List<ListItem> items = const <ListItem>[]])
+    : _rows = ValueNotifier<ListRows>(ListRows(items: items, error: 'offline'));
+
+  final ValueNotifier<ListRows> _rows;
+  int loads = 0;
+  Timer? _timer;
+
+  @override
+  ListRows get value => _rows.value;
+
+  @override
+  void request(int count) {
+    final ListRows rows = _rows.value;
+    if (rows.isLoading || count <= rows.items.length) {
+      return;
+    }
+    loads++;
+    _rows.value = ListRows(items: rows.items, isLoading: true);
+    _timer = Timer(const Duration(milliseconds: 10), () {
+      _rows.value = ListRows(items: rows.items, error: 'offline');
+    });
+  }
+
+  @override
+  void addListener(VoidCallback listener) => _rows.addListener(listener);
+
+  @override
+  void removeListener(VoidCallback listener) => _rows.removeListener(listener);
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _rows.dispose();
+  }
+}
+
+/// Lets a second pass, a frame at a time, with no input.
+Future<void> _idleSecond(WidgetTester tester) async {
+  for (int i = 0; i < 60; i++) {
+    await tester.pump(const Duration(milliseconds: 17));
+  }
+}
+
+/// Whether the status line is fully inside the rows' viewport.
+bool _statusInView(WidgetTester tester) {
+  final Finder status = find.byKey(ListScreen.statusKey);
+  if (status.evaluate().isEmpty) {
+    return false;
+  }
+  final Rect viewport = tester.getRect(find.byKey(ListScreen.rowsKey));
+  final Rect line = tester.getRect(status);
+  return line.top >= viewport.top - 0.001 &&
+      line.bottom <= viewport.bottom + 0.001;
+}
+
+ListItem _item(String title) => ListItem(title: title);
+
+int _selected(WidgetTester tester) =>
+    tester.state<ListScreenState>(find.byType(ListScreen)).selectedIndex;
+
+/// The rows' viewport and the highlighted row, in global coordinates.
+(Rect, Rect) _viewportAndHighlight(WidgetTester tester) {
+  final Rect viewport = tester.getRect(find.byKey(ListScreen.rowsKey));
+  final Rect highlight = tester.getRect(
+    find.byWidgetPredicate((Widget w) => w is ListRow && w.selected),
+  );
+  return (viewport, highlight);
+}
+
+/// A bare list screen, without the device or a navigator.
+Widget _bare(
+  ListSpec spec, {
+  Widget? artPanel,
+  DeviceLayout layout = DeviceLayout.classic,
+  WheelRouter? router,
+}) {
+  final Widget screen = ListScreen(spec: spec, artPanel: artPanel);
+  return Directionality(
+    textDirection: TextDirection.ltr,
+    child: DeviceLayoutScope(
+      layout: layout,
+      child: Center(
+        child: SizedBox(
+          width: 256,
+          height: 196,
+          child: router == null
+              ? screen
+              : WheelRouterScope(router: router, child: screen),
+        ),
+      ),
+    ),
+  );
+}
+
+void main() {
+  for (final Phone phone in allSizes) {
+    testWidgets('${phone.name}: a long list keeps the highlight in view', (
+      WidgetTester tester,
+    ) async {
+      usePhone(tester, phone);
+      final FakeHaptics haptics = FakeHaptics();
+      await tester.pumpWidget(RotorApp(root: songs(60), haptics: haptics));
+      final double rowHeight = RotorTheme.classic.listRowHeight;
+
+      final (Rect viewport, _) = _viewportAndHighlight(tester);
+      // Only whole rows are shown.
+      final double rows = viewport.height / rowHeight;
+      expect(rows, rows.roundToDouble());
+      expect(rows, lessThan(60));
+
+      for (final int steps in <int>[5, 20, 14, -10, -29]) {
+        await turnWheel(tester, steps);
+        final (Rect viewport, Rect highlight) = _viewportAndHighlight(tester);
+        expect(
+          viewport.expandToInclude(highlight),
+          viewport,
+          reason: 'row ${_selected(tester)}',
+        );
+      }
+      // Down to row 39, then exactly back up to row 0.
+      expect(_selected(tester), 0);
+      expect(haptics.ticks, 39 + 39);
+
+      // At the bottom, the last row sits at the bottom of the viewport.
+      await turnWheel(tester, 62);
+      final (Rect bottomViewport, Rect last) = _viewportAndHighlight(tester);
+      expect(_selected(tester), 59);
+      expect(last.bottom, closeTo(bottomViewport.bottom, 0.001));
+      expect(haptics.ticks, 78 + 59);
+    });
+  }
+
+  testWidgets('rows come from an async source', (WidgetTester tester) async {
+    final FakeListSource source = FakeListSource();
+    final WheelRouter router = WheelRouter();
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      _bare(
+        ListSpec.source(title: 'Playlists', source: (_) => source),
+        router: router,
+      ),
+    );
+
+    // Loading: no rows, and steps don't move or tick.
+    expect(find.byType(ListRow), findsNothing);
+    expect(router.step(1), isFalse);
+    expect(source.requests, isNotEmpty);
+
+    source.rows = ListRows(
+      items: <ListItem>[_item('A'), _item('B')],
+      isLoading: true,
+    );
+    await tester.pump();
+    expect(find.text('A'), findsOneWidget);
+    expect(router.step(1), isTrue);
+    expect(router.step(1), isFalse);
+    expect(_selected(tester), 1);
+    // Each move asks for a screenful past the highlight.
+    expect(source.requests.last, greaterThan(1));
+
+    // More are loading: a line says so after the last row.
+    expect(find.text(ListScreen.loadingMessage), findsOneWidget);
+
+    // Rows that disappear keep the highlight in range.
+    source.rows = ListRows(items: <ListItem>[_item('A')]);
+    await tester.pump();
+    expect(_selected(tester), 0);
+    expect(find.byKey(ListScreen.statusKey), findsNothing);
+
+    source.rows = const ListRows(error: 'offline');
+    await tester.pump();
+    expect(find.text(ListRows.defaultErrorMessage), findsOneWidget);
+    expect(router.step(1), isFalse);
+
+    await tester.pumpWidget(const SizedBox());
+    expect(source.disposed, isTrue);
+  });
+
+  testWidgets('a turn at the last loaded row asks for more without a tick', (
+    WidgetTester tester,
+  ) async {
+    final FakeListSource source = FakeListSource();
+    final WheelRouter router = WheelRouter();
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      _bare(
+        ListSpec.source(title: 'Songs', source: (_) => source),
+        router: router,
+      ),
+    );
+    source.rows = ListRows(
+      items: <ListItem>[_item('A'), _item('B')],
+      isLoading: true,
+    );
+    await tester.pump();
+    expect(router.step(1), isTrue);
+    source.requests.clear();
+
+    // The highlight can't move past B yet, so the step is refused, but it
+    // asks for more rows than are loaded.
+    expect(router.step(1), isFalse);
+    expect(_selected(tester), 1);
+    expect(source.requests.single, greaterThan(2));
+
+    // Once they arrive, the next turn moves on.
+    source.rows = ListRows(
+      items: <ListItem>[_item('A'), _item('B'), _item('C')],
+    );
+    await tester.pump();
+    expect(router.step(1), isTrue);
+    expect(_selected(tester), 2);
+
+    // A complete list asks for nothing more at its end.
+    source.requests.clear();
+    expect(router.step(1), isFalse);
+    expect(source.requests, isEmpty);
+  });
+
+  testWidgets('an error after some rows keeps them, and a turn retries', (
+    WidgetTester tester,
+  ) async {
+    final FakeListSource source = FakeListSource();
+    final WheelRouter router = WheelRouter();
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      _bare(
+        ListSpec.source(title: 'Songs', source: (_) => source),
+        router: router,
+      ),
+    );
+    source.rows = ListRows(
+      items: <ListItem>[_item('A'), _item('B')],
+      error: 'timeout',
+    );
+    await tester.pump();
+
+    expect(find.text('A'), findsOneWidget);
+    expect(find.text('B'), findsOneWidget);
+    final Rect lastRow = tester.getRect(find.byType(ListRow).last);
+    final Rect status = tester.getRect(find.byKey(ListScreen.statusKey));
+    expect(find.text(ListRows.defaultErrorMessage), findsOneWidget);
+    expect(status.top, greaterThanOrEqualTo(lastRow.bottom));
+
+    // The error line can't be highlighted; a turn past B retries.
+    expect(router.step(1), isTrue);
+    source.requests.clear();
+    expect(router.step(1), isFalse);
+    expect(_selected(tester), 1);
+    expect(source.requests.single, greaterThan(2));
+  });
+
+  testWidgets('a source can set the error message', (
+    WidgetTester tester,
+  ) async {
+    final FakeListSource source = FakeListSource();
+    await tester.pumpWidget(
+      _bare(ListSpec.source(title: 'Mix', source: (_) => source)),
+    );
+
+    source.rows = const ListRows(
+      error: 'forbidden',
+      errorMessage: "This playlist can't be opened",
+    );
+    await tester.pump();
+
+    expect(find.text("This playlist can't be opened"), findsOneWidget);
+    expect(find.text(ListRows.defaultErrorMessage), findsNothing);
+  });
+
+  for (final int loaded in <int>[0, 3]) {
+    testWidgets(
+      'a failing source with $loaded rows is retried only by a turn',
+      (WidgetTester tester) async {
+        final FailingListSource source = FailingListSource(<ListItem>[
+          for (int i = 0; i < loaded; i++) _item('Row $i'),
+        ]);
+        final WheelRouter router = WheelRouter();
+        addTearDown(router.dispose);
+        await tester.pumpWidget(
+          _bare(
+            ListSpec.source(title: 'Offline', source: (_) => source),
+            router: router,
+          ),
+        );
+
+        // It starts failed: nothing asks it to load while the screen is idle.
+        await _idleSecond(tester);
+        expect(source.loads, 0);
+
+        // Moving the highlight doesn't retry either.
+        for (int i = 0; i < loaded - 1; i++) {
+          expect(router.step(1), isTrue);
+        }
+        expect(router.step(-1), loaded > 1);
+        await _idleSecond(tester);
+        expect(source.loads, 0);
+
+        // A full turn past the end retries once, with no tick.
+        for (int i = 0; i < loaded; i++) {
+          router.step(1);
+        }
+        for (int i = 0; i < 24; i++) {
+          expect(router.step(1), isFalse);
+        }
+        expect(source.loads, 1);
+        await _idleSecond(tester);
+        expect(source.loads, 1);
+
+        // That retry failed again: the next turn may retry once more.
+        for (int i = 0; i < 24; i++) {
+          router.step(1);
+        }
+        await _idleSecond(tester);
+        expect(source.loads, 2);
+      },
+    );
+  }
+
+  for (final (String name, ListRows Function(List<ListItem>) end)
+      in <(String, ListRows Function(List<ListItem>))>[
+        (
+          'an error',
+          (List<ListItem> items) => ListRows(items: items, error: 'offline'),
+        ),
+        (
+          'loading',
+          (List<ListItem> items) => ListRows(items: items, isLoading: true),
+        ),
+      ]) {
+    testWidgets('a long list ending in $name shows its status line', (
+      WidgetTester tester,
+    ) async {
+      final FakeListSource source = FakeListSource();
+      final WheelRouter router = WheelRouter();
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        _bare(
+          ListSpec.source(title: 'Songs', source: (_) => source),
+          router: router,
+        ),
+      );
+      final List<ListItem> items = <ListItem>[
+        for (int i = 0; i < 30; i++) _item('Song $i'),
+      ];
+
+      // Reaching the last row brings the status line into view with it.
+      source.rows = end(items);
+      await tester.pump();
+      for (int i = 0; i < 29; i++) {
+        expect(router.step(1), isTrue);
+      }
+      await tester.pump();
+      expect(_selected(tester), 29);
+      expect(_statusInView(tester), isTrue);
+
+      // A status line that appears while the last row is highlighted
+      // scrolls into view too.
+      source.rows = ListRows(items: items);
+      await tester.pump();
+      expect(find.byKey(ListScreen.statusKey), findsNothing);
+      source.rows = end(items);
+      await tester.pump();
+      await tester.pump();
+      expect(_statusInView(tester), isTrue);
+      final (Rect viewport, Rect highlight) = _viewportAndHighlight(tester);
+      expect(viewport.expandToInclude(highlight), viewport);
+    });
+  }
+
+  testWidgets('a new spec starts the screen over with a new source', (
+    WidgetTester tester,
+  ) async {
+    final FakeListSource first = FakeListSource();
+    final WheelRouter router = WheelRouter();
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      _bare(
+        ListSpec.source(title: 'Old', source: (_) => first),
+        router: router,
+      ),
+    );
+    first.rows = ListRows(items: <ListItem>[_item('A'), _item('B')]);
+    await tester.pump();
+    expect(router.step(1), isTrue);
+
+    // As after a hot reload that edited the menu.
+    await tester.pumpWidget(_bare(songs(3), router: router));
+
+    expect(tester.takeException(), isNull);
+    expect(first.disposed, isTrue);
+    expect(find.text('Song 1'), findsOneWidget);
+    expect(find.text('A'), findsNothing);
+    expect(_selected(tester), 0);
+    expect(router.step(1), isTrue);
+  });
+
+  test('an error stops loading', () {
+    expect(
+      () => ListRows(isLoading: true, error: Object()),
+      throwsAssertionError,
+    );
+    expect(() => ListRows(errorMessage: 'x'), throwsAssertionError);
+  });
+
+  for (final (String name, List<ListItem> items) in <(String, List<ListItem>)>[
+    ('no items', <ListItem>[]),
+    (
+      'only hidden items',
+      <ListItem>[const ListItem(title: 'Now Playing', hidden: true)],
+    ),
+  ]) {
+    testWidgets('a fixed list with $name does nothing', (
+      WidgetTester tester,
+    ) async {
+      final WheelRouter router = WheelRouter();
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        _bare(
+          ListSpec(title: 'Empty', items: items),
+          router: router,
+        ),
+      );
+
+      expect(find.byType(ListRow), findsNothing);
+      expect(find.byKey(ListScreen.statusKey), findsNothing);
+      expect(router.step(1), isFalse);
+      expect(router.step(-1), isFalse);
+      router.select();
+      await tester.pump();
+      expect(router.semanticsValue, isNull);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('the art panel shows only when the layout allows it', (
+    WidgetTester tester,
+  ) async {
+    const Widget art = ColoredBox(color: Color(0xFFD9547A));
+    // One spec, since a list screen shows the same spec for its life.
+    final ListSpec spec = songs(3);
+
+    await tester.pumpWidget(_bare(spec, artPanel: art));
+    final Rect panel = tester.getRect(find.byKey(ListScreen.artPanelKey));
+    expect(panel.width, closeTo(256 * ListScreen.artPanelFraction, 0.001));
+    expect(
+      panel.right,
+      closeTo(tester.getRect(find.byType(ListScreen)).right, 0.001),
+    );
+    // The highlight fills only the rows' part of the width.
+    final Rect row = tester.getRect(find.byType(ListRow).first);
+    expect(row.right, closeTo(panel.left, 0.001));
+
+    await tester.pumpWidget(
+      _bare(
+        spec,
+        artPanel: art,
+        layout: DeviceLayout.classic.copyWith(showsArtPanel: false),
+      ),
+    );
+    expect(find.byKey(ListScreen.artPanelKey), findsNothing);
+    expect(tester.getRect(find.byType(ListRow).first).width, 256);
+  });
+
+  testWidgets('rows show detail text and chevrons', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(_bare(songs(3)));
+
+    expect(find.text('Song 1'), findsOneWidget);
+    expect(find.text('3:07'), findsOneWidget);
+    final List<ListRow> rows = tester
+        .widgetList<ListRow>(find.byType(ListRow))
+        .toList();
+    expect(rows.map((ListRow r) => r.item.showsChevron), <bool>[
+      false,
+      false,
+      true,
+    ]);
+    expect(
+      find.byWidgetPredicate(
+        (Widget w) => w is CustomPaint && w.painter is ChevronPainter,
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('long detail text ends with an ellipsis', (
+    WidgetTester tester,
+  ) async {
+    final String artists = List<String>.filled(12, 'Long Artist').join(', ');
+    await tester.pumpWidget(
+      _bare(
+        ListSpec(
+          title: 'Songs',
+          items: <ListItem>[ListItem(title: 'Song', detail: artists)],
+        ),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    final Rect row = tester.getRect(find.byType(ListRow));
+    final Rect detail = tester.getRect(find.text(artists));
+    expect(
+      detail.width,
+      lessThanOrEqualTo(row.width * ListRow.detailMaxFraction + 0.001),
+    );
+    expect(tester.getRect(find.text('Song')).width, greaterThan(0));
+  });
+
+  testWidgets('the center button runs a row\'s onSelect', (
+    WidgetTester tester,
+  ) async {
+    final WheelRouter router = WheelRouter();
+    addTearDown(router.dispose);
+    final List<BuildContext> selected = <BuildContext>[];
+    final ListItem logIn = ListItem(
+      title: 'Log In',
+      opens: const EmptySpec(title: 'Not opened'),
+      onSelect: selected.add,
+    );
+    expect(logIn.showsChevron, isFalse);
+    await tester.pumpWidget(
+      _bare(
+        ListSpec(title: 'Spotify', items: <ListItem>[logIn]),
+        router: router,
+      ),
+    );
+
+    router.select();
+    await tester.pump();
+
+    expect(selected, hasLength(1));
+    // The list screen's own context, which can reach the navigator.
+    expect(selected.single.widget, isA<ListScreen>());
+  });
+
+  group('golden', () {
+    useThresholdGoldenComparator();
+
+    testWidgets(
+      'Classic Music menu on an iPhone 17 Pro',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        usePhone(tester, iPhone17Pro, devicePixelRatio: 2);
+        await tester.pumpWidget(
+          RotorApp(haptics: FakeHaptics(), spotify: fakeSpotify()),
+        );
+        await tester.pumpAndSettle();
+        await pressCenter(tester);
+        await turnWheel(tester, 2);
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile('goldens/list_music_iphone_17_pro_402x874.png'),
+        );
+      },
+    );
+
+    testWidgets(
+      'Classic long list scrolled down on a small phone',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        usePhone(tester, smallPhone, devicePixelRatio: 2);
+        await tester.pumpWidget(
+          RotorApp(root: songs(40), haptics: FakeHaptics()),
+        );
+        await turnWheel(tester, 20);
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile('goldens/list_scrolled_small_375x667.png'),
+        );
+      },
+    );
+  });
+}

@@ -1,58 +1,19 @@
-import 'dart:math' as math;
-
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/device_frame.dart';
 import 'package:rotor/src/device/title_bar.dart';
-import 'package:rotor/src/placeholder_screen.dart';
 import 'package:rotor/src/rotor_app.dart';
+import 'package:rotor/src/screens/list_screen.dart';
 
 import '../support/fake_haptics.dart';
 import '../support/golden_comparator.dart';
 import '../support/phones.dart';
 
-Widget _app(FakeHaptics haptics) =>
-    RotorApp(home: PlaceholderScreen(haptics: haptics));
+Widget _app(FakeHaptics haptics) => RotorApp(haptics: haptics);
 
 void main() {
-  testWidgets('the placeholder counts steps and shows the last button', (
-    WidgetTester tester,
-  ) async {
-    usePhone(tester, iPhone17Pro);
-    final FakeHaptics haptics = FakeHaptics();
-    await tester.pumpWidget(_app(haptics));
-    final Rect wheel = tester.getRect(find.byType(ClickWheel));
-    final Offset center = wheel.center;
-    final double radius = wheel.width * 0.35;
-    Offset at(double degrees) =>
-        center +
-        Offset(
-              math.cos(degrees * math.pi / 180),
-              math.sin(degrees * math.pi / 180),
-            ) *
-            radius;
-
-    final TestGesture gesture = await tester.startGesture(at(0));
-    for (int degrees = 1; degrees <= 90; degrees++) {
-      await gesture.moveTo(at(degrees.toDouble()));
-    }
-    await gesture.up();
-    await tester.pump();
-
-    expect(find.text('Steps: 6'), findsOneWidget);
-    expect(haptics.ticks, 6);
-
-    await tester.tapAt(at(-90));
-    await tester.pump();
-    expect(find.text('Button: MENU'), findsOneWidget);
-
-    await tester.tapAt(center);
-    await tester.pump();
-    expect(find.text('Button: center'), findsOneWidget);
-  });
-
   testWidgets('the screen and the wheel sit where the layout says', (
     WidgetTester tester,
   ) async {
@@ -82,7 +43,7 @@ void main() {
       final Rect screen = tester.getRect(find.byType(ScreenFrame));
       final Rect wheel = tester.getRect(find.byType(ClickWheel));
       final Rect title = tester.getRect(find.byType(TitleBar));
-      final Rect steps = tester.getRect(find.byKey(const Key('wheel-steps')));
+      final Rect rows = tester.getRect(find.byKey(ListScreen.rowsKey));
 
       expect(screen.overlaps(wheel), isFalse);
       expect(screen.bottom, lessThan(wheel.top));
@@ -90,10 +51,10 @@ void main() {
         expect(safe.expandToInclude(part), safe, reason: '$part');
         expect(body.expandToInclude(part), body, reason: '$part');
       }
-      for (final Rect inside in <Rect>[title, steps]) {
+      for (final Rect inside in <Rect>[title, rows]) {
         expect(screen.expandToInclude(inside), screen, reason: '$inside');
       }
-      expect(title.overlaps(steps), isFalse);
+      expect(title.overlaps(rows), isFalse);
       expect(wheel.width, wheel.height);
       expect(wheel.width, greaterThan(150));
       expect(tester.takeException(), isNull);

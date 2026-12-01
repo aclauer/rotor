@@ -1,0 +1,504 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/widgets.dart';
+
+import 'package:rotor/src/click_wheel/click_wheel.dart';
+import 'package:rotor/src/device/device_layout.dart';
+import 'package:rotor/src/feedback/wheel_feedback.dart';
+import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/navigation/wheel_router.dart';
+import 'package:rotor/src/screens/screen_page.dart';
+import 'package:rotor/src/screens/screen_route.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/theme/rotor_theme.dart';
+
+/// A list screen: the title bar, then one row per item, with the
+/// highlighted row filled with the theme's selection gradient.
+///
+/// The wheel moves the highlight one row per step, clockwise down. A step
+/// past the first or last row does nothing and returns false, so it doesn't
+/// tick. The list jumps by whole rows to keep the highlight in view, and
+/// shows only whole rows, however tall the screen is. The center button
+/// opens the highlighted item's [ListItem.opens], or, on a row that
+/// [ListItem.toggles] a setting, turns the setting the other way and plays
+/// one tick.
+///
+/// The rows come from the spec's [ListSource], which the screen makes when
+/// it opens and disposes when it closes. As the highlight moves, the screen
+/// asks the source for the rows up to a screenful past it, so a source can
+/// load pages as they're needed.
+///
+/// While more rows load, a "Loading…" line follows the last row. A turn
+/// past the last loaded row asks the source for more and doesn't tick,
+/// since the highlight didn't move; once the rows arrive, the next turn
+/// moves on. If loading fails, the rows that loaded stay, followed by the
+/// error message, and a turn past the last row tries again, once per error. With no rows
+/// at all, the message is centered on the screen.
+///
+/// A route always shows the same spec. If the screen is given a new one,
+/// such as on a hot reload, it starts over with a new source.
+class ListScreen extends StatefulWidget {
+  const ListScreen({required this.spec, this.artPanel, super.key});
+
+  /// What the list shows.
+  final ListSpec spec;
+
+  /// Shown on the right of the rows, such as album art, when the
+  /// [DeviceLayout.showsArtPanel] is on. With no panel, or the setting off,
+  /// the rows fill the width.
+  final Widget? artPanel;
+
+  /// The share of the screen's width the art panel takes.
+  static const double artPanelFraction = 106 / 256;
+
+  /// The key of the row list, for tests.
+  static const Key rowsKey = Key('list-rows');
+
+  /// Shown after the last row while more rows load.
+  static const String loadingMessage = 'Loading…';
+
+  /// The key of the line after the last row that says more are loading or
+  /// that loading failed, for tests.
+  static const Key statusKey = Key('list-status');
+
+  /// The key of the art panel's box, for tests.
+  static const Key artPanelKey = Key('list-art-panel');
+
+  @override
+  State<ListScreen> createState() => ListScreenState();
+}
+
+/// The state of a [ListScreen]. Public so tests can read the highlight.
+class ListScreenState extends State<ListScreen> {
+  late ListSource _source = widget.spec.createSource(context);
+  final ScrollController _scroll = ScrollController();
+  int _selected = 0;
+
+  // Rows that fit on the screen, from the last layout. Until then, a guess.
+  int _visibleRows = 20;
+
+  /// The index of the highlighted row.
+  int get selectedIndex => _selected;
+
+  // The failed rows a turn past the end last retried, so each error is
+  // retried at most once.
+  ListRows? _retried;
+
+  List<ListItem> get _items => _source.value.items;
+
+  // Whether a "Loading…" or error line follows the last row.
+  bool get _showsStatusRow {
+    final ListRows rows = _source.value;
+    return rows.items.isNotEmpty && (rows.error != null || rows.isLoading);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _source.addListener(_rowsChanged);
+    _requestRows();
+  }
+
+  @override
+  void didUpdateWidget(ListScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A route keeps its spec, but a hot reload can pass a new one: start
+    // over with a new source.
+    if (!identical(oldWidget.spec, widget.spec)) {
+      _source
+        ..removeListener(_rowsChanged)
+        ..dispose();
+      _source = widget.spec.createSource(context)..addListener(_rowsChanged);
+      _selected = 0;
+      _retried = null;
+      if (_scroll.hasClients) {
+        _scroll.jumpTo(0);
+      }
+      _requestRows();
+    }
+  }
+
+  @override
+  void dispose() {
+    _source
+      ..removeListener(_rowsChanged)
+      ..dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _rowsChanged() {
+    setState(() {
+      _selected = math.max(0, math.min(_selected, _items.length - 1));
+    });
+    _requestRows();
+    // A status line may have appeared below the highlighted last row: bring
+    // it into view once it's laid out.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _reveal();
+      }
+    });
+  }
+
+  /// Asks for a screenful past the highlight. Never after an error: only a
+  /// turn past the last row retries, so a failing source isn't asked again
+  /// and again with no input.
+  void _requestRows() {
+    if (_source.value.error == null) {
+      _source.request(_selected + _visibleRows + 1);
+    }
+  }
+
+  bool _step(int direction) {
+    final int next = _selected + direction;
+    if (next < 0) {
+      return false;
+    }
+    if (next >= _items.length) {
+      // Past the last loaded row: ask for more (or retry after an error).
+      // The highlight didn't move, so no tick.
+      // An error is retried once; a new error allows one more retry.
+      final ListRows rows = _source.value;
+      if (rows.isLoading ||
+          (rows.error != null && !identical(rows, _retried))) {
+        if (rows.error != null) {
+          _retried = rows;
+        }
+        _source.request(_items.length + _visibleRows);
+      }
+      return false;
+    }
+    setState(() => _selected = next);
+    _reveal();
+    _requestRows();
+    return true;
+  }
+
+  void _open() {
+    if (_selected >= _items.length) {
+      return;
+    }
+    final ListItem item = _items[_selected];
+    final BoolSetting? setting = item.toggles;
+    if (setting != null) {
+      _toggle(setting);
+      return;
+    }
+    final void Function(BuildContext context)? onSelect = item.onSelect;
+    if (onSelect != null) {
+      onSelect(context);
+      return;
+    }
+    final ScreenSpec? spec = item.opens;
+    if (spec == null) {
+      return;
+    }
+    unawaited(Navigator.of(context).push(ScreenRoute<void>(spec)));
+  }
+
+  /// Turns [setting] the other way, then plays one tick, which follows the
+  /// new value: turning the click sound on plays a click.
+  void _toggle(BoolSetting setting) {
+    final RotorSettings? settings = RotorSettings.maybeRead(context);
+    if (settings == null) {
+      return;
+    }
+    settings.toggle(setting);
+    final WheelFeedback? feedback = WheelFeedback.maybeOf(context);
+    if (feedback != null) {
+      unawaited(feedback.tick());
+    }
+  }
+
+  /// Scrolls just far enough that the highlighted row is fully visible, and
+  /// on the last row, the status line after it too.
+  void _reveal() {
+    if (!_scroll.hasClients) {
+      return;
+    }
+    final ScrollPosition position = _scroll.position;
+    final double rowHeight = RotorTheme.of(context).listRowHeight;
+    final double top = _selected * rowHeight;
+    final bool lastWithStatus =
+        _showsStatusRow && _selected == _items.length - 1;
+    final double bottom = top + rowHeight * (lastWithStatus ? 2 : 1);
+    double offset = position.pixels;
+    if (top < offset) {
+      offset = top;
+    } else if (bottom > offset + position.viewportDimension) {
+      offset = bottom - position.viewportDimension;
+    }
+    offset = offset.clamp(position.minScrollExtent, position.maxScrollExtent);
+    if (offset != position.pixels) {
+      _scroll.jumpTo(offset);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final RotorTheme theme = RotorTheme.of(context);
+    final DeviceLayout layout = DeviceLayout.of(context);
+    final ListRows rows = _source.value;
+    final List<ListItem> items = rows.items;
+    final Widget? art = layout.showsArtPanel ? widget.artPanel : null;
+    final RotorSettings? settings = RotorSettings.maybeOf(context);
+    String spoken(ListItem item) {
+      final String? detail = item.detailFor(settings);
+      return item.toggles != null && detail != null
+          ? '${item.title}, $detail'
+          : item.title;
+    }
+
+    return WheelInput(
+      onStep: _step,
+      onSelect: _open,
+      semanticsValue: _selected < items.length
+          ? WheelSemanticsValue(
+              spoken(items[_selected]),
+              increased: _selected + 1 < items.length
+                  ? spoken(items[_selected + 1])
+                  : null,
+              decreased: _selected > 0 ? spoken(items[_selected - 1]) : null,
+            )
+          : null,
+      child: ScreenPage(
+        title: widget.spec.title,
+        child: LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            final double rowHeight = theme.listRowHeight;
+            final int fit = math.max(
+              1,
+              (constraints.maxHeight / rowHeight).floor(),
+            );
+            // Only read outside build, by the wheel and post-frame callbacks,
+            // so changing it here doesn't need a rebuild.
+            if (fit != _visibleRows) {
+              _visibleRows = fit;
+              // The screen changed size: keep the highlight in view, and
+              // make sure a screenful is loaded.
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) {
+                  _reveal();
+                  _requestRows();
+                }
+              });
+            }
+            final String? status = rows.error != null
+                ? rows.errorMessage ?? ListRows.defaultErrorMessage
+                : rows.isLoading && items.isNotEmpty
+                ? ListScreen.loadingMessage
+                : null;
+            final Widget list;
+            if (items.isEmpty && rows.error != null) {
+              list = Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: ListRow.padding,
+                  ),
+                  child: Text(
+                    status!,
+                    key: ListScreen.statusKey,
+                    textAlign: TextAlign.center,
+                    style: theme.listDetailTextStyle,
+                  ),
+                ),
+              );
+            } else {
+              list = Align(
+                alignment: Alignment.topCenter,
+                // Only whole rows, like the hardware: the space left below
+                // the last one stays empty.
+                child: SizedBox(
+                  height: fit * rowHeight,
+                  child: ListView.builder(
+                    key: ListScreen.rowsKey,
+                    controller: _scroll,
+                    // The wheel scrolls the list, not touches.
+                    physics: const NeverScrollableScrollPhysics(),
+                    padding: EdgeInsets.zero,
+                    itemExtent: rowHeight,
+                    itemCount: items.length + (status == null ? 0 : 1),
+                    itemBuilder: (BuildContext context, int index) =>
+                        index < items.length
+                        ? ListRow(
+                            item: items[index],
+                            selected: index == _selected,
+                          )
+                        : _StatusRow(text: status!),
+                  ),
+                ),
+              );
+            }
+            if (art == null) {
+              return list;
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Expanded(child: list),
+                SizedBox(
+                  key: ListScreen.artPanelKey,
+                  width: constraints.maxWidth * ListScreen.artPanelFraction,
+                  child: art,
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// One row of a list: the title on the left, then the optional detail text
+/// and chevron on the right. The selected row is filled with the theme's
+/// selection gradient.
+class ListRow extends StatelessWidget {
+  const ListRow({required this.item, required this.selected, super.key});
+
+  final ListItem item;
+  final bool selected;
+
+  /// The gap between the row's edges and its text.
+  static const double padding = 8;
+
+  /// The width taken by the chevron at the end of a row, from its left gap
+  /// to the row's right edge.
+  static const double chevronWidth = 18;
+
+  /// The widest the detail text gets, as a share of the row's width. Longer
+  /// detail text, such as a long artist name, ends with an ellipsis, so the
+  /// title always has room.
+  static const double detailMaxFraction = 0.45;
+
+  @override
+  Widget build(BuildContext context) {
+    final RotorTheme theme = RotorTheme.of(context);
+    final TextStyle titleStyle = selected
+        ? theme.listSelectedTextStyle
+        : theme.listTextStyle;
+    final Color foreground = selected
+        ? theme.selectionForegroundColor
+        // A theme without a list text color still gets a dark chevron.
+        : theme.listTextStyle.color ?? theme.statusIconColor;
+    final TextStyle detailStyle = selected
+        ? theme.listDetailTextStyle.copyWith(color: foreground)
+        : theme.listDetailTextStyle;
+    final String? detail = item.detailFor(RotorSettings.maybeOf(context));
+
+    return Semantics(
+      selected: selected,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: selected ? theme.selectionGradient : null,
+        ),
+        child: LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) => Row(
+            children: <Widget>[
+              const SizedBox(width: padding),
+              Expanded(
+                child: Text(
+                  item.title,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  // Rows have a fixed height, so the text doesn't grow with
+                  // the text size setting, like the title bar.
+                  textScaler: TextScaler.noScaling,
+                  style: titleStyle,
+                ),
+              ),
+              if (detail != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: constraints.maxWidth * detailMaxFraction,
+                    ),
+                    child: Text(
+                      detail,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      textScaler: TextScaler.noScaling,
+                      style: detailStyle,
+                    ),
+                  ),
+                ),
+              if (item.showsChevron)
+                SizedBox(
+                  width: chevronWidth,
+                  height: theme.listRowHeight,
+                  child: CustomPaint(
+                    painter: ChevronPainter(color: foreground),
+                  ),
+                )
+              else
+                const SizedBox(width: padding),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The line after the last row that says more rows are loading, or that
+/// loading failed. It can't be highlighted.
+class _StatusRow extends StatelessWidget {
+  const _StatusRow({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final RotorTheme theme = RotorTheme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: ListRow.padding),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          text,
+          key: ListScreen.statusKey,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+          textScaler: TextScaler.noScaling,
+          style: theme.listDetailTextStyle,
+        ),
+      ),
+    );
+  }
+}
+
+/// Paints a row's chevron: an open, right-pointing arrowhead 4 pt wide and
+/// 8 pt tall, with its point 7 pt from the right edge, vertically centered.
+class ChevronPainter extends CustomPainter {
+  const ChevronPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double tip = size.width - 7;
+    final double middle = size.height / 2;
+    final Path path = Path()
+      ..moveTo(tip - 4, middle - 4)
+      ..lineTo(tip, middle)
+      ..lineTo(tip - 4, middle + 4);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(ChevronPainter oldDelegate) => oldDelegate.color != color;
+}

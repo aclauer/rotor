@@ -1,15 +1,33 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/device/device_layout.dart';
-import 'package:rotor/src/placeholder_screen.dart';
+import 'package:rotor/src/feedback/click_sound.dart';
+import 'package:rotor/src/feedback/wheel_feedback.dart';
+import 'package:rotor/src/haptics/haptics.dart';
+import 'package:rotor/src/library/spotify_menus.dart';
+import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/menu/menu_tree.dart';
+import 'package:rotor/src/navigation/device_shell.dart';
+import 'package:rotor/src/screens/screen_route.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
 /// The root widget of Rotor.
-class RotorApp extends StatelessWidget {
+///
+/// It draws the device once, a [DeviceShell] with one click wheel, around
+/// a [Navigator] whose routes are the screens. The first screen is [root].
+///
+/// Each wheel step that moves plays a [WheelFeedback]: the haptic tick and
+/// the click sound, as the [settings] allow.
+class RotorApp extends StatefulWidget {
   const RotorApp({
     this.theme = RotorTheme.classic,
     this.layout = DeviceLayout.classic,
-    this.home = const PlaceholderScreen(),
+    this.root = MenuTree.main,
+    this.haptics = const SystemHaptics(),
+    this.clickSound = const SilentClickSound(),
+    this.settings,
+    this.spotify,
     super.key,
   });
 
@@ -20,23 +38,113 @@ class RotorApp extends StatelessWidget {
   /// [DeviceLayout.of].
   final DeviceLayout layout;
 
-  /// The whole device shown at startup.
-  final Widget home;
+  /// The first screen, which MENU and the back gesture never leave.
+  final ScreenSpec root;
+
+  /// Plays the haptic tick for each wheel step, while the setting is on.
+  final Haptics haptics;
+
+  /// Plays the click for each wheel step, while the setting is on. Silent
+  /// unless given: `main` passes an [AudioClickSound].
+  final ClickSound clickSound;
+
+  /// The user's settings. Defaults to settings kept in memory, at their
+  /// defaults. Read once: the app keeps the first settings it's given.
+  final RotorSettings? settings;
+
+  /// The Spotify login and library behind the Music, Podcasts and Settings
+  /// menus. Without it, they act as logged out.
+  final RotorSpotify? spotify;
+
+  @override
+  State<RotorApp> createState() => _RotorAppState();
+}
+
+class _RotorAppState extends State<RotorApp> {
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  late final bool _ownsSettings;
+  late final RotorSettings _settings;
+  late WheelFeedback _feedback;
+
+  @override
+  void initState() {
+    super.initState();
+    _ownsSettings = widget.settings == null;
+    _settings = widget.settings ?? RotorSettings.inMemory();
+    _feedback = _createFeedback();
+  }
+
+  WheelFeedback _createFeedback() => WheelFeedback(
+    settings: _settings,
+    haptics: widget.haptics,
+    sound: widget.clickSound,
+  );
+
+  @override
+  void didUpdateWidget(RotorApp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.haptics != widget.haptics ||
+        oldWidget.clickSound != widget.clickSound) {
+      _feedback = _createFeedback();
+    }
+  }
+
+  @override
+  void dispose() {
+    // Settings the app made itself are its own to dispose.
+    if (_ownsSettings) {
+      _settings.dispose();
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return RotorThemeScope(
+    final RotorTheme theme = widget.theme;
+    final RotorSpotify? spotify = widget.spotify;
+    final Widget app = RotorThemeScope(
       theme: theme,
       child: DeviceLayoutScope(
-        layout: layout,
-        child: WidgetsApp(
-          title: 'Rotor',
-          color: theme.screenBackground,
-          debugShowCheckedModeBanner: false,
-          builder: (BuildContext context, Widget? child) =>
-              DefaultTextStyle(style: theme.listTextStyle, child: home),
+        layout: widget.layout,
+        child: RotorSettingsScope(
+          settings: _settings,
+          child: WheelFeedbackScope(
+            feedback: _feedback,
+            child: WidgetsApp(
+              title: 'Rotor',
+              color: theme.screenBackground,
+              debugShowCheckedModeBanner: false,
+              navigatorKey: _navigatorKey,
+              // The root screen can't be popped, so MENU and the Android back
+              // gesture do nothing there, instead of closing the app.
+              home: PopScope<Object?>(
+                canPop: false,
+                child: screenFor(widget.root),
+              ),
+              pageRouteBuilder:
+                  <T>(RouteSettings settings, WidgetBuilder builder) =>
+                      PageRouteBuilder<T>(
+                        settings: settings,
+                        pageBuilder: (
+                          BuildContext context,
+                          Animation<double> animation,
+                          Animation<double> secondaryAnimation,
+                        ) => builder(context),
+                      ),
+              builder: (BuildContext context, Widget? navigator) =>
+                  DefaultTextStyle(
+                    style: theme.listTextStyle,
+                    child: DeviceShell(
+                      navigatorKey: _navigatorKey,
+                      haptics: _feedback,
+                      screen: navigator!,
+                    ),
+                  ),
+            ),
+          ),
         ),
       ),
     );
+    return spotify == null ? app : SpotifyScope(spotify: spotify, child: app);
   }
 }
