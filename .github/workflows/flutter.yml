@@ -78,6 +78,15 @@ jobs:
           flutter-version-file: pubspec.yaml
           cache: true
       - run: flutter pub get --enforce-lockfile
+      # Swift packages, such as the Spotify SDK, are fetched once and reused
+      # until the project or the dependencies change.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/ios/SourcePackages
+            ~/Library/Caches/org.swift.swiftpm
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('ios/Runner.xcodeproj/project.pbxproj', 'ios/**/Package.resolved', 'pubspec.lock') }}
+          restore-keys: swiftpm-${{ runner.os }}-
       - run: flutter build ios --no-codesign --debug --flavor dev
       # The flavors differ only in native settings, so prod is built only
       # when those change.
