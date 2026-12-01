@@ -184,6 +184,11 @@ void main() {
         );
         for (int j = 0; j < children.length; j++) {
           await turnWheel(tester, j - _selected(tester));
+          if (children[j].toggles != null) {
+            // A setting: the center button changes it instead (see
+            // test/settings/settings_screen_test.dart).
+            continue;
+          }
           await pressCenter(tester);
           expect(_title(tester), children[j].title);
 
@@ -223,6 +228,10 @@ void main() {
     expect(MenuTree.extras.items!.map((ListItem item) => item.title), <String>[
       'Clock',
     ]);
+    expect(
+      MenuTree.settings.items!.map((ListItem item) => item.title),
+      containsAllInOrder(<String>['Haptics', 'Click Sound']),
+    );
     expect(MenuTree.main.items!.last.title, 'Now Playing');
     expect(MenuTree.main.items!.last.hidden, isTrue);
   });
