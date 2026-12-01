@@ -188,6 +188,34 @@ class RotorTheme with Diagnosticable {
     centerButtonBorderColor: Color(0xFFCFCFD3),
   );
 
+  /// How much [largeText] scales the text, by default.
+  static const double largeTextScale = 1.3;
+
+  /// A copy of this theme with bigger text on the screen, for the Large
+  /// Text setting.
+  ///
+  /// The list rows, the title bar and the Now Playing text (title, artist,
+  /// album and times) grow by [scale]. The row and title bar heights grow
+  /// with them, rounded to whole points so the highlight and the bar keep
+  /// crisp edges. Everything else stays: the wheel's MENU is printed on
+  /// the hardware, and the Clock is already large.
+  RotorTheme largeText({double scale = largeTextScale}) {
+    TextStyle grow(TextStyle style) =>
+        style.copyWith(fontSize: (style.fontSize ?? 14) * scale);
+    return copyWith(
+      titleBarHeight: (titleBarHeight * scale).roundToDouble(),
+      titleTextStyle: grow(titleTextStyle),
+      listRowHeight: (listRowHeight * scale).roundToDouble(),
+      listTextStyle: grow(listTextStyle),
+      listSelectedTextStyle: grow(listSelectedTextStyle),
+      listDetailTextStyle: grow(listDetailTextStyle),
+      nowPlayingTitleStyle: grow(nowPlayingTitleStyle),
+      nowPlayingArtistStyle: grow(nowPlayingArtistStyle),
+      nowPlayingAlbumStyle: grow(nowPlayingAlbumStyle),
+      progressTimeTextStyle: grow(progressTimeTextStyle),
+    );
+  }
+
   /// The theme from the closest [RotorThemeScope] above [context], or
   /// [RotorTheme.classic] if there is none.
   static RotorTheme of(BuildContext context) =>

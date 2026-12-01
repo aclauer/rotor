@@ -620,4 +620,61 @@ void main() {
       expect(builds, 2);
     });
   });
+
+  group('RotorTheme.largeText', () {
+    const RotorTheme classic = RotorTheme.classic;
+    final RotorTheme large = classic.largeText();
+
+    test('grows the list, title bar and Now Playing text by 1.3', () {
+      expect(RotorTheme.largeTextScale, 1.3);
+      final List<(TextStyle, TextStyle)> grown = <(TextStyle, TextStyle)>[
+        (classic.titleTextStyle, large.titleTextStyle),
+        (classic.listTextStyle, large.listTextStyle),
+        (classic.listSelectedTextStyle, large.listSelectedTextStyle),
+        (classic.listDetailTextStyle, large.listDetailTextStyle),
+        (classic.nowPlayingTitleStyle, large.nowPlayingTitleStyle),
+        (classic.nowPlayingArtistStyle, large.nowPlayingArtistStyle),
+        (classic.nowPlayingAlbumStyle, large.nowPlayingAlbumStyle),
+        (classic.progressTimeTextStyle, large.progressTimeTextStyle),
+      ];
+      for (final (TextStyle before, TextStyle after) in grown) {
+        expect(after.fontSize, closeTo(before.fontSize! * 1.3, 1e-9));
+        // Only the size changes.
+        expect(after.copyWith(fontSize: before.fontSize), before);
+      }
+    });
+
+    test('grows the row and title bar heights to whole points', () {
+      expect(large.listRowHeight, 29); // 22 x 1.3 = 28.6
+      expect(large.titleBarHeight, 26); // 20 x 1.3
+      expect(large.listRowHeight, greaterThan(large.listTextStyle.fontSize!));
+    });
+
+    test('leaves the wheel, the clock and the rest alone', () {
+      expect(
+        large.copyWith(
+          titleBarHeight: classic.titleBarHeight,
+          titleTextStyle: classic.titleTextStyle,
+          listRowHeight: classic.listRowHeight,
+          listTextStyle: classic.listTextStyle,
+          listSelectedTextStyle: classic.listSelectedTextStyle,
+          listDetailTextStyle: classic.listDetailTextStyle,
+          nowPlayingTitleStyle: classic.nowPlayingTitleStyle,
+          nowPlayingArtistStyle: classic.nowPlayingArtistStyle,
+          nowPlayingAlbumStyle: classic.nowPlayingAlbumStyle,
+          progressTimeTextStyle: classic.progressTimeTextStyle,
+        ),
+        classic,
+      );
+      expect(large.wheelLabelStyle, classic.wheelLabelStyle);
+      expect(large.clockTimeTextStyle, classic.clockTimeTextStyle);
+    });
+
+    test('takes another scale, and is equal each time', () {
+      expect(classic.largeText(scale: 2).listRowHeight, 44);
+      expect(classic.largeText(scale: 2).listTextStyle.fontSize, 24);
+      expect(classic.largeText(), large);
+      expect(classic.largeText(scale: 1), classic);
+    });
+  });
 }

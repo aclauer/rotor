@@ -81,7 +81,7 @@ flutter test
 
 ## Theming
 
-Every color, gradient, font and size comes from a `RotorTheme` (`lib/src/theme/rotor_theme.dart`). `RotorApp` provides it to the widget tree, and widgets read it with `RotorTheme.of(context)` instead of hard-coding values. `RotorTheme.classic` is the default. Make a variant with `copyWith`.
+Every color, gradient, font and size comes from a `RotorTheme` (`lib/src/theme/rotor_theme.dart`). `RotorApp` provides it to the widget tree, and widgets read it with `RotorTheme.of(context)` instead of hard-coding values. `RotorTheme.classic` is the default. Make a variant with `copyWith`. With the Large Text setting on, the app provides `theme.largeText()` instead (see [Feedback and settings](docs/feedback-and-settings.md#large-text)).
 
 ## Device layout
 
