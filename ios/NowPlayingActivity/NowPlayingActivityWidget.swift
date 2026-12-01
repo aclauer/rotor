@@ -30,18 +30,18 @@ struct NowPlayingActivityWidget: Widget {
             .padding(.leading, 4)
         }
         DynamicIslandExpandedRegion(.trailing) {
-          Controls(isPaused: context.state.isPaused, tint: .white)
-            .padding(.trailing, 4)
+          VStack(alignment: .trailing, spacing: 6) {
+            Controls(isPaused: context.state.isPaused, tint: .white)
+            Attribution(color: .gray)
+          }
+          .padding(.trailing, 4)
         }
         DynamicIslandExpandedRegion(.center) {
           TrackText(state: context.state, primary: .white, secondary: .gray)
         }
         DynamicIslandExpandedRegion(.bottom) {
-          VStack(spacing: 4) {
-            Progress(state: context.state, timeColor: .gray, track: Color.white.opacity(0.25))
-            Attribution(color: .gray)
-          }
-          .padding(.horizontal, 4)
+          Progress(state: context.state, timeColor: .gray, track: Color.white.opacity(0.25))
+            .padding(.horizontal, 4)
         }
       } compactLeading: {
         Artwork(data: context.state.artwork, size: 22)
@@ -172,6 +172,7 @@ private struct Progress: View {
       Text(Self.format(state.position))
     } else {
       Text(timerInterval: state.startDate...state.endDate, countsDown: false)
+        .multilineTextAlignment(.leading)
     }
   }
 
@@ -179,12 +180,10 @@ private struct Progress: View {
     if state.isPaused {
       Text("-" + Self.format(max(state.duration - state.position, 0)))
     } else {
-      HStack(spacing: 0) {
-        Spacer(minLength: 0)
-        Text("-")
-        Text(timerInterval: state.startDate...state.endDate, countsDown: true)
-          .fixedSize()
-      }
+      // A timer text takes all the width it's offered, so it's aligned
+      // inside its frame rather than by a spacer.
+      (Text("-") + Text(timerInterval: state.startDate...state.endDate, countsDown: true))
+        .multilineTextAlignment(.trailing)
     }
   }
 
