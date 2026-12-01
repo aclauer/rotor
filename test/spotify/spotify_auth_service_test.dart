@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -54,8 +55,12 @@ void main() {
     FakeAuthBrowser? browser,
     String id = clientId,
     Duration requestTimeout = const Duration(seconds: 15),
+    Uri? redirectUri,
   }) => SpotifyAuthService(
     clientId: id,
+    // `flutter test` builds with the default flavor (dev), so pin Rotor's
+    // redirect unless a test picks one.
+    redirectUri: redirectUri ?? SpotifyConfig.redirectUriFor('prod'),
     httpClient: MockClient((http.Request request) async {
       requests.add(request);
       return handler(request);
@@ -71,6 +76,57 @@ void main() {
     refreshToken: 'refresh-old',
     expiresAt: expiresAt,
   );
+
+  group('redirect per flavor', () {
+    const Map<String, String> redirects = <String, String>{
+      'dev': 'rotor-dev://callback',
+      'prod': 'rotor://callback',
+    };
+
+    redirects.forEach((String flavor, String redirect) {
+      test('$flavor signs in through $redirect', () async {
+        final FakeAuthBrowser browser = FakeAuthBrowser.approving(
+          redirect: redirect,
+        );
+        final SpotifyAuthService auth = service(
+          handler: (_) => tokenResponse(),
+          browser: browser,
+          redirectUri: SpotifyConfig.redirectUriFor(flavor),
+        );
+        await auth.logIn();
+
+        expect(browser.lastUrl!.queryParameters['redirect_uri'], redirect);
+        expect(browser.lastCallbackScheme, Uri.parse(redirect).scheme);
+        expect(requests.single.bodyFields['redirect_uri'], redirect);
+        expect(store.tokens, isNotNull);
+      });
+    });
+
+    test('without a redirect, the build flavor picks it', () {
+      final SpotifyAuthService auth = SpotifyAuthService(
+        clientId: clientId,
+        httpClient: MockClient((_) async => tokenResponse()),
+        tokenStore: store,
+      );
+      expect(auth.redirectUri, SpotifyConfig.redirectUriFor(appFlavor));
+    });
+
+    for (final (String flavor, String other) in <(String, String)>[
+      ('dev', 'rotor://callback'),
+      ('prod', 'rotor-dev://callback'),
+    ]) {
+      test('$flavor rejects the other app\'s $other', () async {
+        final SpotifyAuthService auth = service(
+          handler: (_) => tokenResponse(),
+          browser: FakeAuthBrowser.approving(redirect: other),
+          redirectUri: SpotifyConfig.redirectUriFor(flavor),
+        );
+        await expectLater(auth.logIn(), throwsA(isA<SpotifyAuthFailed>()));
+        expect(requests, isEmpty);
+        expect(store.tokens, isNull);
+      });
+    }
+  });
 
   group('authorize URL', () {
     test('has every PKCE and OAuth parameter', () async {

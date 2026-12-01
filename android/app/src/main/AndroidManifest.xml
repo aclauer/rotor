@@ -23,7 +23,9 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <!-- Receives the rotor://callback redirect after Spotify login. -->
+        <!-- Receives the Spotify login redirect: rotor-dev://callback in
+             Rotor Dev, rotor://callback in Rotor (appUrlScheme per flavor in
+             build.gradle.kts). -->
         <activity
             android:name="com.linusu.flutter_web_auth_2.CallbackActivity"
             android:exported="true"
@@ -32,7 +34,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="rotor" />
+                <data android:scheme="${appUrlScheme}" />
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.

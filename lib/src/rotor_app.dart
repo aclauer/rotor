@@ -8,6 +8,7 @@ import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/menu/menu_tree.dart';
 import 'package:rotor/src/navigation/device_shell.dart';
+import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/screens/clock_screen.dart';
 import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
@@ -29,6 +30,7 @@ class RotorApp extends StatefulWidget {
     this.clickSound = const SilentClickSound(),
     this.settings,
     this.spotify,
+    this.playback,
     super.key,
   });
 
@@ -56,6 +58,10 @@ class RotorApp extends StatefulWidget {
   /// The Spotify login and library behind the Music, Podcasts and Settings
   /// menus. Without it, they act as logged out.
   final RotorSpotify? spotify;
+
+  /// Plays selections and handles ⏯ ⏮ ⏭. Without it, selecting a song and
+  /// the playback buttons do nothing.
+  final Playback? playback;
 
   @override
   State<RotorApp> createState() => _RotorAppState();
@@ -106,7 +112,8 @@ class _RotorAppState extends State<RotorApp> {
   Widget build(BuildContext context) {
     final RotorTheme theme = widget.theme;
     final RotorSpotify? spotify = widget.spotify;
-    final Widget app = RotorThemeScope(
+    final Playback? playback = widget.playback;
+    Widget app = RotorThemeScope(
       theme: theme,
       child: DeviceLayoutScope(
         layout: widget.layout,
@@ -149,6 +156,9 @@ class _RotorAppState extends State<RotorApp> {
         ),
       ),
     );
+    if (playback != null) {
+      app = PlaybackScope(playback: playback, child: app);
+    }
     return spotify == null ? app : SpotifyScope(spotify: spotify, child: app);
   }
 }

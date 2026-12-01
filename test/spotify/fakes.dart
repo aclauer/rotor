@@ -37,16 +37,19 @@ class FakeAuthBrowser implements AuthBrowser {
   Uri? lastUrl;
   String? lastCallbackScheme;
 
-  /// A browser where the user approves and Spotify sends [code].
-  factory FakeAuthBrowser.approving({String code = 'auth-code'}) =>
-      FakeAuthBrowser(
-        (Uri url) => Uri.parse('rotor://callback').replace(
-          queryParameters: <String, String>{
-            'code': code,
-            'state': url.queryParameters['state']!,
-          },
-        ),
-      );
+  /// A browser where the user approves and Spotify sends [code] to
+  /// [redirect].
+  factory FakeAuthBrowser.approving({
+    String code = 'auth-code',
+    String redirect = 'rotor://callback',
+  }) => FakeAuthBrowser(
+    (Uri url) => Uri.parse(redirect).replace(
+      queryParameters: <String, String>{
+        'code': code,
+        'state': url.queryParameters['state']!,
+      },
+    ),
+  );
 
   /// A browser the user closes.
   factory FakeAuthBrowser.cancelled() =>
@@ -172,7 +175,14 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
     pagesLoaded[method] = (pagesLoaded[method] ?? 0) + 1;
     final int end = from + pageSize < all.length ? from + pageSize : all.length;
     return SpotifyPage<T>(
-      items: all.sublist(from, end),
+      // Tracks know their place in the list, as from the Web API.
+      items: <T>[
+        for (int i = from; i < end; i++)
+          switch (all[i]) {
+            final SpotifyTrack track => track.atPosition(i) as T,
+            final T item => item,
+          },
+      ],
       total: all.length,
       skippedByReason: skipsPerPage,
       next: end < all.length ? () => _page(method, all, end) : null,

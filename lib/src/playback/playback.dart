@@ -1,0 +1,360 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+
+/// Plays music in the Spotify app and reports what it's playing.
+///
+/// The UI only uses this interface, never platform code. The real one is
+/// `SpotifyPlayback`; tests use a fake.
+///
+/// The commands never throw. A failure is sent to [errors] with a message
+/// for the user, and the command just ends.
+abstract interface class Playback {
+  /// The connection to Spotify and what it's playing now.
+  ValueListenable<PlaybackState> get state;
+
+  /// Every player state Spotify reports, such as a new track, a pause or a
+  /// seek.
+  Stream<PlayerState> get playerStates;
+
+  /// Each failed command's error, as it happens.
+  Stream<PlaybackError> get errors;
+
+  /// Starts [request], connecting to Spotify first if needed.
+  Future<void> play(PlayRequest request);
+
+  /// Pauses, or resumes when paused or when nothing is known yet.
+  Future<void> togglePlayPause();
+
+  /// Skips to the next track.
+  Future<void> skipNext();
+
+  /// Goes to the previous track. Spotify restarts the current one instead
+  /// once it has played for a few seconds.
+  Future<void> skipPrevious();
+}
+
+/// Whether Rotor is connected to the Spotify app.
+enum PlaybackConnection {
+  /// Not connected. The next command connects.
+  disconnected,
+
+  /// Connecting, possibly through a switch to the Spotify app.
+  connecting,
+
+  /// Connected: commands go straight to Spotify.
+  connected,
+}
+
+/// The connection to Spotify and its player.
+@immutable
+class PlaybackState {
+  const PlaybackState({
+    this.connection = PlaybackConnection.disconnected,
+    this.player,
+  });
+
+  final PlaybackConnection connection;
+
+  /// The last player state Spotify reported, or null before the first one.
+  /// It stays after a disconnect, as what was last known.
+  final PlayerState? player;
+
+  PlaybackState copyWith({
+    PlaybackConnection? connection,
+    PlayerState? player,
+  }) => PlaybackState(
+    connection: connection ?? this.connection,
+    player: player ?? this.player,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is PlaybackState &&
+      other.connection == connection &&
+      other.player == player;
+
+  @override
+  int get hashCode => Object.hash(connection, player);
+}
+
+/// What Spotify is playing at one moment.
+@immutable
+class PlayerState {
+  const PlayerState({
+    required this.trackUri,
+    required this.trackName,
+    required this.artistName,
+    required this.albumName,
+    required this.position,
+    required this.duration,
+    required this.isPaused,
+    this.imageRef,
+    this.isEpisode = false,
+    this.contextUri,
+    this.contextTitle,
+  });
+
+  /// Reads the map the Spotify bridge sends, or returns null if it's not
+  /// one.
+  static PlayerState? tryParse(Object? map) {
+    if (map is! Map<Object?, Object?>) {
+      return null;
+    }
+    final Object? uri = map['trackUri'];
+    if (uri is! String) {
+      return null;
+    }
+    String text(String key) => map[key] is String ? map[key]! as String : '';
+    String? optional(String key) {
+      final String value = text(key);
+      return value.isEmpty ? null : value;
+    }
+
+    int number(String key) => map[key] is num ? (map[key]! as num).toInt() : 0;
+    return PlayerState(
+      trackUri: uri,
+      trackName: text('trackName'),
+      artistName: text('artistName'),
+      albumName: text('albumName'),
+      imageRef: optional('imageId'),
+      position: Duration(milliseconds: number('positionMs')),
+      duration: Duration(milliseconds: number('durationMs')),
+      isPaused: map['isPaused'] == true,
+      isEpisode: map['isEpisode'] == true,
+      contextUri: optional('contextUri'),
+      contextTitle: optional('contextTitle'),
+    );
+  }
+
+  /// The Spotify URI of the track or episode.
+  final String trackUri;
+  final String trackName;
+
+  /// The artist, or for an episode, the show.
+  final String artistName;
+  final String albumName;
+
+  /// Spotify's identifier for the cover image, to load it from the Spotify
+  /// app. Null when Spotify gave none.
+  final String? imageRef;
+
+  /// How far into the track playback was when Spotify reported this state.
+  final Duration position;
+  final Duration duration;
+  final bool isPaused;
+  final bool isEpisode;
+
+  /// What Spotify plays from, such as a playlist or album, if anything.
+  final String? contextUri;
+  final String? contextTitle;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PlayerState &&
+      other.trackUri == trackUri &&
+      other.trackName == trackName &&
+      other.artistName == artistName &&
+      other.albumName == albumName &&
+      other.imageRef == imageRef &&
+      other.position == position &&
+      other.duration == duration &&
+      other.isPaused == isPaused &&
+      other.isEpisode == isEpisode &&
+      other.contextUri == contextUri &&
+      other.contextTitle == contextTitle;
+
+  @override
+  int get hashCode => Object.hash(
+    trackUri,
+    trackName,
+    artistName,
+    albumName,
+    imageRef,
+    position,
+    duration,
+    isPaused,
+    isEpisode,
+    contextUri,
+    contextTitle,
+  );
+}
+
+/// What to play.
+@immutable
+sealed class PlayRequest {
+  const PlayRequest();
+
+  /// One track or episode on its own. Spotify goes on with what it picks
+  /// next.
+  const factory PlayRequest.track(String uri) = PlayTrack;
+
+  /// A playlist, album or collection ([contextUri]) from the track at
+  /// [index], its place in Spotify's list. If Spotify refuses the context,
+  /// [alternativeContextUri] is tried, if given, and then the track plays on
+  /// its own. [trackName] helps recognize the track when Spotify plays it
+  /// under another URI (a relinked track).
+  const factory PlayRequest.inContext({
+    required String contextUri,
+    required String trackUri,
+    required int index,
+    String? trackName,
+    String? alternativeContextUri,
+  }) = PlayInContext;
+
+  /// A whole playlist or album from the start.
+  const factory PlayRequest.context(String uri) = PlayContext;
+
+  /// What Spotify should start when Rotor has to switch to it to connect.
+  String get startUri;
+}
+
+final class PlayTrack extends PlayRequest {
+  const PlayTrack(this.uri);
+
+  final String uri;
+
+  @override
+  String get startUri => uri;
+
+  @override
+  bool operator ==(Object other) => other is PlayTrack && other.uri == uri;
+
+  @override
+  int get hashCode => uri.hashCode;
+
+  @override
+  String toString() => 'PlayRequest.track($uri)';
+}
+
+final class PlayInContext extends PlayRequest {
+  const PlayInContext({
+    required this.contextUri,
+    required this.trackUri,
+    required this.index,
+    this.trackName,
+    this.alternativeContextUri,
+  });
+
+  final String contextUri;
+  final String trackUri;
+  final int index;
+  final String? trackName;
+
+  /// Another URI for the same context, tried if Spotify refuses
+  /// [contextUri].
+  final String? alternativeContextUri;
+
+  @override
+  String get startUri => trackUri;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PlayInContext &&
+      other.contextUri == contextUri &&
+      other.trackUri == trackUri &&
+      other.index == index &&
+      other.trackName == trackName &&
+      other.alternativeContextUri == alternativeContextUri;
+
+  @override
+  int get hashCode => Object.hash(
+    contextUri,
+    trackUri,
+    index,
+    trackName,
+    alternativeContextUri,
+  );
+
+  @override
+  String toString() =>
+      'PlayRequest.inContext($contextUri, $trackUri, index: $index)';
+}
+
+final class PlayContext extends PlayRequest {
+  const PlayContext(this.uri);
+
+  final String uri;
+
+  @override
+  String get startUri => uri;
+
+  @override
+  bool operator ==(Object other) => other is PlayContext && other.uri == uri;
+
+  @override
+  int get hashCode => uri.hashCode;
+
+  @override
+  String toString() => 'PlayRequest.context($uri)';
+}
+
+/// Why a playback command failed, with a short [message] for the user.
+sealed class PlaybackError implements Exception {
+  const PlaybackError(this.message);
+
+  final String message;
+
+  @override
+  String toString() => '$runtimeType: $message';
+}
+
+/// The Spotify app isn't installed.
+final class SpotifyNotInstalled extends PlaybackError {
+  const SpotifyNotInstalled() : super("Spotify isn't installed.");
+}
+
+/// This build can't control Spotify, such as on a platform without the
+/// Spotify bridge.
+final class PlaybackUnavailable extends PlaybackError {
+  const PlaybackUnavailable()
+    : super("Spotify isn't available on this device.");
+}
+
+/// The account can't choose what to play: it needs Premium.
+final class PremiumRequired extends PlaybackError {
+  const PremiumRequired() : super('Playing needs Spotify Premium.');
+}
+
+/// Connecting to the Spotify app failed.
+final class ConnectionFailed extends PlaybackError {
+  const ConnectionFailed() : super("Couldn't connect to Spotify.");
+}
+
+/// The connection dropped and connecting again failed.
+final class ConnectionLost extends PlaybackError {
+  const ConnectionLost() : super('Lost the connection to Spotify.');
+}
+
+/// The user declined in Spotify, or came back to Rotor without approving.
+final class ConnectionCancelled extends PlaybackError {
+  const ConnectionCancelled() : super("Spotify didn't connect.");
+}
+
+/// Spotify refused the command.
+final class PlayRefused extends PlaybackError {
+  const PlayRefused() : super("Spotify couldn't play that.");
+}
+
+/// The build isn't set up to connect, such as without a Client ID.
+final class PlaybackNotSetUp extends PlaybackError {
+  const PlaybackNotSetUp(super.message);
+}
+
+/// Provides a [Playback] to the widgets below it.
+class PlaybackScope extends InheritedWidget {
+  const PlaybackScope({
+    required this.playback,
+    required super.child,
+    super.key,
+  });
+
+  final Playback playback;
+
+  /// The closest [Playback] above [context], or null.
+  static Playback? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<PlaybackScope>()?.playback;
+
+  @override
+  bool updateShouldNotify(PlaybackScope oldWidget) =>
+      playback != oldWidget.playback;
+}

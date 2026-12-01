@@ -126,8 +126,9 @@ class SearchResultsSource extends ChangeNotifier implements ListSource {
   }
 
   /// The full list of [kind] results, with the same rows and screens as
-  /// the library: an album opens its songs, an artist its albums, and a
-  /// playlist its songs, or the message for one Spotify won't share.
+  /// the library: an album opens its songs, an artist its albums, a
+  /// playlist its songs (one Spotify won't share plays as a whole), and a
+  /// song plays on its own.
   static ListSource resultsSource(
     RotorSpotify spotify,
     SearchQueryResults results,

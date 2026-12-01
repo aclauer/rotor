@@ -6,10 +6,13 @@ import 'package:http/http.dart' as http;
 import 'package:rotor/src/feedback/click_sound.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
+import 'package:rotor/src/playback/spotify_playback.dart';
+import 'package:rotor/src/playback/spotify_remote.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/settings/settings_store.dart';
 import 'package:rotor/src/spotify/spotify_auth_service.dart';
+import 'package:rotor/src/spotify/spotify_config.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_profile.dart';
 import 'package:rotor/src/spotify/spotify_search.dart';
@@ -41,10 +44,24 @@ Future<void> main() async {
     search: SpotifyWebSearch(api),
     stats: SpotifyWebStats(api),
   );
+  // Where there's no Spotify bridge (Android), every command fails
+  // with "Spotify isn't available on this device."
+  final SpotifyPlayback playback = SpotifyPlayback(
+    remote: MethodChannelSpotifyRemote(),
+    auth: auth,
+    clientId: SpotifyConfig.clientId,
+    redirectUri: SpotifyConfig.redirectUri,
+    appResumed: SpotifyPlayback.appResumes(),
+  );
   unawaited(account.start());
   final AudioClickSound clickSound = AudioClickSound();
   runApp(
-    RotorApp(spotify: spotify, settings: settings, clickSound: clickSound),
+    RotorApp(
+      spotify: spotify,
+      playback: playback,
+      settings: settings,
+      clickSound: clickSound,
+    ),
   );
   // Loads the sound and sets up the audio session after the first frame, so
   // it doesn't slow startup. Nobody turns the wheel that soon, so the first
