@@ -1,3 +1,5 @@
+import 'package:flutter/services.dart' show appFlavor;
+
 /// Build-time settings for talking to Spotify.
 ///
 /// The Client ID is not a secret, but it is never committed. Pass it when
@@ -11,11 +13,30 @@ abstract final class SpotifyConfig {
   /// when the app was built without it.
   static const String clientId = String.fromEnvironment('SPOTIFY_CLIENT_ID');
 
-  /// The scheme Spotify redirects to after sign-in.
-  static const String callbackScheme = 'rotor';
+  /// The redirect URI for this build's flavor, registered in the Spotify
+  /// dashboard. See [redirectUriFor].
+  static final Uri redirectUri = redirectUriFor(appFlavor);
 
-  /// The redirect URI registered in the Spotify dashboard.
-  static const String redirectUri = '$callbackScheme://callback';
+  /// The URL scheme Spotify redirects to after sign-in for [flavor].
+  ///
+  /// Rotor Dev (`dev`) uses `rotor-dev` and Rotor (`prod`) uses `rotor`, so
+  /// each app gets its own callback when both are installed. No flavor (a
+  /// build that doesn't go through the Flutter tool) uses `rotor`, and so
+  /// does an unknown flavor in release builds; debug builds assert instead,
+  /// so a new flavor doesn't silently share Rotor's scheme. Keep this in sync
+  /// with `APP_URL_SCHEME` in `ios/Flutter/*.xcconfig` and `appUrlScheme` in
+  /// `android/app/build.gradle.kts` (checked by `spotify_config_test.dart`).
+  static String callbackSchemeFor(String? flavor) {
+    assert(
+      flavor == null || flavor == 'dev' || flavor == 'prod',
+      'Add a callback scheme for flavor $flavor',
+    );
+    return flavor == 'dev' ? 'rotor-dev' : 'rotor';
+  }
+
+  /// The redirect URI for [flavor]: `<scheme>://callback`.
+  static Uri redirectUriFor(String? flavor) =>
+      Uri(scheme: callbackSchemeFor(flavor), host: 'callback');
 
   /// Where the user signs in.
   static final Uri authorizeEndpoint = Uri.https(

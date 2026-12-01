@@ -163,6 +163,7 @@ class SpotifyTrack {
     this.album,
     List<SpotifyImage> images = const <SpotifyImage>[],
     this.isEpisode = false,
+    this.position,
   }) : artists = List<SpotifyArtist>.unmodifiable(artists),
        images = List<SpotifyImage>.unmodifiable(images);
 
@@ -180,6 +181,25 @@ class SpotifyTrack {
 
   /// Whether this is a podcast episode rather than a song.
   final bool isEpisode;
+
+  /// Where the track sits in the list it was loaded from (a playlist, an
+  /// album or the liked songs), from 0, as Spotify counts: entries Rotor
+  /// skips, such as local files, count too. Playing the list from this
+  /// track uses it. Null when unknown.
+  final int? position;
+
+  /// This track at [position] in its list.
+  SpotifyTrack atPosition(int position) => SpotifyTrack(
+    id: id,
+    uri: uri,
+    name: name,
+    duration: duration,
+    artists: artists,
+    album: album,
+    images: images,
+    isEpisode: isEpisode,
+    position: position,
+  );
 
   /// The credited artists, joined for a list row. For an episode, the
   /// show's name.

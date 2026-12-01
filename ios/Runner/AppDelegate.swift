@@ -15,6 +15,9 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "RotorSpotifyRemote") {
+      SpotifyRemoteBridge.shared.register(with: registrar)
+    }
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "ClickSoundBridge") {
       clickSound = ClickSoundBridge(registrar: registrar)
     }

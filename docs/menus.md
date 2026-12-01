@@ -101,7 +101,7 @@ The shell owns a `WheelRouter` (`lib/src/navigation/wheel_router.dart`).
 - **Screen reader adjustments** go to the input's `onAdjust`. A list moves exactly one row for each, so the row the screen reader announced as the next value is right, and they never count towards the wheel's speed.
 - **Center button.** Runs the highlighted item's `onSelect`, changes the setting a toggle row names, or else opens its `opens` spec. A row with none of these does nothing.
 - **Screen readers.** A `WheelInput` also gives the wheel's screen reader value: the highlighted row, with the rows above and below as the decreased and increased values. The router tells the shell after the frame, and the shell updates the wheel.
-- Previous, Next and Play/Pause do nothing yet.
+- **Previous, Next and Play/Pause** go to `PlaybackButtons`, not to the screen, so they work the same on every screen. See [Playback](playback.md#wheel-buttons).
 
 ## Going back
 
@@ -118,7 +118,7 @@ The Spotify parts of the menus live in `lib/src/library/`.
 | Menu | Rows | Detail | Opens |
 |---|---|---|---|
 | Music, Podcasts (logged out) | Log in to Spotify | | starts the login; a failed login's message shows below the row |
-| Playlists | the user's playlists | song count, only for playlists whose songs Rotor can list (the rows are made again when the profile loads) | the songs |
+| Playlists | the user's playlists | song count, only for playlists whose songs Rotor can list (the rows are made again when the profile loads) | the songs; a playlist whose songs Spotify won't share plays as a whole |
 | Artists | followed artists | | their albums, singles and compilations (year), then the songs |
 | Albums | saved albums | artist | the songs |
 | Songs | liked songs, A–Z by title, then artist, ignoring case | artist | |
@@ -128,10 +128,10 @@ The Spotify parts of the menus live in `lib/src/library/`.
 | Music → Search | see [Search](#search) | | |
 
 - **Logging in and out.** `LoginGateSource` shows the logged-out rows, or the logged-in source, which it makes again for each login. While a login runs, "Loading…" shows below the row. Any failure, including one from the phone's secure storage, shows a message and leaves the rows usable. Logging out from Settings → Spotify, or a Spotify request failing because the login ended (`SpotifySessionExpired`, `SpotifyNotLoggedIn`), switches the menus to logged out.
-- **Playlists Spotify won't share.** Spotify only lists the songs of playlists the user owns or collaborates on. Opening another one shows "Spotify doesn't share this playlist's songs." without a request when the owner says so (`SpotifyMenus.unreadablePlaylist`, the one place that handles them), or after Spotify answers 403 when the profile isn't loaded.
+- **Playlists Spotify won't share.** Spotify only lists the songs of playlists the user owns or collaborates on. When the owner says Rotor can't list a playlist's songs, its row has no chevron, and selecting it plays the whole playlist without a request (`SpotifyMenus.unreadablePlaylist`, the one place that handles them). Without the profile, Rotor can't tell, so it opens the playlist, and Spotify's 403 shows "Spotify doesn't share this playlist's songs."
 - **Caching.** Each list is a `CachedList`, loaded a page at a time as far as the screen asks and kept for the app session, so going back to a list doesn't load it again. Liked Songs and Songs share one list; Songs loads every page and then sorts. A list stops before its next page when no screen shows it any more (such as MENU while Songs loads), and picks up from there when asked again. Logging in or out clears the cache and cancels every list in it, so a page that arrives afterwards is dropped, and a screen still showing one says the login ended instead of "Loading…".
 - **Errors.** `CachedListSource` follows the `ListSource` contract, with the Spotify exception's message as the `errorMessage`. A playlist Spotify won't share and a 404 aren't retried. After any other failure, requests are ignored for 2 seconds (`CachedList.retryGap`, with an injectable clock), or for as long as Spotify asked after a rate limit (`SpotifyRateLimited.retryAfter`), if that's longer. Then the next request tries again.
-- Selecting a song or an episode does nothing yet.
+- **Selecting a song or an episode** plays it in Spotify: a playlist or album from that song, Liked Songs from that song (also from Songs), or an episode on its own. See [Playback](playback.md#playing-a-selection).
 
 ## Search
 
@@ -147,7 +147,7 @@ A row per kind, rather than one list with section headers, because:
 - each kind opens as an ordinary list screen, which already pages, scrolls and handles errors;
 - it's how the classic iPod's menus are built: a row opens a list.
 
-**Opening results.** A row opens a `ListScreen` of every result of its kind, loaded 10 at a time as the highlight moves. The rows are the library's (`SpotifyMenus.trackRow`, `albumRow`, `artistRow` and `playlistRow`): an album opens its songs, an artist their albums, and a playlist its songs if it's the user's own or collaborative, or else the message from `SpotifyMenus.unreadablePlaylist`, as in Playlists. Selecting a song does nothing yet.
+**Opening results.** A row opens a `ListScreen` of every result of its kind, loaded 10 at a time as the highlight moves. The rows are the library's (`SpotifyMenus.trackRow`, `albumRow`, `artistRow` and `playlistRow`): an album opens its songs, an artist their albums, and a playlist its songs if it's the user's own or collaborative, or else, through `SpotifyMenus.unreadablePlaylist` as in Playlists, it plays as a whole. Selecting a song plays it on its own (see [Playback](playback.md#playing-a-selection)).
 
 **The wheel and the keyboard.** The device layout doesn't move for the keyboard. On a phone, the keyboard covers the wheel and at most the bottom few points of the screen:
 
@@ -170,5 +170,5 @@ The trade-off: while typing, the wheel is under the keyboard, so the user reache
 - `test/settings/settings_screen_test.dart` checks the Settings toggles; see [Feedback and settings](feedback-and-settings.md#tests).
 - `test/stats/stats_menu_test.dart` drives the Stats menus with a fake `SpotifyStats` and `SpotifyAuth`: logging in from the Log in row, the ranked lists and recently played times, paging, errors and the retry gap, caching, and a lost login, with golden images of a top tracks list, Recently Played and the logged-out row (`test/stats/goldens/`). `test/spotify/spotify_stats_test.dart` checks the Web API requests and parsing against made-up JSON fixtures.
 - `test/screens/list_screen_test.dart` checks scrolling a long list, acceleration (fast and slow spins, stopping at either end, which lists accelerate, the main menu, screen reader adjustments, and a list loaded in pages), async sources, the art panel and the rows, and has golden images of the Music menu and of a long list scrolled down (`test/screens/goldens/`). Golden images are made on Linux only; see [Device layout](device-layout.md#golden-images).
-- `test/library/` checks the Spotify menus on a fake library and login: logging in and out, every library list and what it opens, the followed-playlist message, paging, the cache, errors and the retry gap. It has golden images of the logged-out Music menu, Liked Songs and the followed-playlist message (`test/library/goldens/`).
+- `test/library/` checks the Spotify menus on a fake library and login: logging in and out, every library list and what it opens, followed playlists, paging, the cache, errors and the retry gap. It also checks what selecting each kind of row plays, on a `FakePlayback`. It has golden images of the logged-out Music menu, Liked Songs and the message for a playlist Spotify won't share (`test/library/goldens/`).
 - `test/search/` checks search on a fake catalog (`fake_search.dart`) with fake time: the debounce, the minimum length, the Search key, the rows and counts, paging, opening each kind, errors and retries, the cache, logging out, and the wheel, MENU, back gesture and keyboard together, including that the keyboard never covers the rows. It has golden images of the results and of Songs (`test/search/goldens/`). `test/spotify/spotify_search_test.dart` checks the requests and parsing of `GET /search`.

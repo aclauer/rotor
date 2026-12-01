@@ -8,6 +8,9 @@ import 'package:rotor/src/device/device_layout.dart';
 import 'package:rotor/src/device/wheel_face.dart';
 import 'package:rotor/src/haptics/haptics.dart';
 import 'package:rotor/src/navigation/wheel_router.dart';
+import 'package:rotor/src/playback/playback.dart';
+import 'package:rotor/src/playback/playback_buttons.dart';
+import 'package:rotor/src/playback/playback_message.dart';
 
 /// The device around the app's screens: one [DeviceFrame] with [screen],
 /// usually the app's [Navigator], and one [ClickWheel].
@@ -16,6 +19,10 @@ import 'package:rotor/src/navigation/wheel_router.dart';
 /// [WheelRouter]. MENU calls [NavigatorState.maybePop] on [navigatorKey],
 /// the same as the Android back gesture, so both go back one screen, and
 /// both do what the route allows.
+///
+/// ⏯ ⏮ ⏭ control the [Playback] from the [PlaybackScope] above, through
+/// [PlaybackButtons], on every screen. Playback errors show along the bottom
+/// of the screen ([PlaybackMessage]).
 class DeviceShell extends StatefulWidget {
   const DeviceShell({
     required this.navigatorKey,
@@ -56,10 +63,13 @@ class _DeviceShellState extends State<DeviceShell> {
   @override
   Widget build(BuildContext context) {
     final DeviceLayout layout = DeviceLayout.of(context);
+    final PlaybackButtons buttons = PlaybackButtons(
+      PlaybackScope.maybeOf(context),
+    );
     return WheelRouterScope(
       router: _router,
       child: DeviceFrame(
-        screen: widget.screen,
+        screen: PlaybackMessage(child: widget.screen),
         wheel: ListenableBuilder(
           listenable: _router,
           builder: (BuildContext context, Widget? face) => ClickWheel(
@@ -70,6 +80,9 @@ class _DeviceShellState extends State<DeviceShell> {
             onAdjust: _router.adjust,
             onCenter: _router.select,
             onMenu: _menu,
+            onPlayPause: buttons.playPause,
+            onPrevious: buttons.previous,
+            onNext: buttons.next,
             child: face,
           ),
           child: const WheelFace(),

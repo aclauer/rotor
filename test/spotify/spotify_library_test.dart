@@ -88,6 +88,9 @@ void main() {
       final SpotifyPage<SpotifyTrack> second = await first.next();
       expect(requested, hasLength(2));
       expect(second.items.single.name, 'Last Real Song');
+      // Positions count the skipped entries, as Spotify does.
+      expect(first.items.map((SpotifyTrack t) => t.position), <int>[0, 1]);
+      expect(second.items.single.position, 3);
       expect(second.items.single.images.single.width, isNull);
       expect(second.skipped, 2);
       expect(second.skippedByReason, <SpotifySkipReason, int>{
@@ -316,6 +319,8 @@ void main() {
     expect(page.skippedByReason, <SpotifySkipReason, int>{
       SpotifySkipReason.localFile: 1,
     });
+    // The local file still takes position 2.
+    expect(page.items.map((SpotifyTrack t) => t.position), <int>[0, 1, 3]);
     final SpotifyTrack episode = page.items[1];
     expect(episode.isEpisode, isTrue);
     expect(episode.album, isNull);
@@ -418,6 +423,7 @@ void main() {
       'Closing Teardown',
     ]);
     expect(tracks.items.first.album, same(album));
+    expect(tracks.items.map((SpotifyTrack t) => t.position), <int>[0, 1]);
     expect(
       tracks.items.first.images.single.url,
       'https://i.example.test/alb020',

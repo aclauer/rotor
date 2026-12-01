@@ -6,6 +6,7 @@ import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/library_sources.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/search/search_cache.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
@@ -211,20 +212,25 @@ abstract final class SpotifyMenus {
   );
 
   /// Music → Songs: the liked songs A–Z by title, once every page loaded.
+  /// A song plays in Liked Songs, like in [likedSongs], so Spotify goes on
+  /// in saved order, not A–Z.
   static ListSource songs(BuildContext context) => _library(
     context,
     (RotorSpotify spotify) => CachedListSource<SpotifyTrack>(
       spotify.savedTracks,
-      trackRow,
+      _likedSong(spotify),
       sort: compareSongs,
     ),
   );
 
-  /// Music → Liked Songs: most recently saved first.
+  /// Music → Liked Songs: most recently saved first. A song plays Liked
+  /// Songs from that song.
   static ListSource likedSongs(BuildContext context) => _library(
     context,
-    (RotorSpotify spotify) =>
-        CachedListSource<SpotifyTrack>(spotify.savedTracks, trackRow),
+    (RotorSpotify spotify) => CachedListSource<SpotifyTrack>(
+      spotify.savedTracks,
+      _likedSong(spotify),
+    ),
   );
 
   /// Settings → Spotify: the account's name and Log Out, or Log In.
@@ -275,13 +281,79 @@ abstract final class SpotifyMenus {
   }
 
   /// The row of a song or episode: the artist, or an episode's length, on
-  /// the right. Selecting it does nothing yet.
-  static ListItem trackRow(SpotifyTrack track) => ListItem(
+  /// the right. Selecting it plays what [play] returns, by default the
+  /// track on its own.
+  static ListItem trackRow(
+    SpotifyTrack track, {
+    PlayRequest Function()? play,
+  }) => ListItem(
     title: track.name,
     detail: track.isEpisode
         ? formatDuration(track.duration)
         : _nonEmpty(track.artistNames),
+    onSelect: (BuildContext context) =>
+        _play(context, play?.call() ?? PlayRequest.track(track.uri)),
   );
+
+  /// Plays [contextUri] (or, if Spotify refuses it, [alternativeContextUri])
+  /// from [track], or the track on its own when there's no context or Rotor
+  /// doesn't know where the track sits in it.
+  static PlayRequest playFrom(
+    String? contextUri,
+    SpotifyTrack track, {
+    String? alternativeContextUri,
+  }) {
+    final int? position = track.position;
+    if (contextUri == null || position == null) {
+      return PlayRequest.track(track.uri);
+    }
+    return PlayRequest.inContext(
+      contextUri: contextUri,
+      trackUri: track.uri,
+      index: position,
+      trackName: track.name,
+      alternativeContextUri: alternativeContextUri,
+    );
+  }
+
+  /// The Spotify URI of the liked songs of user [userId]. Whether App
+  /// Remote takes it as a context isn't documented, so
+  /// [likedSongsAlternativeUri] is tried next.
+  static String likedSongsUri(String userId) =>
+      'spotify:user:$userId:collection';
+
+  /// The liked songs as newer Spotify apps name them.
+  static const String likedSongsAlternativeUri = 'spotify:collection:tracks';
+
+  /// Starts [request] on the [Playback] above [context], if there is one.
+  static void _play(BuildContext context, PlayRequest request) {
+    final Playback? playback = PlaybackScope.maybeOf(context);
+    if (playback != null) {
+      unawaited(playback.play(request));
+    }
+  }
+
+  /// A row of a list of tracks played as [contextUri].
+  static ListItem Function(SpotifyTrack track) _inContext(String contextUri) =>
+      (SpotifyTrack track) =>
+          trackRow(track, play: () => playFrom(contextUri, track));
+
+  /// A liked song's row: it plays Liked Songs from that song. Without the
+  /// profile, Rotor doesn't know the user's ID, so the song plays alone.
+  static ListItem Function(SpotifyTrack track) _likedSong(
+    RotorSpotify spotify,
+  ) =>
+      (SpotifyTrack track) => trackRow(
+        track,
+        play: () {
+          final String? userId = spotify.account.profile?.id;
+          return playFrom(
+            userId == null ? null : likedSongsUri(userId),
+            track,
+            alternativeContextUri: likedSongsAlternativeUri,
+          );
+        },
+      );
 
   /// `m:ss`, or `h:mm:ss` from an hour.
   static String formatDuration(Duration duration) {
@@ -316,21 +388,20 @@ abstract final class SpotifyMenus {
       // Without the profile, Rotor can't tell, so it asks Spotify, which
       // answers 403 for a playlist it won't share.
       final bool readable = userId == null || playlist.itemsReadableBy(userId);
+      if (!readable) {
+        return unreadablePlaylist(playlist);
+      }
       // Only counted when Rotor knows the songs can be listed.
-      final int? count = userId != null && readable
-          ? playlist.totalItems
-          : null;
+      final int? count = userId != null ? playlist.totalItems : null;
       return ListItem(
         title: playlist.name,
         detail: count?.toString(),
         opens: ListSpec.source(
           title: playlist.name,
-          source: (_) => readable
-              ? CachedListSource<SpotifyTrack>(
-                  spotify.playlistTracks(playlist),
-                  trackRow,
-                )
-              : unreadablePlaylist(playlist),
+          source: (_) => CachedListSource<SpotifyTrack>(
+            spotify.playlistTracks(playlist),
+            _inContext(playlist.uri),
+          ),
         ),
       );
     };
@@ -352,14 +423,15 @@ abstract final class SpotifyMenus {
   static ListItem Function(SpotifyAlbum album) albumRow(RotorSpotify spotify) =>
       _album(spotify, detail: _artistNames);
 
-  /// What opening a playlist shows when Spotify won't share its songs, the
-  /// one place that handles such playlists. A 403 for a playlist Rotor
-  /// thought it could read shows the same [unreadablePlaylistMessage].
-  static ListSource unreadablePlaylist(SpotifyPlaylist playlist) =>
-      MessageListSource(
-        const SpotifyPlaylistNotReadable(),
-        unreadablePlaylistMessage,
-      );
+  /// The row of a playlist whose songs Spotify won't share, the one place
+  /// that handles such playlists: selecting it plays the whole playlist.
+  /// A 403 for a playlist Rotor thought it could read shows
+  /// [unreadablePlaylistMessage] instead of the songs.
+  static ListItem unreadablePlaylist(SpotifyPlaylist playlist) => ListItem(
+    title: playlist.name,
+    onSelect: (BuildContext context) =>
+        _play(context, PlayRequest.context(playlist.uri)),
+  );
 
   static ListItem Function(SpotifyArtist artist) _artist(
     RotorSpotify spotify,
@@ -386,7 +458,7 @@ abstract final class SpotifyMenus {
           title: album.name,
           source: (_) => CachedListSource<SpotifyTrack>(
             spotify.albumTracks(album),
-            trackRow,
+            _inContext(album.uri),
           ),
         ),
       );
