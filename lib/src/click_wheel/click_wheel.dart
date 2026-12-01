@@ -16,6 +16,36 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// the end of a list can return `false` and stay silent.
 typedef WheelStepCallback = bool Function(int direction);
 
+/// What a screen reader reads as the click wheel's value: [value] now, and
+/// what it becomes after one step each way.
+@immutable
+class WheelSemanticsValue {
+  /// [increased] and [decreased] default to [value], for when a step that
+  /// way changes nothing, such as at the end of a list.
+  const WheelSemanticsValue(this.value, {String? increased, String? decreased})
+    : increased = increased ?? value,
+      decreased = decreased ?? value;
+
+  /// The value now, such as the highlighted row.
+  final String value;
+
+  /// The value after a clockwise step (+1).
+  final String increased;
+
+  /// The value after a counter-clockwise step (-1).
+  final String decreased;
+
+  @override
+  bool operator ==(Object other) =>
+      other is WheelSemanticsValue &&
+      other.value == value &&
+      other.increased == increased &&
+      other.decreased == decreased;
+
+  @override
+  int get hashCode => Object.hash(value, increased, decreased);
+}
+
 /// A round click wheel: a touch ring around a center button.
 ///
 /// Turning a finger around the ring calls [onStep] once per step and plays
@@ -26,6 +56,10 @@ typedef WheelStepCallback = bool Function(int direction);
 ///
 /// The wheel is square and only responds inside its circle; touches in the
 /// corners pass through to whatever is behind it.
+///
+/// Screen readers see the wheel as an adjustable control: increase and
+/// decrease call [onStep] with +1 and -1, with no tick. Inside it, a button
+/// over each part of the ring calls the same callback as a tap.
 class ClickWheel extends StatefulWidget {
   const ClickWheel({
     super.key,
@@ -39,6 +73,8 @@ class ClickWheel extends StatefulWidget {
     this.degreesPerStep = 15,
     this.hysteresisDegrees = 3,
     this.centerButtonFraction = 0.38,
+    this.semanticsLabel = 'Click wheel',
+    this.semanticsValue,
     this.child,
   }) : assert(centerButtonFraction > 0 && centerButtonFraction < 1);
 
@@ -60,6 +96,13 @@ class ClickWheel extends StatefulWidget {
 
   /// The center button's radius as a fraction of the wheel's radius.
   final double centerButtonFraction;
+
+  /// What a screen reader calls the wheel.
+  final String semanticsLabel;
+
+  /// What a screen reader reads as the wheel's value, such as the
+  /// highlighted row of the list it scrolls.
+  final WheelSemanticsValue? semanticsValue;
 
   /// What the wheel looks like. Defaults to a plain debug ring.
   final Widget? child;
@@ -230,29 +273,48 @@ class _ClickWheelState extends State<ClickWheel> {
                   },
                 ),
           },
-          child: Stack(
-            fit: StackFit.expand,
-            children: <Widget>[
-              ExcludeSemantics(
-                child:
-                    widget.child ??
-                    _DebugRing(
-                      centerButtonFraction: widget.centerButtonFraction,
-                    ),
-              ),
-              _ButtonSemantics(
-                centerButtonFraction: widget.centerButtonFraction,
-                onMenu: widget.onMenu,
-                onPrevious: widget.onPrevious,
-                onNext: widget.onNext,
-                onPlayPause: widget.onPlayPause,
-                onCenter: widget.onCenter,
-              ),
-            ],
+          child: Semantics(
+            container: true,
+            label: widget.semanticsLabel,
+            value: widget.semanticsValue?.value,
+            increasedValue: widget.onStep == null
+                ? null
+                : widget.semanticsValue?.increased,
+            decreasedValue: widget.onStep == null
+                ? null
+                : widget.semanticsValue?.decreased,
+            onIncrease: widget.onStep == null ? null : () => _adjust(1),
+            onDecrease: widget.onStep == null ? null : () => _adjust(-1),
+            child: Stack(
+              fit: StackFit.expand,
+              children: <Widget>[
+                ExcludeSemantics(
+                  child:
+                      widget.child ??
+                      _DebugRing(
+                        centerButtonFraction: widget.centerButtonFraction,
+                      ),
+                ),
+                _ButtonSemantics(
+                  centerButtonFraction: widget.centerButtonFraction,
+                  onMenu: widget.onMenu,
+                  onPrevious: widget.onPrevious,
+                  onNext: widget.onNext,
+                  onPlayPause: widget.onPlayPause,
+                  onCenter: widget.onCenter,
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
+  }
+
+  // A screen reader's increase or decrease. Like a screen reader tap on a
+  // button, it plays no tick: the screen reader reads the new value instead.
+  void _adjust(int direction) {
+    widget.onStep?.call(direction);
   }
 }
 

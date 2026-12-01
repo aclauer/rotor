@@ -1,15 +1,23 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/device/device_layout.dart';
-import 'package:rotor/src/placeholder_screen.dart';
+import 'package:rotor/src/haptics/haptics.dart';
+import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/menu/menu_tree.dart';
+import 'package:rotor/src/navigation/device_shell.dart';
+import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
 /// The root widget of Rotor.
-class RotorApp extends StatelessWidget {
+///
+/// It draws the device once, a [DeviceShell] with one click wheel, around
+/// a [Navigator] whose routes are the screens. The first screen is [root].
+class RotorApp extends StatefulWidget {
   const RotorApp({
     this.theme = RotorTheme.classic,
     this.layout = DeviceLayout.classic,
-    this.home = const PlaceholderScreen(),
+    this.root = MenuTree.main,
+    this.haptics = const SystemHaptics(),
     super.key,
   });
 
@@ -20,21 +28,53 @@ class RotorApp extends StatelessWidget {
   /// [DeviceLayout.of].
   final DeviceLayout layout;
 
-  /// The whole device shown at startup.
-  final Widget home;
+  /// The first screen, which MENU and the back gesture never leave.
+  final ScreenSpec root;
+
+  /// Plays the tick for each wheel step.
+  final Haptics haptics;
+
+  @override
+  State<RotorApp> createState() => _RotorAppState();
+}
+
+class _RotorAppState extends State<RotorApp> {
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
 
   @override
   Widget build(BuildContext context) {
+    final RotorTheme theme = widget.theme;
     return RotorThemeScope(
       theme: theme,
       child: DeviceLayoutScope(
-        layout: layout,
+        layout: widget.layout,
         child: WidgetsApp(
           title: 'Rotor',
           color: theme.screenBackground,
           debugShowCheckedModeBanner: false,
-          builder: (BuildContext context, Widget? child) =>
-              DefaultTextStyle(style: theme.listTextStyle, child: home),
+          navigatorKey: _navigatorKey,
+          // The root screen can't be popped, so MENU and the Android back
+          // gesture do nothing there, instead of closing the app.
+          home: PopScope<Object?>(canPop: false, child: screenFor(widget.root)),
+          pageRouteBuilder:
+              <T>(RouteSettings settings, WidgetBuilder builder) =>
+                  PageRouteBuilder<T>(
+                    settings: settings,
+                    pageBuilder: (
+                      BuildContext context,
+                      Animation<double> animation,
+                      Animation<double> secondaryAnimation,
+                    ) => builder(context),
+                  ),
+          builder: (BuildContext context, Widget? navigator) =>
+              DefaultTextStyle(
+                style: theme.listTextStyle,
+                child: DeviceShell(
+                  navigatorKey: _navigatorKey,
+                  haptics: widget.haptics,
+                  screen: navigator!,
+                ),
+              ),
         ),
       ),
     );

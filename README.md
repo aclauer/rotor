@@ -84,6 +84,10 @@ Every color, gradient, font and size comes from a `RotorTheme` (`lib/src/theme/r
 
 The device (body, screen and click wheel) is placed by a `DeviceLayout` (`lib/src/device/device_layout.dart`), the same way the theme sets its look. `RotorApp` provides `DeviceLayout.classic` by default. See [Device layout](docs/device-layout.md).
 
+## Menus
+
+The screens are routes on one `Navigator` inside the device, and the click wheel drives them: turning moves the highlight, the center button opens the highlighted item, and MENU or the Android back gesture goes back. The menus are data (`MenuTree` in `lib/src/menu/menu_tree.dart`), and list rows can come from any `ListSource`. See [Menus and navigation](docs/menus.md).
+
 ## Spotify login
 
 Rotor signs in with Spotify's Authorization Code flow with PKCE (`lib/src/spotify/`). It never uses a client secret. The sign-in page opens in the system auth session (`ASWebAuthenticationSession` on iOS, Custom Tabs on Android), Spotify redirects to `rotor://callback`, and the tokens are kept in the iOS Keychain (on Android, encrypted with a Keystore key) and refreshed automatically.
@@ -127,3 +131,4 @@ Rotor bundles [Source Sans 3](https://github.com/adobe-fonts/source-sans) by Ado
 
 - [Click wheel](docs/click-wheel.md): how touches become steps, haptic ticks and button taps
 - [Device layout](docs/device-layout.md): how the body, screen and wheel are drawn and scaled to the window
+- [Menus and navigation](docs/menus.md): the menu tree, the list screen, and how wheel input reaches the screen on top
