@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/feedback/click_sound.dart';
@@ -11,6 +12,7 @@ import 'package:rotor/src/feedback/click_sound.dart';
 import '../../tool/click_sound.dart' as generator;
 
 void main() {
+  systemSoundTests();
   group('the committed click.wav', () {
     final Uint8List committed = File(generator.clickSoundPath)
         .readAsBytesSync();
@@ -221,6 +223,72 @@ void main() {
 
     test('SilentClickSound plays nothing', () async {
       await const SilentClickSound().play();
+    });
+  });
+}
+
+void systemSoundTests() {
+  group('SystemSoundClickVoices', () {
+    const MethodChannel channel = MethodChannel(
+      SystemSoundClickVoices.channelName,
+    );
+    late List<MethodCall> calls;
+    late bool loads;
+
+    setUp(() {
+      calls = <MethodCall>[];
+      loads = true;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (MethodCall call) async {
+            calls.add(call);
+            return call.method == 'load' ? loads : null;
+          });
+    });
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    test('loads the click asset, then plays it once per click', () async {
+      final SystemSoundClickVoices voices = SystemSoundClickVoices();
+
+      await voices.load();
+      await voices.play();
+      await voices.play();
+      await voices.dispose();
+
+      expect(calls.map((MethodCall call) => call.method), <String>[
+        'load',
+        'play',
+        'play',
+        'dispose',
+      ]);
+      expect(calls.first.arguments, <String, Object>{
+        'asset': 'assets/sounds/click.wav',
+      });
+    });
+
+    test('a failed load throws, so the click stays off', () async {
+      loads = false;
+
+      await expectLater(SystemSoundClickVoices().load(), throwsStateError);
+    });
+
+    test('AudioClickSound plays system sounds on iOS', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final AudioClickSound sound = AudioClickSound();
+
+      await sound.load();
+      await sound.play();
+
+      expect(calls.map((MethodCall call) => call.method), <String>[
+        'load',
+        'play',
+      ]);
+      // Reset before the test ends: the override must not outlive it.
+      debugDefaultTargetPlatformOverride = null;
     });
   });
 }
