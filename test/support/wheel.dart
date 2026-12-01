@@ -38,6 +38,39 @@ Future<void> turnWheel(
   }
 }
 
+/// Turns a finger around the wheel by [steps] steps of 15° at
+/// [stepsPerSecond] (24 is one turn per second): positive is clockwise.
+/// Moves 5° at a time, letting time pass between moves, then lifts the
+/// finger and lets the screen settle.
+///
+/// Unlike [turnWheel], whose moves all come at the same instant, the wheel
+/// turns at a real speed, so a fast spin can accelerate.
+Future<void> spinWheel(
+  WidgetTester tester,
+  int steps, {
+  required double stepsPerSecond,
+}) async {
+  const double start = 0;
+  const double increment = 5;
+  final Duration gap = Duration(
+    microseconds:
+        (Duration.microsecondsPerSecond * increment / 15 / stepsPerSecond)
+            .round(),
+  );
+  final TestGesture gesture = await tester.startGesture(
+    wheelPoint(tester, start),
+  );
+  final int moves = (steps.abs() * 15 / increment).round();
+  for (int i = 1; i <= moves; i++) {
+    await tester.pump(gap);
+    await gesture.moveTo(
+      wheelPoint(tester, start + i * steps.sign * increment),
+    );
+  }
+  await gesture.up();
+  await tester.pumpAndSettle();
+}
+
 /// Taps MENU at the top of the ring and lets the screen settle.
 Future<void> pressMenu(WidgetTester tester) async {
   await tester.tapAt(wheelPoint(tester, -90));

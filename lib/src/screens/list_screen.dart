@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/click_wheel/click_wheel.dart';
+import 'package:rotor/src/click_wheel/wheel_acceleration.dart';
 import 'package:rotor/src/device/device_layout.dart';
 import 'package:rotor/src/feedback/wheel_feedback.dart';
 import 'package:rotor/src/menu/list_item.dart';
@@ -24,6 +25,11 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// [ListItem.toggles] a setting, turns the setting the other way and plays
 /// one tick.
 ///
+/// On a list longer than [WheelAccelerationConfig.minListScreens] screenfuls,
+/// a fast spin moves several rows per step (see [WheelAcceleration]), still
+/// with one tick per step. A step that would pass the first or last row
+/// stops on it.
+///
 /// The rows come from the spec's [ListSource], which the screen makes when
 /// it opens and disposes when it closes. As the highlight moves, the screen
 /// asks the source for the rows up to a screenful past it, so a source can
@@ -39,7 +45,12 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// A route always shows the same spec. If the screen is given a new one,
 /// such as on a hot reload, it starts over with a new source.
 class ListScreen extends StatefulWidget {
-  const ListScreen({required this.spec, this.artPanel, super.key});
+  const ListScreen({
+    required this.spec,
+    this.artPanel,
+    this.acceleration = const WheelAccelerationConfig(),
+    super.key,
+  });
 
   /// What the list shows.
   final ListSpec spec;
@@ -48,6 +59,9 @@ class ListScreen extends StatefulWidget {
   /// [DeviceLayout.showsArtPanel] is on. With no panel, or the setting off,
   /// the rows fill the width.
   final Widget? artPanel;
+
+  /// How fast spins speed up the highlight on long lists.
+  final WheelAccelerationConfig acceleration;
 
   /// The share of the screen's width the art panel takes.
   static const double artPanelFraction = 106 / 256;
@@ -74,6 +88,9 @@ class ListScreenState extends State<ListScreen> {
   late ListSource _source = widget.spec.createSource(context);
   final ScrollController _scroll = ScrollController();
   int _selected = 0;
+  late WheelAcceleration _acceleration = WheelAcceleration(
+    config: widget.acceleration,
+  );
 
   // Rows that fit on the screen, from the last layout. Until then, a guess.
   int _visibleRows = 20;
@@ -103,6 +120,10 @@ class ListScreenState extends State<ListScreen> {
   @override
   void didUpdateWidget(ListScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // New tuning, such as after a hot reload, takes effect at once.
+    if (oldWidget.acceleration != widget.acceleration) {
+      _acceleration = WheelAcceleration(config: widget.acceleration);
+    }
     // A route keeps its spec, but a hot reload can pass a new one: start
     // over with a new source.
     if (!identical(oldWidget.spec, widget.spec)) {
@@ -142,16 +163,43 @@ class ListScreenState extends State<ListScreen> {
     });
   }
 
-  /// Asks for a screenful past the highlight. Never after an error: only a
-  /// turn past the last row retries, so a failing source isn't asked again
-  /// and again with no input.
+  /// Asks for a screenful past the highlight, and while the wheel turns
+  /// fast, enough for a spin at the fastest level to keep going while the
+  /// next rows load. Never after an error: only a turn past the last row
+  /// retries, so a failing source isn't asked again and again with no input.
   void _requestRows() {
     if (_source.value.error == null) {
-      _source.request(_selected + _visibleRows + 1);
+      // Based on the speed rather than the rows per step, so a list that is
+      // still too short to accelerate loads ahead before it qualifies.
+      final WheelAccelerationConfig config = widget.acceleration;
+      final int spin = _acceleration.isFast
+          ? config.levels.last.rowsPerStep * config.lookaheadSteps
+          : 0;
+      _source.request(_selected + _visibleRows + spin + 1);
     }
   }
 
+  // Whether the list is long enough to accelerate.
+  bool get _isLong {
+    final WheelAccelerationConfig config = widget.acceleration;
+    return _items.length > config.minRows &&
+        _items.length > _visibleRows * config.minListScreens;
+  }
+
   bool _step(int direction) {
+    // Every step counts towards the wheel's speed, but only a long list
+    // moves more than one row.
+    return _move(direction, _acceleration.step(direction, enabled: _isLong));
+  }
+
+  // A screen reader's adjustment moves exactly one row, so the value it
+  // announced next is right, and it never counts towards the wheel's speed.
+  bool _adjust(int direction) {
+    _acceleration.reset();
+    return _move(direction, 1);
+  }
+
+  bool _move(int direction, int rows) {
     final int next = _selected + direction;
     if (next < 0) {
       return false;
@@ -170,7 +218,8 @@ class ListScreenState extends State<ListScreen> {
       }
       return false;
     }
-    setState(() => _selected = next);
+    final int target = _selected + direction * rows;
+    setState(() => _selected = target.clamp(0, _items.length - 1));
     _reveal();
     _requestRows();
     return true;
@@ -253,6 +302,7 @@ class ListScreenState extends State<ListScreen> {
 
     return WheelInput(
       onStep: _step,
+      onAdjust: _adjust,
       onSelect: _open,
       semanticsValue: _selected < items.length
           ? WheelSemanticsValue(

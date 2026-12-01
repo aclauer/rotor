@@ -58,12 +58,14 @@ class WheelSemanticsValue {
 /// corners pass through to whatever is behind it.
 ///
 /// Screen readers see the wheel as an adjustable control: increase and
-/// decrease call [onStep] with +1 and -1, with no tick. Inside it, a button
+/// decrease call [onAdjust] (or [onStep] without one) with +1 and -1, with
+/// no tick. Inside it, a button
 /// over each part of the ring calls the same callback as a tap.
 class ClickWheel extends StatefulWidget {
   const ClickWheel({
     super.key,
     this.onStep,
+    this.onAdjust,
     this.onMenu,
     this.onPrevious,
     this.onNext,
@@ -79,6 +81,10 @@ class ClickWheel extends StatefulWidget {
   }) : assert(centerButtonFraction > 0 && centerButtonFraction < 1);
 
   final WheelStepCallback? onStep;
+
+  /// Called for a screen reader's increase (+1) or decrease (-1). Defaults to
+  /// [onStep]. A list uses it to move exactly one row, whatever the speed.
+  final WheelStepCallback? onAdjust;
   final VoidCallback? onMenu;
   final VoidCallback? onPrevious;
   final VoidCallback? onNext;
@@ -314,7 +320,7 @@ class _ClickWheelState extends State<ClickWheel> {
   // A screen reader's increase or decrease. Like a screen reader tap on a
   // button, it plays no tick: the screen reader reads the new value instead.
   void _adjust(int direction) {
-    widget.onStep?.call(direction);
+    (widget.onAdjust ?? widget.onStep)?.call(direction);
   }
 }
 
