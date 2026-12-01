@@ -393,6 +393,17 @@ TextStyle _text(double size, FontWeight weight, Color color) => TextStyle(
   color: color,
 );
 
+/// Checks that [actual] is [_text] of [size] (to rounding) and the rest.
+void _expectText(
+  TextStyle actual,
+  double size,
+  FontWeight weight,
+  Color color,
+) {
+  expect(actual.fontSize, closeTo(size, 1e-9));
+  expect(actual.copyWith(fontSize: size), _text(size, weight, color));
+}
+
 void main() {
   const RotorTheme classic = RotorTheme.classic;
 
@@ -466,28 +477,42 @@ void main() {
         _vertical(const Color(0xFFF4F4F6), const Color(0xFFD9DBE0)),
       );
       expect(classic.titleBarDividerColor, const Color(0xFFE3E3E6));
-      expect(classic.titleBarHeight, 20);
-      expect(classic.titleTextStyle, _text(11.5, FontWeight.w600, text));
+      // The title bar and list text are 1.1 times the hardware's
+      // proportions (see RotorTheme.textScale).
+      expect(RotorTheme.textScale, 1.1);
+      // The heights are the hardware's, times textScale, in whole points.
+      for (final (double height, double hardware) in <(double, double)>[
+        (classic.titleBarHeight, 20),
+        (classic.listRowHeight, 22),
+      ]) {
+        expect(height, (hardware * RotorTheme.textScale).roundToDouble());
+      }
+      expect(classic.titleBarHeight, 22);
+      _expectText(classic.titleTextStyle, 12.65, FontWeight.w600, text);
       expect(classic.statusIconColor, text);
       expect(classic.batteryFillColor, const Color(0xFF4CC25A));
 
       // Lists and selection
-      expect(classic.listRowHeight, 22);
-      expect(classic.listTextStyle, _text(12, FontWeight.w400, text));
-      expect(classic.listSelectedTextStyle, _text(12, FontWeight.w600, white));
-      expect(
+      expect(classic.listRowHeight, 24);
+      _expectText(classic.listTextStyle, 13.2, FontWeight.w400, text);
+      _expectText(classic.listSelectedTextStyle, 13.2, FontWeight.w600, white);
+      _expectText(
         classic.listDetailTextStyle,
-        _text(10.5, FontWeight.w400, secondary),
+        11.55,
+        FontWeight.w400,
+        secondary,
       );
       expect(classic.selectionGradient, selection);
       expect(classic.selectionForegroundColor, white);
 
       // Now Playing
-      expect(classic.nowPlayingTitleStyle, _text(13, FontWeight.w700, text));
-      expect(classic.nowPlayingArtistStyle, _text(11.5, FontWeight.w400, text));
-      expect(
+      _expectText(classic.nowPlayingTitleStyle, 14.3, FontWeight.w700, text);
+      _expectText(classic.nowPlayingArtistStyle, 12.65, FontWeight.w400, text);
+      _expectText(
         classic.nowPlayingAlbumStyle,
-        _text(11, FontWeight.w400, secondary),
+        12.1,
+        FontWeight.w400,
+        secondary,
       );
 
       // Progress bar
@@ -496,9 +521,11 @@ void main() {
       expect(classic.progressTrackColor, const Color(0xFFE3E3E6));
       expect(classic.progressTrackBorderColor, const Color(0x666B6B6B));
       expect(classic.progressFillGradient, selection);
-      expect(
+      _expectText(
         classic.progressTimeTextStyle,
-        _text(10, FontWeight.w400, secondary),
+        11,
+        FontWeight.w400,
+        secondary,
       );
 
       // Clock
@@ -625,29 +652,52 @@ void main() {
     const RotorTheme classic = RotorTheme.classic;
     final RotorTheme large = classic.largeText();
 
-    test('grows the list, title bar and Now Playing text by 1.3', () {
-      expect(RotorTheme.largeTextScale, 1.3);
-      final List<(TextStyle, TextStyle)> grown = <(TextStyle, TextStyle)>[
-        (classic.titleTextStyle, large.titleTextStyle),
-        (classic.listTextStyle, large.listTextStyle),
-        (classic.listSelectedTextStyle, large.listSelectedTextStyle),
-        (classic.listDetailTextStyle, large.listDetailTextStyle),
-        (classic.nowPlayingTitleStyle, large.nowPlayingTitleStyle),
-        (classic.nowPlayingArtistStyle, large.nowPlayingArtistStyle),
-        (classic.nowPlayingAlbumStyle, large.nowPlayingAlbumStyle),
-        (classic.progressTimeTextStyle, large.progressTimeTextStyle),
-      ];
-      for (final (TextStyle before, TextStyle after) in grown) {
-        expect(after.fontSize, closeTo(before.fontSize! * 1.3, 1e-9));
-        // Only the size changes.
-        expect(after.copyWith(fontSize: before.fontSize), before);
-      }
-    });
+    test(
+      'grows the list, title bar and Now Playing text by largeTextScale',
+      () {
+        // Large Text is 1.3 times the hardware's proportions.
+        expect(RotorTheme.largeTextScale, closeTo(1.3 / 1.1, 1e-9));
+        final List<(TextStyle, TextStyle)> grown = <(TextStyle, TextStyle)>[
+          (classic.titleTextStyle, large.titleTextStyle),
+          (classic.listTextStyle, large.listTextStyle),
+          (classic.listSelectedTextStyle, large.listSelectedTextStyle),
+          (classic.listDetailTextStyle, large.listDetailTextStyle),
+          (classic.nowPlayingTitleStyle, large.nowPlayingTitleStyle),
+          (classic.nowPlayingArtistStyle, large.nowPlayingArtistStyle),
+          (classic.nowPlayingAlbumStyle, large.nowPlayingAlbumStyle),
+          (classic.progressTimeTextStyle, large.progressTimeTextStyle),
+        ];
+        for (final (TextStyle before, TextStyle after) in grown) {
+          expect(
+            after.fontSize,
+            closeTo(before.fontSize! * RotorTheme.largeTextScale, 1e-9),
+          );
+          expect(after.fontSize, greaterThan(before.fontSize! * 1.15));
+          // Only the size changes.
+          expect(after.copyWith(fontSize: before.fontSize), before);
+        }
+      },
+    );
 
     test('grows the row and title bar heights to whole points', () {
-      expect(large.listRowHeight, 29); // 22 x 1.3 = 28.6
-      expect(large.titleBarHeight, 26); // 20 x 1.3
+      expect(large.listRowHeight, 28); // 24 x 1.18 = 28.4
+      expect(large.titleBarHeight, 26); // 22 x 1.18 = 26.0
       expect(large.listRowHeight, greaterThan(large.listTextStyle.fontSize!));
+    });
+
+    test("is 1.3 times the hardware's text sizes", () {
+      for (final (TextStyle style, double hardware) in <(TextStyle, double)>[
+        (large.listTextStyle, 12),
+        (large.listSelectedTextStyle, 12),
+        (large.titleTextStyle, 11.5),
+        (large.listDetailTextStyle, 10.5),
+        (large.nowPlayingTitleStyle, 13),
+        (large.nowPlayingArtistStyle, 11.5),
+        (large.nowPlayingAlbumStyle, 11),
+        (large.progressTimeTextStyle, 10),
+      ]) {
+        expect(style.fontSize, closeTo(hardware * 1.3, 1e-9));
+      }
     });
 
     test('leaves the wheel, the clock and the rest alone', () {
@@ -671,8 +721,11 @@ void main() {
     });
 
     test('takes another scale, and is equal each time', () {
-      expect(classic.largeText(scale: 2).listRowHeight, 44);
-      expect(classic.largeText(scale: 2).listTextStyle.fontSize, 24);
+      expect(classic.largeText(scale: 2).listRowHeight, 48);
+      expect(
+        classic.largeText(scale: 2).listTextStyle.fontSize,
+        closeTo(26.4, 1e-9),
+      );
       expect(classic.largeText(), large);
       expect(classic.largeText(scale: 1), classic);
     });
