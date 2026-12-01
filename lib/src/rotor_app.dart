@@ -8,6 +8,7 @@ import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/menu/menu_tree.dart';
 import 'package:rotor/src/navigation/device_shell.dart';
+import 'package:rotor/src/screens/clock_screen.dart';
 import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
@@ -72,6 +73,9 @@ class _RotorAppState extends State<RotorApp> {
     _ownsSettings = widget.settings == null;
     _settings = widget.settings ?? RotorSettings.inMemory();
     _feedback = _createFeedback();
+    // Loads the clock's date formats after the first frame, so opening
+    // Clock doesn't stutter and startup isn't slower.
+    WidgetsBinding.instance.addPostFrameCallback((_) => warmUpClockFormats());
   }
 
   WheelFeedback _createFeedback() => WheelFeedback(

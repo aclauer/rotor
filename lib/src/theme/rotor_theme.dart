@@ -49,6 +49,8 @@ class RotorTheme with Diagnosticable {
     required this.progressTrackBorderColor,
     required this.progressFillGradient,
     required this.progressTimeTextStyle,
+    required this.clockTimeTextStyle,
+    required this.clockDateTextStyle,
     required this.wheelGradient,
     required this.wheelBorderColor,
     required this.wheelBorderWidth,
@@ -147,6 +149,19 @@ class RotorTheme with Diagnosticable {
     progressTimeTextStyle: TextStyle(
       fontFamily: RotorFonts.sourceSans3,
       fontSize: 10,
+      fontWeight: FontWeight.w400,
+      color: Color(0xFF6B6B6B),
+    ),
+    clockTimeTextStyle: TextStyle(
+      fontFamily: RotorFonts.sourceSans3,
+      fontSize: 44,
+      fontWeight: FontWeight.w600,
+      color: Color(0xFF111111),
+      fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
+    ),
+    clockDateTextStyle: TextStyle(
+      fontFamily: RotorFonts.sourceSans3,
+      fontSize: 13,
       fontWeight: FontWeight.w400,
       color: Color(0xFF6B6B6B),
     ),
@@ -299,6 +314,15 @@ class RotorTheme with Diagnosticable {
   /// Elapsed and remaining time under the progress bar.
   final TextStyle progressTimeTextStyle;
 
+  // Clock
+
+  /// The time on the Clock screen. Its digits are all the same width, so
+  /// the time doesn't shift as it changes.
+  final TextStyle clockTimeTextStyle;
+
+  /// The date under the time on the Clock screen.
+  final TextStyle clockDateTextStyle;
+
   // Click wheel
 
   /// Fill of the click wheel.
@@ -360,6 +384,8 @@ class RotorTheme with Diagnosticable {
     Color? progressTrackBorderColor,
     Gradient? progressFillGradient,
     TextStyle? progressTimeTextStyle,
+    TextStyle? clockTimeTextStyle,
+    TextStyle? clockDateTextStyle,
     Gradient? wheelGradient,
     Color? wheelBorderColor,
     double? wheelBorderWidth,
@@ -408,6 +434,8 @@ class RotorTheme with Diagnosticable {
       progressFillGradient: progressFillGradient ?? this.progressFillGradient,
       progressTimeTextStyle:
           progressTimeTextStyle ?? this.progressTimeTextStyle,
+      clockTimeTextStyle: clockTimeTextStyle ?? this.clockTimeTextStyle,
+      clockDateTextStyle: clockDateTextStyle ?? this.clockDateTextStyle,
       wheelGradient: wheelGradient ?? this.wheelGradient,
       wheelBorderColor: wheelBorderColor ?? this.wheelBorderColor,
       wheelBorderWidth: wheelBorderWidth ?? this.wheelBorderWidth,
@@ -454,6 +482,8 @@ class RotorTheme with Diagnosticable {
     'progressTrackBorderColor': progressTrackBorderColor,
     'progressFillGradient': progressFillGradient,
     'progressTimeTextStyle': progressTimeTextStyle,
+    'clockTimeTextStyle': clockTimeTextStyle,
+    'clockDateTextStyle': clockDateTextStyle,
     'wheelGradient': wheelGradient,
     'wheelBorderColor': wheelBorderColor,
     'wheelBorderWidth': wheelBorderWidth,
