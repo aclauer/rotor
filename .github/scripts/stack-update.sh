@@ -16,22 +16,23 @@
 #                        [--prs-file FILE --merged-head SHA --merged-ref BRANCH]
 #
 #   --dry-run      Merge locally and print the plan, but push nothing and post
-#                  no comments.
+#                  no comments. Like every run, it fetches origin and prunes
+#                  origin/* refs whose branches are gone.
 #   --repo         Repository to read pull requests from. Defaults to
 #                  $GITHUB_REPOSITORY.
 #   --main-sha     Commit of main to bring the stacks up to. Defaults to
 #                  origin/main.
 #   --prs-file     Read the open pull requests from a JSON file shaped like the
 #                  GitHub pulls API instead of calling GitHub. No comments are
-#                  posted; they're printed instead.
+#                  posted; they're printed instead. Without --dry-run the
+#                  updated branches are still pushed to origin, so use it only
+#                  with an origin that is safe to change.
 #   --merged-head  With --prs-file: head commit of the pull request that the
 #                  push to main squash-merged.
 #   --merged-ref   With --prs-file: head branch of that pull request.
 #
 # Runs in a git repository whose `origin` remote is the repository above. All
 # merges happen in a temporary worktree; the current checkout is left alone.
-# Set PUSHES_START_CI=false when the push credentials can't start workflows,
-# so the summary says so.
 set -euo pipefail
 
 bot_name='github-actions[bot]'
@@ -127,10 +128,12 @@ record() { # number action detail
   touch "$work/state/listed_$1"
 }
 
-comment_conflict() { # number source-label files
-  local number="$1" label="$2" files="$3"
-  local marker="<!-- stack-update conflict main=$main_sha -->"
-  local body
+# Comments once per head commit of the pull request, so a pull request left in
+# conflict isn't commented on again until someone pushes to it.
+comment_conflict() { # number head source-label files
+  local number="$1" head="$2" label="$3" files="$4"
+  local marker="<!-- stack-update conflict pr=$number head=$head -->"
+  local body existing
   body="$marker
 Merging $label into this branch to bring it up to date with main (${main_sha:0:7}) conflicts in these files:
 
@@ -142,7 +145,8 @@ A person must resolve this conflict and push the result. The pull requests stack
     sed 's/^/    /' <<<"$body"
     return
   fi
-  if gh api --paginate "repos/$repo/issues/$number/comments" --jq '.[].body' | grep -qF "$marker"; then
+  existing="$(gh api --paginate "repos/$repo/issues/$number/comments" --jq '.[].body')" || return 1
+  if grep -qF "$marker" <<<"$existing"; then
     return
   fi
   gh api --silent "repos/$repo/issues/$number/comments" -f body="$body"
@@ -163,16 +167,17 @@ block_above() { # number blocker
 merge_and_push() { # number source label strategy message
   local number="$1" source="$2" label="$3" strategy="$4" message="$5"
   local ref head before files
-  ref="$(pr_field "$number" 3)"
-  head="$(git rev-parse "origin/$ref")"
-  wt checkout --quiet --detach "$head"
-  before="$(tree_of "$head")"
+  ref="$(pr_field "$number" 3)" || return 1
+  head="$(git rev-parse "origin/$ref")" || return 1
+  wt checkout --quiet --detach "$head" || return 1
+  before="$(tree_of "$head")" || return 1
   if ! wt -c user.name="$bot_name" -c user.email="$bot_email" \
     merge --quiet --no-ff --no-edit -s "$strategy" -m "$message" "$source" >/dev/null 2>&1; then
-    files="$(wt diff --name-only --diff-filter=U)"
-    wt merge --abort >/dev/null 2>&1 || wt reset --quiet --hard "$head"
+    files="$(wt diff --name-only --diff-filter=U)" || files=''
+    wt merge --abort >/dev/null 2>&1 || wt reset --quiet --hard "$head" || return 1
     record "$number" '**conflict**' "merging $label conflicts in ${files//$'\n'/, }; a person must resolve it"
-    comment_conflict "$number" "$label" "${files:-(no files listed)}" >&2
+    comment_conflict "$number" "$head" "$label" "${files:-(no files listed)}" >&2 \
+      || echo "Couldn't comment on #$number." >&2
     return 1
   fi
   if [[ "$strategy" == ours && "$(wt rev-parse 'HEAD^{tree}')" != "$before" ]]; then
@@ -180,12 +185,12 @@ merge_and_push() { # number source label strategy message
     return 1
   fi
   if $dry_run; then
-    echo "Would push $(wt rev-parse --short HEAD) to $ref" >&2
+    echo "Would push $(wt rev-parse --short HEAD) to $ref" >&2 || return 1
   elif ! wt push --quiet origin "HEAD:refs/heads/$ref" >&2; then
     record "$number" '**push failed**' "the branch may have moved, or the token may lack a permission the change needs"
     return 1
   fi
-  wt rev-parse HEAD
+  wt rev-parse HEAD || return 1
 }
 
 # Updates pull request $number from $source (main, or the new head of the
@@ -267,10 +272,6 @@ done <"$work/prs.tsv"
   if $dry_run; then
     echo
     echo "Dry run: nothing was pushed and no comments were posted."
-  elif [[ "${PUSHES_START_CI:-true}" == false ]]; then
-    echo
-    echo "> [!WARNING]"
-    echo "> The STACK_TOKEN secret isn't set, so the updates were pushed with GITHUB_TOKEN and CI won't start for them. Push to each branch, or close and reopen its pull request, to run CI."
   fi
   echo
   if [[ -s "$work/rows.md" ]]; then
