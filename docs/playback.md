@@ -48,7 +48,7 @@ While connecting, the bar at the bottom of the screen says "Connecting to Spotif
 
 **The return to Rotor.** The bridge registers as a plugin scene delegate (`FlutterPluginRegistrar.addSceneDelegate`), so `FlutterSceneDelegate` passes it `scene(_:openURLContexts:)`. It only takes a URL while it waits for Spotify, and only one with the redirect's scheme and host; it leaves any other URL for other plugins. The login uses the system auth session, which never comes through here. `Info.plist` lists `spotify` under `LSApplicationQueriesSchemes`, which the SDK needs to tell whether Spotify is installed.
 
-**Disconnects.** The bridge disconnects when Rotor goes to the background (`sceneDidEnterBackground`), as Spotify's SDK asks, unless it is waiting for Spotify's return. Spotify can also drop the connection itself. The state goes back to `disconnected` without a message, and the next command connects again. A command that finds the connection gone reconnects and retries once. If that fails too, it shows "Lost the connection to Spotify."
+**Disconnects.** The bridge disconnects when Rotor goes to the background (`sceneDidEnterBackground`), as Spotify's SDK asks, unless it is waiting for Spotify's return or the background keepalive runs ([now-playing.md](now-playing.md)). In that case it disconnects when the keepalive stops in the background. Spotify can also drop the connection itself. The state goes back to `disconnected` without a message, and the next command connects again. A command that finds the connection gone reconnects and retries once. If that fails too, it shows "Lost the connection to Spotify."
 
 ## Playing a selection
 
@@ -79,6 +79,10 @@ While connecting, the bar at the bottom of the screen says "Connecting to Spotif
 - **⏭** skips to the next track.
 
 Commands run one at a time, in order. A command never fails: an unexpected error shows as "Spotify couldn't play that." and the next command still runs.
+
+## Live Activity
+
+Rotor shows its own Live Activity on the lock screen and in the Dynamic Island while Spotify plays, and keeps running in the background to update it. Its buttons call the bridge directly (`activityTogglePlayPause`, `activitySkipNext`) and its art comes from `fetchImage`. See [now-playing.md](now-playing.md).
 
 ## Errors
 
@@ -111,4 +115,5 @@ Android has no App Remote bridge. Without one, playing shows "Spotify isn't avai
 - `test/playback/spotify_remote_test.dart` covers the channel calls, their arguments, the answers, the error codes and a missing bridge.
 - `test/playback/playback_wiring_test.dart` covers ⏯ ⏮ ⏭ on any screen, the error bar and the connecting message. It has a golden image of the bar (`test/playback/goldens/`).
 - `test/library/library_menus_test.dart` covers what each selection plays, with a `FakePlayback` (`test/support/fake_playback.dart`).
+- `test/playback/now_playing_activity_test.dart` covers the Live Activity and the keepalive ([now-playing.md](now-playing.md)).
 - The Swift bridge can only be tested on a phone with Spotify.

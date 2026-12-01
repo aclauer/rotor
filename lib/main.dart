@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:rotor/src/feedback/click_sound.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
+import 'package:rotor/src/playback/now_playing_activity.dart';
 import 'package:rotor/src/playback/spotify_playback.dart';
 import 'package:rotor/src/playback/spotify_remote.dart';
 import 'package:rotor/src/rotor_app.dart';
@@ -54,6 +55,23 @@ Future<void> main() async {
     appResumed: SpotifyPlayback.appResumes(),
   );
   unawaited(account.start());
+  final ValueNotifier<bool> loggedIn = ValueNotifier<bool>(account.isLoggedIn);
+  account.addListener(() => loggedIn.value = account.isLoggedIn);
+  // Until the first lifecycle change, counted as in the foreground: the
+  // bridge checks again before it starts an activity.
+  final ValueNotifier<bool> inForeground = ValueNotifier<bool>(true);
+  AppLifecycleListener(
+    onStateChange: (AppLifecycleState state) =>
+        inForeground.value = state == AppLifecycleState.resumed,
+  );
+  NowPlayingActivityController(
+    playback: playback,
+    activity: const MethodChannelNowPlayingActivity(),
+    keepalive: const MethodChannelBackgroundKeepalive(),
+    settings: settings,
+    loggedIn: loggedIn,
+    inForeground: inForeground,
+  );
   final AudioClickSound clickSound = AudioClickSound();
   runApp(
     RotorApp(

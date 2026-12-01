@@ -85,14 +85,14 @@ void main() {
     expect(_selected(tester), index);
   }
 
-  testWidgets('Settings lists Haptics and Click Sound, both On', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('Settings lists Haptics, Click Sound and Background Updates, '
+      'all On', (WidgetTester tester) async {
     await launch(tester);
     await openSettings(tester);
 
     expect(_detail(tester, 'Haptics'), 'On');
     expect(_detail(tester, 'Click Sound'), 'On');
+    expect(_detail(tester, 'Background Updates'), 'On');
     // Toggles open nothing, so they have no chevron.
     for (final ListRow row in tester.widgetList<ListRow>(
       find.byType(ListRow),

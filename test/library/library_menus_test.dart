@@ -682,7 +682,7 @@ void main() {
   });
 
   group('Settings → Spotify', () {
-    // After the Haptics and Click Sound toggles.
+    // After the toggles.
     final int spotifyRow = MenuTree.settings.items!.indexWhere(
       (ListItem item) => item.title == 'Spotify',
     );
@@ -693,7 +693,12 @@ void main() {
       await start(tester);
       await open(tester, 4);
       expect(_title(tester), 'Settings');
-      expect(_titles(tester), <String>['Haptics', 'Click Sound', 'Spotify']);
+      expect(_titles(tester), <String>[
+        'Haptics',
+        'Click Sound',
+        'Background Updates',
+        'Spotify',
+      ]);
 
       await open(tester, spotifyRow);
       expect(_titles(tester), <String>['Test Listener', 'Log Out']);
