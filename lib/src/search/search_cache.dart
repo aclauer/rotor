@@ -1,0 +1,170 @@
+import 'dart:collection';
+
+import 'package:rotor/src/library/library_cache.dart';
+import 'package:rotor/src/spotify/spotify_library.dart';
+import 'package:rotor/src/spotify/spotify_models.dart';
+import 'package:rotor/src/spotify/spotify_search.dart';
+
+/// The kinds of search results, in the order the search screen lists them.
+enum SearchKind {
+  songs('Songs'),
+  albums('Albums'),
+  artists('Artists'),
+  playlists('Playlists');
+
+  const SearchKind(this.title);
+
+  /// The row's and the result list's title.
+  final String title;
+}
+
+/// The results of one search: a [CachedList] per [SearchKind].
+///
+/// The four lists share one request for their first pages, which Spotify
+/// answers with all four kinds at once. After that, each list loads its own
+/// pages. A failed first request is forgotten, so a list that tries again
+/// sends a new one.
+class SearchQueryResults {
+  SearchQueryResults(
+    this.query,
+    SpotifySearch search, {
+    void Function(Object error)? onError,
+    Duration retryGap = CachedList.defaultRetryGap,
+    DateTime Function()? clock,
+  }) {
+    Future<SpotifySearchResults>? first;
+    Future<SpotifySearchResults> load() => first ??= search
+        .search(query)
+        .then(
+          (SpotifySearchResults results) => results,
+          onError: (Object error, StackTrace stackTrace) {
+            first = null;
+            return Future<SpotifySearchResults>.error(error, stackTrace);
+          },
+        );
+    CachedList<T> list<T>(
+      Future<SpotifyPage<T>> Function(SpotifySearchResults results) page,
+    ) => CachedList<T>(
+      () async => page(await load()),
+      onError: onError,
+      retryGap: retryGap,
+      clock: clock,
+    );
+    songs = list((SpotifySearchResults r) async => r.tracks);
+    albums = list((SpotifySearchResults r) async => r.albums);
+    artists = list((SpotifySearchResults r) async => r.artists);
+    playlists = list((SpotifySearchResults r) async => r.playlists);
+  }
+
+  /// What was searched for.
+  final String query;
+
+  late final CachedList<SpotifyTrack> songs;
+  late final CachedList<SpotifyAlbum> albums;
+  late final CachedList<SpotifyArtist> artists;
+  late final CachedList<SpotifyPlaylist> playlists;
+
+  /// The list of [kind].
+  CachedList<Object?> of(SearchKind kind) => switch (kind) {
+    SearchKind.songs => songs,
+    SearchKind.albums => albums,
+    SearchKind.artists => artists,
+    SearchKind.playlists => playlists,
+  };
+
+  /// Every list, in [SearchKind] order.
+  List<CachedList<Object?>> get all => <CachedList<Object?>>[
+    for (final SearchKind kind in SearchKind.values) of(kind),
+  ];
+
+  /// Asks each list for its first page.
+  void request() {
+    for (final CachedList<Object?> list in all) {
+      list.request(1);
+    }
+  }
+
+  /// Stops every list for good. See [CachedList.cancel].
+  void cancel() {
+    for (final CachedList<Object?> list in all) {
+      list.cancel();
+    }
+  }
+}
+
+/// The searches made recently, by query, so typing a query again, or going
+/// back to the search screen, doesn't search again.
+///
+/// It keeps only the [capacity] most recently used queries, in memory.
+/// [clear] forgets them all, for when the login changes.
+class SearchCache {
+  SearchCache(
+    this._search, {
+    this.onError,
+    this.capacity = defaultCapacity,
+    this.retryGap = CachedList.defaultRetryGap,
+    this._clock,
+  });
+
+  /// How many queries are kept, by default.
+  static const int defaultCapacity = 20;
+
+  final SpotifySearch _search;
+
+  /// Called with each loading error, such as a login that ended.
+  final void Function(Object error)? onError;
+
+  /// How many queries are kept.
+  final int capacity;
+
+  /// How long each list ignores requests after a failure.
+  final Duration retryGap;
+
+  final DateTime Function()? _clock;
+
+  final LinkedHashMap<String, SearchQueryResults> _queries =
+      LinkedHashMap<String, SearchQueryResults>();
+
+  /// [query] without spaces at the ends, and with runs of spaces inside as
+  /// one: what is searched for.
+  static String normalize(String query) =>
+      query.trim().replaceAll(RegExp(r'\s+'), ' ');
+
+  /// The key [query] is kept under: searches ignore case and extra spaces.
+  static String keyOf(String query) => normalize(query).toLowerCase();
+
+  /// The results for [query], made the first time it's searched for. Using
+  /// a query makes it the most recent one.
+  SearchQueryResults results(String query) {
+    final String key = keyOf(query);
+    final SearchQueryResults? cached = _queries.remove(key);
+    if (cached != null) {
+      _queries[key] = cached;
+      return cached;
+    }
+    final SearchQueryResults results = SearchQueryResults(
+      normalize(query),
+      _search,
+      onError: onError,
+      retryGap: retryGap,
+      clock: _clock,
+    );
+    _queries[key] = results;
+    while (_queries.length > capacity) {
+      // Dropped without cancelling: a screen still showing it keeps it.
+      _queries.remove(_queries.keys.first);
+    }
+    return results;
+  }
+
+  /// The queries kept, oldest first, for tests.
+  List<String> get queries => List<String>.unmodifiable(_queries.keys);
+
+  /// Forgets every search and stops their loading.
+  void clear() {
+    for (final SearchQueryResults results in _queries.values) {
+      results.cancel();
+    }
+    _queries.clear();
+  }
+}
