@@ -480,6 +480,13 @@ void main() {
       // The title bar and list text are 1.1 times the hardware's
       // proportions (see RotorTheme.textScale).
       expect(RotorTheme.textScale, 1.1);
+      // The heights are the hardware's, times textScale, in whole points.
+      for (final (double height, double hardware) in <(double, double)>[
+        (classic.titleBarHeight, 20),
+        (classic.listRowHeight, 22),
+      ]) {
+        expect(height, (hardware * RotorTheme.textScale).roundToDouble());
+      }
       expect(classic.titleBarHeight, 22);
       _expectText(classic.titleTextStyle, 12.65, FontWeight.w600, text);
       expect(classic.statusIconColor, text);
@@ -645,29 +652,32 @@ void main() {
     const RotorTheme classic = RotorTheme.classic;
     final RotorTheme large = classic.largeText();
 
-    test('grows the list, title bar and Now Playing text by about 1.18', () {
-      // 1.3 times the hardware's proportions, as before Classic grew.
-      expect(RotorTheme.largeTextScale, closeTo(1.3 / 1.1, 1e-9));
-      final List<(TextStyle, TextStyle)> grown = <(TextStyle, TextStyle)>[
-        (classic.titleTextStyle, large.titleTextStyle),
-        (classic.listTextStyle, large.listTextStyle),
-        (classic.listSelectedTextStyle, large.listSelectedTextStyle),
-        (classic.listDetailTextStyle, large.listDetailTextStyle),
-        (classic.nowPlayingTitleStyle, large.nowPlayingTitleStyle),
-        (classic.nowPlayingArtistStyle, large.nowPlayingArtistStyle),
-        (classic.nowPlayingAlbumStyle, large.nowPlayingAlbumStyle),
-        (classic.progressTimeTextStyle, large.progressTimeTextStyle),
-      ];
-      for (final (TextStyle before, TextStyle after) in grown) {
-        expect(
-          after.fontSize,
-          closeTo(before.fontSize! * RotorTheme.largeTextScale, 1e-9),
-        );
-        expect(after.fontSize, greaterThan(before.fontSize! * 1.15));
-        // Only the size changes.
-        expect(after.copyWith(fontSize: before.fontSize), before);
-      }
-    });
+    test(
+      'grows the list, title bar and Now Playing text by largeTextScale',
+      () {
+        // Large Text is 1.3 times the hardware's proportions.
+        expect(RotorTheme.largeTextScale, closeTo(1.3 / 1.1, 1e-9));
+        final List<(TextStyle, TextStyle)> grown = <(TextStyle, TextStyle)>[
+          (classic.titleTextStyle, large.titleTextStyle),
+          (classic.listTextStyle, large.listTextStyle),
+          (classic.listSelectedTextStyle, large.listSelectedTextStyle),
+          (classic.listDetailTextStyle, large.listDetailTextStyle),
+          (classic.nowPlayingTitleStyle, large.nowPlayingTitleStyle),
+          (classic.nowPlayingArtistStyle, large.nowPlayingArtistStyle),
+          (classic.nowPlayingAlbumStyle, large.nowPlayingAlbumStyle),
+          (classic.progressTimeTextStyle, large.progressTimeTextStyle),
+        ];
+        for (final (TextStyle before, TextStyle after) in grown) {
+          expect(
+            after.fontSize,
+            closeTo(before.fontSize! * RotorTheme.largeTextScale, 1e-9),
+          );
+          expect(after.fontSize, greaterThan(before.fontSize! * 1.15));
+          // Only the size changes.
+          expect(after.copyWith(fontSize: before.fontSize), before);
+        }
+      },
+    );
 
     test('grows the row and title bar heights to whole points', () {
       expect(large.listRowHeight, 28); // 24 x 1.18 = 28.4
@@ -675,9 +685,7 @@ void main() {
       expect(large.listRowHeight, greaterThan(large.listTextStyle.fontSize!));
     });
 
-    test('keeps the text sizes it had before Classic grew', () {
-      // 1.3 times the hardware's proportions: list text 12 pt, title 11.5,
-      // detail 10.5, Now Playing 13, 11.5 and 11, times 10.
+    test("is 1.3 times the hardware's text sizes", () {
       for (final (TextStyle style, double hardware) in <(TextStyle, double)>[
         (large.listTextStyle, 12),
         (large.listSelectedTextStyle, 12),

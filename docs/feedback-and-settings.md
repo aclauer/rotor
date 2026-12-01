@@ -55,7 +55,7 @@ Settings → Large Text makes the text on the screen bigger. It's a theme transf
 - the title bar's text and `titleBarHeight` (22 → 26 pt)
 - the Now Playing title, artist, album and times
 
-Classic itself is already 1.1 times the hardware's proportions (`RotorTheme.textScale`), since those read a little small on a phone: 13.2 pt list text in 24 pt rows, and a 22 pt title bar. Large Text keeps the text sizes it had before that, 1.3 times the hardware's (15.6 pt list text), so it multiplies Classic by 1.3 / 1.1 rather than 1.3. Multiplying by 1.3 again would make it about 1.43 times the hardware's, which fits only 8 rows on a 320 x 568 pt phone and crowds Now Playing.
+Classic's screen text, rows and title bar are 1.1 times the hardware's proportions (`RotorTheme.textScale`), since those read a little small on a phone. Large Text is 1.3 times the hardware's proportions, so it scales Classic by 1.3 / `textScale`.
 
 The heights are rounded to whole points, so the highlight and the title bar keep crisp edges. Everything else stays as it is: MENU and the wheel icons are printed on the hardware, the status icons and progress bar keep their size, and the Clock is already large.
 

@@ -1004,12 +1004,14 @@ void main() {
       expect(last.bottom, closeTo(bottomViewport.bottom, 0.001));
     });
 
-    // On the large phone, the Classic list fits exactly 20 rows, the
-    // screen's first guess, so the first layout changes nothing.
-    for (final (Phone phone, int count, int down) in <(Phone, int, int)>[
-      (narrowPhone, 60, 30),
-      (largePhone, 80, 40),
-    ]) {
+    // One phone fits fewer rows than the screen's first guess; on the
+    // other, the Classic list fits exactly the guess, so the first layout
+    // changes nothing.
+    for (final (Phone phone, int count, int down, bool fitsGuess)
+        in <(Phone, int, int, bool)>[
+          (narrowPhone, 60, 30, false),
+          (largePhone, 80, 40, true),
+        ]) {
       testWidgets(
         '${phone.name}: turning it on with a scrolled list keeps whole rows',
         (WidgetTester tester) async {
@@ -1023,6 +1025,14 @@ void main() {
               settings: settings,
             ),
           );
+          final (Rect firstViewport, _) = _viewportAndHighlight(tester);
+          final int firstRows =
+              firstViewport.height ~/ RotorTheme.classic.listRowHeight;
+          if (fitsGuess) {
+            expect(firstRows, ListScreen.guessedVisibleRows);
+          } else {
+            expect(firstRows, lessThan(ListScreen.guessedVisibleRows));
+          }
           ScrollPosition position() => tester
               .state<ScrollableState>(
                 find.descendant(

@@ -85,7 +85,7 @@ class RotorTheme with Diagnosticable {
       colors: <Color>[Color(0xFFF4F4F6), Color(0xFFD9DBE0)],
     ),
     titleBarDividerColor: Color(0xFFE3E3E6),
-    // 20 x textScale.
+    // 20 x textScale, rounded to whole points.
     titleBarHeight: 22,
     titleTextStyle: TextStyle(
       fontFamily: RotorFonts.sourceSans3,
@@ -95,7 +95,7 @@ class RotorTheme with Diagnosticable {
     ),
     statusIconColor: Color(0xFF111111),
     batteryFillColor: Color(0xFF4CC25A),
-    // 22 x textScale = 24.2, rounded to whole points.
+    // 22 x textScale, rounded to whole points.
     listRowHeight: 24,
     listTextStyle: TextStyle(
       fontFamily: RotorFonts.sourceSans3,
@@ -200,9 +200,8 @@ class RotorTheme with Diagnosticable {
 
   /// How much [largeText] scales the text, by default.
   ///
-  /// Large Text keeps the text sizes it had before [classic] grew by
-  /// [textScale]: 1.3 times the hardware's proportions, or about 1.18 times
-  /// [classic].
+  /// Large Text is 1.3 times the hardware's proportions, so it scales
+  /// [classic] by 1.3 / [textScale].
   static const double largeTextScale = 1.3 / textScale;
 
   /// A copy of this theme with bigger text on the screen, for the Large
