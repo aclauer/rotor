@@ -9,29 +9,49 @@ import UIKit
 /// `lib/src/playback/now_playing_activity.dart`); this class only talks to
 /// ActivityKit. Each call takes the content as a map: `title`, `artist`,
 /// `album`, `durationMs`, `positionMs`, `positionAtMs` (milliseconds since
-/// the epoch), `isPaused` and `imageId`.
+/// the epoch), `isPaused`, `imageId`, `trackUri` and `controlsEnabled`.
 ///
 /// - `start` answers false unless Rotor is in the foreground, as ActivityKit
 ///   requires, and Live Activities are allowed. It ends any activity left
 ///   from an earlier launch first.
 /// - `update` answers false when there is no activity, such as after the
-///   user dismissed it.
+///   user dismissed it. A stale activity still takes updates.
 /// - `end` removes the activity at once.
 ///
+/// Updates run one after another in the order they were made, so the
+/// latest content always wins. Every content state is trimmed to fit
+/// ActivityKit's 4 KB limit (`fitted`), so a long title never loses an
+/// update.
+///
 /// The cover art comes from the Spotify app through `SpotifyRemoteBridge`
-/// and arrives in a second update. It is shrunk to fit within
-/// `artworkByteLimit`, because the whole content state must stay under 4 KB.
-final class NowPlayingActivityBridge {
+/// and arrives in a later update. A failed fetch is tried again on the next
+/// update for the same image.
+///
+/// The activity's "Spotify" link goes to Spotify, but iOS passes links from
+/// a Live Activity to the app that owns it, so the bridge opens Spotify
+/// links it receives.
+final class NowPlayingActivityBridge: NSObject {
   static let channelName = "rotor/now_playing_activity"
 
-  /// The most the JPEG thumbnail may take, leaving room for the text.
+  /// The most the encoded content state may take, below ActivityKit's 4 KB.
+  static let contentByteLimit = 3_800
+
+  /// The most the JPEG thumbnail may take.
   static let artworkByteLimit = 2_400
 
   private var channel: FlutterMethodChannel?
   private var activity: Activity<NowPlayingAttributes>?
   private var content: NowPlayingAttributes.ContentState?
-  private var imageId: String?
+
+  /// The last request to ActivityKit; the next one waits for it.
+  private var lastRequest: Task<Void, Never>?
+
+  /// The image the content asks for, the one [artwork] shows, and the one
+  /// being fetched.
+  private var wantedImageId: String?
+  private var artworkImageId: String?
   private var artwork: Data?
+  private var loadingImageId: String?
 
   func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(
@@ -40,8 +60,11 @@ final class NowPlayingActivityBridge {
       self?.handle(call, result: result)
     }
     self.channel = channel
+    registrar.addSceneDelegate(self)
   }
 
+  // Flutter calls this on the main thread, where all of the bridge's state
+  // lives.
   private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     let args = call.arguments as? [String: Any] ?? [:]
     switch call.method {
@@ -64,7 +87,8 @@ final class NowPlayingActivityBridge {
       return false
     }
     end()
-    let state = contentState(args)
+    wantedImageId = args["imageId"] as? String
+    let state = Self.fitted(contentState(args))
     do {
       activity = try Activity.request(
         attributes: NowPlayingAttributes(),
@@ -74,34 +98,45 @@ final class NowPlayingActivityBridge {
       return false
     }
     content = state
-    loadArtwork(args["imageId"] as? String)
+    loadArtwork()
     return true
   }
 
   private func update(_ args: [String: Any]) -> Bool {
-    guard let activity = activity, activity.activityState == .active else {
+    guard let activity = activity,
+      activity.activityState == .active || activity.activityState == .stale
+    else {
       activity = nil
       return false
     }
-    let state = contentState(args)
-    send(state)
-    loadArtwork(args["imageId"] as? String)
+    wantedImageId = args["imageId"] as? String
+    send(contentState(args))
+    loadArtwork()
     return true
   }
 
   private func end() {
     activity = nil
     content = nil
-    for activity in Activity<NowPlayingAttributes>.activities {
-      Task { await activity.end(nil, dismissalPolicy: .immediate) }
+    let previous = lastRequest
+    lastRequest = Task {
+      await previous?.value
+      for activity in Activity<NowPlayingAttributes>.activities {
+        await activity.end(nil, dismissalPolicy: .immediate)
+      }
     }
   }
 
   private func send(_ state: NowPlayingAttributes.ContentState) {
     guard let activity = activity else { return }
+    let state = Self.fitted(state)
     content = state
     let content = ActivityContent(state: state, staleDate: staleDate(state))
-    Task { await activity.update(content) }
+    let previous = lastRequest
+    lastRequest = Task {
+      await previous?.value
+      await activity.update(content)
+    }
   }
 
   /// Marks a playing track stale a little after it should have ended, in
@@ -116,6 +151,7 @@ final class NowPlayingActivityBridge {
       TimeInterval((args[key] as? NSNumber)?.int64Value ?? 0) / 1000
     }
     let imageId = args["imageId"] as? String
+    let trackUri = args["trackUri"] as? String
     return NowPlayingAttributes.ContentState(
       title: text("title"),
       artist: text("artist"),
@@ -124,22 +160,70 @@ final class NowPlayingActivityBridge {
       position: seconds("positionMs"),
       positionDate: Date(timeIntervalSince1970: seconds("positionAtMs")),
       isPaused: args["isPaused"] as? Bool ?? false,
-      artwork: imageId != nil && imageId == self.imageId ? artwork : nil)
+      artwork: imageId != nil && imageId == artworkImageId ? artwork : nil,
+      trackUri: trackUri?.isEmpty == false ? trackUri : nil,
+      controlsEnabled: args["controlsEnabled"] as? Bool ?? false)
   }
 
-  /// Fetches the art for [imageId] once, then updates the activity with it.
-  private func loadArtwork(_ imageId: String?) {
-    guard imageId != self.imageId else { return }
-    self.imageId = imageId
-    artwork = nil
-    guard let imageId = imageId else { return }
+  /// [state], shortened until its encoding fits within `contentByteLimit`:
+  /// first the text, then without the art, then with shorter text.
+  static func fitted(_ state: NowPlayingAttributes.ContentState)
+    -> NowPlayingAttributes.ContentState
+  {
+    func fits(_ state: NowPlayingAttributes.ContentState) -> Bool {
+      ((try? JSONEncoder().encode(state))?.count ?? Int.max) <= contentByteLimit
+    }
+    func shortened(_ state: NowPlayingAttributes.ContentState, to length: Int)
+      -> NowPlayingAttributes.ContentState
+    {
+      var state = state
+      state.title = clipped(state.title, length)
+      state.artist = clipped(state.artist, length)
+      state.album = clipped(state.album, length)
+      if let uri = state.trackUri, uri.utf8.count > 100 {
+        state.trackUri = nil
+      }
+      return state
+    }
+    if fits(state) {
+      return state
+    }
+    var trimmed = shortened(state, to: 120)
+    if fits(trimmed) {
+      return trimmed
+    }
+    trimmed.artwork = nil
+    for length in [120, 60, 30] {
+      let shorter = shortened(trimmed, to: length)
+      if fits(shorter) {
+        return shorter
+      }
+    }
+    return shortened(trimmed, to: 10)
+  }
+
+  private static func clipped(_ text: String, _ length: Int) -> String {
+    text.count > length ? String(text.prefix(length - 1)) + "…" : text
+  }
+
+  /// Fetches the art the content asks for, unless it's shown or loading,
+  /// then updates the activity with it.
+  private func loadArtwork() {
+    guard let imageId = wantedImageId, imageId != artworkImageId,
+      imageId != loadingImageId
+    else { return }
+    loadingImageId = imageId
     SpotifyRemoteBridge.shared.fetchImage(imageId, size: CGSize(width: 128, height: 128)) {
       [weak self] image in
-      guard let self = self, self.imageId == imageId, let image = image,
-        let data = Self.thumbnail(image)
-      else { return }
+      guard let self = self else { return }
+      if self.loadingImageId == imageId {
+        self.loadingImageId = nil
+      }
+      // On failure nothing is kept, so the next update tries again.
+      guard let image = image, let data = Self.thumbnail(image) else { return }
+      self.artworkImageId = imageId
       self.artwork = data
-      if var state = self.content {
+      if var state = self.content, self.wantedImageId == imageId {
         state.artwork = data
         self.send(state)
       }
@@ -164,5 +248,38 @@ final class NowPlayingActivityBridge {
       }
     }
     return nil
+  }
+
+  /// Whether [url] is a link to Spotify, which the activity's link uses.
+  private static func isSpotifyLink(_ url: URL) -> Bool {
+    url.scheme?.lowercased() == "spotify"
+      || (url.scheme?.lowercased() == "https" && url.host?.lowercased() == "open.spotify.com")
+  }
+
+  private func openSpotifyLink(in contexts: Set<UIOpenURLContext>) -> Bool {
+    guard let url = contexts.first(where: { Self.isSpotifyLink($0.url) })?.url else {
+      return false
+    }
+    UIApplication.shared.open(url)
+    return true
+  }
+}
+
+// MARK: - FlutterSceneLifeCycleDelegate
+
+extension NowPlayingActivityBridge: FlutterSceneLifeCycleDelegate {
+  /// Opens a Spotify link from the activity in Spotify. Other URLs are left
+  /// for others.
+  func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) -> Bool {
+    openSpotifyLink(in: URLContexts)
+  }
+
+  /// Like `scene(_:openURLContexts:)`, for a link that launched Rotor.
+  func scene(
+    _ scene: UIScene, willConnectTo session: UISceneSession,
+    options connectionOptions: UIScene.ConnectionOptions?
+  ) -> Bool {
+    guard let contexts = connectionOptions?.urlContexts else { return false }
+    return openSpotifyLink(in: contexts)
   }
 }
