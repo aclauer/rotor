@@ -11,10 +11,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  analyze-and-test:
-    name: Analyze and test
+  analyze:
+    name: Analyze
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
@@ -25,14 +25,48 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - run: dart format --output=none --set-exit-if-changed .
       - run: flutter analyze
-      - run: flutter test
+
+  # The tests are split across runners that run at the same time.
+  test:
+    name: Test (${{ matrix.shard }} of 2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version-file: pubspec.yaml
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter test --total-shards 2 --shard-index $(( ${{ matrix.shard }} - 1 ))
       - name: Upload golden failures
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: golden-failures
+          name: golden-failures-${{ matrix.shard }}
           path: test/**/failures/
           if-no-files-found: ignore
+
+  # The required check. It passes only when every job above passed, so the
+  # jobs can be split or added without changing the repository's rules.
+  analyze-and-test:
+    name: Analyze and test
+    needs: [analyze, test]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          ANALYZE: ${{ needs.analyze.result }}
+          TEST: ${{ needs.test.result }}
+        run: |
+          echo "Analyze: $ANALYZE, Test: $TEST"
+          [ "$ANALYZE" = "success" ] && [ "$TEST" = "success" ]
 
   # Which kinds of files the pull request changes, compared with its base.
   changes:
@@ -78,6 +112,15 @@ jobs:
           flutter-version-file: pubspec.yaml
           cache: true
       - run: flutter pub get --enforce-lockfile
+      # Swift packages, such as the Spotify SDK, are fetched once and reused
+      # until the project or the dependencies change.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/ios/SourcePackages
+            ~/Library/Caches/org.swift.swiftpm
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('ios/Runner.xcodeproj/project.pbxproj', 'ios/**/Package.resolved', 'pubspec.lock') }}
+          restore-keys: swiftpm-${{ runner.os }}-
       - run: flutter build ios --no-codesign --debug --flavor dev
       # The flavors differ only in native settings, so prod is built only
       # when those change.
