@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 /// Plays the click sound for one wheel step.
 ///
@@ -19,18 +20,17 @@ class SilentClickSound implements ClickSound {
   Future<void> play() async {}
 }
 
-/// The click sound from `assets/sounds/click.wav`, played with
-/// `audioplayers`.
+/// The click sound from `assets/sounds/click.wav`.
 ///
 /// It mixes with other apps' audio, so Spotify keeps playing at full volume:
-/// - iOS: the `ambient` audio session category, which mixes with other
-///   audio and is silenced by the ring/silent switch.
-/// - Android: no audio focus request, with the usage for UI sounds
-///   (`assistanceSonification`). Plays through `SoundPool`
-///   ([PlayerMode.lowLatency]), which is made for short clips.
-///
-/// A few players take turns, so a fast turn of the wheel never waits for a
-/// click that's still playing.
+/// - iOS: a system sound ([SystemSoundClickVoices]), the way the keyboard
+///   clicks. It starts at once, so it lines up with the haptic tick, mixes
+///   with other audio and is silenced by the ring/silent switch.
+/// - Android: `audioplayers` ([AudioPlayerVoices]) with no audio focus
+///   request and the usage for UI sounds (`assistanceSonification`). Plays
+///   through `SoundPool` ([PlayerMode.lowLatency]), which is made for short
+///   clips. A few players take turns, so a fast turn of the wheel never
+///   waits for a click that's still playing.
 ///
 /// Clicks are dropped, not queued:
 /// - until [load] finishes, so steps taken while the sound loads don't all
@@ -45,7 +45,7 @@ class AudioClickSound implements ClickSound {
   AudioClickSound({
     @visibleForTesting ClickVoices? voices,
     @visibleForTesting Duration Function()? clock,
-  }) : _voices = voices ?? AudioPlayerVoices(),
+  }) : _voices = voices ?? _platformVoices(),
        _clock = clock ?? _stopwatchClock();
 
   /// The asset, relative to `assets/`, as `audioplayers` expects.
@@ -70,6 +70,11 @@ class AudioClickSound implements ClickSound {
   bool _ready = false;
   Duration? _lastClick;
   bool _reported = false;
+
+  static ClickVoices _platformVoices() =>
+      defaultTargetPlatform == TargetPlatform.iOS
+      ? SystemSoundClickVoices()
+      : AudioPlayerVoices();
 
   static Duration Function() _stopwatchClock() {
     final Stopwatch stopwatch = Stopwatch()..start();
@@ -147,6 +152,40 @@ abstract interface class ClickVoices {
 
   /// Releases the players.
   Future<void> dispose();
+}
+
+/// [ClickVoices] for iOS: a system sound made from the click asset by
+/// `ClickSoundBridge` in `ios/Runner/AppDelegate.swift`.
+///
+/// `AVPlayer`, which `audioplayers` uses on iOS, starts late and doesn't
+/// reliably rewind after a clip ends, so its clicks lagged the haptic tick
+/// and then stopped. A system sound has neither problem.
+class SystemSoundClickVoices implements ClickVoices {
+  SystemSoundClickVoices([
+    @visibleForTesting this._channel = const MethodChannel(channelName),
+  ]);
+
+  /// The channel `ClickSoundBridge` listens on.
+  static const String channelName = 'rotor/click_sound';
+
+  final MethodChannel _channel;
+
+  @override
+  Future<void> load() async {
+    final bool? loaded = await _channel.invokeMethod<bool>(
+      'load',
+      <String, Object>{'asset': 'assets/${AudioClickSound.asset}'},
+    );
+    if (loaded != true) {
+      throw StateError('the click sound could not be loaded');
+    }
+  }
+
+  @override
+  Future<void> play() => _channel.invokeMethod<void>('play');
+
+  @override
+  Future<void> dispose() => _channel.invokeMethod<void>('dispose');
 }
 
 /// [ClickVoices] made of a few `audioplayers` players that take turns.
