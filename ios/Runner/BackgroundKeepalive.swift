@@ -16,15 +16,17 @@ import UIKit
 /// background audio, which is fine for a sideloaded app; a setting turns it
 /// off.
 ///
-/// While it runs, the engine restarts after interruptions, route changes and
-/// a reset of the media services.
+/// `start` answers whether the silence plays; Dart asks again on its next
+/// check when it doesn't. Once started, it counts as running until `stop`,
+/// and the engine restarts after interruptions (such as a phone call), route
+/// changes and a reset of the media services.
 final class BackgroundKeepalive {
   static let shared = BackgroundKeepalive()
 
   static let channelName = "rotor/background_keepalive"
 
-  /// Whether Dart asked for it to run. Stays true while an interruption
-  /// silences it.
+  /// Whether it started and wasn't stopped. Stays true while an
+  /// interruption silences it.
   private(set) var isRunning = false
 
   /// Called after it stops.
@@ -41,9 +43,17 @@ final class BackgroundKeepalive {
     center.addObserver(
       forName: AVAudioSession.interruptionNotification, object: session, queue: .main
     ) { [weak self] notification in
+      // The system stops the engine when an interruption begins and may
+      // not say whether to resume, so it always starts again at the end.
       let value = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
-      if value == AVAudioSession.InterruptionType.ended.rawValue {
+      switch value.flatMap(AVAudioSession.InterruptionType.init(rawValue:)) {
+      case .began:
+        self?.engine?.stop()
+        self?.engine = nil
+      case .ended:
         self?.restart()
+      default:
+        break
       }
     }
     center.addObserver(
@@ -82,10 +92,12 @@ final class BackgroundKeepalive {
     self.channel = channel
   }
 
-  /// Starts the silence. Answers whether it plays.
+  /// Starts the silence. Answers whether it plays; if not, it doesn't count
+  /// as running.
   func start() -> Bool {
+    guard play() else { return false }
     isRunning = true
-    return play()
+    return true
   }
 
   func stop() {
