@@ -34,8 +34,40 @@ jobs:
           path: test/**/failures/
           if-no-files-found: ignore
 
+  # Which kinds of files the pull request changes, compared with its base.
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      native: ${{ steps.diff.outputs.native }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Native code, dependencies, bundled assets and CI itself can break
+          # the iOS build in ways the Dart checks can't see.
+          if git diff --name-only "$BASE_SHA...$HEAD_SHA" \
+            | grep -qE '^(ios/|android/|macos/|assets/|pubspec\.(yaml|lock)$|\.github/workflows/)'; then
+            echo "native=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "native=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # The macOS build is slow and macOS runners are few, so it runs only where
+  # it can catch something: on pull requests into main, which are the ones
+  # that merge, and on any pull request that changes native files. A pull
+  # request stacked on another one gets it when it's retargeted to main and
+  # brought up to date. A skipped job counts as passing.
   ios-build:
     name: iOS build
+    needs: changes
+    if: github.event.pull_request.base.ref == 'main' || needs.changes.outputs.native == 'true'
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -47,4 +79,7 @@ jobs:
           cache: true
       - run: flutter pub get --enforce-lockfile
       - run: flutter build ios --no-codesign --debug --flavor dev
-      - run: flutter build ios --no-codesign --debug --flavor prod
+      # The flavors differ only in native settings, so prod is built only
+      # when those change.
+      - if: needs.changes.outputs.native == 'true'
+        run: flutter build ios --no-codesign --debug --flavor prod
