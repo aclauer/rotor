@@ -211,15 +211,45 @@ class LibraryCache {
     return list;
   }
 
+  // Lists made by [uncached], so [clear] stops them too. Weak, so a list is
+  // freed once its screen closes.
+  final List<WeakReference<CachedList<Object?>>> _uncached =
+      <WeakReference<CachedList<Object?>>>[];
+
+  /// A new list made with [load], like [list] but not kept: each call loads
+  /// again, for a list that must always be current, such as Recently
+  /// Played. [clear] still stops it.
+  CachedList<T> uncached<T>(
+    Future<SpotifyPage<T>> Function() load, {
+    void Function(Object error)? onError,
+  }) {
+    final CachedList<T> list = CachedList<T>(
+      load,
+      onError: onError,
+      retryGap: retryGap,
+      clock: _clock,
+    );
+    _uncached
+      ..removeWhere(
+        (WeakReference<CachedList<Object?>> ref) => ref.target == null,
+      )
+      ..add(WeakReference<CachedList<Object?>>(list));
+    return list;
+  }
+
   /// How many lists are kept, for tests.
   int get length => _lists.length;
 
-  /// Forgets every list and stops their loading. Screens still showing one
-  /// keep what it loaded until they close.
+  /// Forgets every list and stops their loading, including [uncached]
+  /// ones. Screens still showing one keep what it loaded until they close.
   void clear() {
     for (final CachedList<Object?> list in _lists.values) {
       list.cancel();
     }
     _lists.clear();
+    for (final WeakReference<CachedList<Object?>> ref in _uncached) {
+      ref.target?.cancel();
+    }
+    _uncached.clear();
   }
 }
