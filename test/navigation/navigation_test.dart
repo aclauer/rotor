@@ -8,6 +8,7 @@ import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/menu/menu_tree.dart';
 import 'package:rotor/src/rotor_app.dart';
+import 'package:rotor/src/screens/clock_screen.dart';
 import 'package:rotor/src/screens/empty_screen.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/stats/stats_menu.dart';
@@ -231,6 +232,9 @@ void main() {
           }
           await pressCenter(tester);
           expect(_title(tester), children[j].title);
+          if (children[j].opens is ClockSpec) {
+            expect(find.byType(ClockScreen), findsOneWidget);
+          }
 
           await pressMenu(tester);
           expect(_title(tester), opened.title);
