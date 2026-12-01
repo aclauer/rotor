@@ -1,0 +1,81 @@
+{
+  "tracks": {
+    "href": "https://api.spotify.com/v1/search?offset=0&limit=2&query=mock&type=track&market=from_token",
+    "limit": 2,
+    "next": "https://api.spotify.com/v1/search?offset=2&limit=2&query=mock&type=track&market=from_token",
+    "offset": 0,
+    "previous": null,
+    "total": 3,
+    "items": [
+      {
+        "type": "track",
+        "id": "trk100",
+        "uri": "spotify:track:trk100",
+        "name": "Mock Song",
+        "duration_ms": 180000,
+        "is_playable": true,
+        "artists": [{"id": "art100", "uri": "spotify:artist:art100", "name": "The Mockers"}],
+        "album": {"id": "alb100", "uri": "spotify:album:alb100", "name": "Mock Album", "images": [], "artists": []}
+      },
+      {
+        "type": "track",
+        "id": "trk101",
+        "uri": "spotify:track:trk101",
+        "name": "Unplayable Mock",
+        "duration_ms": 100000,
+        "is_playable": false,
+        "artists": []
+      }
+    ]
+  },
+  "albums": {
+    "href": "https://api.spotify.com/v1/search?offset=0&limit=2&query=mock&type=album&market=from_token",
+    "limit": 2,
+    "next": null,
+    "offset": 0,
+    "previous": null,
+    "total": 1,
+    "items": [
+      {
+        "album_type": "album",
+        "id": "alb100",
+        "uri": "spotify:album:alb100",
+        "name": "Mock Album",
+        "total_tracks": 9,
+        "release_date": "2020-01-01",
+        "images": [],
+        "artists": [{"id": "art100", "uri": "spotify:artist:art100", "name": "The Mockers"}]
+      }
+    ]
+  },
+  "artists": {
+    "href": "https://api.spotify.com/v1/search?offset=0&limit=2&query=mock&type=artist&market=from_token",
+    "limit": 2,
+    "next": null,
+    "offset": 0,
+    "previous": null,
+    "total": 0,
+    "items": []
+  },
+  "playlists": {
+    "href": "https://api.spotify.com/v1/search?offset=0&limit=2&query=mock&type=playlist&market=from_token",
+    "limit": 2,
+    "next": null,
+    "offset": 0,
+    "previous": null,
+    "total": 2,
+    "items": [
+      null,
+      {
+        "type": "playlist",
+        "id": "pl100",
+        "uri": "spotify:playlist:pl100",
+        "name": "Mock Mix",
+        "collaborative": false,
+        "owner": {"type": "user", "id": "otheruser", "display_name": "Other"},
+        "images": [],
+        "items": {"href": "https://api.spotify.com/v1/playlists/pl100/items", "total": 20}
+      }
+    ]
+  }
+}
