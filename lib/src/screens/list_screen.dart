@@ -79,6 +79,10 @@ class ListScreen extends StatefulWidget {
   /// The key of the art panel's box, for tests.
   static const Key artPanelKey = Key('list-art-panel');
 
+  /// How many rows the screen assumes fit until its first layout.
+  @visibleForTesting
+  static const int guessedVisibleRows = 20;
+
   @override
   State<ListScreen> createState() => ListScreenState();
 }
@@ -93,7 +97,7 @@ class ListScreenState extends State<ListScreen> {
   );
 
   // Rows that fit on the screen, from the last layout. Until then, a guess.
-  int _visibleRows = 20;
+  int _visibleRows = ListScreen.guessedVisibleRows;
 
   // The row height of the last layout, or null before the first.
   double? _rowHeight;
