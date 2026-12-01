@@ -194,8 +194,8 @@ class RotorTheme with Diagnosticable {
   /// proportions, which read a little small on a phone.
   ///
   /// It grows the same things as [largeText]: the list and title bar text,
-  /// the row and title bar heights, and the Now Playing text. MENU, the wheel
-  /// and status icons, the progress bar and the Clock keep their size.
+  /// the row and title bar heights, and the theme's Now Playing text. MENU,
+  /// the wheel icons and the Clock keep their size.
   static const double textScale = 1.1;
 
   /// How much [largeText] scales the text, by default.
