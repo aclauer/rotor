@@ -86,13 +86,31 @@ Future<void> _systemBack(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// A list whose second row opens an empty screen.
+const ListSpec _withEmpty = ListSpec(
+  title: 'Rotor',
+  items: <ListItem>[
+    ListItem(title: 'Clock', opens: ClockSpec()),
+    ListItem(
+      title: 'Empty',
+      opens: EmptySpec(title: 'Empty'),
+    ),
+  ],
+);
+
 void main() {
   late FakeHaptics haptics;
 
-  Future<void> start(WidgetTester tester) async {
+  Future<void> start(WidgetTester tester, {ScreenSpec? root}) async {
     usePhone(tester, iPhone17Pro);
     haptics = FakeHaptics();
-    await tester.pumpWidget(RotorApp(haptics: haptics, spotify: fakeSpotify()));
+    await tester.pumpWidget(
+      RotorApp(
+        haptics: haptics,
+        spotify: fakeSpotify(),
+        root: root ?? MenuTree.main,
+      ),
+    );
     await tester.pumpAndSettle();
   }
 
@@ -147,7 +165,7 @@ void main() {
     ]);
     // Now Playing shows only while a track is loaded.
     expect(find.text('Now Playing'), findsNothing);
-    // Everything opens a screen; only Shuffle Songs, which will play, has no
+    // Everything opens a screen; only Shuffle Songs, which plays, has no
     // chevron.
     expect(_rows(tester).map((ListRow row) => row.item.showsChevron), <bool>[
       true,
@@ -206,9 +224,13 @@ void main() {
     WidgetTester tester,
   ) async {
     await start(tester);
-    // Now Playing doesn't show: nothing is loaded.
+    // Now Playing doesn't show: nothing is loaded. Shuffle Songs plays
+    // instead of opening a screen (see test/library/shuffle_songs_test.dart).
     final List<ListItem> main = MenuTree.mainItems
-        .where((ListItem item) => item.opens is! NowPlayingSpec)
+        .where(
+          (ListItem item) =>
+              item.opens != null && item.opens is! NowPlayingSpec,
+        )
         .toList();
 
     for (int i = 0; i < main.length; i++) {
@@ -285,16 +307,16 @@ void main() {
   testWidgets('an empty screen ignores steps and the center button', (
     WidgetTester tester,
   ) async {
-    await start(tester);
-    await turnWheel(tester, 5);
+    await start(tester, root: _withEmpty);
+    await turnWheel(tester, 1);
     await pressCenter(tester);
-    expect(_title(tester), 'Shuffle Songs');
+    expect(_title(tester), 'Empty');
     final int ticks = haptics.ticks;
 
     await turnWheel(tester, 3);
     await pressCenter(tester);
 
-    expect(_title(tester), 'Shuffle Songs');
+    expect(_title(tester), 'Empty');
     expect(haptics.ticks, ticks);
   });
 
@@ -332,21 +354,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(_title(tester), 'Rotor');
     expect(_selected(tester), 5);
+  });
 
-    // 80 ms into opening Shuffle Songs, the empty screen sliding in gets the
-    // steps: nothing moves and nothing ticks.
+  testWidgets('steps while an empty screen slides in go to it', (
+    WidgetTester tester,
+  ) async {
+    await start(tester, root: _withEmpty);
+    await turnWheel(tester, 1);
+    expect(haptics.ticks, 1);
+
+    // 80 ms into opening the empty screen, it gets the steps: nothing moves
+    // and nothing ticks.
     await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 80));
     expect(find.byType(EmptyScreen), findsOneWidget);
     expect(find.byType(ListScreen), findsOneWidget);
-    await turnWheel(tester, 2, settle: false);
-    expect(haptics.ticks, 6);
+    await turnWheel(tester, -1, settle: false);
+    expect(haptics.ticks, 1);
     await tester.pumpAndSettle();
-    expect(_title(tester), 'Shuffle Songs');
+    expect(_title(tester), 'Empty');
 
     await pressMenu(tester);
-    expect(_selected(tester), 5);
+    expect(_selected(tester), 1);
   });
 
   testWidgets('MENU does nothing on the main menu', (
