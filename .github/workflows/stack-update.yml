@@ -1,0 +1,34 @@
+name: Stack update
+
+# After each push to main, brings the open pull requests stacked on main up to
+# date. See .github/scripts/stack-update.sh for what it does to each one.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+# Runs queue instead of racing, so each one sees the pushes of the one before.
+concurrency:
+  group: stack-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Update stacked pull requests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Pushes made with GITHUB_TOKEN don't start workflows, so the branches
+      # are pushed with STACK_TOKEN when it's set.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.STACK_TOKEN || github.token }}
+      - name: Update stacked pull requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUSHES_START_CI: ${{ secrets.STACK_TOKEN != '' }}
+        run: bash .github/scripts/stack-update.sh --main-sha "$GITHUB_SHA"
