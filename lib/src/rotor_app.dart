@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import 'package:rotor/src/battery/battery.dart';
 import 'package:rotor/src/device/device_layout.dart';
 import 'package:rotor/src/feedback/click_sound.dart';
 import 'package:rotor/src/feedback/wheel_feedback.dart';
@@ -31,6 +32,7 @@ class RotorApp extends StatefulWidget {
     this.settings,
     this.spotify,
     this.playback,
+    this.battery,
     super.key,
   });
 
@@ -63,6 +65,10 @@ class RotorApp extends StatefulWidget {
   /// the playback buttons do nothing.
   final Playback? playback;
 
+  /// The phone's battery, shown in the title bar. Without it, the title bar
+  /// shows no battery.
+  final BatterySource? battery;
+
   @override
   State<RotorApp> createState() => _RotorAppState();
 }
@@ -72,6 +78,7 @@ class _RotorAppState extends State<RotorApp> {
   late final bool _ownsSettings;
   late final RotorSettings _settings;
   late WheelFeedback _feedback;
+  BatteryMonitor? _battery;
 
   @override
   void initState() {
@@ -79,6 +86,7 @@ class _RotorAppState extends State<RotorApp> {
     _ownsSettings = widget.settings == null;
     _settings = widget.settings ?? RotorSettings.inMemory();
     _feedback = _createFeedback();
+    _battery = _createBatteryMonitor();
     // Loads the clock's date formats after the first frame, so opening
     // Clock doesn't stutter and startup isn't slower.
     WidgetsBinding.instance.addPostFrameCallback((_) => warmUpClockFormats());
@@ -90,6 +98,11 @@ class _RotorAppState extends State<RotorApp> {
     sound: widget.clickSound,
   );
 
+  BatteryMonitor? _createBatteryMonitor() {
+    final BatterySource? source = widget.battery;
+    return source == null ? null : (BatteryMonitor(source)..start());
+  }
+
   @override
   void didUpdateWidget(RotorApp oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -97,10 +110,15 @@ class _RotorAppState extends State<RotorApp> {
         oldWidget.clickSound != widget.clickSound) {
       _feedback = _createFeedback();
     }
+    if (oldWidget.battery != widget.battery) {
+      _battery?.dispose();
+      _battery = _createBatteryMonitor();
+    }
   }
 
   @override
   void dispose() {
+    _battery?.dispose();
     // Settings the app made itself are its own to dispose.
     if (_ownsSettings) {
       _settings.dispose();
@@ -156,6 +174,10 @@ class _RotorAppState extends State<RotorApp> {
         ),
       ),
     );
+    final BatteryMonitor? battery = _battery;
+    if (battery != null) {
+      app = BatteryScope(battery: battery, child: app);
+    }
     if (playback != null) {
       app = PlaybackScope(playback: playback, child: app);
     }
