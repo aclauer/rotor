@@ -519,8 +519,8 @@ void main() {
       await openRow(tester, 'Liked Songs');
       await holdCenter(tester);
       expect(titles(tester), <String>[
-        LibraryOptions.removeTitle,
         GetInfo.title,
+        LibraryOptions.removeTitle,
       ]);
 
       await openRow(tester, GetInfo.title);
@@ -535,8 +535,8 @@ void main() {
 
       await pressMenu(tester);
       expect(titles(tester), <String>[
-        LibraryOptions.removeTitle,
         GetInfo.title,
+        LibraryOptions.removeTitle,
       ]);
     });
 

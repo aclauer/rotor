@@ -17,12 +17,15 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 /// it to the library or removes it, then [GetInfo]; for an artist, only
 /// [GetInfo]. The art panel shows the item's art, as on its row.
 ///
-/// For a song or an album, the screen first asks Spotify whether the item
-/// is saved, then shows [addTitle] or [removeTitle] and, given an info
-/// subject, [GetInfo.title]. The center button makes the change; once
-/// Spotify confirms it, the row says [addedTitle] or [removedTitle] for
-/// [confirmationDuration], and the screen goes back to the list. MENU goes
-/// back at any time without changing anything.
+/// For a song or an album, the rows show at once: [GetInfo.title] first,
+/// where the highlight starts, then [checkingTitle], which does nothing,
+/// while Spotify is asked whether the item is saved, and then [addTitle] or
+/// [removeTitle]. The safe row comes first, so a press right after the hold
+/// never changes the library. Adding happens at once; removing first asks
+/// [confirmRemove], with Cancel first. Once Spotify confirms the change,
+/// the row says [addedTitle] or [removedTitle] for [confirmationDuration],
+/// and the screen goes back to the list. MENU goes back at any time without
+/// changing anything.
 ///
 /// A login without permission to change the library, such as one made
 /// before Rotor asked for it, shows [logInAgainTitle] with the reason below
@@ -34,6 +37,34 @@ abstract final class LibraryOptions {
   static const String addedTitle = 'Added to Library';
   static const String removedTitle = 'Removed from Library';
   static const String logInAgainTitle = 'Log In Again';
+
+  /// The add or remove row while Spotify is asked whether the item is
+  /// saved. Selecting it does nothing.
+  static const String checkingTitle = 'Checking…';
+
+  /// The title of the screen that asks before removing an item.
+  static const String confirmRemoveTitle = 'Remove from Library?';
+
+  /// Asks before removing an item from the library, as Log Out asks
+  /// ([SpotifyMenus.confirmLogOut]): Cancel first, so a stray press of the
+  /// center button changes nothing, then [removeTitle], which goes back to
+  /// the options and runs [remove]. MENU cancels.
+  static ListSpec confirmRemove(VoidCallback remove) => ListSpec(
+    title: confirmRemoveTitle,
+    items: <ListItem>[
+      ListItem(
+        title: SpotifyMenus.cancelTitle,
+        onSelect: (BuildContext context) => Navigator.of(context).pop(),
+      ),
+      ListItem(
+        title: removeTitle,
+        onSelect: (BuildContext context) {
+          Navigator.of(context).pop();
+          remove();
+        },
+      ),
+    ],
+  );
 
   /// Whether the item with Spotify URI [uri] can be saved to the library:
   /// a Spotify song or album, not a local file or an episode.
@@ -162,12 +193,41 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     }
   }
 
-  Future<void> _change(BuildContext context) async {
-    if (_stage != _Stage.ready && !(_stage == _Stage.failed && !_checkFailed)) {
+  // Whether the add or remove row can make its change now.
+  bool get _canChange =>
+      _stage == _Stage.ready || (_stage == _Stage.failed && !_checkFailed);
+
+  /// What selecting the add or remove row does: adds at once, or asks
+  /// before removing.
+  void _select(BuildContext context) {
+    if (!_canChange) {
       return;
     }
     final NavigatorState navigator = Navigator.of(context);
     final ModalRoute<Object?>? route = ModalRoute.of(context);
+    if (!_saved) {
+      unawaited(_change(navigator, route));
+      return;
+    }
+    unawaited(
+      navigator.push(
+        ScreenRoute<void>(
+          LibraryOptions.confirmRemove(
+            () => unawaited(_change(navigator, route)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _change(
+    NavigatorState navigator,
+    ModalRoute<Object?>? route,
+  ) async {
+    // The state may have changed while a confirmation showed.
+    if (_disposed || !_canChange) {
+      return;
+    }
     final int session = _session;
     final bool save = !_saved;
     _set(_Stage.changing);
@@ -221,7 +281,11 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
 
   ListItem get _action => ListItem(
     title: _saved ? LibraryOptions.removeTitle : LibraryOptions.addTitle,
-    onSelect: (BuildContext context) => unawaited(_change(context)),
+    onSelect: _select,
+  );
+
+  static const ListItem _checking = ListItem(
+    title: LibraryOptions.checkingTitle,
   );
 
   /// The [GetInfo] row, if there is one.
@@ -235,12 +299,12 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
       case _Stage.infoOnly:
         return ListRows(items: _infoRow);
       case _Stage.checking:
-        return ListRows.loading;
+        return ListRows(items: <ListItem>[..._infoRow, _checking]);
       case _Stage.ready:
-        return ListRows(items: <ListItem>[_action, ..._infoRow]);
+        return ListRows(items: <ListItem>[..._infoRow, _action]);
       case _Stage.changing:
         return ListRows(
-          items: <ListItem>[_action, ..._infoRow],
+          items: <ListItem>[..._infoRow, _action],
           isLoading: true,
         );
       case _Stage.done:
@@ -274,7 +338,7 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
         return ListRows(
           // A failed change keeps its row, so selecting it tries again.
           // Get Info doesn't depend on the check, so it stays.
-          items: <ListItem>[if (!_checkFailed) _action, ..._infoRow],
+          items: <ListItem>[..._infoRow, if (!_checkFailed) _action],
           error: error,
           errorMessage: libraryErrorMessage(error),
         );
