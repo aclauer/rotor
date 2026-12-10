@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -11,6 +12,8 @@ import 'package:rotor/src/menu/menu_tree.dart';
 import 'package:rotor/src/navigation/wheel_router.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/settings/settings_store.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
 import '../support/fake_haptics.dart';
@@ -225,6 +228,7 @@ Widget _bare(
   ListSpec spec, {
   Widget? artPanel,
   DeviceLayout layout = DeviceLayout.classic,
+  RotorTheme theme = RotorTheme.classic,
   WheelRouter? router,
   WheelAccelerationConfig acceleration = const WheelAccelerationConfig(),
 }) {
@@ -235,20 +239,27 @@ Widget _bare(
   );
   return Directionality(
     textDirection: TextDirection.ltr,
-    child: DeviceLayoutScope(
-      layout: layout,
-      child: Center(
-        child: SizedBox(
-          width: 256,
-          height: 196,
-          child: router == null
-              ? screen
-              : WheelRouterScope(router: router, child: screen),
+    child: RotorThemeScope(
+      theme: theme,
+      child: DeviceLayoutScope(
+        layout: layout,
+        child: Center(
+          child: SizedBox(
+            width: 256,
+            height: 196,
+            child: router == null
+                ? screen
+                : WheelRouterScope(router: router, child: screen),
+          ),
         ),
       ),
     ),
   );
 }
+
+/// Settings with Large Text on.
+RotorSettings _largeText() =>
+    RotorSettings(MemorySettingsStore(<String, bool>{'large_text': true}));
 
 void main() {
   for (final Phone phone in allSizes) {
@@ -953,6 +964,170 @@ void main() {
     expect(selected.single.widget, isA<ListScreen>());
   });
 
+  group('Large Text', () {
+    final RotorTheme large = RotorTheme.classic.largeText();
+
+    testWidgets('narrow phone: whole rows, and the highlight stays in view', (
+      WidgetTester tester,
+    ) async {
+      usePhone(tester, narrowPhone);
+      final FakeHaptics haptics = FakeHaptics();
+      await tester.pumpWidget(
+        RotorApp(root: songs(60), haptics: haptics, settings: _largeText()),
+      );
+
+      final (Rect viewport, Rect first) = _viewportAndHighlight(tester);
+      expect(first.height, large.listRowHeight);
+      expect(
+        tester.widget<Text>(find.text('Song 1')).style!.fontSize,
+        large.listSelectedTextStyle.fontSize,
+      );
+      // Only whole rows are shown: 9 of 28 pt at 320 x 568, where the
+      // Classic sizes show 10 of 24 pt.
+      expect(viewport.height, 9 * large.listRowHeight);
+
+      for (final int steps in <int>[5, 20, 14, -10, -29]) {
+        await turnWheel(tester, steps);
+        final (Rect viewport, Rect highlight) = _viewportAndHighlight(tester);
+        expect(
+          viewport.expandToInclude(highlight),
+          viewport,
+          reason: 'row ${_selected(tester)}',
+        );
+      }
+      expect(_selected(tester), 0);
+      expect(haptics.ticks, 39 + 39);
+
+      await turnWheel(tester, 62);
+      final (Rect bottomViewport, Rect last) = _viewportAndHighlight(tester);
+      expect(_selected(tester), 59);
+      expect(last.bottom, closeTo(bottomViewport.bottom, 0.001));
+    });
+
+    // One phone fits fewer rows than the screen's first guess; on the
+    // other, the Classic list fits exactly the guess, so the first layout
+    // changes nothing.
+    for (final (Phone phone, int count, int down, bool fitsGuess)
+        in <(Phone, int, int, bool)>[
+          (narrowPhone, 60, 30, false),
+          (largePhone, 80, 40, true),
+        ]) {
+      testWidgets(
+        '${phone.name}: turning it on with a scrolled list keeps whole rows',
+        (WidgetTester tester) async {
+          usePhone(tester, phone);
+          final RotorSettings settings = RotorSettings.inMemory();
+          addTearDown(settings.dispose);
+          await tester.pumpWidget(
+            RotorApp(
+              root: songs(count),
+              haptics: FakeHaptics(),
+              settings: settings,
+            ),
+          );
+          final (Rect firstViewport, _) = _viewportAndHighlight(tester);
+          final int firstRows =
+              firstViewport.height ~/ RotorTheme.classic.listRowHeight;
+          if (fitsGuess) {
+            expect(firstRows, ListScreen.guessedVisibleRows);
+          } else {
+            expect(firstRows, lessThan(ListScreen.guessedVisibleRows));
+          }
+          ScrollPosition position() => tester
+              .state<ScrollableState>(
+                find.descendant(
+                  of: find.byKey(ListScreen.rowsKey),
+                  matching: find.byType(Scrollable),
+                ),
+              )
+              .position;
+          await turnWheel(tester, down);
+          await turnWheel(tester, 19 - down);
+          expect(_selected(tester), 19);
+          // Row 19 is at the top of the Classic list.
+          expect(position().pixels, 19 * RotorTheme.classic.listRowHeight);
+
+          settings.set(BoolSetting.largeText, true);
+          await tester.pumpAndSettle();
+
+          // The same row is at the top, whole, and so is the highlight.
+          expect(position().pixels, 19 * large.listRowHeight);
+          final (Rect viewport, Rect highlight) = _viewportAndHighlight(tester);
+          expect(highlight.top, closeTo(viewport.top, 0.001));
+          final double rows = viewport.height / large.listRowHeight;
+          expect(rows, rows.roundToDouble());
+
+          // And back.
+          settings.set(BoolSetting.largeText, false);
+          await tester.pumpAndSettle();
+          expect(position().pixels, 19 * RotorTheme.classic.listRowHeight);
+          expect(_selected(tester), 19);
+        },
+      );
+    }
+
+    testWidgets('narrow phone: long titles and details end with an ellipsis', (
+      WidgetTester tester,
+    ) async {
+      usePhone(tester, narrowPhone);
+      const String title = 'A Very Long Song Title That Does Not Fit Here';
+      const String detail = 'An Artist With A Name Far Too Long';
+      await tester.pumpWidget(
+        RotorApp(
+          root: const ListSpec(
+            title: 'A Very Long Screen Title For The Title Bar',
+            items: <ListItem>[
+              ListItem(title: title, detail: detail),
+              ListItem(title: title, detail: detail),
+            ],
+          ),
+          haptics: FakeHaptics(),
+          settings: _largeText(),
+        ),
+      );
+
+      for (final int row in <int>[0, 1]) {
+        final Finder inRow = find.descendant(
+          of: find.byType(ListRow).at(row),
+          matching: find.byType(RichText),
+        );
+        final List<RenderParagraph> texts = tester
+            .renderObjectList<RenderParagraph>(inRow)
+            .toList();
+        expect(texts, hasLength(2));
+        for (final RenderParagraph text in texts) {
+          expect(text.didExceedMaxLines, isTrue);
+          expect(text.size.height, lessThan(large.listRowHeight));
+        }
+        final double rowWidth = tester
+            .getSize(find.byType(ListRow).at(row))
+            .width;
+        expect(
+          texts.last.size.width,
+          lessThanOrEqualTo(rowWidth * ListRow.detailMaxFraction + 0.001),
+        );
+      }
+      // The title bar ellipsizes too, and nothing overflows.
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the rows and the highlight fill the space beside the art', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        _bare(songs(30), artPanel: const SizedBox.expand(), theme: large),
+      );
+
+      final (Rect viewport, Rect highlight) = _viewportAndHighlight(tester);
+      final Rect panel = tester.getRect(find.byKey(ListScreen.artPanelKey));
+      expect(highlight.height, large.listRowHeight);
+      expect(highlight.right, closeTo(panel.left, 0.001));
+      expect(panel.width, closeTo(256 * ListScreen.artPanelFraction, 0.001));
+      final double rows = viewport.height / large.listRowHeight;
+      expect(rows, rows.roundToDouble());
+    });
+  });
+
   group('golden', () {
     useThresholdGoldenComparator();
 
@@ -990,6 +1165,28 @@ void main() {
         await expectLater(
           find.byType(RotorApp),
           matchesGoldenFile('goldens/list_scrolled_small_375x667.png'),
+        );
+      },
+    );
+
+    testWidgets(
+      'Classic long list with Large Text on a narrow phone',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        usePhone(tester, narrowPhone, devicePixelRatio: 2);
+        await tester.pumpWidget(
+          RotorApp(
+            root: songs(40),
+            haptics: FakeHaptics(),
+            settings: _largeText(),
+          ),
+        );
+        await turnWheel(tester, 20);
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile('goldens/list_large_text_narrow_320x568.png'),
         );
       },
     );

@@ -23,7 +23,7 @@ The device lives in `lib/src/device/`. It draws the body, the screen in its fram
 ## The wheel
 
 - `WheelFace` reads `centerButtonFraction` from `DeviceLayout.of(context)`, the same value the app passes to `ClickWheel` (0.38 of the wheel's radius), so the drawn center button matches its touch area.
-- The labels and icons sit at fixed fractions of the wheel's radius, and both scale with the wheel: at a 112 pt radius, MENU is the theme's `wheelLabelStyle` size. MENU doesn't follow the system text size, since it's printed on the hardware.
+- The labels and icons sit at fixed fractions of the wheel's radius, and both scale with the wheel: at a 112 pt radius, MENU is the theme's `wheelLabelStyle` size. MENU doesn't follow the system text size or the Large Text setting, since it's printed on the hardware.
 - `DeviceFrame` puts the screen and the wheel in their own repaint boundaries, so a change on the screen, such as the highlight moving, doesn't repaint the wheel or the body.
 - `ClickWheel` hides its look from screen readers. It is an adjustable control that steps the screen, with a button over each part of the ring: Menu, Previous, Next, Play/Pause, and Select for the center button. See [Click wheel](click-wheel.md).
 - The wheel claims every touch inside its circle, so gestures that belong to the page, such as swipes or back gestures, must start outside the wheel.
