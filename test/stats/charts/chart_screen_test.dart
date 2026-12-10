@@ -197,6 +197,11 @@ void main() {
       'Explicit',
       'Fresh vs Familiar',
       'Library Growth',
+      'Time of Day',
+      'By Day',
+      'Listening Time',
+      'Sessions',
+      'On Repeat',
     ]);
     for (int i = 0; i < items.length; i++) {
       final ChartSpec spec = items[i].opens! as ChartSpec;
@@ -228,7 +233,7 @@ void main() {
     await openChart(tester, 0);
 
     expect(_title(tester), 'Top Albums');
-    expect(_text(tester, ChartScreen.spanKey), '4 Weeks 1 of 7');
+    expect(_text(tester, ChartScreen.spanKey), '4 Weeks 1 of 12');
     expect(_caption(tester), 'LP 2013: 5 of 20 top songs');
   });
 
@@ -251,8 +256,8 @@ void main() {
     expect(haptics.ticks, before + 2);
 
     await turnWheel(tester, StatsCharts.all.length + 2);
-    expect(_title(tester), 'Library Growth');
-    expect(_text(tester, ChartScreen.spanKey), 'Last 12 Months 7 of 7');
+    expect(_title(tester), 'On Repeat');
+    expect(_text(tester, ChartScreen.spanKey), 'Last 7 Days 12 of 12');
   });
 
   testWidgets('the center button cycles the time range and keeps it across '
@@ -263,12 +268,12 @@ void main() {
 
     await pressCenter(tester);
     expect(_chart(tester).range, SpotifyTimeRange.mediumTerm);
-    expect(_text(tester, ChartScreen.spanKey), '6 Months 1 of 7');
+    expect(_text(tester, ChartScreen.spanKey), '6 Months 1 of 12');
     expect(_caption(tester), 'LP 1978: 1 of 3 top songs');
     expect(haptics.ticks, before + 1);
 
     await pressCenter(tester);
-    expect(_text(tester, ChartScreen.spanKey), '1 Year 1 of 7');
+    expect(_text(tester, ChartScreen.spanKey), '1 Year 1 of 12');
     expect(_caption(tester), 'LP 2013: 5 of 20 top songs');
 
     await turnWheel(tester, 1);
@@ -289,7 +294,7 @@ void main() {
 
     await pressCenter(tester);
     expect(_chart(tester).range, SpotifyTimeRange.shortTerm);
-    expect(_text(tester, ChartScreen.spanKey), 'Last 12 Months 7 of 7');
+    expect(_text(tester, ChartScreen.spanKey), 'Last 12 Months 7 of 12');
     expect(haptics.ticks, before);
   });
 
@@ -309,7 +314,9 @@ void main() {
     await openCharts(tester);
     await openChart(tester, 0);
     final List<String> captions = <String>[];
-    for (int i = 0; i < StatsCharts.all.length; i++) {
+    // The charts before the listening history ones, which have their own
+    // tests.
+    for (int i = 0; i < indexOf('Time of Day'); i++) {
       captions.add(_caption(tester));
       await turnWheel(tester, 1);
     }
@@ -508,7 +515,8 @@ void main() {
       ),
     );
     await openChart(tester, 0);
-    for (int i = 0; i < StatsCharts.all.length; i++) {
+    for (int i = 0; i < indexOf('Time of Day'); i++) {
+      expect(_title(tester), StatsCharts.all[i].title);
       expect(tester.takeException(), isNull, reason: StatsCharts.all[i].title);
       expect(find.byKey(ChartScreen.captionKey), findsOneWidget);
       await turnWheel(tester, 1);
@@ -523,7 +531,7 @@ void main() {
     await openChart(tester, indexOf('Explicit'));
 
     expect(find.bySemanticsLabel('4 Weeks'), findsNothing);
-    expect(find.bySemanticsLabel('1 of 7'), findsNothing);
+    expect(find.bySemanticsLabel('1 of 12'), findsNothing);
     expect(
       find.bySemanticsLabel('7 of 20 top songs are explicit'),
       findsNothing,
