@@ -12,7 +12,8 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// The image is a square as wide as the panel, centered. The panel is
 /// usually taller than wide, so above and below it the same image fills the
 /// panel, soft and a little darker: a copy decoded only [backgroundWidth]
-/// pixels wide and stretched, which looks like a heavy blur without one.
+/// pixels wide and stretched, which looks like a heavy blur without one,
+/// under a [backgroundShade].
 ///
 /// - **Loading.** The first source loads at once. A new source waits for
 ///   [debounce] without another change, so spinning past rows doesn't load
@@ -61,8 +62,14 @@ class ArtPanel extends StatefulWidget {
   /// How many pixels wide the copy behind the square is decoded.
   static const int backgroundWidth = 24;
 
+  /// The shade over the copy behind the square.
+  static const Color backgroundShade = Color(0x33000000);
+
   /// The key of the square image, for tests.
   static const Key imageKey = Key('art-panel-image');
+
+  /// The key of the copy behind the square, for tests.
+  static const Key backgroundKey = Key('art-panel-background');
 
   /// The key of the placeholder, for tests.
   static const Key placeholderKey = Key('art-panel-placeholder');
@@ -213,21 +220,24 @@ class _Cover extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: <Widget>[
+        // Smooth scaling of the tiny copy is what softens it, and a plain
+        // fill over it darkens it. Both draw the same with every renderer,
+        // unlike a color blended into the image itself.
         Image(
+          key: ArtPanel.backgroundKey,
           image: ResizeImage(
             image,
             width: ArtPanel.backgroundWidth,
             policy: ResizeImagePolicy.fit,
           ),
           fit: BoxFit.cover,
-          // A little darker, so the square stands out.
-          color: const Color(0x33000000),
-          colorBlendMode: BlendMode.srcATop,
           gaplessPlayback: true,
-          filterQuality: FilterQuality.medium,
+          filterQuality: FilterQuality.low,
           excludeFromSemantics: true,
           errorBuilder: _placeholder,
         ),
+        // A little darker, so the square stands out.
+        const ColoredBox(color: ArtPanel.backgroundShade),
         Center(
           child: AspectRatio(
             aspectRatio: 1,

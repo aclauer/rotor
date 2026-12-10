@@ -151,6 +151,50 @@ void main() {
     expect(panel.height, greaterThan(panel.width));
   });
 
+  testWidgets('behind the square, a small copy fills the panel, shaded', (
+    WidgetTester tester,
+  ) async {
+    await loadAll(tester, <String>['one']);
+    await start(tester, <ListItem>[_row('one')]);
+
+    final Rect panel = tester.getRect(find.byKey(ListScreen.artPanelKey));
+    final Finder background = find.byKey(ArtPanel.backgroundKey);
+    expect(tester.getRect(background), panel);
+    final Image copy = tester.widget<Image>(background);
+    expect(copy.image, isA<ResizeImage>());
+    expect((copy.image as ResizeImage).width, ArtPanel.backgroundWidth);
+    expect(copy.fit, BoxFit.cover);
+    // Drawn as is, since a color blended into an image draws differently
+    // across renderers; a separate fill darkens it.
+    expect(copy.color, isNull);
+    expect(copy.colorBlendMode, isNull);
+    final Finder shade = find.byWidgetPredicate(
+      (Widget widget) =>
+          widget is ColoredBox && widget.color == ArtPanel.backgroundShade,
+    );
+    expect(shade, findsOneWidget);
+    expect(tester.getRect(shade), panel);
+    // Under the square.
+    final List<Element> order = find
+        .descendant(
+          of: find.byKey(ListScreen.artPanelKey),
+          matching: find.byWidgetPredicate(
+            (Widget widget) =>
+                widget.key == ArtPanel.backgroundKey ||
+                widget.key == ArtPanel.imageKey ||
+                (widget is ColoredBox &&
+                    widget.color == ArtPanel.backgroundShade),
+          ),
+        )
+        .evaluate()
+        .toList();
+    expect(order.map((Element e) => e.widget.key), <Key?>[
+      ArtPanel.backgroundKey,
+      null,
+      ArtPanel.imageKey,
+    ]);
+  });
+
   testWidgets('waits for the highlight to rest before loading', (
     WidgetTester tester,
   ) async {
