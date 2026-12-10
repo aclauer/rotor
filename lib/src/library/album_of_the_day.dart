@@ -12,63 +12,98 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// One day's album: its URI and, once its songs have loaded, its last
-/// song's URI, which says whether the album was played to the end.
+/// One day's album, as saved: enough of the album to show and play it
+/// without loading the saved albums, and, once its songs have loaded, its
+/// last song and how many songs it has, which say whether it was played to
+/// the end.
 @immutable
 class DayPick {
-  const DayPick({required this.albumUri, this.lastTrackUri});
+  const DayPick({required this.album, this.lastTrackUri, this.trackCount});
 
-  final String albumUri;
+  final SpotifyAlbum album;
   final String? lastTrackUri;
+  final int? trackCount;
+
+  String get albumUri => album.uri;
 
   Map<String, Object?> toJson() => <String, Object?>{
-    'album': albumUri,
+    'album': albumJson(album),
     'last': ?lastTrackUri,
+    'tracks': ?trackCount,
   };
+
+  /// [album] in the Web API's shape, as [SpotifyAlbum.tryParse] reads it.
+  static Map<String, Object?> albumJson(SpotifyAlbum album) =>
+      <String, Object?>{
+        'id': album.id,
+        'uri': album.uri,
+        'name': album.name,
+        'artists': <Object?>[
+          for (final SpotifyArtist artist in album.artists)
+            <String, Object?>{
+              'id': artist.id,
+              'uri': artist.uri,
+              'name': artist.name,
+            },
+        ],
+        'images': <Object?>[
+          for (final SpotifyImage image in album.images)
+            <String, Object?>{
+              'url': image.url,
+              'width': ?image.width,
+              'height': ?image.height,
+            },
+        ],
+        'total_tracks': ?album.totalTracks,
+        'release_date': ?album.releaseDate,
+      };
 
   /// Reads [toJson]'s map, or returns null if it isn't one.
   static DayPick? tryParse(Object? json) {
     if (json is! Map<String, Object?>) {
       return null;
     }
-    final Object? album = json['album'];
+    final SpotifyAlbum? album = SpotifyAlbum.tryParse(json['album']);
     final Object? last = json['last'];
-    if (album is! String || album.isEmpty) {
+    final Object? tracks = json['tracks'];
+    if (album == null) {
       return null;
     }
-    return DayPick(albumUri: album, lastTrackUri: last is String ? last : null);
+    return DayPick(
+      album: album,
+      lastTrackUri: last is String ? last : null,
+      trackCount: tracks is int ? tracks : null,
+    );
   }
 
   @override
   bool operator ==(Object other) =>
       other is DayPick &&
       other.albumUri == albumUri &&
-      other.lastTrackUri == lastTrackUri;
+      other.lastTrackUri == lastTrackUri &&
+      other.trackCount == trackCount;
 
   @override
-  int get hashCode => Object.hash(albumUri, lastTrackUri);
+  int get hashCode => Object.hash(albumUri, lastTrackUri, trackCount);
 }
 
-/// What Album of the Day keeps on the phone: the recent days' albums, and
-/// the streak of days whose album was played to its last song, as the day
-/// it reached ([runEnd]) and how many days long it is ([runLength]).
+/// What Album of the Day keeps on the phone for one user: the recent days'
+/// albums, and the streak of days whose album was played to its last song,
+/// as the day it reached ([runEnd]) and how many days long it is
+/// ([runLength]).
 ///
 /// Days are [HistoryRules.dateOf] dates: midnight UTC of the local
 /// calendar date.
 @immutable
 class AlbumOfTheDayState {
   AlbumOfTheDayState({
-    this.user,
     Map<DateTime, DayPick> picks = const <DateTime, DayPick>{},
     this.runEnd,
     this.runLength = 0,
   }) : picks = Map<DateTime, DayPick>.unmodifiable(picks);
 
   /// The document format.
-  static const int version = 1;
-
-  /// The Spotify user the state belongs to, or null if unknown.
-  final String? user;
+  static const int version = 2;
 
   /// Each recent day's album.
   final Map<DateTime, DayPick> picks;
@@ -79,20 +114,15 @@ class AlbumOfTheDayState {
   /// How many days in a row, up to [runEnd], had their album finished.
   final int runLength;
 
-  AlbumOfTheDayState copyWith({
-    Map<DateTime, DayPick>? picks,
-    DateTime? runEnd,
-    int? runLength,
-  }) => AlbumOfTheDayState(
-    user: user,
-    picks: picks ?? this.picks,
-    runEnd: runEnd ?? this.runEnd,
-    runLength: runLength ?? this.runLength,
-  );
+  AlbumOfTheDayState copyWith({Map<DateTime, DayPick>? picks}) =>
+      AlbumOfTheDayState(
+        picks: picks ?? this.picks,
+        runEnd: runEnd,
+        runLength: runLength,
+      );
 
   String encode() => jsonEncode(<String, Object?>{
     'version': version,
-    'user': ?user,
     'picks': <String, Object?>{
       for (final MapEntry<DateTime, DayPick> pick in picks.entries)
         _dayKey(pick.key): pick.value.toJson(),
@@ -112,13 +142,11 @@ class AlbumOfTheDayState {
     if (json is! Map<String, Object?> || json['version'] != version) {
       return null;
     }
-    final Object? user = json['user'];
     final Object? picks = json['picks'];
     final Object? runEnd = json['runEnd'];
     final Object? runLength = json['runLength'];
     final DateTime? end = runEnd is String ? _parseDay(runEnd) : null;
     return AlbumOfTheDayState(
-      user: user is String ? user : null,
       picks: <DateTime, DayPick>{
         if (picks is Map<String, Object?>)
           for (final MapEntry<String, Object?> entry in picks.entries)
@@ -154,11 +182,57 @@ class AlbumOfTheDayState {
   }
 }
 
+/// When the history last saw each album played, worked out in one pass over
+/// the plays. A play counts for the album it played from; a play without a
+/// context counts for every album of its name by one of its artists, as
+/// the history keeps albums and artists by name.
+class AlbumPlays {
+  AlbumPlays(Iterable<HistoryPlay> plays, {LocalTime? localTime}) {
+    final LocalTime local = localTime ?? _deviceLocalTime;
+    for (final HistoryPlay play in plays) {
+      final DateTime day = HistoryRules.dateOf(play.playedAt, local);
+      final String? context = play.contextUri;
+      if (context != null) {
+        _keepLatest(_byContext, context, day);
+      } else if (play.album case final String album) {
+        for (final String artist in play.artists) {
+          _keepLatest(_byName, _nameKey(album, artist), day);
+        }
+      }
+    }
+  }
+
+  final Map<String, DateTime> _byContext = <String, DateTime>{};
+  final Map<String, DateTime> _byName = <String, DateTime>{};
+
+  /// The last day [album] was played, or null if the history has none.
+  DateTime? lastPlayed(SpotifyAlbum album) {
+    DateTime? last = _byContext[album.uri];
+    for (final SpotifyArtist artist in album.artists) {
+      final DateTime? day = _byName[_nameKey(album.name, artist.name)];
+      if (day != null && (last == null || day.isAfter(last))) {
+        last = day;
+      }
+    }
+    return last;
+  }
+
+  static String _nameKey(String album, String artist) => '$album\u0000$artist';
+
+  static void _keepLatest(Map<String, DateTime> map, String key, DateTime day) {
+    final DateTime? current = map[key];
+    if (current == null || day.isAfter(current)) {
+      map[key] = day;
+    }
+  }
+}
+
 /// The rules of Album of the Day, all pure, so they don't depend on the
 /// store, the clock or the network.
 abstract final class AlbumOfTheDayRules {
-  /// How many days of picks are kept: the days the history can tell about.
-  static const int keepDays = HistoryRules.keepDays + 1;
+  /// How many days of picks are kept, today included: the days the history
+  /// can tell about.
+  static const int pickDays = HistoryRules.keepDays + 1;
 
   /// A number in [0, 1) that depends only on [day], the same on every
   /// phone and every launch, to pick the day's album with.
@@ -177,45 +251,17 @@ abstract final class AlbumOfTheDayRules {
     return hash / 0x100000000;
   }
 
-  /// Whether [play] was a song of [album]: played from the album, or on an
-  /// album of the same name by one of its artists. The history keeps
-  /// albums and artists by name.
-  static bool isFrom(HistoryPlay play, SpotifyAlbum album) {
-    if (play.contextUri == album.uri) {
-      return true;
-    }
-    if (play.album != album.name) {
-      return false;
-    }
-    return album.artists.any(
-      (SpotifyArtist artist) => play.artists.contains(artist.name),
-    );
-  }
-
-  /// How likely [album] is to be picked on [day], from 0 to 1: 1 when the
-  /// history has no play of it, less the more recently it was played.
-  static double weight(
-    SpotifyAlbum album,
-    DateTime day,
-    Iterable<HistoryPlay> plays, {
-    LocalTime localTime = _deviceLocalTime,
-  }) {
-    DateTime? last;
-    for (final HistoryPlay play in plays) {
-      if (isFrom(play, album)) {
-        final DateTime date = HistoryRules.dateOf(play.playedAt, localTime);
-        if (last == null || date.isAfter(last)) {
-          last = date;
-        }
-      }
-    }
-    if (last == null) {
+  /// How likely an album last played on [lastPlayed] is to be picked on
+  /// [day], from 0 to 1: 1 when the history has no play of it, less the
+  /// more recently it was played.
+  static double weight(DateTime? lastPlayed, DateTime day) {
+    if (lastPlayed == null) {
       return 1;
     }
-    final int daysAgo = day.difference(last).inDays.clamp(0, keepDays);
+    final int daysAgo = day.difference(lastPlayed).inDays.clamp(0, pickDays);
     // Played today weighs least, never nothing, so a library played in
     // full still has an album of the day.
-    return (daysAgo + 1) / (keepDays + 2);
+    return (daysAgo + 1) / (pickDays + 2);
   }
 
   /// The album of [day] among [albums]: picked by [draw], weighted by
@@ -227,7 +273,7 @@ abstract final class AlbumOfTheDayRules {
     List<SpotifyAlbum> albums,
     DateTime day,
     Iterable<HistoryPlay> plays, {
-    LocalTime localTime = _deviceLocalTime,
+    LocalTime? localTime,
   }) {
     final Map<String, SpotifyAlbum> byUri = <String, SpotifyAlbum>{
       for (final SpotifyAlbum album in albums) album.uri: album,
@@ -237,10 +283,10 @@ abstract final class AlbumOfTheDayRules {
     }
     final List<SpotifyAlbum> sorted = byUri.values.toList()
       ..sort((SpotifyAlbum a, SpotifyAlbum b) => a.uri.compareTo(b.uri));
-    final List<HistoryPlay> history = plays.toList();
+    final AlbumPlays played = AlbumPlays(plays, localTime: localTime);
     final List<double> weights = <double>[
       for (final SpotifyAlbum album in sorted)
-        weight(album, day, history, localTime: localTime),
+        weight(played.lastPlayed(album), day),
     ];
     final double total = weights.fold(0, (double sum, double w) => sum + w);
     double target = draw(day) * total;
@@ -253,33 +299,59 @@ abstract final class AlbumOfTheDayRules {
     return sorted.last;
   }
 
-  /// The days among [picks] whose album was played to its last song: a
-  /// play of that song recorded that day, or recorded after midnight in a
-  /// listening session ([HistoryRules.sessions]) that started that day, so
-  /// an album played late into the night still counts for its day.
+  /// The days among [picks] whose album was played to its last song. Each
+  /// listening session ([HistoryRules.sessions]) counts for the day its
+  /// first song started, so an album played late into the night still
+  /// counts for its day, and each play for that one day only.
+  ///
+  /// The last song counts when it played from the album. A play that
+  /// doesn't say where it played from counts when the session also played
+  /// more than half of the album's songs; a play from somewhere else, such
+  /// as the album's closer shuffled in from the liked songs, never does.
   static Set<DateTime> finishedDays(
     Map<DateTime, DayPick> picks,
     Iterable<HistoryPlay> plays, {
-    LocalTime localTime = _deviceLocalTime,
+    LocalTime? localTime,
   }) {
+    final LocalTime local = localTime ?? _deviceLocalTime;
     final List<HistoryPlay> sorted = plays.toList()
       ..sort(
         (HistoryPlay a, HistoryPlay b) => a.playedAt.compareTo(b.playedAt),
       );
     final Set<DateTime> finished = <DateTime>{};
     for (final HistorySession session in HistoryRules.sessions(sorted)) {
-      final DateTime started = HistoryRules.dateOf(session.start, localTime);
+      final DateTime day = HistoryRules.dateOf(session.start, local);
+      final DayPick? pick = picks[day];
+      final String? last = pick?.lastTrackUri;
+      if (pick == null || last == null) {
+        continue;
+      }
       for (final HistoryPlay play in session.plays) {
-        final DateTime recorded = HistoryRules.dateOf(play.playedAt, localTime);
-        for (final DateTime day in <DateTime>{recorded, started}) {
-          final String? last = picks[day]?.lastTrackUri;
-          if (last != null && last == play.trackUri) {
-            finished.add(day);
-          }
+        if (play.trackUri != last) {
+          continue;
+        }
+        final String? context = play.contextUri;
+        if (context == pick.albumUri ||
+            (context == null && _mostOfAlbum(session, pick))) {
+          finished.add(day);
         }
       }
     }
     return finished;
+  }
+
+  // Whether [session] played more than half of [pick]'s songs, counted by
+  // the plays from an album of its name.
+  static bool _mostOfAlbum(HistorySession session, DayPick pick) {
+    final int? count = pick.trackCount;
+    if (count == null || count == 0) {
+      return false;
+    }
+    final Set<String> songs = <String>{
+      for (final HistoryPlay play in session.plays)
+        if (play.album == pick.album.name) play.trackUri,
+    };
+    return songs.length * 2 > count;
   }
 
   /// [state]'s streak with the [finished] days added: a day right after
@@ -300,7 +372,6 @@ abstract final class AlbumOfTheDayRules {
       end = day;
     }
     return AlbumOfTheDayState(
-      user: state.user,
       picks: state.picks,
       runEnd: end,
       runLength: length,
@@ -319,13 +390,13 @@ abstract final class AlbumOfTheDayRules {
     return sinceEnd == 0 || sinceEnd == 1 ? state.runLength : 0;
   }
 
-  /// [picks] without the days before the [keepDays] up to [today].
+  /// [picks] without the days before the [pickDays] up to [today].
   static Map<DateTime, DayPick> prune(
     Map<DateTime, DayPick> picks,
     DateTime today,
   ) => <DateTime, DayPick>{
     for (final MapEntry<DateTime, DayPick> pick in picks.entries)
-      if (today.difference(pick.key).inDays < keepDays) pick.key: pick.value,
+      if (today.difference(pick.key).inDays < pickDays) pick.key: pick.value,
   };
 
   /// The detail of the album's row: "Day 3" during a streak.
@@ -334,48 +405,52 @@ abstract final class AlbumOfTheDayRules {
 
 DateTime _deviceLocalTime(DateTime utc) => utc.toLocal();
 
-/// Where Album of the Day's state is saved between launches, as one text
-/// document.
+/// Where each user's Album of the Day state is saved between launches, as
+/// one text document per user, so one user's state never replaces
+/// another's.
 abstract interface class AlbumOfTheDayStore {
-  /// The saved document, or null if nothing was saved.
-  Future<String?> read();
+  /// User [userId]'s saved document, or null if nothing was saved.
+  Future<String?> read(String userId);
 
-  /// Saves [document], replacing what was saved.
-  Future<void> write(String document);
+  /// Saves [document] as user [userId]'s, replacing what was saved.
+  Future<void> write(String userId, String document);
 }
 
 /// An [AlbumOfTheDayStore] in memory only. Used when nothing else is
 /// given, such as in tests.
 class MemoryAlbumOfTheDayStore implements AlbumOfTheDayStore {
-  MemoryAlbumOfTheDayStore([this.document]);
+  MemoryAlbumOfTheDayStore([Map<String, String>? documents])
+    : documents = documents ?? <String, String>{};
 
-  /// What was saved last, or null.
-  String? document;
-
-  @override
-  Future<String?> read() async => document;
+  /// What was saved last, by user ID.
+  final Map<String, String> documents;
 
   @override
-  Future<void> write(String document) async {
-    this.document = document;
+  Future<String?> read(String userId) async => documents[userId];
+
+  @override
+  Future<void> write(String userId, String document) async {
+    documents[userId] = document;
   }
 }
 
-/// An [AlbumOfTheDayStore] backed by `shared_preferences`, under one key.
+/// An [AlbumOfTheDayStore] backed by `shared_preferences`, under one key per
+/// user ([keyFor]).
 class SharedPreferencesAlbumOfTheDayStore implements AlbumOfTheDayStore {
   SharedPreferencesAlbumOfTheDayStore({SharedPreferencesAsync? preferences})
     : _preferences = preferences ?? SharedPreferencesAsync();
 
-  /// The key the document is saved under.
-  static const String key = 'albumOfTheDay';
+  /// The key user [userId]'s document is saved under.
+  static String keyFor(String userId) => 'albumOfTheDay.$userId';
 
   final SharedPreferencesAsync _preferences;
 
   @override
-  Future<String?> read() => _preferences.getString(key);
+  Future<String?> read(String userId) => _preferences.getString(keyFor(userId));
 
   @override
-  Future<void> write(String document) => _preferences.setString(key, document);
+  Future<void> write(String userId, String document) =>
+      _preferences.setString(keyFor(userId), document);
 }
 
 /// Music → Album of the Day: one saved album a day, which plays in track
@@ -399,11 +474,13 @@ abstract final class AlbumOfTheDay {
 /// The rows of the Album of the Day screen: the day's album, with the
 /// streak as its detail, which plays from its first song with shuffle off.
 ///
-/// It waits for the saved albums, all of them, so every album can be
-/// picked, then for the picked album's songs, to know its first and last
-/// song. Today's album is kept in the [AlbumOfTheDayStore], so it stays the
-/// same all day, even as the history or the library changes, unless it's
-/// no longer saved.
+/// Today's album is kept in the [AlbumOfTheDayStore], so it stays the same
+/// all day, even as the history or the library changes, and shows at once
+/// when the screen opens again. Picking it first needs every saved album.
+/// A kept album that the saved albums, once all loaded, no longer hold is
+/// picked again. Without the user's ID, such as while the profile can't
+/// load, the screen picks an album but saves nothing, so no user's state
+/// is changed.
 class AlbumOfTheDaySource extends ChangeNotifier implements ListSource {
   AlbumOfTheDaySource(this.spotify) {
     _albums = spotify.savedAlbums..addListener(_listChanged);
@@ -414,6 +491,7 @@ class AlbumOfTheDaySource extends ChangeNotifier implements ListSource {
 
   late final CachedList<SpotifyAlbum> _albums;
   CachedList<SpotifyTrack>? _tracks;
+  SpotifyAlbum? _album;
   ListRows _value = ListRows.loading;
   bool _running = false;
   bool _disposed = false;
@@ -430,52 +508,74 @@ class AlbumOfTheDaySource extends ChangeNotifier implements ListSource {
   }
 
   void _listChanged() {
-    // A refresh of the saved albums, such as after one is removed, may
-    // take away today's album: pick again once it's in.
-    if (!_running && _albums.isStale && _value.error == null) {
+    // A refresh of the saved albums, such as after one is removed, or the
+    // last of them loading, may show that today's album isn't saved: check
+    // again.
+    if (_running || _value.error != null) {
+      return;
+    }
+    final SpotifyAlbum? album = _album;
+    if (_albums.isStale ||
+        (album != null && _albumsReady && !_isSaved(album))) {
       unawaited(_run());
     }
   }
 
+  // Whether every saved album is loaded and up to date.
+  bool get _albumsReady => _albums.isComplete && !_albums.isStale;
+
   Future<void> _run() async {
     _running = true;
-    _set(ListRows.loading);
+    // Rows already shown stay while the screen checks again.
+    _set(
+      _value.items.isEmpty
+          ? ListRows.loading
+          : ListRows(items: _value.items, isLoading: true),
+    );
     try {
+      final String? userId = await spotify.loadUserId();
       final ListeningHistory history = spotify.history;
       await history.load();
-      await _albums.loadAtLeast(_everything);
-      final List<SpotifyAlbum> albums = _albums.items;
-      if (albums.isEmpty) {
-        _set(const ListRows(emptyMessage: SpotifyMenus.noAlbumsMessage));
-        return;
-      }
       final DateTime today = HistoryRules.dateOf(spotify.clock());
-      AlbumOfTheDayState state = await spotify.albumOfTheDayState();
-      final DayPick? kept = state.picks[today];
-      SpotifyAlbum? album;
-      if (kept != null) {
-        for (final SpotifyAlbum saved in albums) {
-          if (saved.uri == kept.albumUri) {
-            album = saved;
-            break;
-          }
+      AlbumOfTheDayState state = userId == null
+          ? AlbumOfTheDayState()
+          : await spotify.albumOfTheDayState(userId);
+      SpotifyAlbum? album = state.picks[today]?.album;
+      if (album != null && _albums.isStale) {
+        // Out of date: check the kept album against the new list.
+        await _albums.loadAtLeast(_everything);
+      }
+      if (album != null && _albumsReady && !_isSaved(album)) {
+        album = null;
+      }
+      if (album != null) {
+        // Shown at once, with the streak as saved.
+        _set(
+          ListRows(
+            items: <ListItem>[
+              _row(album, AlbumOfTheDayRules.streak(state, today)),
+            ],
+            isLoading: true,
+          ),
+        );
+      } else {
+        await _albums.loadAtLeast(_everything);
+        final List<SpotifyAlbum> albums = _albums.items;
+        album = AlbumOfTheDayRules.pick(albums, today, history.plays);
+        if (album == null) {
+          _set(const ListRows(emptyMessage: SpotifyMenus.noAlbumsMessage));
+          return;
         }
       }
-      album ??= AlbumOfTheDayRules.pick(albums, today, history.plays);
-      final CachedList<SpotifyTrack> tracks = spotify.albumTracks(album!);
-      if (!identical(tracks, _tracks)) {
-        _tracks?.removeListener(_noop);
-        // Listening keeps the songs loading until they're all in.
-        _tracks = tracks..addListener(_noop);
-      }
-      await tracks.loadAtLeast(_everything);
-      final List<SpotifyTrack> songs = tracks.items;
+      _album = album;
+      final List<SpotifyTrack> songs = await _songs(album);
       state = state.copyWith(
         picks: AlbumOfTheDayRules.prune(<DateTime, DayPick>{
           ...state.picks,
           today: DayPick(
-            albumUri: album.uri,
+            album: album,
             lastTrackUri: songs.isEmpty ? null : songs.last.uri,
+            trackCount: songs.length,
           ),
         }, today),
       );
@@ -483,29 +583,66 @@ class AlbumOfTheDaySource extends ChangeNotifier implements ListSource {
         state,
         AlbumOfTheDayRules.finishedDays(state.picks, history.plays),
       );
-      await spotify.saveAlbumOfTheDayState(state);
-      final int streak = AlbumOfTheDayRules.streak(state, today);
-      _set(ListRows(items: <ListItem>[_row(album, songs, streak)]));
+      if (userId != null) {
+        await spotify.saveAlbumOfTheDayState(userId, state);
+      }
+      _set(
+        ListRows(
+          items: <ListItem>[
+            _row(album, AlbumOfTheDayRules.streak(state, today)),
+          ],
+        ),
+      );
     } on Exception catch (error) {
-      _set(ListRows(error: error, errorMessage: libraryErrorMessage(error)));
+      _set(
+        ListRows(
+          items: _value.items,
+          error: error,
+          errorMessage: libraryErrorMessage(error),
+        ),
+      );
     } finally {
       _running = false;
     }
   }
 
-  ListItem _row(SpotifyAlbum album, List<SpotifyTrack> songs, int streak) =>
-      ListItem(
-        title: album.name,
-        detail: streak > 0
-            ? AlbumOfTheDayRules.streakLabel(streak)
-            : _artistNames(album),
-        art: SpotifyArt(album.images),
-        startsPlayback: songs.isNotEmpty,
-        onSelect: songs.isEmpty
-            ? null
-            : (BuildContext context) =>
-                  SpotifyMenus.playAlbum(context, album, songs),
-      );
+  bool _isSaved(SpotifyAlbum album) =>
+      _albums.items.any((SpotifyAlbum saved) => saved.uri == album.uri);
+
+  /// Every song of [album], in track order.
+  Future<List<SpotifyTrack>> _songs(SpotifyAlbum album) async {
+    final CachedList<SpotifyTrack> tracks = spotify.albumTracks(album);
+    if (!identical(tracks, _tracks)) {
+      _tracks?.removeListener(_noop);
+      // Listening keeps the songs loading until they're all in.
+      _tracks = tracks..addListener(_noop);
+    }
+    await tracks.loadAtLeast(_everything);
+    return tracks.items;
+  }
+
+  ListItem _row(SpotifyAlbum album, int streak) => ListItem(
+    title: album.name,
+    detail: streak > 0
+        ? AlbumOfTheDayRules.streakLabel(streak)
+        : _artistNames(album),
+    art: SpotifyArt(album.images),
+    startsPlayback: true,
+    onSelect: (BuildContext context) => unawaited(_play(context, album)),
+  );
+
+  Future<void> _play(BuildContext context, SpotifyAlbum album) async {
+    final List<SpotifyTrack> songs;
+    try {
+      songs = await _songs(album);
+    } on Exception {
+      // The list shows the error.
+      return;
+    }
+    if (context.mounted) {
+      SpotifyMenus.playAlbum(context, album, songs);
+    }
+  }
 
   static String? _artistNames(SpotifyAlbum album) {
     final String names = album.artists

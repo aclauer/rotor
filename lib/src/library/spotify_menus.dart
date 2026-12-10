@@ -100,29 +100,40 @@ class RotorSpotify {
 
   final AlbumOfTheDayStore _albumOfTheDayStore;
 
-  /// The saved Album of the Day state of the logged-in user: a new one
-  /// when none was saved, it can't be read, or it belongs to someone else.
-  Future<AlbumOfTheDayState> albumOfTheDayState() async {
-    final String? user = account.profile?.id;
+  /// The logged-in user's ID, loading the profile first if it isn't
+  /// loaded, or null if it can't be loaded, such as while offline.
+  Future<String?> loadUserId() async {
+    if (account.profile == null) {
+      try {
+        await account.loadProfile();
+      } on Object {
+        // Seen below: the user is still unknown.
+      }
+    }
+    return account.profile?.id;
+  }
+
+  /// The saved Album of the Day state of user [userId], or a new one when
+  /// none was saved or it can't be read. Each user's state is kept apart.
+  Future<AlbumOfTheDayState> albumOfTheDayState(String userId) async {
     String? document;
     try {
-      document = await _albumOfTheDayStore.read();
+      document = await _albumOfTheDayStore.read(userId);
     } on Object {
       debugPrint("Album of the Day couldn't be read; starting again.");
     }
-    final AlbumOfTheDayState? saved = document == null
-        ? null
-        : AlbumOfTheDayState.decode(document);
-    return saved != null && saved.user == user
-        ? saved
-        : AlbumOfTheDayState(user: user);
+    return (document == null ? null : AlbumOfTheDayState.decode(document)) ??
+        AlbumOfTheDayState();
   }
 
-  /// Saves [state] as the Album of the Day state. A failure only logs:
-  /// the screen still shows today's album.
-  Future<void> saveAlbumOfTheDayState(AlbumOfTheDayState state) async {
+  /// Saves [state] as user [userId]'s Album of the Day state. A failure
+  /// only logs: the screen still shows today's album.
+  Future<void> saveAlbumOfTheDayState(
+    String userId,
+    AlbumOfTheDayState state,
+  ) async {
     try {
-      await _albumOfTheDayStore.write(state.encode());
+      await _albumOfTheDayStore.write(userId, state.encode());
     } on Object {
       debugPrint("Album of the Day couldn't be saved.");
     }
