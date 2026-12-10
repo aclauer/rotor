@@ -8,7 +8,7 @@ The Spotify parts of the menus live in `lib/src/library/`.
 | Menu | Rows | Detail | Opens |
 |---|---|---|---|
 | Music, Podcasts (logged out) | Log in to Spotify | | starts the login; a failed login's message shows below the row |
-| Playlists | the user's playlists | song count, only for playlists whose songs Rotor can list (the rows are made again when the profile loads) | the songs; a playlist whose songs Spotify won't share plays as a whole |
+| Playlists | the [smart playlists](#smart-playlists), then the user's playlists | song count, only for playlists whose songs Rotor can list (the rows are made again when the profile loads) | the songs; a playlist whose songs Spotify won't share plays as a whole |
 | Artists | followed artists | | their albums, singles and compilations (year), then the songs |
 | Albums | saved albums, by date added unless changed in [Settings → Sorting](../feedback-and-settings.md#sorting) | artist | the songs |
 | Songs | liked songs, A–Z by title unless changed in [Settings → Sorting](../feedback-and-settings.md#sorting) | artist | |
@@ -26,6 +26,24 @@ The Spotify parts of the menus live in `lib/src/library/`.
 - **Selecting a song or an episode** plays it in Spotify: a playlist or album from that song, Liked Songs from that song (also from Songs), or an episode on its own. See [Playback](../playback.md#playing-a-selection). Once it starts, Now Playing opens over the list, as it does for a followed playlist; if it fails, the list stays. See [Now Playing](../now-playing.md#getting-there).
 - **Holding the center button on a song or an album** opens its [library options](library-options.md).
 
+## Smart playlists
+
+Music → Playlists starts with four lists Rotor makes, like the iPod's built-in playlists, before the user's own (`SmartPlaylists` in `lib/src/library/smart_playlists.dart`). They look like any other playlist row, as on the iPod itself, which only marked smart playlists in iTunes. Each opens a song list; the rows show the artists on the right.
+
+| Smart playlist | Songs | Selecting a song |
+|---|---|---|
+| Recently Added | liked songs saved in the last 30 days, newest first | plays Liked Songs from that song |
+| Top 25 | the first 25 of Spotify's 4-week top tracks (`short_term`), in Spotify's order | plays the song on its own |
+| Recently Played | the last 50 plays, newest first, each song once, at its latest play | plays the song on its own |
+| Liked This Year | liked songs saved since January 1, newest first | plays Liked Songs from that song |
+
+- **Top 25 is Spotify's ranking, not a play count.** Spotify doesn't share play counts; its top tracks are its own estimate of what the user listens to most over about the last 4 weeks. So the list is called Top 25, not "Top 25 Most Played". It keeps Spotify's ranks 1 to 25, so a song Rotor skips (such as one that can't play) leaves the list one shorter rather than pulling in rank 26.
+- **Dates.** Spotify sends each liked song's `added_at`, which `SpotifyTrack.addedAt` keeps, in UTC. Recently Added starts exactly 30 days before now, the same instant in any time zone. Liked This Year starts at midnight on January 1 in the phone's time zone, as the user's calendar counts the year. A song saved exactly at the start is in. Both starts are worked out when the list opens, and stay until it's opened again.
+- **Playing.** The liked smart playlists are in saved order, like Liked Songs, so a song plays Liked Songs from that song (as `SpotifyMenus.likedSongRow` does in Liked Songs): Spotify goes on with the next song of the smart playlist, and then with older liked songs. Top 25 and Recently Played have no Spotify context, so a song plays on its own, as songs from Stats and Search do.
+- **Loading.** Each one is worked out from a list the app already loads, through a `DerivedListSource`, so it shares that list's cache, paging, errors and retry gap, and shows a like or unlike as soon as that list loads again, also when it opens after one: the liked songs (shared with Liked Songs and Songs, and loaded only as far as the dates reach, a page at a time as the screen asks), the 4-week top tracks (shared with Stats → Top Tracks → 4 Weeks) and Recently Played (loaded again each time it opens, as in Stats). Nothing loads until a smart playlist opens. `PrefixedListSource` puts the four rows above the playlists, so they stay usable while the playlists load or after they fail.
+- **Empty.** A smart playlist with no songs, such as Recently Added after a month without likes, shows the usual empty list.
+
 ## Tests
 
 - `test/library/` checks the Spotify menus on a fake library and login: logging in and out, every library list and what it opens, followed playlists, paging, the cache and its limit on detail lists, saved albums opening with the songs they came with, errors, the retry gap and the longer gap after a used-up quota. `library_warmer_test.dart` checks the warm-up: the lists and their order, one request at a time, the delay, login, logout, the background, lists already open, and failures. It also checks what selecting each kind of row plays, on a `FakePlayback`. `library_options_test.dart` checks the library options: holding a song or an album, adding and removing and the lists that follow, MENU, a short press, errors, logging in again without the permission, and Songs sorted by title or artist showing an added or removed song in its place. `library_cache_test.dart` also checks `CachedList.refresh`. It has golden images of the logged-out Music menu, Liked Songs and the message for a playlist Spotify won't share (`test/library/goldens/`).
+- `test/library/smart_playlists_test.dart` checks the smart playlists: the 30-day and January 1 starts and their boundaries, in any time zone, removing repeated plays, Top 25's ranks, the order in Playlists, what each list shows and loads, sharing the liked songs and the top tracks, playing a song, an empty list, and errors. `test/spotify/spotify_library_test.dart` checks that liked songs keep their `added_at`.
