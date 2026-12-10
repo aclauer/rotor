@@ -481,17 +481,21 @@ abstract final class SpotifyMenus {
     );
   }
 
-  /// The row of a song or episode: the artist, or an episode's
-  /// [episodeDetail], on the right. Selecting it plays what [play] returns,
-  /// by default the track on its own, an episode from where the user left
-  /// off. Holding the center button on a song opens its [LibraryOptions].
+  /// The row of a song or episode: [detail] on the right, by default the
+  /// artist, or an episode's [episodeDetail]. Selecting it plays what [play]
+  /// returns, by default the track on its own, an episode from where the
+  /// user left off. Holding the center button on a song opens its
+  /// [LibraryOptions].
   static ListItem trackRow(
     SpotifyTrack track, {
     PlayRequest Function()? play,
+    String? Function(SpotifyTrack track)? detail,
   }) => ListItem(
     title: track.name,
     art: SpotifyArt(track.images),
-    detail: track.isEpisode
+    detail: detail != null
+        ? detail(track)
+        : track.isEpisode
         ? episodeDetail(track)
         : _nonEmpty(track.artistNames),
     onSelect: (BuildContext context) => _play(
@@ -684,14 +688,39 @@ abstract final class SpotifyMenus {
   /// A row of [list], played as [contextUri].
   static CachedListSource<SpotifyTrack> _inContext(
     String contextUri,
-    CachedList<SpotifyTrack> list,
-  ) => CachedListSource<SpotifyTrack>(
+    CachedList<SpotifyTrack> list, {
+    String? Function(SpotifyTrack track)? detail,
+  }) => CachedListSource<SpotifyTrack>(
     list,
     (SpotifyTrack track) => trackRow(
       track,
       play: () => playFrom(contextUri, track, loaded: list.items),
+      detail: detail,
     ),
   );
+
+  /// The detail of a song in [album]'s song list: its length, as on an
+  /// iPod album, since every song shares the album's artist. A song whose
+  /// artists differ from the album's, such as on a compilation or with a
+  /// featured artist, shows its artists instead.
+  static String? albumTrackDetail(SpotifyAlbum album, SpotifyTrack track) {
+    if (track.isEpisode) {
+      return episodeDetail(track);
+    }
+    final Set<String> albumArtists = album.artists
+        .map((SpotifyArtist artist) => artist.name)
+        .toSet();
+    final Set<String> trackArtists = track.artists
+        .map((SpotifyArtist artist) => artist.name)
+        .toSet();
+    final bool sameArtists =
+        trackArtists.isEmpty ||
+        (trackArtists.length == albumArtists.length &&
+            trackArtists.containsAll(albumArtists));
+    return sameArtists
+        ? formatDuration(track.duration)
+        : _nonEmpty(track.artistNames);
+  }
 
   /// A liked song's row: it plays Liked Songs from that song. Without the
   /// profile, Rotor doesn't know the user's ID, so it uses the collection
@@ -825,7 +854,11 @@ abstract final class SpotifyMenus {
         onHold: LibraryOptions.onHold(uri: album.uri, title: album.name),
         opens: ListSpec.source(
           title: album.name,
-          source: (_) => _inContext(album.uri, spotify.albumTracks(album)),
+          source: (_) => _inContext(
+            album.uri,
+            spotify.albumTracks(album),
+            detail: (SpotifyTrack track) => albumTrackDetail(album, track),
+          ),
         ),
       );
 
