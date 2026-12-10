@@ -502,12 +502,18 @@ void main() {
       // No new search.
       expect(search.queries, <String>['mock']);
 
-      // Selecting a song plays it on its own and opens Now Playing.
+      // Selecting a song plays the song results in order from it, and
+      // opens Now Playing.
       await pressCenter(tester);
       await pressCenter(tester);
       expect(_title(tester), 'Now Playing');
-      expect(playback.requests, <PlayRequest>[
-        const PlayRequest.track('spotify:track:Mock Song 1'),
+      expect(playback.requests, hasLength(1));
+      final PlayTrackList request = playback.requests.single as PlayTrackList;
+      expect(request.index, 0);
+      expect(request.trackUri, 'spotify:track:Mock Song 1');
+      // Every song result loaded, in order.
+      expect(request.uris, <String>[
+        for (int i = 1; i <= 25; i++) 'spotify:track:Mock Song $i',
       ]);
     });
 

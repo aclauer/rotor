@@ -600,6 +600,26 @@ abstract final class SpotifyMenus {
     );
   }
 
+  /// Plays [list] in order from [track], for a list Spotify has no URI for,
+  /// such as a top list or the listening history: up to [maxQueue] of its
+  /// songs around [track], as for Liked Songs. An episode, a local file or
+  /// a track not in [list] plays on its own, as [trackRow] plays it.
+  static PlayRequest playInList(
+    SpotifyTrack track,
+    Iterable<SpotifyTrack> list,
+  ) {
+    final List<SpotifyTrack> all = list.toList();
+    final int at = _indexOf(track, all);
+    if (!track.uri.startsWith('spotify:track:') || at < 0) {
+      return PlayRequest.track(
+        track.uri,
+        resumeAt: track.resumePoint?.resumeAt,
+      );
+    }
+    final (List<String> uris, int index) = _window(all, at);
+    return PlayRequest.trackList(uris, index: index);
+  }
+
   /// The most songs [playFrom] lists for a queue.
   static const int maxQueue = 50;
 
@@ -616,16 +636,32 @@ abstract final class SpotifyMenus {
     Iterable<SpotifyTrack> loaded,
   ) {
     final List<SpotifyTrack> all = loaded.toList();
-    int at = all.indexWhere((SpotifyTrack other) => identical(other, track));
-    if (at < 0) {
-      at = all.indexWhere(
-        (SpotifyTrack other) =>
-            other.uri == track.uri && other.position == track.position,
-      );
-    }
+    final int at = _indexOf(track, all);
     if (at < 0) {
       return (<String>[track.uri], 0);
     }
+    return _window(all, at);
+  }
+
+  /// Where [track] is in [all]: the same object, else the first with its
+  /// URI and position. -1 when it isn't there.
+  static int _indexOf(SpotifyTrack track, List<SpotifyTrack> all) {
+    final int at = all.indexWhere(
+      (SpotifyTrack other) => identical(other, track),
+    );
+    if (at >= 0) {
+      return at;
+    }
+    return all.indexWhere(
+      (SpotifyTrack other) =>
+          other.uri == track.uri && other.position == track.position,
+    );
+  }
+
+  /// Up to [maxQueue] songs of [all] around the one at [at], and where it
+  /// is among them, as [_queueAround] lists them.
+  static (List<String>, int) _window(List<SpotifyTrack> all, int at) {
+    final SpotifyTrack track = all[at];
     bool queueable(SpotifyTrack other) =>
         other.uri.startsWith('spotify:track:');
     final List<String> before = <String>[

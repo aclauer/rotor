@@ -97,6 +97,7 @@ Future<void> playAndOpenNowPlaying(
   final Set<String> startingUris = switch (request) {
     PlayTrack(:final String uri) ||
     PlayContext(:final String uri) => <String>{uri},
+    PlayTrackList(:final String trackUri) => <String>{trackUri},
     PlayShuffled() => <String>{
       request.contextUri,
       ?request.alternativeContextUri,

@@ -698,7 +698,10 @@ void main() {
         playedAt: DateTime.utc(2026),
         image: cover,
       );
-      expect(imagesOf(HistoryMenu.songRow(play)).single.url, cover.url);
+      expect(
+        imagesOf(HistoryMenu.songRows(<HistoryPlay>[play]).single).single.url,
+        cover.url,
+      );
     });
 
     test('menu rows have no art', () {
