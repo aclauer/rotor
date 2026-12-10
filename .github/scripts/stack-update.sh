@@ -8,7 +8,9 @@
 # strategy, which changes no files. Each pull request further up a stack then
 # gets the branch below it merged in. A merge that conflicts is left to a
 # person: the pull request gets a comment, the pull requests above it are left
-# alone, and the script exits non-zero after handling the other stacks.
+# alone, and the run ends with a warning after handling the other stacks. A
+# conflict isn't a fault in main, so it doesn't fail the run; errors in the
+# update itself, such as a failed git command, API call or push, still do.
 #
 # Only pull requests whose head branch lives in this repository are touched.
 #
@@ -86,6 +88,7 @@ is_ancestor() { git merge-base --is-ancestor "$1" "$2"; }
 tree_of() { git rev-parse "$1^{tree}"; }
 
 failed=false
+conflicted=false
 
 # --- Open pull requests ---------------------------------------------------
 # One line per pull request: number, base branch, head branch, head repo.
@@ -176,8 +179,12 @@ merge_and_push() { # number source label strategy message
     files="$(wt diff --name-only --diff-filter=U)" || files=''
     wt merge --abort >/dev/null 2>&1 || wt reset --quiet --hard "$head" || return 1
     record "$number" '**conflict**' "merging $label conflicts in ${files//$'\n'/, }; a person must resolve it"
-    comment_conflict "$number" "$head" "$label" "${files:-(no files listed)}" >&2 \
-      || echo "Couldn't comment on #$number." >&2
+    # Runs in a subshell, so the outcome is passed back through files.
+    touch "$work/state/conflict_$number"
+    if ! comment_conflict "$number" "$head" "$label" "${files:-(no files listed)}" >&2; then
+      echo "Couldn't comment on #$number." >&2
+      touch "$work/state/error"
+    fi
     return 1
   fi
   if [[ "$strategy" == ours && "$(wt rev-parse 'HEAD^{tree}')" != "$before" ]]; then
@@ -191,6 +198,15 @@ merge_and_push() { # number source label strategy message
     return 1
   fi
   wt rev-parse HEAD || return 1
+}
+
+# Marks the run as conflicted or failed after merge_and_push fails.
+note_failure() { # number
+  if [[ -e "$work/state/conflict_$1" ]]; then
+    conflicted=true
+  else
+    failed=true
+  fi
 }
 
 # Updates pull request $number from $source (main, or the new head of the
@@ -220,7 +236,7 @@ update() { # number source is-root
       record "$number" 'ours-merge' "main $verb merged without changing files (${new:0:7})"
     else
       new=''
-      failed=true
+      note_failure "$number"
     fi
   else
     local message="$msg_below" what="\`$(pr_field "$number" 2)\`"
@@ -229,7 +245,7 @@ update() { # number source is-root
       record "$number" 'merged' "$what $verb merged (${new:0:7})"
     else
       new=''
-      failed=true
+      note_failure "$number"
     fi
   fi
 
@@ -288,7 +304,10 @@ if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   cat "$work/summary.md" >>"$GITHUB_STEP_SUMMARY"
 fi
 
-if $failed; then
-  echo "::error::At least one pull request needs a person to update it. See the summary."
+if $conflicted; then
+  echo "::warning::At least one pull request has a merge conflict that a person must resolve. See the summary."
+fi
+if $failed || [[ -e "$work/state/error" ]]; then
+  echo "::error::The stack update hit an error, so some pull requests may not be up to date. See the summary and the log."
   exit 1
 fi
