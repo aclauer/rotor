@@ -79,6 +79,7 @@ class _DeviceShellState extends State<DeviceShell> {
             onStep: _router.step,
             onAdjust: _router.adjust,
             onCenter: _router.select,
+            onCenterHold: _router.hold,
             onMenu: _menu,
             onPlayPause: buttons.playPause,
             onPrevious: buttons.previous,
