@@ -97,7 +97,10 @@ FakeSpotifyLibrary _library({
     'art1': singles ?? <SpotifyAlbum>[_release('Single', '2020-07-07')],
   },
   artistAppearsOnLists: <String, List<SpotifyAlbum>>{
-    'art1': <SpotifyAlbum>[_release('Guest Spot', '2021', by: _other)],
+    'art1': <SpotifyAlbum>[
+      _release('Guest Spot', '2021', by: _other),
+      _release('Newer Guest Spot', '2023-03', by: _other),
+    ],
   },
   albumTrackLists:
       tracks ??
@@ -194,7 +197,8 @@ void main() {
 
     await pressMenu(tester);
     await open(tester, 3);
-    expect(_titles(tester), <String>['Guest Spot']);
+    // Spotify doesn't send these by date, so they're sorted.
+    expect(_titles(tester), <String>['Newer Guest Spot', 'Guest Spot']);
     expect(library.calls['artistAppearsOn'], 1);
   });
 

@@ -773,9 +773,13 @@ abstract final class SpotifyMenus {
       title: title,
       opens: ListSpec.source(title: title, source: (_) => source()),
     );
+    // Spotify sends an artist's albums and singles newest first, so those
+    // show a page at a time. It sends the releases they appear on in its
+    // own order, so those load in full and are then sorted.
     ListSource group(SpotifyAlbumGroup group) => CachedListSource<SpotifyAlbum>(
       spotify.artistAlbums(artist, group),
       _album(spotify, detail: _year),
+      sort: group == SpotifyAlbumGroup.appearsOn ? _newestFirstOrder : null,
       emptyMessage: noAlbumsMessage,
     );
     return <ListItem>[
@@ -812,16 +816,17 @@ abstract final class SpotifyMenus {
 
   /// [albums] by release date, newest first. Albums from the same date keep
   /// their order.
-  static List<SpotifyAlbum> newestFirst(List<SpotifyAlbum> albums) {
-    final List<int> order = sortedBy<SpotifyAlbum>(
-      (SpotifyAlbum a, SpotifyAlbum b) => ArtistSongs.isNewer(a, b)
-          ? -1
-          : ArtistSongs.isNewer(b, a)
-          ? 1
-          : 0,
-    )(albums);
-    return <SpotifyAlbum>[for (final int i in order) albums[i]];
-  }
+  static List<SpotifyAlbum> newestFirst(List<SpotifyAlbum> albums) =>
+      <SpotifyAlbum>[for (final int i in _newestFirstOrder(albums)) albums[i]];
+
+  static final List<int> Function(List<SpotifyAlbum> albums) _newestFirstOrder =
+      sortedBy<SpotifyAlbum>(
+        (SpotifyAlbum a, SpotifyAlbum b) => ArtistSongs.isNewer(a, b)
+            ? -1
+            : ArtistSongs.isNewer(b, a)
+            ? 1
+            : 0,
+      );
 
   /// All Songs: a song plays its album from that song, as in the album.
   static ListSource _allSongs(RotorSpotify spotify, SpotifyArtist artist) {
