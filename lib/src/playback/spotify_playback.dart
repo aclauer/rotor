@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:collection';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
@@ -57,6 +59,9 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 /// connects as usual (after a timeout, straight to Spotify). It runs in the
 /// command queue, so a command pressed meanwhile waits for it, showing
 /// [PlaybackConnection.connecting].
+///
+/// **Cover images** ([fetchImage]) come from the Spotify app, only while
+/// connected, outside the command queue. The last [imageCacheSize] are kept.
 class SpotifyPlayback implements Playback {
   SpotifyPlayback({
     required this._remote,
@@ -100,6 +105,17 @@ class SpotifyPlayback implements Playback {
   /// quietly. Going to the background again before then cancels it, so
   /// quick flips don't each connect.
   final Duration resumeSettle;
+
+  /// How many cover images are kept.
+  static const int imageCacheSize = 12;
+
+  /// The size, in pixels, cover images are asked for: enough for the
+  /// Now Playing art at 3x.
+  static const int imageSize = 384;
+
+  // The cover images by image reference, least recently used first.
+  final LinkedHashMap<String, Future<Uint8List?>> _images =
+      LinkedHashMap<String, Future<Uint8List?>>();
 
   final ValueNotifier<PlaybackState> _state = ValueNotifier<PlaybackState>(
     const PlaybackState(),
@@ -287,6 +303,47 @@ class SpotifyPlayback implements Playback {
   Future<void> skipPrevious() => _enqueue(
     () => _withConnection(() => '', (String? _) => _remote.skipPrevious()),
   );
+
+  @override
+  Future<void> seek(Duration position) => _enqueue(
+    () => _withConnection(
+      () => '',
+      (String? _) => _remote.seekTo(
+        position.inMilliseconds < 0 ? 0 : position.inMilliseconds,
+      ),
+    ),
+  );
+
+  @override
+  Future<Uint8List?> fetchImage(String imageRef) {
+    final Future<Uint8List?>? cached = _images.remove(imageRef);
+    if (cached != null) {
+      // Now the most recently used.
+      _images[imageRef] = cached;
+      return cached;
+    }
+    if (_disposed || _state.value.connection != PlaybackConnection.connected) {
+      return Future<Uint8List?>.value();
+    }
+    late final Future<Uint8List?> image;
+    image = _remote
+        .fetchImage(imageRef, imageSize)
+        .then<Uint8List?>(
+          (Uint8List bytes) => bytes,
+          onError: (Object _) {
+            // Not kept, so a later call tries again.
+            if (identical(_images[imageRef], image)) {
+              _images.remove(imageRef);
+            }
+            return null;
+          },
+        );
+    _images[imageRef] = image;
+    while (_images.length > imageCacheSize) {
+      _images.remove(_images.keys.first);
+    }
+    return image;
+  }
 
   /// Stops listening to Spotify, stops waiting for it, and disconnects. The
   /// playback isn't used again.
@@ -739,8 +796,9 @@ class SpotifyPlayback implements Playback {
     if (_disposed) {
       return;
     }
-    _state.value = _state.value.copyWith(player: player);
-    _playerStates.add(player);
+    final PlayerState received = player.receivedAt(clock.now());
+    _state.value = _state.value.copyWith(player: received);
+    _playerStates.add(received);
   }
 
   void _setConnection(PlaybackConnection connection) {

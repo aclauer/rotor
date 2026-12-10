@@ -282,7 +282,7 @@ void main() {
   ) async {
     usePhone(tester, iPhone17Pro);
     await tester.pumpWidget(RotorApp(haptics: FakeHaptics()));
-    final int extras = MenuTree.main.items!.indexWhere(
+    final int extras = MenuTree.mainItems.indexWhere(
       (ListItem item) => item.title == 'Extras',
     );
     await turnWheel(tester, extras);

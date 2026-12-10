@@ -52,6 +52,13 @@ abstract interface class SpotifyRemote {
   Future<void> skipNext();
   Future<void> skipPrevious();
 
+  /// Moves playback in the current track to [positionMs] milliseconds.
+  Future<void> seekTo(int positionMs);
+
+  /// The image Spotify identifies as [imageId], about [size] pixels square,
+  /// as encoded image bytes (JPEG from the iOS bridge).
+  Future<Uint8List> fetchImage(String imageId, int size);
+
   /// The player state now, or null if Spotify sent none.
   Future<PlayerState?> playerState();
 
@@ -244,6 +251,25 @@ class MethodChannelSpotifyRemote implements SpotifyRemote {
 
   @override
   Future<void> skipPrevious() => _call<void>('skipPrevious');
+
+  @override
+  Future<void> seekTo(int positionMs) =>
+      _call<void>('seekTo', <String, Object?>{'positionMs': positionMs});
+
+  @override
+  Future<Uint8List> fetchImage(String imageId, int size) async {
+    final Uint8List? bytes = await _call<Uint8List>(
+      'fetchImage',
+      <String, Object?>{'imageId': imageId, 'size': size},
+    );
+    if (bytes == null || bytes.isEmpty) {
+      throw const SpotifyRemoteException(
+        SpotifyRemoteError.requestFailed,
+        'Spotify sent no image.',
+      );
+    }
+    return bytes;
+  }
 
   @override
   Future<PlayerState?> playerState() async =>

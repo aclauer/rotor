@@ -5,7 +5,7 @@ Rotor doesn't play audio itself. It controls the Spotify app on the phone throug
 ## Layers
 
 ```
-Menus, wheel buttons       SpotifyMenus, PlaybackButtons, PlaybackMessage
+Menus, wheel, Now Playing  SpotifyMenus, PlaybackButtons, PlaybackMessage, NowPlayingScreen
         │  Playback (interface, from PlaybackScope)
 SpotifyPlayback            connecting, fallbacks, errors      lib/src/playback/spotify_playback.dart
         │  SpotifyWebPlayer (Web API player endpoints)        lib/src/playback/spotify_web_player.dart
@@ -21,8 +21,9 @@ SpotifyiOS (App Remote SDK) → the Spotify app
   - `state`: the connection (`disconnected`, `connecting`, `connected`) and the last `PlayerState`.
   - `playerStates`: every player state Spotify reports.
   - `errors`: each failed command's `PlaybackError`.
-  - `play(PlayRequest)`, `togglePlayPause()`, `skipNext()` and `skipPrevious()`. They never throw: failures go to `errors`.
-- **`PlayerState`:** the track URI and name, artist, album, image reference (`imageRef`, Spotify's image identifier), position, duration, paused, episode or not, and the context URI and title.
+  - `play(PlayRequest)`, `togglePlayPause()`, `skipNext()`, `skipPrevious()` and `seek(position)`. They never throw: failures go to `errors`.
+  - `fetchImage(imageRef)`: a cover as image bytes, or null. It never throws and reports no errors. See [Now Playing](now-playing.md#cover-art).
+- **`PlayerState`:** the track URI and name, artist, album, image reference (`imageRef`, Spotify's image identifier), position, duration, paused, episode or not, the context URI and title, the playback speed, whether Spotify allows seeking (`canSeek`), and `reportedAt`, when Rotor received it, so the position can move on between states. An empty track URI means no track is loaded (`hasTrack`).
 - **`PlayRequest`** is one of:
   - `track(uri)`: one track or episode on its own.
   - `inContext(contextUri, trackUri, index)`: a playlist, album or collection from the track at `index`.
@@ -140,6 +141,8 @@ When Rotor returns to the foreground, it reconnects quietly, so the buttons work
 - **⏮** is Spotify's previous: the previous track, or the start of this one after a few seconds.
 - **⏭** skips to the next track.
 
+On Now Playing, the wheel scrubs with `seek`; see [Now Playing](now-playing.md#the-wheel).
+
 Commands run one at a time, in order. A command never fails: an unexpected error shows as "Spotify couldn't play that." and the next command still runs.
 
 ## Errors
@@ -169,7 +172,7 @@ Android has no App Remote bridge. Without one, playing shows "Spotify isn't avai
 
 ## Tests
 
-- `test/playback/spotify_playback_test.dart` covers `SpotifyPlayback` on a `FakeSpotifyRemote`: connecting with the token, the switch to Spotify, the connect timeout, not installed, no bridge, no Client ID, declining, coming back without approving, Premium, the newest selection while connecting, dropping commands after a failed connection, dispose, an unexpected error, reconnecting and a disconnect during a command, the context checks and fallbacks (including the second Liked Songs URI), the buttons, the order of commands and the quiet reconnect after a background, in fake time (`fake_async`): no app switch, no error, the background alone marking it disconnected, a late disconnect event, `detached`, no Client ID, none while waiting for Spotify's return, after a refusal or while connecting, a timeout (and its end once Rotor leaves), leaving again while connecting, Control Center while connecting, settling and quick flips, Control Center, a command and a newer selection waiting for it, and dispose.
+- `test/playback/spotify_playback_test.dart` covers `SpotifyPlayback` on a `FakeSpotifyRemote`: connecting with the token, the switch to Spotify, the connect timeout, not installed, no bridge, no Client ID, declining, coming back without approving, Premium, the newest selection while connecting, dropping commands after a failed connection, dispose, an unexpected error, reconnecting and a disconnect during a command, the context checks and fallbacks (including the second Liked Songs URI), the buttons, the order of commands, seeking, the receipt time, the cover cache and the quiet reconnect after a background, in fake time (`fake_async`): no app switch, no error, the background alone marking it disconnected, a late disconnect event, `detached`, no Client ID, none while waiting for Spotify's return, after a refusal or while connecting, a timeout (and its end once Rotor leaves), leaving again while connecting, Control Center while connecting, settling and quick flips, Control Center, a command and a newer selection waiting for it, and dispose.
 - `test/playback/spotify_web_player_test.dart` covers the Web API path on a fake HTTP client: the saved device, shuffle off before playing and a refused shuffle, each kind of selection and its refusals, a stale ID's lookup and retry, which devices count, no Premium, no login, the timeout and the requests it stops, saving the active device only when it plays the selection, forgetting it on logout, and in `SpotifyPlayback` the fallbacks, the path each one logs, and a newer selection during the Web API attempt.
 - `test/playback/spotify_remote_test.dart` covers the channel calls, their arguments, the answers, the error codes and a missing bridge.
 - `test/playback/playback_wiring_test.dart` covers ⏯ ⏮ ⏭ on any screen, the error bar and the connecting message. It has a golden image of the bar (`test/playback/goldens/`).
