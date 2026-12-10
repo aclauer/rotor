@@ -59,7 +59,7 @@ Future<void> main() async {
     auth: auth,
     clientId: SpotifyConfig.clientId,
     redirectUri: SpotifyConfig.redirectUri,
-    appResumed: SpotifyPlayback.appResumes(),
+    appLifecycle: SpotifyPlayback.appLifecycleStates(),
     webPlayer: SpotifyWebPlayer(
       // Its own client, so a slow answer or a rate limit fails fast and
       // playback falls back to the Spotify app instead of waiting.
