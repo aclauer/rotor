@@ -58,7 +58,7 @@ jobs:
       - if: steps.changes.outputs.code == 'true'
         uses: ./.github/actions/setup-flutter
         with:
-          save-cache: ${{ matrix.shard == 0 }}
+          save-cache: ${{ github.event_name == 'push' && matrix.shard == 0 }}
       - if: steps.changes.outputs.code == 'true'
         run: bash .github/scripts/test-shard.sh ${{ matrix.shard }} 2
       - name: Upload golden failures
@@ -102,7 +102,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup-flutter
         with:
-          save-cache: true
+          save-cache: ${{ github.event_name == 'push' }}
       # Swift packages, such as the Spotify SDK, are fetched once and reused
       # until the project or the dependencies change.
       - if: github.event_name != 'push'
