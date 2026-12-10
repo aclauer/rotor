@@ -24,7 +24,8 @@ SpotifyiOS (App Remote SDK) → the Spotify app
   - `fetchImage(imageRef)`: a cover as image bytes, or null. It never throws and reports no errors. See [Now Playing](now-playing.md#cover-art).
 - **`PlayerState`:** the track URI and name, artist, album, image reference (`imageRef`, Spotify's image identifier), position, duration, paused, episode or not, the context URI and title, the playback speed, whether Spotify allows seeking (`canSeek`), and `reportedAt`, when Rotor received it, so the position can move on between states. An empty track URI means no track is loaded (`hasTrack`).
 - **`PlayRequest`** is one of:
-  - `track(uri)`: one track or episode on its own.
+  - `track(uri, resumeAt:)`: one track or episode on its own.
+  - Both `track` and `inContext` take `resumeAt`, an episode's resume point. See [Resuming an episode](#resuming-an-episode).
   - `inContext(contextUri, trackUri, index)`: a playlist, album or collection from the track at `index`.
   - `context(uri)`: a whole playlist.
   - `shuffle(contextUri, alternativeContextUri, fallbackTrackUri)`: a whole playlist or collection with shuffle on. See [Shuffle Songs](#shuffle-songs).
@@ -72,6 +73,19 @@ While connecting, the bar at the bottom of the screen says "Connecting to Spotif
   - If nothing decides within 3 seconds (`startCheckTimeout`), Rotor reads the player state once and decides from that.
   - If Spotify refuses the context, Rotor tries the alternative context, if any, then plays the selected track on its own.
   - A lost connection ends the check and leaves playback as it is.
+
+## Resuming an episode
+
+An episode row's `PlayRequest` carries `resumeAt`, the Web API's `resume_position_ms` (`SpotifyResumePoint.resumeAt`). It's null for an episode played to the end (`fully_played`) or never started, which play from where Spotify starts them, with no seek.
+
+App Remote's `play(_:)` has no position, and Spotify doesn't document whether it resumes an episode played by URI. So after the play, `SpotifyPlayback` checks where Spotify started it, in the same queued command:
+
+1. It counts only the player states sent after the play: one from before, such as the episode already loaded at its resume point (read while connecting) or the state after a song's shuffle off, says nothing about where the play started it. After a switch to Spotify that started the episode, Rotor doesn't play it again, so every state since the switch counts. States reach listeners a little after they're sent, so `SpotifyPlayback` counts the states it sends (`_statesSent`) to know which come after the play.
+2. It takes the last of those states of the episode. If there's none yet, it waits for one up to `startCheckTimeout` (3 s), then reads the player state once. Another track, or a lost connection, leaves playback as it is.
+3. If Spotify started more than `resumeTolerance` (10 s) before the resume point, it waits `episodeSettle` (1 s) or for the episode's next state, since Spotify may report the start at 0:00 just before it applies its own resume. If the latest state is still that far behind, it seeks there (`seekTo`). If Spotify resumed it itself, or is further along (the user listened on after the Web API's data), it never seeks. A track Spotify won't seek in (`canSeek`) isn't sought, and a lost connection while settling leaves it. If another track is playing by then, such as one started from the lock screen, Control Center or headphones, it doesn't seek: only the episode is ever sought.
+4. A refused seek is only logged: the episode plays from where Spotify started it, with no error.
+
+Now Playing opens once the command ends, so it opens on the resumed position.
 
 ## Shuffle Songs
 
@@ -126,7 +140,7 @@ Android has no App Remote bridge. Without one, playing shows "Spotify isn't avai
 
 ## Tests
 
-- `test/playback/spotify_playback_test.dart` covers `SpotifyPlayback` on a `FakeSpotifyRemote`: connecting with the token, the switch to Spotify, the connect timeout, not installed, no bridge, no Client ID, declining, coming back without approving, Premium, the newest selection while connecting, dropping commands after a failed connection, dispose, an unexpected error, reconnecting and a disconnect during a command, the context checks and fallbacks (including the second Liked Songs URI), shuffling (the order, after a switch, the fallbacks, a context accepted but never started, a refused shuffle, Premium), shuffle off for a song in a context, the buttons, the order of commands, seeking, the receipt time and the cover cache.
+- `test/playback/spotify_playback_test.dart` covers `SpotifyPlayback` on a `FakeSpotifyRemote`: connecting with the token, the switch to Spotify, the connect timeout, not installed, no bridge, no Client ID, declining, coming back without approving, Premium, the newest selection while connecting, dropping commands after a failed connection, dispose, an unexpected error, reconnecting and a disconnect during a command, the context checks and fallbacks (including the second Liked Songs URI), shuffling (the order, after a switch, the fallbacks, a context accepted but never started, a refused shuffle, Premium), shuffle off for a song in a context, the buttons, the order of commands, seeking, resuming an episode (from the start, resumed by Spotify or further along, no resume point, the player state read, another track, after a switch, in a playlist, a state from before the play, Spotify resuming just after reporting 0:00, another track starting while settling, no seeking, a refused seek, a lost connection while waiting or settling), the receipt time and the cover cache.
 - `test/playback/spotify_remote_test.dart` covers the channel calls (including `setShuffle`), their arguments, the answers, the error codes and a missing bridge.
 - `test/playback/playback_wiring_test.dart` covers ⏯ ⏮ ⏭ on any screen, the error bar and the connecting message. It has a golden image of the bar (`test/playback/goldens/`).
 - `test/library/library_menus_test.dart` covers what each selection plays, with a `FakePlayback` (`test/support/fake_playback.dart`).
