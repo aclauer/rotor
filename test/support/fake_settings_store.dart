@@ -10,6 +10,9 @@ class FakeSettingsStore implements SettingsStore {
   /// What's saved.
   final Map<String, bool> values;
 
+  /// What's saved as text.
+  final Map<String, String> strings = <String, String>{};
+
   /// Every write, in order.
   final List<(String, bool)> writes = <(String, bool)>[];
 
@@ -26,5 +29,20 @@ class FakeSettingsStore implements SettingsStore {
       throw StateError('The store is full');
     }
     values[key] = value;
+  }
+
+  @override
+  String? getString(String key) => strings[key];
+
+  @override
+  Future<void> setString(String key, String? value) async {
+    if (failWrites) {
+      throw StateError('The store is full');
+    }
+    if (value == null) {
+      strings.remove(key);
+    } else {
+      strings[key] = value;
+    }
   }
 }

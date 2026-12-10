@@ -12,6 +12,12 @@ abstract interface class SettingsStore {
 
   /// Saves [value] for [key].
   Future<void> setBool(String key, bool value);
+
+  /// The saved text for [key], or null if none was saved.
+  String? getString(String key);
+
+  /// Saves [value] for [key], or removes what was saved when it's null.
+  Future<void> setString(String key, String? value);
 }
 
 /// A [SettingsStore] that keeps values in memory only, so they're lost when
@@ -24,12 +30,27 @@ class MemorySettingsStore implements SettingsStore {
   /// The values saved so far.
   final Map<String, bool> values;
 
+  /// The text values saved so far.
+  final Map<String, String> strings = <String, String>{};
+
   @override
   bool? getBool(String key) => values[key];
 
   @override
   Future<void> setBool(String key, bool value) async {
     values[key] = value;
+  }
+
+  @override
+  String? getString(String key) => strings[key];
+
+  @override
+  Future<void> setString(String key, String? value) async {
+    if (value == null) {
+      strings.remove(key);
+    } else {
+      strings[key] = value;
+    }
   }
 }
 
@@ -56,6 +77,14 @@ class SharedPreferencesSettingsStore implements SettingsStore {
   @override
   Future<void> setBool(String key, bool value) =>
       _preferences.setBool(key, value);
+
+  @override
+  String? getString(String key) => _preferences.getString(key);
+
+  @override
+  Future<void> setString(String key, String? value) => value == null
+      ? _preferences.remove(key)
+      : _preferences.setString(key, value);
 }
 
 /// Opens the device's store for [keys]. If it can't be opened, reports the
