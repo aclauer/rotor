@@ -16,11 +16,19 @@ void main() {
     expect(BoolSetting.clickSound.defaultValue, isTrue);
   });
 
+  test('large text is off by default', () {
+    final RotorSettings settings = RotorSettings(FakeSettingsStore());
+
+    expect(settings[BoolSetting.largeText], isFalse);
+    expect(BoolSetting.largeText.defaultValue, isFalse);
+  });
+
   test('the keys are stable', () {
     // Renaming a key would lose what users saved under the old one.
     expect(BoolSetting.haptics.key, 'haptics');
     expect(BoolSetting.clickSound.key, 'click_sound');
-    expect(BoolSetting.keys, <String>{'haptics', 'click_sound'});
+    expect(BoolSetting.largeText.key, 'large_text');
+    expect(BoolSetting.keys, <String>{'haptics', 'click_sound', 'large_text'});
   });
 
   test('reads what was saved', () {

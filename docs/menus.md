@@ -16,7 +16,7 @@ The menus are data, in `lib/src/menu/`:
   - Main: Music, Podcasts, Stats, Extras, Settings, Shuffle Songs, and Now Playing, which is hidden for now. Shuffle Songs has no chevron.
   - Music: Playlists, Artists, Albums, Songs, Liked Songs, Search (`musicItems`), once logged in to Spotify. See [Spotify library menus](#spotify-library-menus). Search opens the [search screen](#search), which isn't a list, through its `onSelect`, with a chevron.
   - Podcasts: the saved shows, once logged in.
-  - Settings: Haptics and Click Sound, both toggles, then Spotify.
+  - Settings: Haptics, Click Sound and Large Text, all toggles, then Spotify.
   - Extras: Clock, which opens the [clock](#clock-screen).
   - Stats (`StatsMenu` in `lib/src/stats/stats_menu.dart`): see [Stats](#stats).
   - Everything else opens an `EmptySpec` with the item's name.
@@ -66,13 +66,14 @@ Main → Stats (`StatsMenu` in `lib/src/stats/stats_menu.dart`) is built like th
 `ListScreen` (`lib/src/screens/list_screen.dart`) shows:
 
 - the title bar with the spec's title
-- one row per item, `listRowHeight` tall, with the title on the left in `listTextStyle`, and the detail text in `listDetailTextStyle` and the chevron on the right
+- one row per item, `listRowHeight` tall (taller with Large Text, see [Feedback and settings](feedback-and-settings.md#large-text)), with the title on the left in `listTextStyle`, and the detail text in `listDetailTextStyle` and the chevron on the right
 - the highlighted row filled with `selectionGradient`, its title in `listSelectedTextStyle`, and its detail and chevron in `selectionForegroundColor`
 
 Scrolling:
 
 - The list shows only whole rows. The space left below the last row that fits stays empty, so the screen's height doesn't have to be a multiple of the row height.
 - When the highlight would leave the screen, the list jumps by whole rows just far enough to keep it fully visible, as the hardware does.
+- When the row height changes, such as when Large Text is turned on or off, the row that was at the top stays at the top, whole.
 - Touch scrolling is off; the wheel drives the list.
 - The highlight stays where it was while another screen is on top, so going back returns to the same row.
 
