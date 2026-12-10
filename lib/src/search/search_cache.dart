@@ -77,12 +77,34 @@ class SearchQueryResults {
     for (final SearchKind kind in SearchKind.values) of(kind),
   ];
 
-  /// Asks each list for its first page.
+  /// How many rows of each kind [request] loads: a full page, topped up
+  /// from later pages when Rotor skips some of a page's entries, so a kind
+  /// with more results doesn't count fewer than a page.
+  static const int firstRows = SpotifyWebSearch.maxPageSize;
+
+  /// How many pages after the first [request] loads at most to top a kind
+  /// up to [firstRows], so a kind whose entries are mostly skipped costs a
+  /// bounded number of requests. Its own list screen pages on as usual.
+  static const int topUpPages = 3;
+
+  /// Asks each list for its first [firstRows] rows, loading at most
+  /// [topUpPages] pages after the first for them.
   void request() {
     for (final CachedList<Object?> list in all) {
-      list.request(1);
+      final int pagesLeft = 1 + topUpPages - list.pageCount;
+      if (pagesLeft > 0) {
+        list.request(firstRows, maxPages: pagesLeft);
+      }
     }
   }
+
+  /// Whether [list] is loading the pages [request] tops it up with, so its
+  /// count isn't settled yet.
+  static bool isToppingUp(CachedList<Object?> list) =>
+      list.isLoading &&
+      !list.isComplete &&
+      list.items.length < firstRows &&
+      list.pageCount < 1 + topUpPages;
 
   /// Stops every list for good. See [CachedList.cancel].
   void cancel() {

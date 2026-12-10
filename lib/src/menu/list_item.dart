@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/stats/charts/stats_charts.dart';
 
@@ -100,6 +101,7 @@ class ListItem {
     this._showsChevron,
     this.hidden = false,
     this.toggles,
+    this.art,
     this.showsSortOf,
     this.choosesSort,
     this.checked = false,
@@ -161,6 +163,11 @@ class ListItem {
   /// the other way, with one tick.
   final BoolSetting? toggles;
 
+  /// The row's image for the art panel, such as an album cover, or null
+  /// for a menu row, which shows what's playing instead. See
+  /// `ListArtPanel`.
+  final ItemArt? art;
+
   /// Whether the row ends with a check mark, for the chosen one of a set of
   /// choices. The check takes the place of the chevron.
   final bool checked;
@@ -174,8 +181,21 @@ class ListItem {
   /// it current, with one tick.
   final SortChoice? choosesSort;
 
-  /// The detail text of the current choice among [choosesSort] rows.
+  /// The detail of the current choice among [choosesSort] rows. The list
+  /// screen draws it as a check mark rather than as text.
   static const String checkMark = '\u2713';
+
+  /// Whether the row is the current choice of a choice list: a [checked]
+  /// row, or the order a [choosesSort] row picks while it's the list's
+  /// order. The row shows a check mark, and a choice list opens with it
+  /// highlighted.
+  bool isCurrentChoice(RotorSettings? settings) {
+    if (checked) {
+      return true;
+    }
+    final SortChoice? choice = choosesSort;
+    return choice != null && settings != null && settings.isChosen(choice);
+  }
 
   /// The detail text to show: On or Off for a row that [toggles] a setting,
   /// the order of the list a row [showsSortOf], a [checkMark] on the current

@@ -19,7 +19,7 @@ The rules a source follows:
 
 What the screen shows:
 
-- **Loading the first rows:** an empty list. Steps do nothing.
+- **Loading the first rows:** a "Loading…" line in the first row's place, as on every list, until the first rows arrive. Steps and the center button do nothing.
 - **Loading more:** the rows so far, then a "Loading…" line, scrolled into view along with the last row when it's highlighted. A turn past the last loaded row asks the source for more and doesn't tick, since the highlight didn't move. Once the rows arrive, the next turn moves on. The screen asks for a screenful ahead, so this is rare.
 - **Failed with no rows:** the `errorMessage` centered on the screen, or "Couldn't load this list" if there's none.
 - **Failed after some rows:** those rows stay, followed by the message on its own line, which can't be highlighted and comes into view with the last row. A turn past the last row retries once; if loading fails again, the next turn past the end retries once more.
@@ -32,16 +32,17 @@ What the screen shows:
 - the title bar with the spec's title
 - one row per item, `listRowHeight` tall (taller with Large Text, see [Feedback and settings](../feedback-and-settings.md#large-text)), with the title on the left in `listTextStyle`, and the detail text in `listDetailTextStyle` and the chevron on the right
 - the highlighted row filled with `selectionGradient`, its title in `listSelectedTextStyle`, and its detail, chevron and check mark in `selectionForegroundColor`
+- on the chosen row of a set of choices (`ListItem.isCurrentChoice`: a `checked` row, or the current order among `choosesSort` rows), a drawn check mark (`CheckMarkPainter`) in the chevron's place, never a font glyph: a short and a long stroke, 9 x 7 pt at the Classic row height, in a box `ListRow.chevronWidth` wide; both grow with the row height under Large Text, so the check always fits. A screen reader hears the row as checked. When the rows first arrive, the highlight starts on that row, as on the iPod, so pressing the center button right away keeps the choice
 
 Scrolling:
 
-- The list shows only whole rows. The space left below the last row that fits stays empty, so the screen's height doesn't have to be a multiple of the row height.
+- The list shows only whole rows. The space left below the last row that fits stays empty, so the screen's height doesn't have to be a multiple of the row height. The rows also keep the screen's corner radius (`RotorTheme.screenRadius`) clear below the last one (`ListScreen.rowsThatFit`), so the rounded corners never cut into a highlighted last row, with any text size. Where the space left over is already that large, the same rows show as before. The search screen does the same when the keyboard is down.
 - When the highlight would leave the screen, the list jumps by whole rows just far enough to keep it fully visible, as the hardware does.
 - When the row height changes, such as when Large Text is turned on or off, the row that was at the top stays at the top, whole.
 - Touch scrolling is off; the wheel drives the list.
 - The highlight stays where it was while another screen is on top, so going back returns to the same row.
 
-Art panel: see [Device layout](../device-layout.md#art-panel).
+Art panel: the highlighted row's image, or in menus the cover of what's playing, beside the rows. See [Device layout](../device-layout.md#art-panel).
 
 `EmptyScreen` shows only the title bar.
 

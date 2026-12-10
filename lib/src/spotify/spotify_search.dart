@@ -114,13 +114,14 @@ class SpotifyWebSearch implements SpotifySearch {
         items.add(item);
       }
     }
-    final int nextOffset = offset + entries.length;
-    // Stop on an empty page, at the end, or past the offset Spotify allows.
+    final int nextOffset = _nextOffset(paging, offset, entries.length);
+    // Entries Rotor skips still count: a page whose entries were all
+    // skipped isn't the end. More pages follow while Spotify links one or
+    // counts more, until an empty page or the largest offset it allows.
     final bool hasNext =
-        paging['next'] is String &&
         entries.isNotEmpty &&
-        nextOffset < total &&
-        nextOffset <= maxOffset;
+        nextOffset <= maxOffset &&
+        (paging['next'] is String || nextOffset < total);
     return SpotifyPage<T>(
       items: items,
       total: total,
@@ -135,5 +136,23 @@ class SpotifyWebSearch implements SpotifySearch {
             )
           : null,
     );
+  }
+
+  /// The offset of the page after the one in [paging], which was asked for
+  /// from [offset] and has [count] entries. Spotify pages by its own
+  /// offsets, which a page with fewer entries than its limit still moves
+  /// past, so it's the offset in Spotify's `next` link, else the page's
+  /// limit past [offset], and never less than the entries it sent.
+  int _nextOffset(Map<String, Object?> paging, int offset, int count) {
+    final Object? next = paging['next'];
+    final int? linked = next is String
+        ? int.tryParse(Uri.tryParse(next)?.queryParameters['offset'] ?? '')
+        : null;
+    final Object? limit = paging['limit'];
+    final int past = offset + count;
+    final int candidate =
+        linked ??
+        (limit is int && offset + limit > past ? offset + limit : past);
+    return candidate > past ? candidate : past;
   }
 }
