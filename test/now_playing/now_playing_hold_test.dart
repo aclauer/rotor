@@ -1,5 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:rotor/src/art/item_art.dart';
+import 'package:rotor/src/art/list_art_panel.dart';
+
 import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/now_playing/now_playing_screen.dart';
@@ -15,17 +18,19 @@ import '../support/phones.dart';
 import '../support/spotify.dart';
 import '../support/wheel.dart';
 
-PlayerState _playing(String uri, {bool isEpisode = false}) => PlayerState(
-  trackUri: uri,
-  trackName: 'Midnight Drive',
-  artistName: 'The Placeholders',
-  albumName: 'Night Routes',
-  position: const Duration(minutes: 1),
-  duration: const Duration(minutes: 3),
-  // Paused, so the screen settles.
-  isPaused: true,
-  isEpisode: isEpisode,
-);
+PlayerState _playing(String uri, {bool isEpisode = false, String? imageRef}) =>
+    PlayerState(
+      trackUri: uri,
+      imageRef: imageRef,
+      trackName: 'Midnight Drive',
+      artistName: 'The Placeholders',
+      albumName: 'Night Routes',
+      position: const Duration(minutes: 1),
+      duration: const Duration(minutes: 3),
+      // Paused, so the screen settles.
+      isPaused: true,
+      isEpisode: isEpisode,
+    );
 
 String _title(WidgetTester tester) =>
     tester.widget<TitleBar>(find.byType(TitleBar).last).title;
@@ -90,6 +95,30 @@ void main() {
     await tester.pump(LibraryOptions.confirmationDuration);
     await tester.pumpAndSettle();
     expect(_title(tester), NowPlayingScreen.title);
+  });
+
+  testWidgets('the options keep the cover of the song they opened for', (
+    WidgetTester tester,
+  ) async {
+    await openNowPlaying(
+      tester,
+      _playing('spotify:track:drive', imageRef: 'cover-drive'),
+    );
+    await holdCenter(tester);
+    String? cover() {
+      final ItemArt? art = tester
+          .widget<ListArtPanel>(find.byType(ListArtPanel).last)
+          .listArt;
+      return art is PlayerCoverArt ? art.imageRef : null;
+    }
+
+    expect(cover(), 'cover-drive');
+
+    // The track moves on while the options are open.
+    playback.report(_playing('spotify:track:next', imageRef: 'cover-next'));
+    await tester.pumpAndSettle();
+    expect(_title(tester), 'Midnight Drive');
+    expect(cover(), 'cover-drive');
   });
 
   testWidgets('MENU goes back to Now Playing without a change', (

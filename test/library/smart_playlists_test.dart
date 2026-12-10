@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/library/smart_playlists.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
+import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
@@ -84,6 +85,25 @@ final List<SpotifyTrack> _likedSongs = <SpotifyTrack>[
 ];
 
 void main() {
+  test('a ranked row keeps everything but its numbered title', () {
+    void hold(BuildContext context) {}
+    final ListItem row = ListItem(
+      title: 'Hit',
+      detail: 'Band',
+      onSelect: (_) {},
+      onHold: hold,
+    );
+    final ListItem ranked = SmartPlaylists.rankedRow(
+      SpotifyRanked<SpotifyTrack>(3, fakeTrack('Hit')),
+      row,
+    );
+    expect(ranked.title, '3. Hit');
+    expect(ranked.detail, 'Band');
+    expect(ranked.onSelect, same(row.onSelect));
+    expect(ranked.onHold, same(hold));
+    expect(ranked.showsChevron, isFalse);
+  });
+
   group('date filters', () {
     test('Recently Added starts exactly 30 days before now', () {
       final DateTime now = DateTime.utc(2026, 3, 30, 1, 30);

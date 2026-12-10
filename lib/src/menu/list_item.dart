@@ -137,6 +137,23 @@ class ListItem {
   /// The text on the left of the row.
   final String title;
 
+  /// This row with [title] in place of its own, and everything else the
+  /// same.
+  ListItem copyWith({String? title}) => ListItem(
+    title: title ?? this.title,
+    detail: detail,
+    opens: opens,
+    onSelect: onSelect,
+    onHold: onHold,
+    showsChevron: _showsChevron,
+    hidden: hidden,
+    toggles: toggles,
+    art: art,
+    showsChoiceOf: showsChoiceOf,
+    chooses: chooses,
+    checked: checked,
+  );
+
   /// Optional short text on the right of the row, such as a count or a
   /// time.
   final String? detail;

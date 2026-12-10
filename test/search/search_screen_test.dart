@@ -695,6 +695,28 @@ void main() {
       ]);
     });
 
+    testWidgets('a turn while new text waits to be searched retries nothing', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      search.error = const SpotifyApiUnreachable('Could not reach Spotify.');
+      await type(tester, 'mock');
+      expect(search.queries, <String>['mock']);
+      search.error = null;
+      now = now.add(const Duration(seconds: 3));
+
+      await tester.enterText(find.byType(EditableText), 'mix');
+      await tester.pump();
+      expect(_status(tester), ListScreen.loadingMessage);
+      await turnWheel(tester, 1);
+      expect(search.queries, <String>['mock']);
+
+      // The new text is searched once the typing pauses.
+      await tester.pump(SearchScreen.debounce);
+      await tester.pumpAndSettle();
+      expect(search.queries, <String>['mock', 'mix']);
+    });
+
     testWidgets('a lost login shows the login row', (
       WidgetTester tester,
     ) async {

@@ -142,7 +142,7 @@ abstract final class StatsMenu {
     SpotifyRanked<SpotifyTrack> ranked, {
     List<SpotifyTrack> Function()? list,
   }) => ListItem(
-    title: '${ranked.rank}. ${ranked.item.name}',
+    title: ranked.title(ranked.item.name),
     detail: _orNull(ranked.item.artistNames),
     onSelect: _songRow(ranked.item, list).onSelect,
     onHold: SpotifyMenus.libraryOptions(ranked.item),
@@ -166,7 +166,7 @@ abstract final class StatsMenu {
       spotify,
     );
     return (SpotifyRanked<SpotifyArtist> ranked) => ListItem(
-      title: '${ranked.rank}. ${ranked.item.name}',
+      title: ranked.title(ranked.item.name),
       opens: row(ranked.item).opens,
       art: SpotifyArt(ranked.item.images),
     );

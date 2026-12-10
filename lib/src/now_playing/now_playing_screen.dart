@@ -428,7 +428,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
       context,
       uri: player.trackUri,
       title: player.trackName,
-      art: const NowPlayingArt(),
+      art: PlayerCoverArt.of(player),
     );
     return true;
   }

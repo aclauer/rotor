@@ -92,7 +92,6 @@ void main() {
 
     test('digits, symbols and missing names are "#"', () {
       expect(LibrarySorting.indexLetter('1989'), '#');
-      expect(LibrarySorting.indexLetter('The 1975'), '#');
       expect(LibrarySorting.indexLetter('(What\'s the Story)'), '#');
       expect(LibrarySorting.indexLetter('!!!'), '#');
       expect(LibrarySorting.indexLetter('\u{1F600} smile'), '#');
@@ -189,6 +188,16 @@ void main() {
       expect(LibrarySorting.sortKey('A Day in the Life'), 'day in the life');
       expect(LibrarySorting.sortKey('an Ending'), 'ending');
       expect(LibrarySorting.sortKey('À Bout de Souffle'), 'a bout de souffle');
+    });
+
+    test('drops an article only before a letter', () {
+      expect(LibrarySorting.sortKey('A & W'), 'a & w');
+      expect(LibrarySorting.sortKey('A 1 Song'), 'a 1 song');
+      expect(LibrarySorting.sortKey('The 1975'), 'the 1975');
+      expect(LibrarySorting.sortKey('An  Échelle'), 'echelle');
+      expect(LibrarySorting.indexLetter('A & W'), 'A');
+      expect(LibrarySorting.indexLetter('A 1 Song'), 'A');
+      expect(LibrarySorting.indexLetter('The 1975'), 'T');
     });
 
     test('drops only one article', () {

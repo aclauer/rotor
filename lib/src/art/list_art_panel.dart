@@ -80,6 +80,12 @@ class ListArtPanel extends StatelessWidget {
     final String? ref = player != null && player.hasTrack
         ? player.imageRef
         : null;
+    return coverOf(playback, ref);
+  }
+
+  /// The Spotify cover [ref], loaded through [playback], or null without
+  /// either. A cover loaded before shows at once.
+  static ArtSource? coverOf(Playback? playback, String? ref) {
     if (playback == null || ref == null) {
       return null;
     }
@@ -102,12 +108,25 @@ class ListArtPanel extends StatelessWidget {
 
 typedef _LastCover = ({String ref, Uint8List bytes});
 
-/// The cover of what Spotify has loaded, from the [Playback] above, as a
-/// row's or a list's art, such as for a screen about the song playing.
-class NowPlayingArt implements ItemArt {
-  const NowPlayingArt();
+/// One Spotify cover, by its image reference, loaded through the
+/// [Playback] above, as a row's or a list's art. A screen about the song
+/// playing takes the cover when it opens, so it keeps that song's cover
+/// after the track moves on.
+class PlayerCoverArt implements ItemArt {
+  const PlayerCoverArt(this.imageRef);
+
+  /// The cover of what [player] has loaded now, or null when it has none.
+  static PlayerCoverArt? of(PlayerState? player) {
+    final String? ref = player != null && player.hasTrack
+        ? player.imageRef
+        : null;
+    return ref == null ? null : PlayerCoverArt(ref);
+  }
+
+  /// Spotify's reference to the image.
+  final String imageRef;
 
   @override
   ArtSource? sourceFor(BuildContext context, int pixels) =>
-      ListArtPanel.nowPlayingCover(PlaybackScope.maybeOf(context));
+      ListArtPanel.coverOf(PlaybackScope.maybeOf(context), imageRef);
 }

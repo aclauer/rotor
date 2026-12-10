@@ -274,8 +274,9 @@ class SearchScreenState extends State<SearchScreen> {
     }
     final ListRows rows = _source.value;
     if (next >= rows.items.length) {
-      // Past the last row: retry after an error, once per error.
-      if (rows.error != null && !identical(rows, _retried)) {
+      // Past the last row: retry after an error, once per error, unless
+      // new text waits to be searched.
+      if (!_waiting && rows.error != null && !identical(rows, _retried)) {
         _retried = rows;
         _source.request(rows.items.length + _visibleRows);
       }

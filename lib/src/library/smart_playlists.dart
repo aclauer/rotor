@@ -86,13 +86,7 @@ abstract final class SmartPlaylists {
   /// [row] with its title numbered by [ranked]'s rank, "1. Title", as in
   /// Stats → Top Tracks.
   static ListItem rankedRow(SpotifyRanked<SpotifyTrack> ranked, ListItem row) =>
-      ListItem(
-        title: '${ranked.rank}. ${row.title}',
-        detail: row.detail,
-        onSelect: row.onSelect,
-        onHold: row.onHold,
-        art: row.art,
-      );
+      row.copyWith(title: ranked.title(row.title));
 
   /// The recently played songs, newest first, each once. A song plays the
   /// list in order from it.

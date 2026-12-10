@@ -84,15 +84,28 @@ abstract final class LibrarySorting {
 
   /// [name] as it sorts: lowercase, without one leading [articles] word,
   /// and without accents on Latin letters. The article is matched before
-  /// accents fold, so an accented word such as "À" stays.
+  /// accents fold, so an accented word such as "À" stays, and is dropped
+  /// only when a letter follows it, so names such as "A & W" or "A 1"
+  /// stay under A.
   static String sortKey(String name) {
     final String lower = name.trim().toLowerCase();
     for (final String article in articles) {
-      if (lower.startsWith(article) && lower.length > article.length) {
-        return _foldAccents(lower.substring(article.length).trimLeft());
+      if (lower.startsWith(article)) {
+        final String rest = _foldAccents(
+          lower.substring(article.length).trimLeft(),
+        );
+        if (rest.isNotEmpty && _isLetter(rest)) {
+          return rest;
+        }
       }
     }
     return _foldAccents(lower);
+  }
+
+  /// Whether [text] starts with a letter: a character with a case.
+  static bool _isLetter(String text) {
+    final String first = String.fromCharCode(text.runes.first);
+    return first.toUpperCase() != first.toLowerCase();
   }
 
   /// The leading words a [sortKey] leaves out, lowercase, each with the
@@ -107,10 +120,10 @@ abstract final class LibrarySorting {
     if (key.isEmpty) {
       return otherLetter;
     }
-    final String first = String.fromCharCode(key.runes.first);
-    final String upper = first.toUpperCase();
     // A letter has a case; digits, symbols and marks don't.
-    return upper == first.toLowerCase() ? otherLetter : upper;
+    return _isLetter(key)
+        ? String.fromCharCode(key.runes.first).toUpperCase()
+        : otherLetter;
   }
 
   /// The letter of names that don't start with a letter.
