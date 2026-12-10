@@ -118,7 +118,8 @@ enum WebPlayPath {
 ///
 /// Contexts the player endpoints don't take by URI, such as the liked
 /// songs collection, play as a list of tracks instead
-/// ([PlayInContext.queueUris]).
+/// ([PlayInContext.queueUris]), as does a list with no URI at all
+/// ([PlayTrackList]).
 ///
 /// The endpoints need Premium. An attempt sends no request once [timeout]
 /// has passed or the caller no longer wants it, including the API's retries,
@@ -152,9 +153,9 @@ class SpotifyWebPlayer {
   /// Plays [request] on the phone, and answers how it reached it, or null
   /// if it didn't play.
   ///
-  /// For a selection in a context, it asks for shuffle off first, so the
-  /// selected track plays on in order. A refused shuffle doesn't stop the
-  /// play. It is asked once more after the play has succeeded, on its own:
+  /// For a selection in a context or a list of tracks, it asks for shuffle
+  /// off first, so the selected track plays on in order. A refused shuffle
+  /// doesn't stop the play. It is asked once more after the play has succeeded, on its own:
   /// that never changes the answer, isn't bound by [timeout], and isn't
   /// sent after a newer selection or a login change.
   ///
@@ -271,6 +272,7 @@ class SpotifyWebPlayer {
         : null;
     return switch (request) {
       PlayTrack(:final String uri) => itemUri == uri,
+      PlayTrackList(:final String trackUri) => itemUri == trackUri,
       PlayContext(:final String uri) => contextUri == uri,
       PlayInContext() =>
         itemUri == request.trackUri ||
@@ -328,6 +330,13 @@ class SpotifyWebPlayer {
           'uris': <String>[uri],
           ...?_resumeBody(request),
         }, attempt);
+      case PlayTrackList(:final List<String> uris, :final int index):
+        final bool shuffleOff = await _shuffleOff(deviceId, attempt);
+        await _put(url, <String, Object>{
+          'uris': uris,
+          'offset': <String, Object>{'position': index},
+        }, attempt);
+        attempt.shuffleRetryDevice = shuffleOff ? null : deviceId;
       case PlayContext(:final String uri):
         await _put(url, <String, Object>{'context_uri': uri}, attempt);
       case PlayInContext():
