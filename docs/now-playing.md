@@ -73,7 +73,7 @@ The Web API's `GET /tracks/{id}` could also give a cover URL, but it needs Rotor
 
 ## Holding the center button
 
-Holding the center button opens the [library options](menus/library-options.md) of the song playing, titled with the song, to add it to the library or remove it. MENU, or the confirmation, goes back to Now Playing. The hold ends a scrub first, as a press does. An episode, a local file, no track, the moment before a new selection is reported, or being logged out (Spotify may still play after a logout) has no options: holding is then a normal press.
+Holding the center button opens the [library options](menus/library-options.md) of the song playing, titled with the song, to add it to the library or remove it, or to open its [Get Info](menus/library-options.md#get-info). MENU, or the confirmation, goes back to Now Playing. The hold ends a scrub first, as a press does. An episode, a local file, no track, the moment before a new selection is reported, or being logged out (Spotify may still play after a logout) has no options: holding is then a normal press.
 
 ## Tests
 

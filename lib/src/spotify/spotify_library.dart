@@ -87,6 +87,7 @@ class SpotifySavedAlbum extends SpotifyAlbum {
         images: album.images,
         totalTracks: album.totalTracks,
         releaseDate: album.releaseDate,
+        addedAt: album.addedAt,
       );
 
   /// The first page of the album's tracks. Later pages load through
@@ -235,7 +236,13 @@ class SpotifyWebLibrary implements SpotifyLibrary {
 
   SpotifyAlbum? _savedAlbum(Object? item) {
     final Object? json = item is Map<String, Object?> ? item['album'] : null;
-    final SpotifyAlbum? album = SpotifyAlbum.tryParse(json);
+    final Object? addedAt = item is Map<String, Object?>
+        ? item['added_at']
+        : null;
+    final SpotifyAlbum? album = SpotifyAlbum.tryParse(
+      json,
+      addedAt: addedAt is String ? DateTime.tryParse(addedAt)?.toUtc() : null,
+    );
     if (album == null || json is! Map<String, Object?>) {
       return album;
     }
