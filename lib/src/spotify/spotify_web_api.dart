@@ -17,6 +17,9 @@ import 'package:rotor/src/spotify/spotify_config.dart';
 ///   [maxRetryAfter]. Otherwise it throws [SpotifyRateLimited].
 /// - A 429 whose body says the quota is used up (`QUOTA_EXCEEDED`) isn't
 ///   retried: it throws [SpotifyQuotaExceeded] at once.
+/// - After a server error (5xx), which Spotify often answers for a moment,
+///   it waits [serverErrorRetryDelay] and retries, at most
+///   [maxServerErrorRetries] times. Otherwise it throws [SpotifyApiFailed].
 /// - Only ever sends the token to URLs under [baseUrl], including `next`
 ///   links taken from responses.
 ///
@@ -30,6 +33,8 @@ class SpotifyWebApi {
     this.requestTimeout = SpotifyConfig.requestTimeout,
     this.maxRateLimitRetries = 2,
     this.maxRetryAfter = const Duration(seconds: 30),
+    this.maxServerErrorRetries = 1,
+    this.serverErrorRetryDelay = const Duration(milliseconds: 300),
     Future<void> Function(Duration)? delay,
     DateTime Function()? clock,
   }) : baseUrl = baseUrl ?? SpotifyConfig.apiBase,
@@ -50,6 +55,12 @@ class SpotifyWebApi {
 
   /// The longest `Retry-After` that Rotor waits for.
   final Duration maxRetryAfter;
+
+  /// How many times a request is retried after a server error (5xx).
+  final int maxServerErrorRetries;
+
+  /// How long Rotor waits before retrying after a server error.
+  final Duration serverErrorRetryDelay;
 
   /// The wait used when a 429 has no valid `Retry-After`.
   static const Duration defaultRetryAfter = Duration(seconds: 1);
@@ -87,6 +98,7 @@ class SpotifyWebApi {
     }
     bool refreshed = false;
     int rateLimitRetries = 0;
+    int serverErrorRetries = 0;
     String token = await auth.accessToken();
     while (true) {
       beforeSend?.call();
@@ -130,6 +142,9 @@ class SpotifyWebApi {
             detail: _text(error?['message']),
             reason: _text(error?['reason']),
           );
+        case >= 500 && < 600 when serverErrorRetries < maxServerErrorRetries:
+          serverErrorRetries++;
+          await _delay(serverErrorRetryDelay);
         default:
           throw SpotifyApiFailed(response.statusCode);
       }

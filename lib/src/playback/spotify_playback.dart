@@ -39,7 +39,8 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 /// the phone's Spotify app without leaving Rotor as long as its process is
 /// alive. If that plays, Rotor then connects with its own token, without a
 /// switch and without an error if it fails, so the player state and the
-/// buttons work. If it doesn't play, the selection connects as above. The
+/// buttons work. If it doesn't play, whatever the Web API answered, the
+/// selection connects as above, and only a failure there shows an error. The
 /// selection stays replaceable meanwhile, and a newer one that replaced it
 /// plays next. After a selection plays through the connection, the Web
 /// API's active device is saved if it is a phone playing that selection, so
@@ -153,7 +154,11 @@ class SpotifyPlayback implements Playback {
       final PlayRequest request = pending.request;
       final WebPlayPath? path = await webPlayer.play(request);
       if (path == null) {
-        break;
+        if (identical(pending.request, request)) {
+          break;
+        }
+        // A newer selection ended the attempt: try that one instead.
+        continue;
       }
       debugPrint(switch (path) {
         WebPlayPath.cachedDevice =>

@@ -33,9 +33,11 @@ SpotifyiOS (App Remote SDK) → the Spotify app
 
 A selection made while App Remote isn't connected first goes through the Web API player endpoints (`SpotifyWebPlayer`). Spotify reactivates an idle phone that is sent a play command directly, as long as the Spotify app's process is still alive, so this starts music without switching apps. It needs Premium and the `user-modify-playback-state` scope, which the login asks for.
 
-1. **The saved device.** `PUT /me/player/play?device_id=<id>` with the phone's saved device ID. With no saved device, the selection goes straight to the fallback.
-2. **A lookup.** If the saved ID gets a 404 about the device (it goes stale when Spotify restarts) or a server error, Rotor reads `GET /me/player/devices` once. It takes the one device of type `Smartphone` with the saved name, saves its new ID and plays on it. A phone with another name is never used, so another phone of the same account isn't picked.
-3. **The fallback.** If that fails too, or the answer is a 403 (no Premium), the login is missing, or 2 seconds have passed (`SpotifyWebPlayer.timeout`), the selection connects as below, which may switch to Spotify. Once the time is up the attempt sends no more requests, the token refresh's retry included, so a late one can't replace what the fallback plays.
+1. **The saved device.** `PUT /me/player/play?device_id=<id>` with the phone's saved device ID. With no saved device and no saved name, such as on the first play after installing, the selection goes straight to the fallback without a request.
+2. **A lookup.** If the saved ID gets a 404 about the device (it goes stale when Spotify restarts), Rotor forgets the ID, keeps the name, and reads `GET /me/player/devices` once. It takes the one device of type `Smartphone` with the saved name, saves its new ID and plays on it. A phone with another name is never used, so another phone of the same account isn't picked. With a saved name but no ID, the lookup comes first.
+3. **The fallback.** If that fails too, or the answer is a 403 (no Premium) or a server error, the login is missing, or 2 seconds have passed (`SpotifyWebPlayer.timeout`), the selection connects as below, which may switch to Spotify. Whatever the Web API answered, only a failure of the fallback shows an error. Once the time is up or a newer selection was made, the attempt sends no more requests, the retries included, so a late one can't replace what plays.
+
+**Server errors.** Spotify answers 5xx for a phone that is asleep or briefly unreachable. `SpotifyWebApi` waits 300 ms and retries once (`serverErrorRetryDelay`, `maxServerErrorRetries`), for every request, library ones included. If the player endpoints still answer one, the attempt ends at once, with no lookup and no other way to start, and the saved device is kept.
 
 What each selection sends:
 
@@ -44,7 +46,8 @@ What each selection sends:
 | `track(uri)`, a song or episode | `{"uris": [uri]}` |
 | `context(uri)` | `{"context_uri": uri}` |
 | `inContext(...)` in an album or playlist | `{"context_uri": contextUri, "offset": {"uri": trackUri}}`, which starts at exactly that track. If refused, or if the track is in the loaded list more than once (`PlayInContext.trackRepeats`), `"offset": {"position": index}` |
-| `inContext(...)` in another context, such as Liked Songs | `{"context_uri": contextUri, "offset": {"position": index}}` |
+| `inContext(...)` in another context, such as a show | `{"context_uri": contextUri, "offset": {"position": index}}` |
+| `inContext(...)` in a collection, such as Liked Songs | `{"uris": queueUris}`: the track and up to 49 liked songs after it in saved order (`PlayInContext.queueUris`), since `context_uri` only takes albums, artists, playlists and shows. Without a queue, the track on its own |
 
 - **Refusals.** A 400, or a 404 that isn't about the device, moves on: to the position offset, then `alternativeContextUri`, then the track on its own. Only a 404 for the track on its own, or one about the device, counts as a stale device. Whether a 404 is about the device comes from Spotify's `error.reason` (such as `NO_ACTIVE_DEVICE`), or from its message when the reason is missing or `UNKNOWN`.
 - **The index** is the track's place in the Web API list, which is what `offset.position` counts.

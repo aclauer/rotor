@@ -305,13 +305,16 @@ abstract final class SpotifyMenus {
   /// from [track], or the track on its own when there's no context or Rotor
   /// doesn't know where the track sits in it.
   ///
-  /// [loaded] is the list loaded so far, to tell whether the track is in it
-  /// more than once.
+  /// [loaded] is the list loaded so far, in the context's order, to tell
+  /// whether the track is in it more than once. With [withQueue], the
+  /// request also lists the track and up to [maxQueue] songs in all from
+  /// [loaded], for a player that can't start the context by its URI.
   static PlayRequest playFrom(
     String? contextUri,
     SpotifyTrack track, {
     String? alternativeContextUri,
     Iterable<SpotifyTrack> loaded = const <SpotifyTrack>[],
+    bool withQueue = false,
   }) {
     final int? position = track.position;
     if (contextUri == null || position == null) {
@@ -326,7 +329,37 @@ abstract final class SpotifyMenus {
       trackRepeats:
           loaded.where((SpotifyTrack other) => other.uri == track.uri).length >
           1,
+      queueUris: withQueue ? _queueFrom(track, loaded) : const <String>[],
     );
+  }
+
+  /// The most songs [playFrom] lists for a queue.
+  static const int maxQueue = 50;
+
+  /// [track] and the songs after it in [loaded], at most [maxQueue] in all.
+  /// Only songs with a Spotify track URI follow it, as others can't be
+  /// queued by URI.
+  static List<String> _queueFrom(
+    SpotifyTrack track,
+    Iterable<SpotifyTrack> loaded,
+  ) {
+    final List<SpotifyTrack> items = loaded.toList();
+    int at = items.indexWhere((SpotifyTrack other) => identical(other, track));
+    if (at < 0) {
+      at = items.indexWhere(
+        (SpotifyTrack other) =>
+            other.uri == track.uri && other.position == track.position,
+      );
+    }
+    return <String>[
+      track.uri,
+      if (at >= 0)
+        ...items
+            .skip(at + 1)
+            .map((SpotifyTrack other) => other.uri)
+            .where((String uri) => uri.startsWith('spotify:track:'))
+            .take(maxQueue - 1),
+    ];
   }
 
   /// The Spotify URI of the liked songs of user [userId]. Whether App
@@ -371,6 +404,8 @@ abstract final class SpotifyMenus {
             userId == null ? null : likedSongsUri(userId),
             track,
             alternativeContextUri: likedSongsAlternativeUri,
+            loaded: spotify.savedTracks.items,
+            withQueue: true,
           );
         },
       );

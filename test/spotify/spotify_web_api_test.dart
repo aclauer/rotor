@@ -321,6 +321,43 @@ void main() {
     }
   });
 
+  test('retries a server error once after a short wait', () async {
+    final SpotifyWebApi client = api(
+      (int call) =>
+          call == 1 ? http.Response('', 502) : json(<String, bool>{'ok': true}),
+    );
+    expect(await client.getJson(meTracks), <String, bool>{'ok': true});
+    expect(requests, hasLength(2));
+    expect(waits, <Duration>[client.serverErrorRetryDelay]);
+  });
+
+  test('a server error that stays fails after one retry', () async {
+    final SpotifyWebApi client = api((_) => http.Response('', 503));
+    await expectLater(
+      client.getJson(meTracks),
+      throwsA(isA<SpotifyApiFailed>()),
+    );
+    expect(requests, hasLength(2));
+  });
+
+  test('beforeSend stops the retry after a server error', () async {
+    final SpotifyWebApi client = api((_) => http.Response('', 502));
+    int sends = 0;
+    await expectLater(
+      client.send(
+        'PUT',
+        meTracks,
+        beforeSend: () {
+          if (++sends > 1) {
+            throw StateError('over');
+          }
+        },
+      ),
+      throwsStateError,
+    );
+    expect(requests, hasLength(1));
+  });
+
   test('a 404 carries Spotify\'s error message', () async {
     final SpotifyWebApi client = api(
       (_) => json(<String, Object>{

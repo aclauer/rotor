@@ -50,6 +50,22 @@ class PhoneDeviceCache {
     }
   }
 
+  /// Removes the saved device ID if it is still [id], keeping the name so
+  /// the device can be looked up again. Skipped if the device was forgotten
+  /// since [generation].
+  Future<void> forgetId(String id, {int? generation}) async {
+    if ((generation != null && generation != _generation) || this.id != id) {
+      return;
+    }
+    try {
+      await _store.setString(idKey, null);
+    } on Object catch (error) {
+      debugPrint(
+        "Playback: couldn't forget the phone's Spotify device ID: $error",
+      );
+    }
+  }
+
   /// Removes the saved device.
   Future<void> forget() async {
     _generation++;
@@ -91,13 +107,22 @@ enum WebPlayPath {
 /// Spotify reactivates an idle device that is sent a play command directly,
 /// as long as its app is still running. The phone's device is learned only
 /// from [rememberActiveDevice], after something played on the phone through
-/// the Spotify app. When its ID goes stale, `GET /me/player/devices` finds
-/// it again by its saved name; a phone with another name is never used.
+/// the Spotify app. When Spotify doesn't find its ID, the ID is forgotten
+/// and `GET /me/player/devices` finds the phone again by its saved name; a
+/// phone with another name is never used.
+///
+/// A server error (5xx) that is still there after the [SpotifyWebApi]'s
+/// retry means the phone can't be reached now, so the attempt ends at once
+/// and the saved device is kept.
+///
+/// Contexts the player endpoints don't take by URI, such as the liked
+/// songs collection, play as a list of tracks instead
+/// ([PlayInContext.queueUris]).
 ///
 /// The endpoints need Premium. An attempt sends no request once [timeout]
-/// has passed, including the token refresh's retry, and any failure answers
-/// null, so the caller can fall back to the Spotify app. A request already
-/// sent may still reach Spotify.
+/// has passed or a newer selection was made, including the API's retries,
+/// and any failure answers null, so the caller can fall back to the Spotify
+/// app. A request already sent may still reach Spotify.
 class SpotifyWebPlayer {
   SpotifyWebPlayer({
     required this._api,
@@ -134,7 +159,11 @@ class SpotifyWebPlayer {
   Future<WebPlayPath?> play(PlayRequest request) async {
     final int selection = ++_selections;
     final int generation = _devices.generation;
-    final _Attempt attempt = _Attempt(timeout, generation);
+    final _Attempt attempt = _Attempt(
+      timeout,
+      generation,
+      isCurrent: () => _selections == selection,
+    );
     try {
       final WebPlayPath? path = await _play(request, attempt).timeout(timeout);
       final String? device = attempt.shuffleRetryDevice;
@@ -149,7 +178,9 @@ class SpotifyWebPlayer {
     } on TimeoutException {
       debugPrint('Playback: the Web API took too long');
     } on _Abandoned {
-      debugPrint('Playback: the Web API took too long');
+      debugPrint('Playback: the Web API attempt ended early');
+    } on _ServerError {
+      debugPrint('Playback: the Web API answered a server error');
     } on Object catch (error) {
       debugPrint('Playback: the Web API failed: ${error.runtimeType}');
     } finally {
@@ -242,17 +273,16 @@ class SpotifyWebPlayer {
   Future<WebPlayPath?> _play(PlayRequest request, _Attempt attempt) async {
     final String? cached = _devices.id;
     final String? name = _devices.name;
-    if (cached == null) {
-      debugPrint('Playback: no saved phone for the Web API');
-      return null;
-    }
-    try {
-      await _playOn(cached, request, attempt);
-      return WebPlayPath.cachedDevice;
-    } on _StaleDevice {
-      // Look the phone up below.
+    if (cached != null) {
+      try {
+        await _playOn(cached, request, attempt);
+        return WebPlayPath.cachedDevice;
+      } on _StaleDevice {
+        await _devices.forgetId(cached, generation: attempt.generation);
+      }
     }
     if (name == null) {
+      debugPrint('Playback: no saved phone for the Web API');
       return null;
     }
     final String? found = await _lookUpPhone(name, attempt);
@@ -283,10 +313,24 @@ class SpotifyWebPlayer {
         await _put(url, <String, Object>{'context_uri': uri}, attempt);
       case PlayInContext():
         final bool shuffleOff = await _shuffleOff(deviceId, attempt);
-        await _playInContext(url, request, attempt);
+        if (isQueueOnly(request.contextUri)) {
+          await _put(url, <String, Object>{
+            'uris': request.queueUris.isEmpty
+                ? <String>[request.trackUri]
+                : request.queueUris,
+          }, attempt);
+        } else {
+          await _playInContext(url, request, attempt);
+        }
         attempt.shuffleRetryDevice = shuffleOff ? null : deviceId;
     }
   }
+
+  /// Whether [contextUri] names a collection, such as the liked songs, that
+  /// the player endpoints don't take as a `context_uri`: they only take
+  /// albums, artists, playlists and shows.
+  static bool isQueueOnly(String contextUri) =>
+      contextUri.contains(':collection');
 
   /// Asks for shuffle off on [deviceId], and answers whether Spotify did.
   /// An idle device may refuse it, so a refusal is only logged.
@@ -359,7 +403,8 @@ class SpotifyWebPlayer {
   /// [contextMayBeRefused], one that isn't about the device throws
   /// [_ContextNotFound], so other ways to start can be tried first. Whether
   /// it's about the device comes from Spotify's reason code, or from its
-  /// message when the code is missing or unspecific.
+  /// message when the code is missing or unspecific. A server error throws
+  /// [_ServerError].
   Future<void> _put(
     Uri url,
     Map<String, Object> body,
@@ -378,10 +423,11 @@ class SpotifyWebPlayer {
       }
       throw const _StaleDevice();
     } on SpotifyApiFailed catch (error) {
-      // Spotify can answer a server error for a device that isn't
-      // reachable.
+      // Spotify answers a server error for a device that is asleep or
+      // can't be reached, and the API already retried it: a lookup or
+      // another way to start wouldn't get further.
       if (error.statusCode >= 500) {
-        throw const _StaleDevice();
+        throw const _ServerError();
       }
       rethrow;
     }
@@ -433,9 +479,12 @@ class SpotifyWebPlayer {
 /// or it is [abandoned], so a late request can't replace what the fallback
 /// plays.
 class _Attempt {
-  _Attempt(this.limit, this.generation);
+  _Attempt(this.limit, this.generation, {required this.isCurrent});
 
   final Duration limit;
+
+  /// Whether no newer selection was made since it started.
+  final bool Function() isCurrent;
 
   /// The [PhoneDeviceCache.generation] when it started.
   final int generation;
@@ -448,7 +497,7 @@ class _Attempt {
 
   /// Throws [_Abandoned] if the attempt is over.
   void check() {
-    if (abandoned || _watch.elapsed >= limit) {
+    if (abandoned || _watch.elapsed >= limit || !isCurrent()) {
       abandoned = true;
       throw const _Abandoned();
     }
@@ -457,6 +506,11 @@ class _Attempt {
 
 class _Abandoned implements Exception {
   const _Abandoned();
+}
+
+/// Spotify answered a server error for a play request.
+class _ServerError implements Exception {
+  const _ServerError();
 }
 
 /// The device ID isn't valid any more.

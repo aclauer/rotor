@@ -475,6 +475,8 @@ void main() {
         index: 2,
         trackName: 'Mango',
         alternativeContextUri: 'spotify:collection:tracks',
+        // The last liked song: nothing follows it.
+        queueUris: <String>['spotify:track:Mango'],
       );
       expect(playback.requests, <PlayRequest>[mango, mango]);
     });
@@ -947,6 +949,39 @@ void main() {
     expect(from(loaded[2]).trackRepeats, isTrue);
     expect(from(loaded[2]).index, 2);
     expect(from(loaded[1]).trackRepeats, isFalse);
+  });
+
+  test('playFrom with a queue lists the track and the songs after it', () {
+    SpotifyTrack track(String uri, int position) => SpotifyTrack(
+      id: uri,
+      uri: uri,
+      name: uri,
+      duration: const Duration(minutes: 3),
+      position: position,
+    );
+    final List<SpotifyTrack> loaded = <SpotifyTrack>[
+      for (int i = 0; i < SpotifyMenus.maxQueue + 10; i++)
+        track(i == 3 ? 'spotify:local:x' : 'spotify:track:$i', i),
+    ];
+
+    PlayInContext from(SpotifyTrack selected, {bool withQueue = true}) =>
+        SpotifyMenus.playFrom(
+          'spotify:user:me:collection',
+          selected,
+          loaded: loaded,
+          withQueue: withQueue,
+        ) as PlayInContext;
+
+    final List<String> queue = from(loaded[1]).queueUris;
+    expect(queue.take(3), <String>[
+      'spotify:track:1',
+      'spotify:track:2',
+      // A local file can't be queued by URI.
+      'spotify:track:4',
+    ]);
+    expect(queue, hasLength(SpotifyMenus.maxQueue));
+    expect(from(loaded.last).queueUris, <String>[loaded.last.uri]);
+    expect(from(loaded[1], withQueue: false).queueUris, isEmpty);
   });
 }
 
