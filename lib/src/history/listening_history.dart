@@ -335,6 +335,18 @@ abstract final class HistoryRules {
     return start == end ? start : '$start – $end';
   }
 
+  /// How long [session] ran, in whole minutes: the minutes between the
+  /// two times [sessionLabel] shows, each cut to the minute as it shows
+  /// them, so a length always matches the times beside it. Every length
+  /// shown for a session, and every count by length, uses this.
+  static int sessionMinutes(HistorySession session) =>
+      _wholeMinutes(session.end) - _wholeMinutes(session.start);
+
+  /// Whole minutes since the epoch. Time zone offsets are whole minutes,
+  /// so this cuts a time to the minute in any of them.
+  static int _wholeMinutes(DateTime time) =>
+      time.millisecondsSinceEpoch ~/ Duration.millisecondsPerMinute;
+
   /// "1 song", "14 songs".
   static String songCount(int count) => count == 1 ? '1 song' : '$count songs';
 

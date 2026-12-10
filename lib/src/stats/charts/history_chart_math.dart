@@ -2,6 +2,7 @@ import 'package:intl/intl.dart';
 
 import 'package:rotor/src/history/listening_history.dart';
 import 'package:rotor/src/stats/charts/chart_data.dart';
+import 'package:rotor/src/stats/charts/duration_text.dart';
 
 DateTime _deviceLocalTime(DateTime utc) => utc.toLocal();
 
@@ -145,15 +146,16 @@ abstract final class HistoryChartMath {
       (HistoryDay day) => _minutes(<HistoryPlay>[
         for (final HistorySession session in day.sessions) ...session.plays,
       ]),
-      shortMinutes,
-      longMinutes,
-      spoken: spokenMinutes,
+      DurationText.short,
+      DurationText.long,
+      spoken: DurationText.spoken,
     );
   }
 
   /// The listening sessions of the last 7 days by length, in columns:
   /// under 15 minutes, 15–30, 30–60, 1–2 hours and 2 hours or more. A
-  /// length on a bound counts in the column above it. The longest
+  /// length is [HistoryRules.sessionMinutes], as History's times show it,
+  /// and a length on a bound counts in the column above it. The longest
   /// session's column is highlighted, and the caption gives its length,
   /// its day and when it started: the latest of equals.
   static ChartData sessions(
@@ -168,22 +170,24 @@ abstract final class HistoryChartMath {
     final List<int> counts = List<int>.filled(sessionBounds.length + 1, 0);
     HistorySession? longest;
     DateTime? longestDate;
+    int longestMinutes = 0;
     for (final HistoryDay day in grouped.reversed) {
       for (final HistorySession session in day.sessions.reversed) {
-        counts[sessionColumn(_length(session))]++;
-        if (longest == null || _length(session) >= _length(longest)) {
+        final int minutes = HistoryRules.sessionMinutes(session);
+        counts[sessionColumn(Duration(minutes: minutes))]++;
+        if (longest == null || minutes >= longestMinutes) {
           longest = session;
           longestDate = day.date;
+          longestMinutes = minutes;
         }
       }
     }
-    final Duration length = _length(longest!);
-    final int top = sessionColumn(length);
+    final int top = sessionColumn(Duration(minutes: longestMinutes));
     const List<String> labels = <String>[
-      'Under 15 min',
-      '15–30 min',
-      '30–60 min',
-      '1–2 hours',
+      'Under 15 minutes',
+      '15 to 30 minutes',
+      '30 to 60 minutes',
+      '1 to 2 hours',
       '2 hours or more',
     ];
     const List<String> shortLabels = <String>[
@@ -198,12 +202,13 @@ abstract final class HistoryChartMath {
     // charts' days. A session whose first song started the day before
     // starts at that day's midnight, where sessions are split.
     final DateTime date = longestDate!;
-    final DateTime started = localTime(longest.start.toUtc());
+    final DateTime started = localTime(longest!.start.toUtc());
     final DateTime start =
         HistoryRules.dateOf(longest.start, localTime).isBefore(date)
         ? date
         : started;
     final String day = _dayName(date, today, short: true);
+    final String at = '$day ${DateFormat('h:mm a', 'en_US').format(start)}';
     return ChartData(
       style: ChartStyle.columns,
       bars: <ChartBar>[
@@ -216,9 +221,8 @@ abstract final class HistoryChartMath {
           ),
       ],
       highlight: top,
-      caption:
-          'Longest: ${longMinutes(_roundedMinutes(length))}, $day '
-          '${DateFormat('h:mm a', 'en_US').format(start)}',
+      caption: 'Longest: ${DurationText.long(longestMinutes)}, $at',
+      spokenCaption: 'Longest: ${DurationText.spoken(longestMinutes)}, $at',
     );
   }
 
@@ -286,42 +290,6 @@ abstract final class HistoryChartMath {
     return '$twelve ${hour < 12 ? 'AM' : 'PM'}';
   }
 
-  /// [minutes] for a column's value, such as "45m" or "2h 5m", or "0"
-  /// for none.
-  static String shortMinutes(int minutes) {
-    if (minutes == 0) {
-      return '0';
-    }
-    if (minutes < 60) {
-      return '${minutes}m';
-    }
-    final int rest = minutes % 60;
-    return rest == 0 ? '${minutes ~/ 60}h' : '${minutes ~/ 60}h ${rest}m';
-  }
-
-  /// [minutes] as read aloud, such as "1 minute" or "2 hours 5 minutes".
-  static String spokenMinutes(int minutes) {
-    String unit(int count, String name) =>
-        count == 1 ? '1 $name' : '$count ${name}s';
-    final int hours = minutes ~/ 60;
-    final int rest = minutes % 60;
-    if (hours == 0) {
-      return unit(rest, 'minute');
-    }
-    return rest == 0
-        ? unit(hours, 'hour')
-        : '${unit(hours, 'hour')} ${unit(rest, 'minute')}';
-  }
-
-  /// [minutes] for a caption, such as "45 min" or "2 h 5 min".
-  static String longMinutes(int minutes) {
-    if (minutes < 60) {
-      return '$minutes min';
-    }
-    final int rest = minutes % 60;
-    return rest == 0 ? '${minutes ~/ 60} h' : '${minutes ~/ 60} h $rest min';
-  }
-
   /// The plays in the charts' days, grouped by [HistoryRules.group].
   static List<HistoryDay> _group(
     Iterable<HistoryPlay> plays,
@@ -377,6 +345,9 @@ abstract final class HistoryChartMath {
       ],
       highlight: top,
       caption: 'Most $when: ${captionValue(values[top])}',
+      spokenCaption: spoken == null
+          ? null
+          : 'Most $when: ${spoken(values[top])}',
     );
   }
 
@@ -394,21 +365,16 @@ abstract final class HistoryChartMath {
     return DateFormat(short ? 'EEE' : 'EEEE', 'en_US').format(date);
   }
 
-  /// How long [session] ran: from about when its first song started to
-  /// its last play.
-  static Duration _length(HistorySession session) =>
-      session.end.difference(session.start);
-
-  static int _roundedMinutes(Duration length) =>
-      (length.inSeconds / 60).round();
-
-  /// The total length of [plays], in whole minutes.
-  static int _minutes(Iterable<HistoryPlay> plays) => _roundedMinutes(
-    plays.fold(
-      Duration.zero,
-      (Duration total, HistoryPlay play) => total + play.duration,
-    ),
-  );
+  /// The total length of [plays], to the nearest minute.
+  static int _minutes(Iterable<HistoryPlay> plays) =>
+      (plays
+                  .fold(
+                    Duration.zero,
+                    (Duration total, HistoryPlay play) => total + play.duration,
+                  )
+                  .inSeconds /
+              60)
+          .round();
 
   static String _count(int count) => '$count';
 

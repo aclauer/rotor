@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/device/title_bar.dart';
@@ -9,6 +10,8 @@ import 'package:rotor/src/menu/menu_tree.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/settings/settings_store.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
@@ -112,10 +115,12 @@ void main() {
     bool withSpotify = true,
     Phone phone = iPhone17Pro,
     double devicePixelRatio = 3,
+    RotorSettings? settings,
   }) async {
     usePhone(tester, phone, devicePixelRatio: devicePixelRatio);
     await tester.pumpWidget(
       RotorApp(
+        settings: settings,
         haptics: haptics,
         playback: playback,
         spotify: withSpotify
@@ -186,7 +191,7 @@ void main() {
     await open(tester, 0);
     await open(tester, 0);
 
-    expect(_title(tester), '4 Weeks');
+    expect(_title(tester), 'Top Tracks · 4 Weeks');
     expect(stats.loads, <String>['topTracks short_term 0']);
     expect(_titles(tester), <String>[
       '1. Fixture Anthem',
@@ -206,14 +211,46 @@ void main() {
 
     await pressMenu(tester);
     await open(tester, 1);
-    expect(_title(tester), '6 Months');
+    expect(_title(tester), 'Top Tracks · 6 Months');
     expect(_titles(tester).first, '1. Third Wheel');
 
     await pressMenu(tester);
     await open(tester, 2);
-    expect(_title(tester), '1 Year');
+    expect(_title(tester), 'Top Tracks · 1 Year');
     expect(_titles(tester), <String>['1. Second Favorite']);
     expect(stats.loads.last, 'topTracks long_term 0');
+  });
+
+  testWidgets('a ranked list\'s title fits a narrow phone with Large Text', (
+    WidgetTester tester,
+  ) async {
+    await openStats(
+      tester,
+      phone: narrowPhone,
+      settings: RotorSettings(
+        MemorySettingsStore(<String, bool>{'large_text': true}),
+      ),
+    );
+    for (final int menu in <int>[0, 1]) {
+      await open(tester, menu);
+      for (final SpotifyTimeRange range in SpotifyTimeRange.values) {
+        await open(tester, range.index);
+        final String title = StatsMenu.rangeTitle(
+          menu == 0 ? 'Top Tracks' : 'Top Artists',
+          range,
+        );
+        expect(_title(tester), title);
+        final RenderParagraph text = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: find.byType(TitleBar),
+            matching: find.text(title),
+          ),
+        );
+        expect(text.didExceedMaxLines, isFalse, reason: title);
+        await pressMenu(tester);
+      }
+      await pressMenu(tester);
+    }
   });
 
   testWidgets('a top artists list shows the rank', (WidgetTester tester) async {
@@ -221,7 +258,7 @@ void main() {
     await open(tester, 1);
     await open(tester, 2);
 
-    expect(_title(tester), '1 Year');
+    expect(_title(tester), 'Top Artists · 1 Year');
     expect(stats.loads, <String>['topArtists long_term 0']);
     expect(_titles(tester), <String>[
       '1. The Placeholders',
@@ -288,7 +325,7 @@ void main() {
         'spotify:track:Third Wheel',
       ], index: 2),
     ]);
-    expect(_title(tester), '4 Weeks');
+    expect(_title(tester), 'Top Tracks · 4 Weeks');
     expect(_selected(tester), 2);
     expect(find.text(const ConnectionFailed().message), findsOneWidget);
   });
@@ -299,7 +336,7 @@ void main() {
     await openStats(tester);
     await open(tester, 1);
     await open(tester, 1);
-    expect(_title(tester), '6 Months');
+    expect(_title(tester), 'Top Artists · 6 Months');
     expect(_titles(tester), <String>['1. Half Year', '2. Runner Up']);
     expect(
       _rows(tester).map((ListRow row) => row.item.showsChevron),
@@ -329,13 +366,9 @@ void main() {
       'Third Wheel',
       'Fixture Anthem',
     ]);
-    // The time, then the artist, so two plays of one title tell apart.
-    expect(_details(tester), <String>[
-      'Now · The Placeholders',
-      '5m ago · Mock Orchestra',
-      '2h ago · Test Signal',
-      '3d ago · The Placeholders',
-    ]);
+    // Only the time, so the title keeps most of the row, and two plays of
+    // one title tell apart.
+    expect(_details(tester), <String>['Now', '5m ago', '2h ago', '3d ago']);
   });
 
   testWidgets('Recently Played says Loading… until its first rows arrive', (
