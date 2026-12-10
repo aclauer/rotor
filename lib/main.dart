@@ -26,7 +26,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   registerFontLicenses();
   final SettingsStore store = await openSettingsStore(<String>{
-    ...BoolSetting.keys,
+    ...RotorSettings.keys,
     ...PhoneDeviceCache.keys,
   });
   final RotorSettings settings = RotorSettings(store);

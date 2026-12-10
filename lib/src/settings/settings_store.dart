@@ -24,14 +24,15 @@ abstract interface class SettingsStore {
 /// the app closes. Used when nothing else is given, and when the device's
 /// store can't be opened.
 class MemorySettingsStore implements SettingsStore {
-  MemorySettingsStore([Map<String, bool>? values])
-    : values = <String, bool>{...?values};
+  MemorySettingsStore([Map<String, bool>? values, Map<String, String>? strings])
+    : values = <String, bool>{...?values},
+      strings = <String, String>{...?strings};
 
-  /// The values saved so far.
+  /// The on/off values saved so far.
   final Map<String, bool> values;
 
   /// The text values saved so far.
-  final Map<String, String> strings = <String, String>{};
+  final Map<String, String> strings;
 
   @override
   bool? getBool(String key) => values[key];
@@ -78,8 +79,16 @@ class SharedPreferencesSettingsStore implements SettingsStore {
   Future<void> setBool(String key, bool value) =>
       _preferences.setBool(key, value);
 
+  /// The saved text for [key], or null if none was saved or the saved
+  /// value isn't text, so the setting reads as its default.
   @override
-  String? getString(String key) => _preferences.getString(key);
+  String? getString(String key) {
+    try {
+      return _preferences.getString(key);
+    } on TypeError {
+      return null;
+    }
+  }
 
   @override
   Future<void> setString(String key, String? value) => value == null
