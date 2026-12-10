@@ -89,8 +89,9 @@ void main() {
 
     expect(haptics.ticks, ticks + 1);
     expect(_title(tester), 'Midnight Drive');
-    expect(_titles(tester), <String>[LibraryOptions.addTitle, GetInfo.title]);
+    expect(_titles(tester), <String>[GetInfo.title, LibraryOptions.addTitle]);
 
+    await turnWheel(tester, 1);
     await pressCenter(tester);
     expect(library.libraryChanges, <String>['+spotify:track:drive']);
     await tester.pump(LibraryOptions.confirmationDuration);

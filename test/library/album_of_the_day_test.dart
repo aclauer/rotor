@@ -6,6 +6,8 @@ import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/history/history_store.dart';
 import 'package:rotor/src/history/listening_history.dart';
 import 'package:rotor/src/library/album_of_the_day.dart';
+import 'package:rotor/src/library/get_info.dart';
+import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/menu/menu_tree.dart';
@@ -493,6 +495,28 @@ void main() {
           trackCount: 2,
         ),
       );
+    });
+
+    testWidgets('holding the album opens its options, not playback', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await openAlbumOfTheDay(tester);
+      final SpotifyAlbum expected = AlbumOfTheDayRules.pick(
+        albums,
+        today(),
+        const <HistoryPlay>[],
+      )!;
+
+      await holdCenter(tester);
+
+      expect(title(tester), expected.name);
+      expect(rows(tester).map((ListItem row) => row.title), <String>[
+        GetInfo.title,
+        LibraryOptions.removeTitle,
+      ]);
+      expect(playback.requests, isEmpty);
+      expect(library.libraryChanges, isEmpty);
     });
 
     testWidgets('a kept pick shows at once, with the streak', (
