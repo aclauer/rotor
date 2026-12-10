@@ -66,7 +66,7 @@ Time comes from `package:clock`, so widget tests control it with `tester.pump`. 
 The wheel's look is hidden from screen readers. Instead:
 
 - The wheel is an adjustable control labeled Click wheel. A screen reader's increase calls `onStep(1)` and decrease calls `onStep(-1)`, so a list can be scrolled without a drag. Its value is `ClickWheel.semanticsValue`: the app sets it to the highlighted row, and the rows a step away as the increased and decreased values.
-- Inside it, a button over each part of the ring is labeled Menu, Previous, Next, Play/Pause and Select (the center button). A screen reader tap on one calls the same callback as a real tap, and a screen reader long press on Select calls `onCenterHold`.
+- Inside it, a button over each part of the ring is labeled Menu, Previous, Next, Play/Pause and Select (the center button). A screen reader tap on one calls the same callback as a real tap, and a screen reader long press on Select calls `onCenterHold`. When that returns false, such as on a row with no options, the long press calls `onCenter`, as letting go of a real hold does. Neither plays a tick.
 - Screen reader actions play no haptic tick. These nodes don't take part in hit testing, so touches still reach the wheel.
 
 ## Size and position

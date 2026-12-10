@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/library_sort.dart';
 import 'package:rotor/src/library/library_sources.dart';
+import 'package:rotor/src/library/smart_playlists.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
@@ -879,6 +880,111 @@ void main() {
       list.refresh();
       await pumpEventQueue();
       expect(_titles(source), <String>['Alpha', 'Bravo', 'Charlie', 'Delta']);
+      source.dispose();
+    });
+
+    test('a fully loaded list doesn\'t say it\'s loading meanwhile', () async {
+      final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+        savedTrackList: _tracks(3),
+      );
+      final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+        library.savedTracks,
+      );
+      final CachedListSource<SpotifyTrack> source =
+          CachedListSource<SpotifyTrack>(list, _row);
+      source.request(10);
+      await pumpEventQueue();
+      expect(source.value.isLoading, isFalse);
+
+      final Completer<void> gate = library.gate = Completer<void>();
+      list.refresh();
+      expect(list.isRefreshing, isTrue);
+      expect(source.value.isLoading, isFalse);
+      expect(source.value.items, hasLength(3));
+
+      gate.complete();
+      await pumpEventQueue();
+      expect(list.isRefreshing, isFalse);
+      expect(source.value.isLoading, isFalse);
+      source.dispose();
+    });
+
+    test('an empty list says it\'s loading meanwhile', () async {
+      final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+        savedTrackList: <SpotifyTrack>[],
+      );
+      final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+        library.savedTracks,
+      );
+      final CachedListSource<SpotifyTrack> source =
+          CachedListSource<SpotifyTrack>(list, _row);
+      source.request(10);
+      await pumpEventQueue();
+      expect(source.value.isLoading, isFalse);
+
+      library.savedTrackList.add(fakeTrack('New'));
+      final Completer<void> gate = library.gate = Completer<void>();
+      list.refresh();
+      expect(source.value.isLoading, isTrue);
+
+      gate.complete();
+      await pumpEventQueue();
+      expect(_titles(source), <String>['New']);
+      expect(source.value.isLoading, isFalse);
+      source.dispose();
+    });
+
+    test('a list with more pages still says it\'s loading meanwhile', () async {
+      final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+        savedTrackList: _tracks(25),
+        pageSize: 10,
+      );
+      final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+        library.savedTracks,
+      );
+      final CachedListSource<SpotifyTrack> source =
+          CachedListSource<SpotifyTrack>(list, _row);
+      source.request(5);
+      await pumpEventQueue();
+      expect(source.value.isLoading, isTrue);
+
+      library.gate = Completer<void>();
+      list.refresh();
+      expect(source.value.isLoading, isTrue);
+      source.dispose();
+    });
+
+    test('a smart playlist with all its rows doesn\'t say it\'s loading '
+        'meanwhile', () async {
+      final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+        savedTrackList: _tracks(3),
+      );
+      final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+        library.savedTracks,
+      );
+      final DerivedListSource<SpotifyTrack> source =
+          DerivedListSource<SpotifyTrack>(
+            list,
+            select: (List<SpotifyTrack> loaded) => loaded.take(2).toList(),
+            isEnough: (List<SpotifyTrack> loaded) => loaded.length >= 2,
+            row: _row,
+          );
+      source.request(10);
+      await pumpEventQueue();
+      expect(_titles(source), <String>['Song 1', 'Song 2']);
+      expect(source.value.isLoading, isFalse);
+
+      final Completer<void> gate = library.gate = Completer<void>();
+      list.refresh();
+      expect(list.isRefreshing, isTrue);
+      expect(source.value.isLoading, isFalse);
+      expect(_titles(source), <String>['Song 1', 'Song 2']);
+
+      library.savedTrackList.removeAt(0);
+      gate.complete();
+      await pumpEventQueue();
+      expect(_titles(source), <String>['Song 2', 'Song 3']);
+      expect(source.value.isLoading, isFalse);
       source.dispose();
     });
   });

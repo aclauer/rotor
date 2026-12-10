@@ -239,7 +239,16 @@ class DerivedListSource<T> extends ChangeNotifier implements ListSource {
         errorMessage: libraryErrorMessage(error),
       );
     }
-    return ListRows(items: _view, isLoading: list.isLoading || !_isDone);
+    // A refresh loads in the background: the rows selected before stay,
+    // and they say they're loading only if they weren't all there, or if
+    // there are none to show.
+    return ListRows(
+      items: _view,
+      isLoading: list.isStale
+          ? (list.isRefreshing && _view.isEmpty) ||
+                !(list.isComplete || isEnough(list.items))
+          : list.isLoading || !_isDone,
+    );
   }
 
   @override
