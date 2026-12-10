@@ -167,6 +167,7 @@ class DerivedListSource<T> extends ChangeNotifier implements ListSource {
     required this.select,
     required this.row,
     bool Function(List<T> loaded)? isEnough,
+    this.emptyMessage,
   }) : isEnough = isEnough ?? _never {
     list.addListener(_changed);
     _value = _rows();
@@ -183,6 +184,10 @@ class DerivedListSource<T> extends ChangeNotifier implements ListSource {
 
   /// Makes the row for one item.
   final ListItem Function(T item) row;
+
+  /// What the list says once it has loaded with no rows, or null to show
+  /// nothing.
+  final String? emptyMessage;
 
   static bool _never(Object? loaded) => false;
 
@@ -266,6 +271,7 @@ class DerivedListSource<T> extends ChangeNotifier implements ListSource {
           ? (list.isRefreshing && _view.isEmpty) ||
                 !(list.isComplete || isEnough(list.items))
           : list.isLoading || !_isDone,
+      emptyMessage: emptyMessage,
     );
   }
 
