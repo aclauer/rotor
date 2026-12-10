@@ -153,7 +153,8 @@ class _BarsChart extends StatelessWidget {
 }
 
 /// Columns side by side over a baseline, each with its value above and its
-/// label below.
+/// label below. Columns labeled only every [ChartData.labelEvery] show
+/// only the highlighted column's value.
 class _ColumnsChart extends StatelessWidget {
   const _ColumnsChart({required this.data});
 
@@ -165,6 +166,7 @@ class _ColumnsChart extends StatelessWidget {
     final TextStyle style = theme.progressTimeTextStyle;
     final double max = data.maxValue;
     final double labelHeight = (style.fontSize ?? 11) * 1.4;
+    final bool sparse = data.labelEvery > 1;
     Widget label(String text, {bool strong = false}) => SizedBox(
       height: labelHeight,
       child: FittedBox(
@@ -202,9 +204,12 @@ class _ColumnsChart extends StatelessWidget {
                           0,
                           box.maxHeight - labelHeight,
                         );
-                        final double height =
-                            (room * _share(data.bars[i].value, max))
-                                .roundToDouble();
+                        // Whole points, never taller than the room.
+                        final double height = math.min(
+                          room.floorToDouble(),
+                          (room * _share(data.bars[i].value, max))
+                              .roundToDouble(),
+                        );
                         final double width = math.max(
                           2,
                           (box.maxWidth * 0.62).roundToDouble(),
@@ -212,10 +217,33 @@ class _ColumnsChart extends StatelessWidget {
                         return Column(
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: <Widget>[
-                            label(
-                              data.bars[i].valueLabel,
-                              strong: i == data.highlight,
-                            ),
+                            if (!sparse)
+                              label(
+                                data.bars[i].valueLabel,
+                                strong: i == data.highlight,
+                              )
+                            else if (i == data.highlight)
+                              // Wider than its column: it may reach over
+                              // the neighbours, whose values aren't shown.
+                              // At either end it grows inward, so it stays
+                              // inside the chart.
+                              SizedBox(
+                                height: labelHeight,
+                                child: OverflowBox(
+                                  maxWidth: double.infinity,
+                                  alignment: i == 0
+                                      ? Alignment.centerLeft
+                                      : i == data.bars.length - 1
+                                      ? Alignment.centerRight
+                                      : Alignment.center,
+                                  child: label(
+                                    data.bars[i].valueLabel,
+                                    strong: true,
+                                  ),
+                                ),
+                              )
+                            else
+                              SizedBox(height: labelHeight),
                             Container(
                               width: width,
                               height: height,
@@ -241,10 +269,25 @@ class _ColumnsChart extends StatelessWidget {
         const SizedBox(height: 2),
         Row(
           children: <Widget>[
-            for (int i = 0; i < data.bars.length; i++)
-              Expanded(
-                child: label(data.bars[i].label, strong: i == data.highlight),
-              ),
+            if (!sparse)
+              for (int i = 0; i < data.bars.length; i++)
+                Expanded(
+                  child: label(
+                    data.bars[i].drawnLabel,
+                    strong: i == data.highlight,
+                  ),
+                )
+            else
+              // Each label starts at its column's left edge and has the
+              // width of the columns up to the next label.
+              for (int i = 0; i < data.bars.length; i += data.labelEvery)
+                Expanded(
+                  flex: math.min(data.labelEvery, data.bars.length - i),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: label(data.bars[i].drawnLabel),
+                  ),
+                ),
           ],
         ),
       ],
