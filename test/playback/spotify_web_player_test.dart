@@ -918,7 +918,7 @@ void main() {
             '"offset":{"uri":"spotify:track:t"}}',
       ]);
       // No play through App Remote and no switch to Spotify.
-      expect(remote.calls, <String>['connect']);
+      expect(remote.calls, <String>['isSpotifyInstalled', 'connect']);
       expect(playback.state.value.connection, PlaybackConnection.connected);
       expect(logs, <String>[
         'Playback: played through the Web API on the saved device',
@@ -942,7 +942,7 @@ void main() {
 
       await playback.play(const PlayRequest.track('spotify:track:a'));
 
-      expect(remote.calls, <String>['connect']);
+      expect(remote.calls, <String>['isSpotifyInstalled', 'connect']);
       expect(playback.state.value.connection, PlaybackConnection.disconnected);
       expect(errors, isEmpty);
     });
@@ -1040,7 +1040,7 @@ void main() {
           '$playUrl {"uris":["spotify:track:a"]}',
           '$playUrl {"uris":["spotify:track:b"]}',
         ]);
-        expect(remote.calls, <String>['connect']);
+        expect(remote.calls, <String>['isSpotifyInstalled', 'connect']);
         expect(errors, isEmpty);
       },
     );
@@ -1131,7 +1131,11 @@ void main() {
 
       expect(spotify.calls, <String>['$playUrl {"uris":["spotify:track:a"]}']);
       // Connected after the first, so the newer one goes through App Remote.
-      expect(remote.calls, <String>['connect', 'play spotify:track:b']);
+      expect(remote.calls, <String>[
+        'isSpotifyInstalled',
+        'connect',
+        'play spotify:track:b',
+      ]);
       expect(errors, isEmpty);
     });
 
