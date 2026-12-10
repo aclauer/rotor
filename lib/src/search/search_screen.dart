@@ -122,9 +122,22 @@ class SearchScreenState extends State<SearchScreen> {
 
   bool get _loggedIn => _spotify?.account.isLoggedIn ?? false;
 
+  // Whether the screen opened with the last search, rather than empty.
+  bool _restored = false;
+
   @override
   void initState() {
     super.initState();
+    // Opening Search again while the app runs shows the last search, from
+    // the cache, with the keyboard down so the results are in view. Text
+    // too short to search opens empty, with the keyboard, as usual.
+    final String last = _loggedIn ? _spotify?.searches?.lastText ?? '' : '';
+    if (_queryFor(last).isNotEmpty) {
+      _restored = true;
+      _text.text = last;
+      _handledText = last;
+      _query.value = _queryFor(last);
+    }
     _source.addListener(_rowsChanged);
     _query.addListener(_queryChanged);
     _focus.addListener(_focusChanged);
@@ -214,10 +227,19 @@ class SearchScreenState extends State<SearchScreen> {
     _debounce = null;
     final String query = _queryFor(value.text);
     if (query.isEmpty) {
-      _query.value = '';
+      _search('', value.text);
       return;
     }
-    _debounce = Timer(SearchScreen.debounce, () => _query.value = query);
+    _debounce = Timer(SearchScreen.debounce, () => _search(query, value.text));
+  }
+
+  /// Searches for [query], typed as [text], and keeps [text] for the next
+  /// time Search opens, once it actually searches: text still being
+  /// composed or not searched yet isn't kept. Text too short to search
+  /// keeps nothing.
+  void _search(String query, String text) {
+    _query.value = query;
+    _spotify?.searches?.lastText = query.isEmpty ? '' : text;
   }
 
   void _submitted(String text) {
@@ -230,7 +252,7 @@ class SearchScreenState extends State<SearchScreen> {
       // the retry gap, as a turn past the last row does.
       _source.request(_visibleRows);
     } else {
-      _query.value = query;
+      _search(query, text);
     }
     _focus.unfocus();
   }
@@ -373,7 +395,12 @@ class SearchScreenState extends State<SearchScreen> {
       onPopInvokedWithResult: (bool didPop, Object? result) {
         if (!didPop) {
           _focus.unfocus();
+          return;
         }
+        // Leaving drops a search that hasn't started, so it neither runs
+        // nor comes back next time.
+        _debounce?.cancel();
+        _debounce = null;
       },
       child: WheelInput(
         onStep: _step,
@@ -394,6 +421,7 @@ class SearchScreenState extends State<SearchScreen> {
             children: <Widget>[
               if (_loggedIn)
                 _SearchField(
+                  autofocus: !_restored,
                   editableKey: _editable,
                   controller: _text,
                   focusNode: _focus,
@@ -453,6 +481,7 @@ class SearchScreenState extends State<SearchScreen> {
 /// placeholder while it's empty.
 class _SearchField extends StatelessWidget {
   const _SearchField({
+    required this.autofocus,
     required this.editableKey,
     required this.controller,
     required this.focusNode,
@@ -460,6 +489,7 @@ class _SearchField extends StatelessWidget {
     required this.onSubmitted,
   });
 
+  final bool autofocus;
   final GlobalKey<EditableTextState> editableKey;
   final TextEditingController controller;
   final FocusNode focusNode;
@@ -533,7 +563,7 @@ class _SearchField extends StatelessWidget {
                           key: editableKey,
                           controller: controller,
                           focusNode: focusNode,
-                          autofocus: true,
+                          autofocus: autofocus,
                           style: theme.listTextStyle,
                           cursorColor: textColor,
                           backgroundCursorColor: hintColor,

@@ -179,6 +179,10 @@ class SearchCache {
     return results;
   }
 
+  /// What the search field held when it last changed, so Search opens
+  /// again with it while the app runs. Empty after [clear].
+  String lastText = '';
+
   /// The queries kept, oldest first, for tests.
   List<String> get queries => List<String>.unmodifiable(_queries.keys);
 
@@ -188,5 +192,6 @@ class SearchCache {
       results.cancel();
     }
     _queries.clear();
+    lastText = '';
   }
 }
