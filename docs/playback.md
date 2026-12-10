@@ -178,3 +178,4 @@ Android has no App Remote bridge. Without one, playing shows "Spotify isn't avai
 - `test/playback/playback_wiring_test.dart` covers ⏯ ⏮ ⏭ on any screen, the error bar and the connecting message. It has a golden image of the bar (`test/playback/goldens/`).
 - `test/library/library_menus_test.dart` covers what each selection plays, with a `FakePlayback` (`test/support/fake_playback.dart`).
 - The Swift bridge can only be tested on a phone with Spotify.
+
