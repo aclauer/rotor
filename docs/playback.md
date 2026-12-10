@@ -99,7 +99,7 @@ While connecting, the bar at the bottom of the screen says "Connecting to Spotif
 
 **The return to Rotor.** The bridge registers as a plugin scene delegate (`FlutterPluginRegistrar.addSceneDelegate`), so `FlutterSceneDelegate` passes it `scene(_:openURLContexts:)`. It only takes a URL while it waits for Spotify, and only one with the redirect's scheme and host; it leaves any other URL for other plugins. The login uses the system auth session, which never comes through here. `Info.plist` lists `spotify` under `LSApplicationQueriesSchemes`, which the SDK needs to tell whether Spotify is installed.
 
-**Disconnects.** The bridge disconnects when Rotor goes to the background (`sceneDidEnterBackground`), as Spotify's SDK asks, unless it is waiting for Spotify's return. `SpotifyPlayback` marks itself `disconnected` at the same time, so it doesn't depend on when the bridge's event arrives. Spotify can also drop the connection itself. The state goes back to `disconnected` without a message, and the next command connects again. A command that finds the connection gone reconnects and retries once. If that fails too, it shows "Lost the connection to Spotify."
+**Disconnects.** The bridge disconnects when Rotor goes to the background (`sceneDidEnterBackground`), as Spotify's SDK asks, unless it is waiting for Spotify's return or the background keepalive runs ([Now Playing](now-playing.md#background-keepalive)). In that case it disconnects when the keepalive stops in the background. `SpotifyPlayback` marks itself `disconnected` as Rotor goes to the background, so it doesn't depend on when the bridge's event arrives, unless `staysConnectedInBackground` says the keepalive runs. Spotify can also drop the connection itself. The state goes back to `disconnected` without a message, and the next command connects again. A command that finds the connection gone reconnects and retries once. If that fails too, it shows "Lost the connection to Spotify."
 
 ## Coming back to the foreground
 
@@ -107,7 +107,7 @@ When Rotor returns to the foreground, it reconnects quietly, so the buttons work
 
 - **The lifecycle** comes from Flutter's `AppLifecycleListener` on the Dart side (`SpotifyPlayback.appLifecycleStates()`, passed as `appLifecycle`), not from the bridge's scene callbacks, so all the logic stays in `SpotifyPlayback` and is unit-tested. The bridge is unchanged.
 - **When.** Only after a resume that followed a real background (`hidden`, `paused` or `detached`), and only if Rotor was connected, or Spotify was playing, when it left the foreground. That is read at the first `inactive`, while the bridge is still connected. Control Center and notifications only make Rotor `inactive`; the connection stays, and nothing reconnects. A background that started while Rotor switched to Spotify doesn't count: Spotify's return (or refusal) decides.
-- **Settling.** It waits `resumeSettle` (500 ms) after the resume, and going to the background again cancels it, so quick flips don't each connect. A short background still reconnects, since the bridge disconnects on every background.
+- **Settling.** It waits `resumeSettle` (500 ms) after the resume, and going to the background again cancels it, so quick flips don't each connect. A short background still reconnects, since the bridge disconnects on every background without the keepalive. With it, the connection stays and nothing reconnects.
 - **Only the token connect.** If Spotify is installed and Rotor is logged in, it connects with Rotor's token, with the same 5 s `connectTimeout`. It never switches to the Spotify app.
 - **Leaving again.** If Rotor went to the background again by the time the connection is made, and hasn't come back yet, it disconnects at once, as the bridge does in the background, and the next return reconnects. Control Center or notifications meanwhile don't count: the connection stays.
 - **Quiet.** While nobody waits, the state stays `disconnected` until connected, so no "Connecting to Spotify…" bar, and a failure shows no error. The next command connects as usual, which may switch to Spotify.
@@ -178,6 +178,10 @@ On Now Playing, the wheel scrubs with `seek`; see [Now Playing](now-playing.md#t
 
 Commands run one at a time, in order. A command never fails: an unexpected error shows as "Spotify couldn't play that." and the next command still runs.
 
+## Live Activity
+
+Rotor shows its own Live Activity on the lock screen and in the Dynamic Island while Spotify plays, and keeps running in the background to update it. Its buttons call the bridge directly (`activityTogglePlayPause`, `activitySkipNext`) and its art comes from `fetchImage`. See [Now Playing](now-playing.md#live-activity).
+
 ## Errors
 
 `PlaybackMessage` (in `DeviceShell`, over the screen) shows each `PlaybackError`'s message in a bar along the bottom of the screen for 4 seconds, and "Connecting to Spotify…" while connecting. The bar looks like the title bar. A new error replaces the one shown, an error shows over the connecting message, and the wheel keeps working.
@@ -210,4 +214,5 @@ Android has no App Remote bridge. Without one, playing shows "Spotify isn't avai
 - `test/playback/spotify_remote_test.dart` covers the channel calls (including `setShuffle`), their arguments, the answers, the error codes and a missing bridge.
 - `test/playback/playback_wiring_test.dart` covers ⏯ ⏮ ⏭ on any screen, the error bar and the connecting message. It has a golden image of the bar (`test/playback/goldens/`).
 - `test/library/library_menus_test.dart` covers what each selection plays, with a `FakePlayback` (`test/support/fake_playback.dart`).
+- `test/playback/now_playing_activity_test.dart` covers the Live Activity and the keepalive ([Now Playing](now-playing.md#live-activity)).
 - The Swift bridge can only be tested on a phone with Spotify.
