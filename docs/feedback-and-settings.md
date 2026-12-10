@@ -49,11 +49,13 @@ To add a setting, add a `BoolSetting` and a row to `MenuTree.settings`. Other ro
 
 ## Large Text
 
-Settings → Large Text makes the text on the screen bigger. It's a theme transform: `RotorTheme.largeText()` returns a copy of the theme with these grown by `RotorTheme.largeTextScale` (1.3):
+Settings → Large Text makes the text on the screen bigger. It's a theme transform: `RotorTheme.largeText()` returns a copy of the theme with these grown by `RotorTheme.largeTextScale` (1.3 / 1.1, about 1.18):
 
-- the list rows' title, selected title and detail text, and `listRowHeight` (22 → 29 pt)
-- the title bar's text and `titleBarHeight` (20 → 26 pt)
+- the list rows' title, selected title and detail text, and `listRowHeight` (24 → 28 pt)
+- the title bar's text and `titleBarHeight` (22 → 26 pt)
 - the theme's Now Playing text styles: `nowPlayingTitleStyle`, `nowPlayingArtistStyle`, `nowPlayingAlbumStyle` and `progressTimeTextStyle`
+
+Classic's screen text, rows and title bar are 1.1 times the hardware's proportions (`RotorTheme.textScale`), since those read a little small on a phone. Large Text is 1.3 times the hardware's proportions, so it scales Classic by 1.3 / `textScale`.
 
 The heights are rounded to whole points, so the highlight and the title bar keep crisp edges. Everything else stays as it is: MENU and the wheel icons are printed on the hardware, and the Clock is already large. The theme's other sizes, such as the progress bar's height, don't change either.
 
