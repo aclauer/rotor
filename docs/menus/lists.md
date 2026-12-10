@@ -1,0 +1,50 @@
+# Lists
+
+## List data
+
+A `ListSpec` either holds fixed `items` (`ListSpec.new`) or a function that makes a `ListSource` (`ListSpec.source`). The function gets the list screen's `BuildContext`, so it can find what it needs above the screen, such as the `SpotifyScope`; in the const `MenuTree` it's a static function.
+
+- A `ListSource` is a `ValueListenable<ListRows>`. `ListRows` holds the rows loaded so far, whether more are loading, and, if loading failed, the error and an optional `errorMessage` for the user (such as "This playlist can't be opened").
+- The list screen makes the source when it opens, listens to it, and disposes it when it closes. A route keeps its spec; if the screen gets a new spec anyway (a hot reload after editing `MenuTree`), it disposes the old source and starts over with a new one.
+- As the highlight moves, the screen calls `request(count)` with the highlight's index plus a screenful, so a source can load a page at a time, only as far as the user scrolls.
+- Fixed items use `StaticListSource`, which leaves out hidden items.
+
+The rules a source follows:
+
+- Its rows never include hidden items.
+- When loading fails, it sets `error` and clears `isLoading`, keeping the rows it had.
+- A `request` after an error, for more rows than it has, tries again, unless trying again can't help (such as a playlist Spotify won't share). The screen never asks after an error by itself: only a turn past the last row retries, once per `ListRows` value.
+- It may ignore requests for a short while after a failure, so a list that fails fast doesn't send a request on every step (the Spotify lists wait 2 seconds). A source that ignores a retry gives the screen a new value with the same rows and notifies its listeners, so a later turn can try again.
+- It may notify its listeners at any time, including from inside `request`.
+
+What the screen shows:
+
+- **Loading the first rows:** an empty list. Steps do nothing.
+- **Loading more:** the rows so far, then a "Loading…" line, scrolled into view along with the last row when it's highlighted. A turn past the last loaded row asks the source for more and doesn't tick, since the highlight didn't move. Once the rows arrive, the next turn moves on. The screen asks for a screenful ahead, so this is rare.
+- **Failed with no rows:** the `errorMessage` centered on the screen, or "Couldn't load this list" if there's none.
+- **Failed after some rows:** those rows stay, followed by the message on its own line, which can't be highlighted and comes into view with the last row. A turn past the last row retries once; if loading fails again, the next turn past the end retries once more.
+- **An empty list:** nothing, or the list's empty message (`ListRows.emptyMessage`) centered on the screen, such as History's. Steps and the center button do nothing.
+
+## List screen
+
+`ListScreen` (`lib/src/screens/list_screen.dart`) shows:
+
+- the title bar with the spec's title
+- one row per item, `listRowHeight` tall (taller with Large Text, see [Feedback and settings](../feedback-and-settings.md#large-text)), with the title on the left in `listTextStyle`, and the detail text in `listDetailTextStyle` and the chevron on the right
+- the highlighted row filled with `selectionGradient`, its title in `listSelectedTextStyle`, and its detail and chevron in `selectionForegroundColor`
+
+Scrolling:
+
+- The list shows only whole rows. The space left below the last row that fits stays empty, so the screen's height doesn't have to be a multiple of the row height.
+- When the highlight would leave the screen, the list jumps by whole rows just far enough to keep it fully visible, as the hardware does.
+- When the row height changes, such as when Large Text is turned on or off, the row that was at the top stays at the top, whole.
+- Touch scrolling is off; the wheel drives the list.
+- The highlight stays where it was while another screen is on top, so going back returns to the same row.
+
+Art panel: see [Device layout](../device-layout.md#art-panel).
+
+`EmptyScreen` shows only the title bar.
+
+## Tests
+
+- `test/screens/list_screen_test.dart` checks scrolling a long list, acceleration (fast and slow spins, stopping at either end, which lists accelerate, the main menu, screen reader adjustments, and a list loaded in pages), async sources, the art panel and the rows, and has golden images of the Music menu and of a long list scrolled down (`test/screens/goldens/`). Golden images are made on Linux only; see [Device layout](../device-layout.md#golden-images).
