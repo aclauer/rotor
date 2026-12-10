@@ -987,6 +987,7 @@ void main() {
         'Click Sound',
         'Large Text',
         'Sorting',
+        'Speakers',
         'Spotify',
       ]);
 
