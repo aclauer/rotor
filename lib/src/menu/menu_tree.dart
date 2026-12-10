@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import 'package:rotor/src/library/album_of_the_day.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/now_playing/now_playing_menu.dart';
@@ -28,6 +29,13 @@ abstract final class MenuTree {
       opens: ListSpec.source(
         title: 'Playlists',
         source: SpotifyMenus.playlists,
+      ),
+    ),
+    ListItem(
+      title: AlbumOfTheDay.title,
+      opens: ListSpec.source(
+        title: AlbumOfTheDay.title,
+        source: AlbumOfTheDay.source,
       ),
     ),
     ListItem(

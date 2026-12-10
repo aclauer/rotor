@@ -149,7 +149,7 @@ void main() {
   /// Opens Music → Artists → the artist.
   Future<void> openArtist(WidgetTester tester) async {
     await open(tester, 0);
-    await open(tester, 1);
+    await open(tester, 2);
     await open(tester, 0);
   }
 

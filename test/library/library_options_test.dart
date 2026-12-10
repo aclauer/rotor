@@ -119,10 +119,10 @@ void main() {
   }
 
   // Music's rows.
-  const int artists = 1;
-  const int albums = 2;
-  const int songs = 3;
-  const int likedSongs = 4;
+  const int artists = 2;
+  const int albums = 3;
+  const int songs = 4;
+  const int likedSongs = 5;
 
   /// Lets the confirmation show and the screen go back.
   Future<void> confirm(WidgetTester tester) async {

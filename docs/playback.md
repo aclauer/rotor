@@ -126,6 +126,7 @@ When Rotor returns to the foreground, it reconnects quietly, so the buttons work
 |---|---|
 | A song in a playlist | the playlist from that song |
 | A song in an album | the album from that song |
+| Music → [Album of the Day](menus/library.md#album-of-the-day) | the album from its first song, as selecting that song in the album does |
 | A song in Liked Songs, Songs, or the Recently Added and Liked This Year [smart playlists](menus/library.md#smart-playlists) | Liked Songs from that song, in saved order, also from Songs (which is A–Z). Rotor tries `spotify:user:<id>:collection`, then `spotify:collection:tracks`, since it isn't documented which one App Remote takes; debug builds log a refused one |
 | A podcast episode | the episode on its own (in a playlist, the playlist from it) |
 | A song in Search, a Stats top tracks list, Recently Played, a History session, or the Top 25 and Recently Played smart playlists | the list in order from that song, as a list of tracks: these lists have no context Rotor can play. See [Playing a list of tracks](#playing-a-list-of-tracks) |
