@@ -58,6 +58,11 @@ abstract interface class SpotifyRemote {
   /// Moves playback in the current track to [positionMs] milliseconds.
   Future<void> seekTo(int positionMs);
 
+  /// Sets how fast podcast episodes play, such as 1.5 for 1.5×, to the
+  /// speed Spotify offers that is closest to [speed]. Spotify keeps it for
+  /// later episodes too, and songs aren't affected.
+  Future<void> setPodcastPlaybackSpeed(double speed);
+
   /// The image Spotify identifies as [imageId], about [size] pixels square,
   /// as encoded image bytes (JPEG from the iOS bridge).
   Future<Uint8List> fetchImage(String imageId, int size);
@@ -262,6 +267,10 @@ class MethodChannelSpotifyRemote implements SpotifyRemote {
   @override
   Future<void> seekTo(int positionMs) =>
       _call<void>('seekTo', <String, Object?>{'positionMs': positionMs});
+
+  @override
+  Future<void> setPodcastPlaybackSpeed(double speed) =>
+      _call<void>('setPodcastPlaybackSpeed', <String, Object?>{'speed': speed});
 
   @override
   Future<Uint8List> fetchImage(String imageId, int size) async {

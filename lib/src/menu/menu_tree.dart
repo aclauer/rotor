@@ -67,7 +67,7 @@ abstract final class MenuTree {
   );
 
   /// Settings: the toggles, which show On or Off and change with the center
-  /// button, Backlight, Sorting, Speakers, then the Spotify account.
+  /// button, Backlight, Sorting, Podcasts, Speakers, then the Spotify account.
   static const ListSpec settings = ListSpec(
     title: 'Settings',
     items: <ListItem>[
@@ -83,6 +83,7 @@ abstract final class MenuTree {
       // while this is on, since they need Rotor running in the background.
       ListItem(title: 'Background Updates', toggles: BoolSetting.keepalive),
       ListItem(title: 'Sorting', opens: sorting),
+      ListItem(title: 'Podcasts', opens: podcastSettings),
       ListItem(
         title: SpeakersMenu.title,
         opens: ListSpec.source(
@@ -120,6 +121,29 @@ abstract final class MenuTree {
       ),
     ],
   );
+
+  /// Settings → Podcasts: Speed, showing the current speed. It opens the
+  /// speeds, with a check mark on the current one; the center button picks
+  /// one.
+  static const ListSpec podcastSettings = ListSpec(
+    title: 'Podcasts',
+    items: <ListItem>[
+      ListItem(
+        title: 'Speed',
+        showsChoiceOf: PodcastSpeed.setting,
+        opens: ListSpec.source(title: 'Speed', source: _speeds),
+      ),
+    ],
+  );
+
+  /// The rows that choose the podcast speed.
+  static List<ListItem> speedOptions() => <ListItem>[
+    for (final PodcastSpeed speed in PodcastSpeed.values)
+      ListItem(title: speed.label, chooses: speed),
+  ];
+
+  static ListSource _speeds(BuildContext context) =>
+      StaticListSource(speedOptions());
 
   /// Settings → Backlight: how long the screen stays lit without input, with
   /// a check mark on the current choice.
