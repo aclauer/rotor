@@ -285,6 +285,44 @@ void main() {
     expect(stats.loads, contains('topTracks long_term 0'));
   });
 
+  testWidgets('charts open on the last range chosen, kept across launches', (
+    WidgetTester tester,
+  ) async {
+    final MemorySettingsStore store = MemorySettingsStore();
+    await openCharts(tester, settings: RotorSettings(store));
+    await openChart(tester, indexOf('Top Albums'));
+    expect(_chart(tester).range, SpotifyTimeRange.shortTerm);
+    await pressCenter(tester);
+    expect(_chart(tester).range, SpotifyTimeRange.mediumTerm);
+
+    // Opening Charts again keeps it.
+    await pressMenu(tester);
+    await openChart(tester, indexOf('Musical Age'));
+    expect(_chart(tester).range, SpotifyTimeRange.mediumTerm);
+    expect(_text(tester, ChartScreen.spanKey), '6 Months 2 of 12');
+    expect(store.strings[RotorSettings.chartRangeKey], 'medium_term');
+
+    // So does the next launch, with the same saved settings.
+    await tester.pumpWidget(const SizedBox());
+    await openCharts(tester, settings: RotorSettings(store));
+    await openChart(tester, indexOf('Top Albums'));
+    expect(_chart(tester).range, SpotifyTimeRange.mediumTerm);
+  });
+
+  test('an unknown saved range opens on 4 Weeks', () {
+    expect(ChartScreen.savedRange(null), SpotifyTimeRange.shortTerm);
+    expect(
+      ChartScreen.savedRange(
+        RotorSettings(
+          MemorySettingsStore(<String, bool>{}, <String, String>{
+            RotorSettings.chartRangeKey: 'forever',
+          }),
+        ),
+      ),
+      SpotifyTimeRange.shortTerm,
+    );
+  });
+
   testWidgets('the center button does nothing on a chart with a fixed span', (
     WidgetTester tester,
   ) async {

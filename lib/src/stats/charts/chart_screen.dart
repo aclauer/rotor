@@ -9,6 +9,7 @@ import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/navigation/wheel_router.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/screens/screen_page.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_stats.dart';
 import 'package:rotor/src/stats/charts/chart_data.dart';
 import 'package:rotor/src/stats/charts/chart_source.dart';
@@ -24,7 +25,8 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// the first or last does nothing and doesn't tick. On a chart that
 /// [StatsChart.usesRange], the center button moves to the next time range,
 /// from 1 Year back to 4 Weeks, with a tick; the range stays as the wheel
-/// moves between charts. MENU goes back.
+/// moves between charts, and charts open on the last range chosen, kept in
+/// the [RotorSettings] across launches. MENU goes back.
 ///
 /// The data loads from the [RotorSpotify] above the screen. Each chart and
 /// range gets a new [ChartSource], and the old one is disposed; the lists
@@ -43,6 +45,18 @@ class ChartScreen extends StatefulWidget {
 
   /// The key of the message shown in place of the chart, for tests.
   static const Key messageKey = Key('chart-message');
+
+  /// The time range charts open with: the last one chosen, kept in
+  /// [settings], or 4 Weeks before one was chosen.
+  static SpotifyTimeRange savedRange(RotorSettings? settings) {
+    final String? saved = settings?.chartRange;
+    for (final SpotifyTimeRange range in SpotifyTimeRange.values) {
+      if (range.apiValue == saved) {
+        return range;
+      }
+    }
+    return SpotifyTimeRange.shortTerm;
+  }
 
   /// The time range after [range]: 4 Weeks, 6 Months, 1 Year, then 4
   /// Weeks again.
@@ -72,7 +86,10 @@ class ChartScreenState extends State<ChartScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _source ??= _makeSource();
+    if (_source == null) {
+      _range = ChartScreen.savedRange(RotorSettings.maybeRead(context));
+      _source = _makeSource();
+    }
   }
 
   @override
@@ -125,6 +142,7 @@ class ChartScreenState extends State<ChartScreen> {
       _range = ChartScreen.nextRange(_range);
       _replaceSource();
     });
+    RotorSettings.maybeRead(context)?.setChartRange(_range.apiValue);
     final WheelFeedback? feedback = WheelFeedback.maybeOf(context);
     if (feedback != null) {
       unawaited(feedback.tick());

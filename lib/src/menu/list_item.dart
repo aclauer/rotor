@@ -29,14 +29,23 @@ sealed class ScreenSpec {
 /// when it closes.
 final class ListSpec extends ScreenSpec {
   /// A list of fixed [items].
-  const ListSpec({required super.title, required List<ListItem> this.items})
-    : _source = null;
+  const ListSpec({
+    required super.title,
+    required List<ListItem> this.items,
+    this.art,
+  }) : _source = null;
 
   /// A list whose rows come from the source [source] makes.
   const ListSpec.source({
     required super.title,
     required ListSource Function(BuildContext context) this._source,
+    this.art,
   }) : items = null;
+
+  /// The image the art panel shows for the whole list, whatever row is
+  /// highlighted and while it has no rows, such as the song an options
+  /// screen is for, or null to show each row's own.
+  final ItemArt? art;
 
   /// The fixed items, including hidden ones, or null for a [ListSpec.source].
   final List<ListItem>? items;
@@ -135,6 +144,25 @@ class ListItem {
 
   /// The text on the left of the row.
   final String title;
+
+  /// This row with [title] in place of its own, and everything else the
+  /// same.
+  ListItem copyWith({String? title}) => ListItem(
+    title: title ?? this.title,
+    detail: detail,
+    spokenDetail: spokenDetail,
+    opens: opens,
+    onSelect: onSelect,
+    onHold: onHold,
+    showsChevron: _showsChevron,
+    hidden: hidden,
+    toggles: toggles,
+    art: art,
+    showsChoiceOf: showsChoiceOf,
+    chooses: chooses,
+    checked: checked,
+    startsPlayback: startsPlayback,
+  );
 
   /// Optional short text on the right of the row, such as a count or a
   /// time.

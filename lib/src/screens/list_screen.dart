@@ -492,6 +492,7 @@ class ListScreenState extends State<ListScreen> {
         ? widget.artPanel ??
               ListArtPanel(
                 item: _selected < items.length ? items[_selected] : null,
+                listArt: widget.spec.art,
               )
         : null;
     final RotorSettings? settings = RotorSettings.maybeOf(context);

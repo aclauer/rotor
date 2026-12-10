@@ -170,6 +170,7 @@ void main() {
         ...SortedList.keys,
         'backlight',
         PodcastSpeed.key,
+        'chart_range',
       });
     });
 

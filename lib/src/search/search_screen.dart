@@ -22,7 +22,8 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// there are. A row opens the full list of that kind.
 ///
 /// - **Typing** searches once the text stops changing for [debounce], with
-///   at least [minQueryLength] characters. The keyboard's Search key
+///   at least [minQueryLength] characters. Until then, "Loading…" shows
+///   below the rows, as while the search loads. The keyboard's Search key
 ///   searches at once and hides the keyboard.
 /// - **The wheel** moves the highlight over the rows even while the field
 ///   has focus. A turn hides the keyboard, so the wheel, which the keyboard
@@ -102,6 +103,16 @@ class SearchScreenState extends State<SearchScreen> {
   );
 
   Timer? _debounce;
+
+  // Whether typed text waits out the debounce to be searched.
+  bool _waiting = false;
+
+  void _setWaiting(bool waiting) {
+    if (waiting != _waiting && mounted) {
+      setState(() => _waiting = waiting);
+    }
+  }
+
   int _selected = 0;
   ListRows? _retried;
   int _visibleRows = 20;
@@ -217,6 +228,7 @@ class SearchScreenState extends State<SearchScreen> {
       _debounce?.cancel();
       _debounce = null;
       _handledText = null;
+      _setWaiting(false);
       return;
     }
     if (value.text == _handledText) {
@@ -227,10 +239,15 @@ class SearchScreenState extends State<SearchScreen> {
     _debounce = null;
     final String query = _queryFor(value.text);
     if (query.isEmpty) {
+      _setWaiting(false);
       _search('', value.text);
       return;
     }
-    _debounce = Timer(SearchScreen.debounce, () => _search(query, value.text));
+    _setWaiting(query != _query.value);
+    _debounce = Timer(SearchScreen.debounce, () {
+      _setWaiting(false);
+      _search(query, value.text);
+    });
   }
 
   /// Searches for [query], typed as [text], and keeps [text] for the next
@@ -245,6 +262,7 @@ class SearchScreenState extends State<SearchScreen> {
   void _submitted(String text) {
     _debounce?.cancel();
     _debounce = null;
+    _setWaiting(false);
     _handledText = text;
     final String query = _queryFor(text);
     if (query.isNotEmpty && query == _query.value) {
@@ -278,8 +296,9 @@ class SearchScreenState extends State<SearchScreen> {
     }
     final ListRows rows = _source.value;
     if (next >= rows.items.length) {
-      // Past the last row: retry after an error, once per error.
-      if (rows.error != null && !identical(rows, _retried)) {
+      // Past the last row: retry after an error, once per error, unless
+      // new text waits to be searched.
+      if (!_waiting && rows.error != null && !identical(rows, _retried)) {
         _retried = rows;
         _source.request(rows.items.length + _visibleRows);
       }
@@ -367,6 +386,10 @@ class SearchScreenState extends State<SearchScreen> {
   // The line after the rows, or null.
   String? get _status {
     final ListRows rows = _source.value;
+    // Text waiting to be searched replaces the last search's error.
+    if (_waiting) {
+      return ListScreen.loadingMessage;
+    }
     if (rows.error != null) {
       return rows.errorMessage ?? ListRows.defaultErrorMessage;
     }

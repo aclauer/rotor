@@ -73,7 +73,7 @@ List<String> _podcasts(List<SpotifyShow> shows, LibrarySort sort) =>
 
 void main() {
   group('indexLetter', () {
-    test('is the capital first letter, ignoring case and "The "', () {
+    test('is the capital first letter, ignoring case and an article', () {
       expect(LibrarySorting.indexLetter('apple'), 'A');
       expect(LibrarySorting.indexLetter('Zebra'), 'Z');
       expect(LibrarySorting.indexLetter('The Beatles'), 'B');
@@ -81,6 +81,9 @@ void main() {
       expect(LibrarySorting.indexLetter('  mango'), 'M');
       expect(LibrarySorting.indexLetter('Theory'), 'T');
       expect(LibrarySorting.indexLetter('The'), 'T');
+      expect(LibrarySorting.indexLetter('A Tribe Called Quest'), 'T');
+      expect(LibrarySorting.indexLetter('An Horse'), 'H');
+      expect(LibrarySorting.indexLetter('A'), 'A');
       // Accents fold to the base letter.
       expect(LibrarySorting.indexLetter('Émilie'), 'E');
       expect(LibrarySorting.indexLetter('Ólafur Arnalds'), 'O');
@@ -89,13 +92,13 @@ void main() {
 
     test('digits, symbols and missing names are "#"', () {
       expect(LibrarySorting.indexLetter('1989'), '#');
-      expect(LibrarySorting.indexLetter('The 1975'), '#');
       expect(LibrarySorting.indexLetter('(What\'s the Story)'), '#');
       expect(LibrarySorting.indexLetter('!!!'), '#');
       expect(LibrarySorting.indexLetter('\u{1F600} smile'), '#');
       expect(LibrarySorting.indexLetter(''), '#');
       expect(LibrarySorting.indexLetter('   '), '#');
       expect(LibrarySorting.indexLetter(null), '#');
+      expect(LibrarySorting.indexLetter('坂本龍一'), '#');
     });
 
     test('alphabetical orders file items by the name they sort by', () {
@@ -130,7 +133,7 @@ void main() {
     expect(LibrarySorting.sortKey('Straße'), 'strasse');
   });
 
-  test('"#" names sort first, whatever their characters', () {
+  test('"#" names sort last, after Z, whatever their characters', () {
     final List<SpotifyArtist> artists = <SpotifyArtist>[
       _artist('Zed'),
       _artist('~tilde'),
@@ -140,41 +143,76 @@ void main() {
       _artist('\u{1F600} smile'),
       _artist('1975'),
       _artist('{curly}'),
+      _artist('坂本龍一'),
     ];
     final List<String> names = LibrarySorting.artistNames
         .sortedIndexes(artists)
         .map((int i) => artists[i].name)
         .toList();
-    expect(names.take(5).map(LibrarySorting.indexLetter), everyElement('#'));
-    expect(names.skip(5), <String>['Delta', 'Émilie', 'Zed']);
+    expect(names.take(3), <String>['Delta', 'Émilie', 'Zed']);
+    expect(names.skip(3), hasLength(6));
+    expect(names.skip(3).map(LibrarySorting.indexLetter), everyElement('#'));
   });
 
-  test('Artists sort by name, ignoring case and "The "', () {
+  test('Artists sort by name, ignoring case and a leading article', () {
     final List<SpotifyArtist> artists = <SpotifyArtist>[
       _artist('the Cure'),
       _artist('ABBA'),
       _artist('The Beatles'),
       _artist('1975'),
+      _artist('A Tribe Called Quest'),
+      _artist('An Horse'),
+      _artist('Anthrax'),
     ];
     expect(
       LibrarySorting.artistNames
           .sortedIndexes(artists)
           .map((int i) => artists[i].name),
-      <String>['1975', 'ABBA', 'The Beatles', 'the Cure'],
+      <String>[
+        'ABBA',
+        'Anthrax',
+        'The Beatles',
+        'the Cure',
+        'An Horse',
+        'A Tribe Called Quest',
+        '1975',
+      ],
     );
   });
 
   group('sortKey', () {
-    test('ignores case and a leading "The "', () {
+    test('ignores case and a leading "The ", "A " or "An "', () {
       expect(LibrarySorting.sortKey('The Beatles'), 'beatles');
       expect(LibrarySorting.sortKey('THE  Who'), 'who');
       expect(LibrarySorting.sortKey('Abba'), 'abba');
+      expect(LibrarySorting.sortKey('A Day in the Life'), 'day in the life');
+      expect(LibrarySorting.sortKey('an Ending'), 'ending');
+      expect(LibrarySorting.sortKey('À Bout de Souffle'), 'a bout de souffle');
     });
 
-    test('keeps "The" alone and words that only start with it', () {
+    test('drops an article only before a letter', () {
+      expect(LibrarySorting.sortKey('A & W'), 'a & w');
+      expect(LibrarySorting.sortKey('A 1 Song'), 'a 1 song');
+      expect(LibrarySorting.sortKey('The 1975'), 'the 1975');
+      expect(LibrarySorting.sortKey('An  Échelle'), 'echelle');
+      expect(LibrarySorting.indexLetter('A & W'), 'A');
+      expect(LibrarySorting.indexLetter('A 1 Song'), 'A');
+      expect(LibrarySorting.indexLetter('The 1975'), 'T');
+    });
+
+    test('drops only one article', () {
+      expect(LibrarySorting.sortKey('The A Team'), 'a team');
+      expect(LibrarySorting.sortKey('A The'), 'the');
+    });
+
+    test('keeps an article alone and words that only start with one', () {
       expect(LibrarySorting.sortKey('The'), 'the');
       expect(LibrarySorting.sortKey('Theory'), 'theory');
       expect(LibrarySorting.sortKey('Them'), 'them');
+      expect(LibrarySorting.sortKey('A'), 'a');
+      expect(LibrarySorting.sortKey('An'), 'an');
+      expect(LibrarySorting.sortKey('Anthem'), 'anthem');
+      expect(LibrarySorting.sortKey('A-ha'), 'a-ha');
     });
   });
 
@@ -245,14 +283,14 @@ void main() {
           _song('Untitled', artist: ''),
         ], LibrarySort.artist),
         <String>[
-          // A missing artist files under "#", before every letter.
-          'Untitled',
+          // A missing artist files under "#", after every letter.
           'Waterloo',
           'Come Together',
           'Something',
           'Help!',
           'Yesterday',
           'Creep',
+          'Untitled',
         ],
       );
     });
@@ -365,7 +403,7 @@ void main() {
       );
     });
 
-    test('by publisher: A–Z ignoring "The ", missing first, then title', () {
+    test('by publisher: A–Z ignoring "The ", missing last, then title', () {
       expect(
         _podcasts(<SpotifyShow>[
           _show('Nobody'),
@@ -373,7 +411,7 @@ void main() {
           _show('Alpha', publisher: 'the ringer'),
           _show('Mid', publisher: 'NPR'),
         ], LibrarySort.publisher),
-        <String>['Nobody', 'Mid', 'Alpha', 'Zulu'],
+        <String>['Mid', 'Alpha', 'Zulu', 'Nobody'],
       );
     });
   });
