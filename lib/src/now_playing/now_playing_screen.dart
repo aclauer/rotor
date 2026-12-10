@@ -7,6 +7,8 @@ import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/device_layout.dart';
+import 'package:rotor/src/library/library_options.dart';
+import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/navigation/wheel_router.dart';
 import 'package:rotor/src/now_playing/album_art.dart';
 import 'package:rotor/src/now_playing/progress_bar.dart';
@@ -31,6 +33,10 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// After a seek, the bar shows its position until Spotify reports a state
 /// within [seekAgreement] of it, or for [seekSettle] at most. App Remote
 /// has no volume control, so the wheel doesn't set the volume.
+///
+/// **Holding the center button** opens the [LibraryOptions] of the song
+/// playing, to add it to the library or remove it. An episode or a local
+/// file has none, so holding is a normal press.
 ///
 /// ⏯ ⏮ ⏭ work as on every screen, through the device shell. MENU goes
 /// back. With no track loaded, it shows [emptyMessage].
@@ -353,6 +359,24 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     }
   }
 
+  /// Opens the [LibraryOptions] of the song playing, and returns whether
+  /// it did: not for an episode or a local file, which can't be saved,
+  /// nor with nothing shown or without a login.
+  bool _hold() {
+    final PlayerState? player = _player;
+    if (_starting ||
+        player == null ||
+        !player.hasTrack ||
+        player.isEpisode ||
+        !LibraryOptions.canSave(player.trackUri) ||
+        SpotifyScope.maybeOf(context) == null) {
+      return false;
+    }
+    _endScrub();
+    LibraryOptions.open(context, uri: player.trackUri, title: player.trackName);
+    return true;
+  }
+
   void _endScrub() {
     _sendSeek();
     _idleTimer?.cancel();
@@ -367,6 +391,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     return WheelInput(
       onStep: _step,
       onSelect: _endScrub,
+      onHold: _hold,
       semanticsValue: _semanticsValue(player),
       child: ScreenPage(
         title: NowPlayingScreen.title,

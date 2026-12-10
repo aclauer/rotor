@@ -810,28 +810,48 @@ void main() {
       expect(sent, hasLength(2));
     });
 
-    test('a 403 means the login lacks the permission', () async {
-      final SpotifyWebLibrary lib = libraryAnswering(
-        () => http.Response(
-          '{"error":{"status":403,"message":"Insufficient client scope"}}',
-          403,
-        ),
-      );
-      for (final Future<Object?> Function() call
-          in <Future<Object?> Function()>[
-            () => lib.isInLibrary(track),
-            () => lib.addToLibrary(track),
-            () => lib.removeFromLibrary(album),
-          ]) {
-        await expectLater(
-          call(),
-          throwsA(
-            isA<SpotifyPermissionMissing>().having(
-              (SpotifyPermissionMissing e) => e.message,
-              'message',
-              contains('log in again'),
-            ),
+    test(
+      'a 403 about a missing scope means the login lacks the permission',
+      () async {
+        final SpotifyWebLibrary lib = libraryAnswering(
+          () => http.Response(
+            '{"error":{"status":403,"message":"Insufficient client scope"}}',
+            403,
           ),
+        );
+        for (final Future<Object?> Function() call
+            in <Future<Object?> Function()>[
+              () => lib.isInLibrary(track),
+              () => lib.addToLibrary(track),
+              () => lib.removeFromLibrary(album),
+            ]) {
+          await expectLater(
+            call(),
+            throwsA(
+              isA<SpotifyPermissionMissing>().having(
+                (SpotifyPermissionMissing e) => e.message,
+                'message',
+                contains('log in again'),
+              ),
+            ),
+          );
+        }
+      },
+    );
+
+    test('any other 403 stays a refusal, not a missing permission', () async {
+      for (final String body in <String>[
+        '{"error":{"status":403,"message":"Forbidden"}}',
+        '{"error":{"status":403,"message":"Player command failed",'
+            '"reason":"PREMIUM_REQUIRED"}}',
+        '',
+      ]) {
+        final SpotifyWebLibrary lib = libraryAnswering(
+          () => http.Response(body, 403),
+        );
+        await expectLater(
+          lib.addToLibrary(track),
+          throwsA(isA<SpotifyApiForbidden>()),
         );
       }
     });

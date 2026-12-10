@@ -399,8 +399,40 @@ void main() {
     expect(_status(tester), 'Login was cancelled.');
   });
 
+  testWidgets('a refusal that isn\'t about the permission shows the error', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await open(tester, 0);
+    await open(tester, songs);
+    await holdCenter(tester);
+    library.errors['removeFromLibrary'] = const SpotifyApiForbidden();
+
+    await pressCenter(tester);
+    // The row stays to try again, with the usual message, not Log In Again.
+    expect(_titles(tester), <String>[LibraryOptions.removeTitle]);
+    expect(_status(tester), const SpotifyApiForbidden().message);
+  });
+
   test('an episode has no options, so holding it is a press', () {
     expect(SpotifyMenus.trackRow(_episode).onHold, isNull);
+  });
+
+  test('a local file has no options, so holding it is a press', () {
+    final SpotifyTrack local = SpotifyTrack(
+      id: '',
+      uri: 'spotify:local:artist:album:song:180',
+      name: 'Song',
+      duration: const Duration(minutes: 3),
+    );
+    expect(SpotifyMenus.trackRow(local).onHold, isNull);
+    expect(
+      StatsMenu.trackRow(SpotifyRanked<SpotifyTrack>(1, local)).onHold,
+      isNull,
+    );
+    expect(LibraryOptions.canSave(local.uri), isFalse);
+    expect(LibraryOptions.canSave('spotify:track:t'), isTrue);
+    expect(LibraryOptions.canSave('spotify:album:a'), isTrue);
   });
 
   test('every song and album row has the options', () {

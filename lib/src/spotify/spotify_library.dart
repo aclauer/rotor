@@ -321,13 +321,17 @@ class SpotifyWebLibrary implements SpotifyLibrary {
   Uri _libraryUrl(String path, String uri) =>
       api.endpoint(path, <String, String>{'uris': uri});
 
-  /// Runs a library request. A 403 there means the login lacks the
-  /// library permissions, which only logging in again can grant.
+  /// Runs a library request. A 403 that Spotify says is about a missing
+  /// scope means the login lacks the library permissions, which only
+  /// logging in again can grant. Any other 403 stays as it is.
   static Future<T> _library<T>(Future<T> Function() request) async {
     try {
       return await request();
-    } on SpotifyApiForbidden {
-      throw const SpotifyPermissionMissing();
+    } on SpotifyApiForbidden catch (error) {
+      if (error.isMissingScope) {
+        throw const SpotifyPermissionMissing();
+      }
+      rethrow;
     }
   }
 
