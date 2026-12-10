@@ -60,7 +60,7 @@ void main() {
     );
     expect(
       SpotifyTimeRange.values.map((SpotifyTimeRange r) => r.label),
-      <String>['4 Weeks', '6 Months', 'All Time'],
+      <String>['4 Weeks', '6 Months', '1 Year'],
     );
   });
 
