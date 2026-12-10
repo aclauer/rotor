@@ -41,6 +41,9 @@ class FakeSpotifyRemote implements SpotifyRemote {
   /// app suspended in the background.
   bool connectHangs = false;
 
+  /// While set, a connection with a token waits for it to complete.
+  Completer<void>? connectGate;
+
   /// Whether commands report a player state after playing.
   bool reportsAfterPlay = true;
 
@@ -114,6 +117,10 @@ class FakeSpotifyRemote implements SpotifyRemote {
     }
     if (connectHangs) {
       return Completer<void>().future;
+    }
+    final Completer<void>? gate = connectGate;
+    if (gate != null) {
+      await gate.future;
     }
     if (!running) {
       throw const SpotifyRemoteException(SpotifyRemoteError.connectionFailed);
