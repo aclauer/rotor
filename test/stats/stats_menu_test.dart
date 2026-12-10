@@ -160,6 +160,7 @@ void main() {
       'Top Artists',
       'Recently Played',
       'History',
+      'Charts',
     ]);
     expect(
       _rows(tester).map((ListRow row) => row.item.showsChevron),
@@ -467,6 +468,7 @@ void main() {
         'Top Artists',
         'Recently Played',
         'History',
+        'Charts',
       ]);
       expect(_selected(tester), 0);
     });
