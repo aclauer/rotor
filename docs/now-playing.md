@@ -6,7 +6,8 @@ The Now Playing screen lives in `lib/src/now_playing/`. It shows what Spotify pl
 
 - The title bar says "Now Playing".
 - The cover on the left, `NowPlayingScreen.artFraction` (0.42) of the content's width, square, only when `DeviceLayout.showsArtPanel` is on. On a short screen it shrinks so the progress bar still fits.
-- The title (up to two lines), artist and album on the right, in `nowPlayingTitleStyle`, `nowPlayingArtistStyle` and `nowPlayingAlbumStyle`. Without the art panel they're centered across the screen. For an episode, the artist is the show.
+- The title (up to two lines), artist and album on the right, in `nowPlayingTitleStyle`, `nowPlayingArtistStyle` and `nowPlayingAlbumStyle`. Without the art panel they're centered across the screen. An empty line isn't shown.
+- **An episode** shows the show in place of the artist (`NowPlayingScreen.labelsOf`). App Remote names the show as the episode's artist; if it doesn't, the album's name stands in. The album line shows only what isn't the show, such as a publisher if App Remote names one; the Web API no longer has a show's publisher. The cover is the episode's image from App Remote, as for a song.
 - The progress bar below, in `progressBarHeight`, `progressBarRadius`, `progressTrackColor`, `progressTrackBorderColor` and `progressFillGradient`, with the elapsed time on the left (`1:24`) and the remaining time on the right (`-1:58`) in `progressTimeTextStyle`. Past an hour, times show hours (`1:02:03`).
 - The content is centered vertically in the screen, `NowPlayingScreen.margin` (14 pt) from the sides.
 - With no track loaded, "Nothing playing".
@@ -28,7 +29,7 @@ Spotify reports a player state only when something changes: a new track, a pause
 App Remote's iOS SDK has no volume control, and iOS has no public way to set the system volume, so on Now Playing **the wheel scrubs**. The phone's own volume buttons set the volume.
 
 - The wheel scrubs only while connected to Spotify; otherwise steps do nothing and don't tick, so a scrub never reconnects or switches to the Spotify app.
-- Each step moves `TrackProgress.scrubStep` through the track: 5 seconds, or more for tracks over 10 minutes, so 120 steps cover any track. A scrub stops `scrubEndMargin` (1 s) before the end, so it doesn't skip to the next track. Each step that moves ticks; a step past the start or that limit doesn't.
+- Each step moves `TrackProgress.scrubStep` through the track: 5 seconds, or more for tracks over 10 minutes, so 120 steps (five turns) cover any track. A 45-minute episode moves 23 s a step, an hour 30 s, three hours 90 s. A scrub stops `scrubEndMargin` (1 s) before the end, so it doesn't skip to the next track. Each step that moves ticks; a step past the start or that limit doesn't.
 - A diamond marks the position on the bar while scrubbing, and the times follow it.
 - The seek goes to Spotify (`Playback.seek`) once the wheel rests for `seekDelay` (300 ms), so a fast turn sends one seek, not one per step.
 - The marker goes `scrubIdle` (2 s) after the last step. The center button ends scrubbing at once and sends the seek.
@@ -53,10 +54,95 @@ The Web API's `GET /tracks/{id}` could also give a cover URL, but it needs Rotor
 
 - **The main menu** shows Now Playing as its last row only while Spotify has a track loaded, playing or paused, also after a disconnect. `MenuTree.main` is a `ListSpec.source` over `MenuTree.mainItems`, and `NowPlayingGateSource` leaves out rows that open a `NowPlayingSpec` while there's no track. If the row goes while it's highlighted, the highlight moves to the new last row.
 - **After a selection.** Selecting a song, an episode or a followed playlist plays it and then opens Now Playing, like the hardware (`playAndOpenNowPlaying`, which `SpotifyMenus` uses for every play). It opens only if the play didn't fail and the list is still the screen on top. If the play fails, the list stays and the error shows in the error bar.
-- A play of one track or a whole playlist can end before Spotify reports it, so the screen is opened with that URI (`NowPlayingSpec.startingUri`) and shows nothing until Spotify reports it as the track or context, for up to `startWait` (2 s), rather than the track before. A song in a context was already checked to start.
+- **Shuffle Songs** on the main menu opens it the same way once the liked songs start; if they don't, the main menu stays. See [Menus](menus/library.md#shuffle-songs).
+- A play of one track, a whole playlist or a shuffle can end before Spotify reports it, so the screen is opened with its URIs (`NowPlayingSpec.startingUris`: for a shuffle, both collection names and the fallback track) and shows nothing until Spotify reports one of them as the track or context, for up to `startWait` (2 s), rather than the track before. A song in a context was already checked to start.
 
 ## Tests
 
 - `test/now_playing/track_progress_test.dart`: the position between states, speed, the ends, the scrub step and the times.
-- `test/now_playing/now_playing_screen_test.dart`, with a `FakePlayback`: the menu row showing and hiding, opening from the menu and MENU, the times, the bar moving and stopping, a new track, the empty screen, scrubbing (ticks, the seek delay, the ends, no seeking, the center button, the seek shown until Spotify reports, a new track, MENU right after a scrub), the screen reader value, the buttons, the cover (loaded, missing, retried, kept until the next, no art panel) and opening after a selection (and not after a failure or once the user moved on). It has golden images of the screen and of scrubbing (`test/now_playing/goldens/`).
+- `test/now_playing/now_playing_screen_test.dart`, with a `FakePlayback`: the menu row showing and hiding, opening from the menu and MENU, the times, the bar moving and stopping, a new track, the empty screen, scrubbing (ticks, the seek delay, the ends, no seeking, the center button, the seek shown until Spotify reports, a new track, MENU right after a scrub), the screen reader value, the buttons, the cover (loaded, missing, retried, kept until the next, no art panel) opening after a selection (and not after a failure or once the user moved on, and for a shuffle, on whichever of its URIs Spotify reports), and an episode (its labels, its times and its scrub step). It has golden images of the screen, of an episode and of scrubbing (`test/now_playing/goldens/`).
 - `test/playback/spotify_playback_test.dart` covers seeking, the receipt time and the cover cache; `test/playback/spotify_remote_test.dart` covers the new channel calls and fields.
+
+## Live Activity
+
+While Spotify plays through Rotor, Rotor shows its own Live Activity on the lock screen and in the Dynamic Island, drawn like the iPod's Now Playing screen. It sits next to Spotify's own media controls: iOS doesn't let one app replace another's, so both show.
+
+### What it shows
+
+- **Lock screen:** a gray gradient title bar with the play state, "Now Playing" and "Spotify"; the cover art, title, artist and album; ⏯ and ⏭ buttons (only while the keepalive runs, see below); and a progress bar with the elapsed and remaining times.
+- **Dynamic Island:**
+  - compact: the art on the left, the play state on the right
+  - minimal: the art
+  - expanded (long press): the art, the track, the buttons, the progress bar and "Spotify"
+- Tapping the activity opens Rotor. Tapping "Spotify" opens the track in Spotify (its `spotify:` URI), or `https://open.spotify.com` without one. iOS hands links from a Live Activity to the app that owns it, so `NowPlayingActivityBridge` receives them as a scene delegate and opens the Spotify ones.
+
+Spotify's Developer Policy asks for the cover art, the track's details and Spotify's name wherever playback is shown, and for a way back to Spotify.
+
+While playing, the times and the bar run on their own from the start and end dates in the content (`Text(timerInterval:)` and `ProgressView(timerInterval:)`), so Rotor only updates the activity when something changes. While paused they stand still. A playing track is marked stale 10 seconds after it should have ended, in case no update came.
+
+### Layers
+
+```
+NowPlayingActivityController   when to start, update, end; the keepalive   lib/src/playback/now_playing_activity.dart
+        │  NowPlayingActivity, BackgroundKeepalive (interfaces)
+MethodChannel…                 rotor/now_playing_activity, rotor/background_keepalive
+        │
+NowPlayingActivityBridge       Swift, ActivityKit                          ios/Runner/NowPlayingActivityBridge.swift
+BackgroundKeepalive            Swift, AVAudioEngine                        ios/Runner/BackgroundKeepalive.swift
+        │
+NowPlayingActivity extension   the SwiftUI views                           ios/NowPlayingActivity/
+```
+
+- **`NowPlayingAttributes`** (`ios/NowPlayingActivity/NowPlayingAttributes.swift`) is the activity's content: title, artist, album, duration, the position at a date, paused, and the art. It's built into both the app and the extension.
+- **The art** comes from the Spotify app through App Remote (`SpotifyRemoteBridge.fetchImage`) and arrives in a later update. If a fetch fails, the next update for the same image tries again. The extension can't use the network, so the art travels in the content as a JPEG thumbnail of at most 2,400 bytes (96 px or smaller). Rotor doesn't use an App Group file for it: with a free Personal Team, command-line builds can't register an App Group (see below).
+- **The 4 KB limit.** ActivityKit refuses content over 4 KB. Before every request, the bridge measures the encoded content and, while it's over 3,800 bytes, shortens the title, artist and album to 120 characters, then drops the art, then shortens the text further. An update is never dropped for its size.
+- **Order.** Each request to ActivityKit waits for the one before, so the latest content always wins. A stale activity still takes updates.
+- **The buttons** are `LiveActivityIntent`s (`ios/NowPlayingActivity/NowPlayingIntents.swift`), which iOS runs in Rotor's process. They call `SpotifyRemoteBridge` directly, not Dart, and need a connection to Spotify: connecting may need a switch to the Spotify app, which a lock screen button can't make. Rotor only stays connected in the background while the keepalive runs, so the content's `controlsEnabled` hides the buttons whenever the keepalive isn't running (Background Updates off, or it failed to start). A tap on the activity then opens Rotor.
+
+### When it shows
+
+`NowPlayingActivityController` follows `Playback.state`:
+
+| Event | Activity |
+|---|---|
+| Spotify plays, Rotor in the foreground, logged in | starts |
+| Spotify plays, Rotor in the background | waits: iOS only starts activities from the foreground. It starts on Rotor's return |
+| A new player state: a new track, a pause, a seek | updates |
+| Paused for 5 minutes (`stopAfterPause`) | ends |
+| Logout | ends |
+| The user dismissed it | starts again at once if Rotor is in the foreground, otherwise the next time it is while Spotify plays |
+| The keepalive starts or stops | updates, showing or hiding the buttons |
+| The connection to Spotify drops | stays, with the last state |
+
+Player states only come while Rotor is connected to Spotify, so the activity only follows playback that Rotor controls.
+
+### Background keepalive
+
+iOS suspends Rotor soon after it goes to the background, and a suspended Rotor hears no player states, so the activity would stop following track changes. To stay awake, Rotor plays silence:
+
+- `UIBackgroundModes: audio`, with the audio session in the `.playback` category and `.mixWithOthers`, so it never interrupts or ducks Spotify.
+- A looped one-second silent buffer on an `AVAudioEngine`. It only counts as running once the session and engine have started; if they don't, the next check tries again. It stops when an interruption (such as a phone call) begins and starts again when it ends, and restarts after route changes (headphones), engine configuration changes and media services resets.
+- It runs while Spotify plays and for 5 minutes after a pause, and only while connected and logged in. The 5 minutes let the activity follow a resume from the lock screen.
+- While it runs, `SpotifyRemoteBridge` stays connected in the background instead of disconnecting. When it stops in the background, the bridge disconnects.
+- **Settings → Background Updates** turns it off (on by default). Without it, the activity keeps the last state it was given, its times run on until the track should have ended, and it has no buttons.
+
+The trade-offs:
+
+- **Battery:** an audio engine running silence costs some power, on top of Spotify's own playback. It isn't measured yet.
+- **App Store:** guideline 2.5.4 only allows background audio for audio the user hears, so this would be rejected. Rotor is sideloaded, so it's acceptable here; it would need push updates instead in an App Store build.
+
+### Signing
+
+The Live Activity is a widget extension, `NowPlayingActivity`, with its own bundle ID per flavor: `com.andrewlauer.rotor.dev.liveactivity` and `com.andrewlauer.rotor.liveactivity` (`$(inherited).liveactivity` from `Dev.xcconfig` and `Prod.xcconfig`). That's one more App ID per flavor. A free Personal Team allows 10 new App IDs per 7 days.
+
+- Live Activities need no entitlement, only `NSSupportsLiveActivities` in Rotor's `Info.plist`.
+- A free Personal Team signs the extension with automatic signing from the command line.
+- It can't use push notifications, so every update is local, from Rotor.
+- App Groups didn't work from the command line with the free team: the App ID gets the capability, but the profile lists no group, and the build fails with "Provisioning profile … doesn't match the entitlements file's value for the com.apple.security.application-groups entitlement." Adding the group once in Xcode's Signing & Capabilities may register it, but Rotor doesn't need it.
+
+The extension targets iOS 17 (for `LiveActivityIntent` buttons), like the app. In `Runner`'s build phases, "Embed Foundation Extensions" comes before "Thin Binary".
+
+### Tests
+
+- `test/playback/now_playing_activity_test.dart` covers when the activity starts, updates and ends, and when the keepalive runs, with a fake activity, a fake keepalive and `FakePlayback`, in fake time. It also covers the channel calls and a missing bridge.
+- The Swift side is only checked by hand: in the simulator for the views (Spotify can't be installed there), and on a phone for the rest.

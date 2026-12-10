@@ -6,6 +6,7 @@ import 'package:rotor/src/now_playing/now_playing_menu.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/search/search_screen.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/settings/speakers_menu.dart';
 import 'package:rotor/src/stats/stats_menu.dart';
 
 /// Rotor's menus, from the main menu down.
@@ -66,14 +67,24 @@ abstract final class MenuTree {
   );
 
   /// Settings: the toggles, which show On or Off and change with the center
-  /// button, Sorting, then the Spotify account.
+  /// button, Sorting, Speakers, then the Spotify account.
   static const ListSpec settings = ListSpec(
     title: 'Settings',
     items: <ListItem>[
       ListItem(title: 'Haptics', toggles: BoolSetting.haptics),
       ListItem(title: 'Click Sound', toggles: BoolSetting.clickSound),
       ListItem(title: 'Large Text', toggles: BoolSetting.largeText),
+      // Keeps the Live Activity current while locked. Its buttons only show
+      // while this is on, since they need Rotor running in the background.
+      ListItem(title: 'Background Updates', toggles: BoolSetting.keepalive),
       ListItem(title: 'Sorting', opens: sorting),
+      ListItem(
+        title: SpeakersMenu.title,
+        opens: ListSpec.source(
+          title: SpeakersMenu.title,
+          source: SpeakersMenu.speakers,
+        ),
+      ),
       ListItem(
         title: 'Spotify',
         opens: ListSpec.source(title: 'Spotify', source: SpotifyMenus.account),
@@ -132,8 +143,8 @@ abstract final class MenuTree {
     ListItem(title: 'Settings', opens: settings),
     // Starts playback, so no chevron.
     ListItem(
-      title: 'Shuffle Songs',
-      opens: EmptySpec(title: 'Shuffle Songs'),
+      title: SpotifyMenus.shuffleSongsTitle,
+      onSelect: SpotifyMenus.shuffleSongs,
       showsChevron: false,
     ),
     // Shown only while a track is loaded.

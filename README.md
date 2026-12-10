@@ -93,7 +93,7 @@ The screens are routes on one `Navigator` inside the device, and the click wheel
 
 ## Click sound and settings
 
-Each wheel step that moves plays a haptic tick and a soft click, which mixes with Spotify's audio without pausing or ducking it. Settings → Haptics and Click Sound turn them off, and the choices persist across launches. The click is synthesized by `tool/click_sound.dart`. See [Feedback and settings](docs/feedback-and-settings.md).
+Each wheel step that moves plays a haptic tick and a soft click, which mixes with Spotify's audio without pausing or ducking it. Settings → Haptics and Click Sound turn them off, and the choices persist across launches. Settings → Speakers chooses which Spotify Connect device plays. The click is synthesized by `tool/click_sound.dart`. See [Feedback and settings](docs/feedback-and-settings.md).
 
 ## Spotify login
 
@@ -128,12 +128,13 @@ flutter run -t lib/main_spotify_login.dart --dart-define-from-file=dart_defines.
 - gets the access token from `SpotifyAuth`, and after a 401 refreshes it and retries once
 - waits for `Retry-After` (seconds or an HTTP date) after a 429 and retries, up to twice and only for waits of 30 seconds or less
 - doesn't retry a 429 whose body says the app's quota is used up (`"reason": "QUOTA_EXCEEDED"`, since July 2026), and throws `SpotifyQuotaExceeded` at once
+- throws `SpotifyApiForbidden` for a 403, with the `reason` from its body (such as `PREMIUM_REQUIRED`) if it has one
 - fails after 15 seconds, and reports failures as `SpotifyApiException`s (`lib/src/spotify/spotify_api_exception.dart`)
 - only sends the token to `https://api.spotify.com/v1/`
 
 Every call returns the first `SpotifyPage` of up to 50 items; `page.next()` loads the following page only when it's needed (calls made while it loads share one request), and `page.andFollowing()` streams every page. Paging stops at a link to a page already loaded. `SpotifyLibrary` caches nothing; the menus keep what they load for the app session (see [Spotify library menus](docs/menus/library.md)). The models (`lib/src/spotify/spotify_models.dart`) are immutable and hold only what menus and Now Playing need. Null items, local files and unplayable tracks are skipped and counted in `page.skipped` (by reason in `page.skippedByReason`), while `page.total` is Spotify's own count. Track lists are requested with `market=from_token`, because Spotify only says whether a track can play when a market is given. `GET /me/albums` sends each album with the first page of its tracks. Spotify doesn't promise to say there whether each track can play, so `savedAlbums` keeps them only when every track has `is_playable` or `restrictions` (or is a local file), and an album that came with tracks is a `SpotifySavedAlbum` whose `firstTracks` page loads the rest through `next()` (adding the market if Spotify's link leaves it out). `albumTracks` always requests the tracks, for albums from anywhere.
 
-Endpoints used: `GET /me/playlists`, `GET /playlists/{id}/items`, `GET /me/tracks`, `GET /me/albums`, `GET /albums/{id}/tracks`, `GET /me/following?type=artist`, `GET /artists/{id}/albums` (albums, singles and compilations, at most 10 per page), `GET /me/shows` and `GET /shows/{id}/episodes`. Spotify only returns the items of playlists the user owns or collaborates on: `SpotifyPlaylist.itemsReadableBy(userId)` tells them apart, and for other playlists `playlistTracks` throws `SpotifyPlaylistNotReadable`. Any other 403 is a `SpotifyApiForbidden`; for an app in development mode, it usually means the account isn't on the app's user list in the dashboard.
+Endpoints used: `GET /me/playlists`, `GET /playlists/{id}/items`, `GET /me/tracks`, `GET /me/albums`, `GET /albums/{id}/tracks`, `GET /me/following?type=artist`, `GET /artists/{id}/albums` (albums, singles and compilations, at most 10 per page), `GET /me/shows` and `GET /shows/{id}/episodes`. Episodes carry the user's `resume_point` (`SpotifyTrack.resumePoint`: whether it was played to the end, and where the user left off), which Spotify sends only with the `user-read-playback-position` scope. Spotify only returns the items of playlists the user owns or collaborates on: `SpotifyPlaylist.itemsReadableBy(userId)` tells them apart, and for other playlists `playlistTracks` throws `SpotifyPlaylistNotReadable`. Any other 403 is a `SpotifyApiForbidden`; for an app in development mode, it usually means the account isn't on the app's user list in the dashboard.
 
 Adding songs and albums to the library and removing them uses the library endpoints Spotify introduced in 2026, which take Spotify URIs (`uris=spotify:track:…`) rather than IDs: `GET /me/library/contains` (`isInLibrary`, answered with one flag per URI), `PUT /me/library` (`addToLibrary`) and `DELETE /me/library` (`removeFromLibrary`). `SpotifyWebLibrary` sends the changes through `SpotifyWebApi.send`, and reads the check's JSON array with `SpotifyWebApi.getJsonValue`, which returns any JSON value rather than only an object. Changing the library needs the `user-library-modify` scope; a login from before Rotor asked for it gets a 403 there, which `SpotifyWebLibrary` throws as `SpotifyPermissionMissing`, and the app asks to log in again (see [Library options](docs/menus/library-options.md)).
 
@@ -148,8 +149,9 @@ Once logged in, the login debug entry point (`lib/main_spotify_login.dart`) show
 - The menus call the long-term range "1 Year", since Spotify describes it as about the last year of data, including new data as it comes in.
 - Top lists load 50 at a time with Spotify's `next` link. Each item is a `SpotifyRanked`, which keeps its place in Spotify's ranking (from the page's `offset`), so a skipped entry or a short page doesn't shift the ranks after it.
 - Recently Played is one request: Spotify keeps only the last 50 plays, and no podcast episodes. Each `SpotifyPlay` has the track, when it was played, and the context it played from, if any. With `after`, only the plays after that time are returned, which the listening history uses to add new plays.
+- The charts read fields the menus don't show: a track's `explicit`, and when a liked song was saved (`added_at`, as `SpotifyTrack.addedAt`).
 
-The app shows them under Main → Stats; see [Stats](docs/menus/stats.md).
+The app shows them under Main → Stats, with charts under Stats → Charts; see [Stats](docs/menus/stats.md).
 
 ## Spotify playback
 
@@ -171,5 +173,5 @@ Rotor bundles [Source Sans 3](https://github.com/adobe-fonts/source-sans) by Ado
 - [Device layout](docs/device-layout.md): how the body, screen and wheel are drawn and scaled to the window
 - [Menus and navigation](docs/menus/index.md): the menu tree, the list screen, and how wheel input reaches the screen on top
 - [Playback](docs/playback.md): connecting to the Spotify app, playing selections, the wheel's playback buttons and playback errors
-- [Feedback and settings](docs/feedback-and-settings.md): the click sound, its audio session, and the Settings toggles
-- [Now Playing](docs/now-playing.md): the Now Playing screen, its progress, scrubbing with the wheel and cover art
+- [Feedback and settings](docs/feedback-and-settings.md): the click sound, its audio session, the Settings toggles, Sorting and Speakers
+- [Now Playing](docs/now-playing.md): the Now Playing screen, its progress, scrubbing with the wheel, cover art and the Live Activity

@@ -276,10 +276,18 @@ class SpotifyWebPlayer {
       PlayInContext() =>
         itemUri == request.trackUri ||
             (request.trackName != null && itemName == request.trackName),
+      PlayShuffled() =>
+        contextUri == request.contextUri ||
+            contextUri == request.alternativeContextUri,
     };
   }
 
   Future<WebPlayPath?> _play(PlayRequest request, _Attempt attempt) async {
+    // Shuffling needs shuffle on and its own fallbacks, which only the App
+    // Remote path does.
+    if (request is PlayShuffled) {
+      return null;
+    }
     final String? cached = _devices.id;
     final String? name = _devices.name;
     if (cached != null) {
@@ -319,6 +327,7 @@ class SpotifyWebPlayer {
       case PlayTrack(:final String uri):
         await _put(url, <String, Object>{
           'uris': <String>[uri],
+          ...?_resumeBody(request),
         }, attempt);
       case PlayContext(:final String uri):
         await _put(url, <String, Object>{'context_uri': uri}, attempt);
@@ -330,10 +339,12 @@ class SpotifyWebPlayer {
             request.queueUris.isEmpty
                 ? <String, Object>{
                     'uris': <String>[request.trackUri],
+                    ...?_resumeBody(request),
                   }
                 : <String, Object>{
                     'uris': request.queueUris,
                     'offset': <String, Object>{'position': request.queueIndex},
+                    ...?_resumeBody(request),
                   },
             attempt,
           );
@@ -341,7 +352,18 @@ class SpotifyWebPlayer {
           await _playInContext(url, request, attempt);
         }
         attempt.shuffleRetryDevice = shuffleOff ? null : deviceId;
+      case PlayShuffled():
+        throw StateError('Shuffling never goes through the Web API');
     }
+  }
+
+  /// The start position for an episode's resume point, if [request] has
+  /// one.
+  static Map<String, Object>? _resumeBody(PlayRequest request) {
+    final Duration? resumeAt = request.resumeAt;
+    return resumeAt == null
+        ? null
+        : <String, Object>{'position_ms': resumeAt.inMilliseconds};
   }
 
   /// Whether [contextUri] names a collection, such as the liked songs, that
@@ -394,7 +416,11 @@ class SpotifyWebPlayer {
         try {
           await _put(
             url,
-            <String, Object>{'context_uri': contextUri, 'offset': offset},
+            <String, Object>{
+              'context_uri': contextUri,
+              'offset': offset,
+              ...?_resumeBody(request),
+            },
             attempt,
             contextMayBeRefused: true,
           );
@@ -415,6 +441,7 @@ class SpotifyWebPlayer {
     }
     await _put(url, <String, Object>{
       'uris': <String>[request.trackUri],
+      ...?_resumeBody(request),
     }, attempt);
   }
 

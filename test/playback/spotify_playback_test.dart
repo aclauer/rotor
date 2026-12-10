@@ -51,7 +51,9 @@ void main() {
     String clientId = 'client',
     Duration connectTimeout = const Duration(seconds: 5),
     Duration startCheckTimeout = const Duration(milliseconds: 50),
+    Duration episodeSettle = const Duration(milliseconds: 30),
     Duration authorizationGrace = const Duration(milliseconds: 20),
+    bool Function()? staysConnectedInBackground,
   }) {
     final SpotifyPlayback made = SpotifyPlayback(
       remote: remote,
@@ -62,7 +64,9 @@ void main() {
       connectTimeout: connectTimeout,
       authorizationGrace: authorizationGrace,
       startCheckTimeout: startCheckTimeout,
+      episodeSettle: episodeSettle,
       resumeSettle: _settle,
+      staysConnectedInBackground: staysConnectedInBackground,
     );
     made.errors.listen(errors.add);
     return made;
@@ -494,6 +498,27 @@ void main() {
 
         expect(remote.calls, <String>['isSpotifyInstalled', 'connect']);
         expect(connection(), PlaybackConnection.connected);
+      });
+    });
+
+    test('stays connected through a background the bridge stays for', () {
+      inFakeTime((FakeAsync async) {
+        bool stays = true;
+        playback.dispose();
+        playback = make(staysConnectedInBackground: () => stays);
+        playThenLeave(async, drop: false);
+        expect(connection(), PlaybackConnection.connected);
+
+        comeBack();
+        settle(async);
+
+        expect(remote.calls, isEmpty);
+        expect(connection(), PlaybackConnection.connected);
+
+        // Once the bridge no longer stays, the background drops it again.
+        stays = false;
+        playThenLeave(async, drop: false);
+        expect(connection(), PlaybackConnection.disconnected);
       });
     });
 
@@ -1084,6 +1109,7 @@ void main() {
       await playback.play(_inPlaylist).timeout(const Duration(seconds: 5));
 
       expect(remote.calls.skip(4), <String>[
+        'setShuffle false',
         'playInContext spotify:playlist:p 3',
         'play spotify:track:t',
       ]);
@@ -1121,6 +1147,7 @@ void main() {
       );
 
       expect(remote.calls.skip(2), <String>[
+        'setShuffle false',
         'playInContext spotify:user:me:collection 4',
         'playInContext spotify:collection:tracks 4',
       ]);
@@ -1145,6 +1172,7 @@ void main() {
         await playback.play(_inPlaylist);
 
         expect(remote.calls.skip(2), <String>[
+          'setShuffle false',
           'playInContext spotify:playlist:p 3',
         ]);
         expect(errors, isEmpty);
@@ -1167,6 +1195,7 @@ void main() {
       await playback.play(_inPlaylist);
 
       expect(remote.calls.skip(2), <String>[
+        'setShuffle false',
         'playInContext spotify:playlist:p 3',
       ]);
     });
@@ -1177,6 +1206,7 @@ void main() {
       await playback.play(_inPlaylist);
 
       expect(remote.calls.skip(2), <String>[
+        'setShuffle false',
         'playInContext spotify:playlist:p 3',
         'play spotify:track:t',
       ]);
@@ -1195,6 +1225,7 @@ void main() {
       );
 
       expect(remote.calls.skip(2), <String>[
+        'setShuffle false',
         'playInContext spotify:user:me:collection 0',
         'play spotify:track:t',
       ]);
@@ -1226,6 +1257,194 @@ void main() {
         'skipNext',
         'skipPrevious',
       ]);
+    });
+  });
+
+  group('shuffle for a selection', () {
+    test('a song in a context turns shuffle off first', () async {
+      remote.shuffling = true;
+      remote.stateAfterPlay = (String uri) => _state('spotify:track:t');
+
+      await playback.play(_inPlaylist);
+
+      expect(remote.calls.skip(2), <String>[
+        'setShuffle false',
+        'playInContext spotify:playlist:p 3',
+      ]);
+      expect(remote.shuffling, isFalse);
+    });
+
+    test('a refused shuffle off still plays the song', () async {
+      remote.failNext['setShuffle'] = SpotifyRemoteError.requestFailed;
+      remote.stateAfterPlay = (String uri) => _state('spotify:track:t');
+
+      await playback.play(_inPlaylist);
+
+      expect(remote.calls.last, 'playInContext spotify:playlist:p 3');
+      expect(errors, isEmpty);
+    });
+
+    test('a track or a whole playlist leaves shuffle as it is', () async {
+      remote.shuffling = true;
+
+      await playback.play(const PlayRequest.track('spotify:track:a'));
+      await playback.play(const PlayRequest.context('spotify:playlist:p'));
+
+      expect(remote.calls, isNot(contains(startsWith('setShuffle'))));
+      expect(remote.shuffling, isTrue);
+    });
+  });
+
+  group('shuffling', () {
+    const PlayRequest likedSongs = PlayRequest.shuffle(
+      'spotify:user:me:collection',
+      alternativeContextUri: 'spotify:collection:tracks',
+      fallbackTrackUri: 'spotify:track:liked',
+    );
+
+    test('turns shuffle on, then plays the context', () async {
+      await playback.play(likedSongs);
+
+      expect(remote.calls.skip(2), <String>[
+        'setShuffle true',
+        'play spotify:user:me:collection',
+      ]);
+      expect(remote.shuffling, isTrue);
+      expect(errors, isEmpty);
+    });
+
+    test('plays the context again after a switch to Spotify', () async {
+      remote.running = false;
+
+      await playback.play(likedSongs);
+
+      // The switch started it before shuffle was on.
+      expect(remote.calls, <String>[
+        'isSpotifyInstalled',
+        'connect',
+        'authorize spotify:user:me:collection',
+        'setShuffle true',
+        'play spotify:user:me:collection',
+      ]);
+    });
+
+    test('a refused context tries the other name', () async {
+      remote.failNext['play'] = SpotifyRemoteError.contextFailed;
+
+      await playback.play(likedSongs);
+
+      expect(remote.calls.skip(2), <String>[
+        'setShuffle true',
+        'play spotify:user:me:collection',
+        'play spotify:collection:tracks',
+      ]);
+      expect(errors, isEmpty);
+    });
+
+    test('plays the fallback track when both names are refused', () async {
+      remote.refusedUris.addAll(<String>[
+        'spotify:user:me:collection',
+        'spotify:collection:tracks',
+      ]);
+
+      await playback.play(likedSongs);
+
+      expect(remote.calls.skip(2), <String>[
+        'setShuffle true',
+        'play spotify:user:me:collection',
+        'play spotify:collection:tracks',
+        'play spotify:track:liked',
+      ]);
+      expect(remote.shuffling, isTrue);
+      expect(errors, isEmpty);
+    });
+
+    test('a context accepted but never started moves on', () async {
+      remote.player = _state('spotify:track:old');
+      remote.silentUris.add('spotify:user:me:collection');
+
+      await playback.play(likedSongs);
+
+      expect(remote.calls.skip(2), <String>[
+        'setShuffle true',
+        'play spotify:user:me:collection',
+        'play spotify:collection:tracks',
+      ]);
+      expect(errors, isEmpty);
+    });
+
+    test('plays the fallback track when no context starts', () async {
+      remote.player = _state('spotify:track:old');
+      remote.silentUris.addAll(<String>[
+        'spotify:user:me:collection',
+        'spotify:collection:tracks',
+      ]);
+
+      await playback.play(likedSongs);
+
+      expect(remote.calls.last, 'play spotify:track:liked');
+      expect(errors, isEmpty);
+    });
+
+    test('a context Spotify reports starting counts, by its URI', () async {
+      remote.player = _state('spotify:track:old');
+      // The same track as before, but now from the collection.
+      remote.stateAfterPlay = (String uri) =>
+          _state('spotify:track:old', context: uri);
+
+      await playback.play(likedSongs);
+
+      expect(remote.calls.skip(2), <String>[
+        'setShuffle true',
+        'play spotify:user:me:collection',
+      ]);
+    });
+
+    test('fails when nothing starts and there is no fallback', () async {
+      remote.player = _state('spotify:track:old');
+      remote.silentUris.add('spotify:collection:tracks');
+
+      await playback.play(
+        const PlayRequest.shuffle('spotify:collection:tracks'),
+      );
+
+      expect(errors, <PlaybackError>[const PlayRefused()]);
+    });
+
+    test('fails when every URI is refused', () async {
+      remote.alwaysFail['play'] = SpotifyRemoteError.contextFailed;
+
+      await playback.play(
+        const PlayRequest.shuffle(
+          'spotify:user:me:collection',
+          alternativeContextUri: 'spotify:collection:tracks',
+        ),
+      );
+
+      expect(remote.calls.skip(2), <String>[
+        'setShuffle true',
+        'play spotify:user:me:collection',
+        'play spotify:collection:tracks',
+      ]);
+      expect(errors, <PlaybackError>[const PlayRefused()]);
+    });
+
+    test('plays nothing when shuffle can\'t be turned on', () async {
+      remote.failNext['setShuffle'] = SpotifyRemoteError.requestFailed;
+
+      await playback.play(likedSongs);
+
+      expect(remote.calls.skip(2), <String>['setShuffle true']);
+      expect(errors, <PlaybackError>[const PlayRefused()]);
+    });
+
+    test('needs Premium', () async {
+      remote.premium = false;
+
+      await playback.play(likedSongs);
+
+      expect(remote.calls, isNot(contains('setShuffle true')));
+      expect(errors, <PlaybackError>[const PremiumRequired()]);
     });
   });
 
@@ -1290,6 +1509,247 @@ void main() {
       await playback.seek(Duration.zero);
 
       expect(errors, <PlaybackError>[const PlayRefused()]);
+    });
+  });
+
+  group('resuming an episode', () {
+    const String episode = 'spotify:episode:e';
+    const Duration resumeAt = Duration(minutes: 25, seconds: 30);
+    PlayerState episodeAt(Duration position, {bool canSeek = true}) =>
+        PlayerState(
+          trackUri: episode,
+          trackName: 'Episode',
+          artistName: 'The Show',
+          albumName: '',
+          position: position,
+          duration: const Duration(minutes: 45),
+          isPaused: false,
+          isEpisode: true,
+          canSeek: canSeek,
+        );
+
+    test(
+      'seeks to the resume point when Spotify starts at the beginning',
+      () async {
+        remote.stateAfterPlay = (_) => episodeAt(Duration.zero);
+
+        await playback.play(
+          const PlayRequest.track(episode, resumeAt: resumeAt),
+        );
+
+        expect(remote.calls, <String>[
+          'isSpotifyInstalled',
+          'connect',
+          'play $episode',
+          'seekTo 1530000',
+        ]);
+        expect(errors, isEmpty);
+      },
+    );
+
+    test('leaves it when Spotify resumed it itself', () async {
+      remote.stateAfterPlay = (_) =>
+          episodeAt(resumeAt - const Duration(seconds: 3));
+
+      await playback.play(const PlayRequest.track(episode, resumeAt: resumeAt));
+
+      expect(remote.calls.last, 'play $episode');
+    });
+
+    test('leaves it when Spotify is further along', () async {
+      remote.stateAfterPlay = (_) =>
+          episodeAt(resumeAt + const Duration(minutes: 5));
+
+      await playback.play(const PlayRequest.track(episode, resumeAt: resumeAt));
+
+      expect(remote.calls.last, 'play $episode');
+    });
+
+    test(
+      'never seeks without a resume point, as for a played episode',
+      () async {
+        remote.stateAfterPlay = (_) => episodeAt(Duration.zero);
+
+        await playback.play(const PlayRequest.track(episode));
+
+        expect(remote.calls.last, 'play $episode');
+        expect(remote.playerStateCalls, 1); // Only the connect's read.
+      },
+    );
+
+    test('reads the player state when Spotify reports nothing', () async {
+      remote.silentUris.add(episode);
+      remote.player = episodeAt(Duration.zero);
+
+      await playback.play(const PlayRequest.track(episode, resumeAt: resumeAt));
+
+      expect(remote.calls.last, 'seekTo 1530000');
+    });
+
+    test('leaves another track playing as it is', () async {
+      remote.silentUris.add(episode);
+      remote.player = _state('spotify:track:other');
+
+      await playback.play(const PlayRequest.track(episode, resumeAt: resumeAt));
+
+      expect(remote.calls.last, 'play $episode');
+    });
+
+    test('seeks after a switch to Spotify started the episode', () async {
+      remote.running = false;
+      remote.player = episodeAt(Duration.zero);
+
+      await playback.play(const PlayRequest.track(episode, resumeAt: resumeAt));
+
+      expect(remote.calls, <String>[
+        'isSpotifyInstalled',
+        'connect',
+        'authorize $episode',
+        'seekTo 1530000',
+      ]);
+    });
+
+    test('seeks an episode played in a playlist', () async {
+      remote.stateAfterPlay = (_) => episodeAt(Duration.zero);
+
+      await playback.play(
+        const PlayRequest.inContext(
+          contextUri: 'spotify:playlist:p',
+          trackUri: episode,
+          index: 2,
+          resumeAt: resumeAt,
+        ),
+      );
+
+      expect(remote.calls.skip(2), <String>[
+        'setShuffle false',
+        'playInContext spotify:playlist:p 2',
+        'seekTo 1530000',
+      ]);
+    });
+
+    test('doesn\'t seek where Spotify doesn\'t allow it', () async {
+      remote.stateAfterPlay = (_) => episodeAt(Duration.zero, canSeek: false);
+
+      await playback.play(const PlayRequest.track(episode, resumeAt: resumeAt));
+
+      expect(remote.calls.last, 'play $episode');
+    });
+
+    test('a refused seek still plays, with no error', () async {
+      remote.stateAfterPlay = (_) => episodeAt(Duration.zero);
+      remote.failNext['seekTo'] = SpotifyRemoteError.requestFailed;
+
+      await playback.play(const PlayRequest.track(episode, resumeAt: resumeAt));
+
+      expect(remote.calls.last, 'seekTo 1530000');
+      expect(errors, isEmpty);
+    });
+
+    test('a state from before the play doesn\'t count', () async {
+      // The episode is already loaded at its resume point, as when the user
+      // continues what they listened to last, and the connect reads it.
+      remote.player = episodeAt(resumeAt);
+      remote.stateAfterPlay = (_) => episodeAt(Duration.zero);
+
+      await playback.play(const PlayRequest.track(episode, resumeAt: resumeAt));
+
+      expect(remote.calls, <String>[
+        'isSpotifyInstalled',
+        'connect',
+        'play $episode',
+        'seekTo 1530000',
+      ]);
+    });
+
+    test('a state from before the play doesn\'t count, nor a song\'s shuffle '
+        'off', () async {
+      await playback.play(const PlayRequest.track('spotify:track:a'));
+      remote.report(episodeAt(resumeAt));
+      await pumpEventQueue();
+      remote.stateAfterPlay = (_) => episodeAt(Duration.zero);
+
+      await playback.play(
+        const PlayRequest.inContext(
+          contextUri: 'spotify:playlist:p',
+          trackUri: episode,
+          index: 2,
+          resumeAt: resumeAt,
+        ),
+      );
+
+      expect(remote.calls.last, 'seekTo 1530000');
+    });
+
+    test(
+      'doesn\'t seek when Spotify resumes it just after reporting 0:00',
+      () async {
+        remote.stateAfterPlay = (_) => episodeAt(Duration.zero);
+
+        final Future<void> done = playback.play(
+          const PlayRequest.track(episode, resumeAt: resumeAt),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        remote.report(episodeAt(resumeAt - const Duration(seconds: 2)));
+        await done;
+
+        expect(remote.calls.last, 'play $episode');
+      },
+    );
+
+    test('seeks when the next state is still at the start', () async {
+      remote.stateAfterPlay = (_) => episodeAt(Duration.zero);
+
+      final Future<void> done = playback.play(
+        const PlayRequest.track(episode, resumeAt: resumeAt),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      remote.report(episodeAt(const Duration(seconds: 1)));
+      await done;
+
+      expect(remote.calls.last, 'seekTo 1530000');
+    });
+
+    test('another track starting while settling isn\'t sought', () async {
+      remote.stateAfterPlay = (_) => episodeAt(Duration.zero);
+
+      final Future<void> done = playback.play(
+        const PlayRequest.track(episode, resumeAt: resumeAt),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      // As from the lock screen, Control Center or headphones.
+      remote.report(_state('spotify:track:next'));
+      await done;
+
+      expect(remote.calls.last, 'play $episode');
+      expect(remote.calls, isNot(contains(startsWith('seekTo'))));
+    });
+
+    test('a lost connection while settling leaves it as it is', () async {
+      remote.stateAfterPlay = (_) => episodeAt(Duration.zero);
+
+      final Future<void> done = playback.play(
+        const PlayRequest.track(episode, resumeAt: resumeAt),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      remote.dropConnection();
+      await done;
+
+      expect(remote.calls.last, 'play $episode');
+    });
+
+    test('a lost connection while waiting leaves it as it is', () async {
+      remote.silentUris.add(episode);
+      final Future<void> done = playback.play(
+        const PlayRequest.track(episode, resumeAt: resumeAt),
+      );
+      await pumpEventQueue();
+      remote.player = episodeAt(Duration.zero);
+      remote.dropConnection();
+      await done;
+
+      expect(remote.calls.last, 'play $episode');
+      expect(errors, isEmpty);
     });
   });
 
