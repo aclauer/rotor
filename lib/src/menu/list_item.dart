@@ -85,6 +85,7 @@ class ListItem {
     this.toggles,
     this.showsSortOf,
     this.choosesSort,
+    this.checked = false,
   }) : assert(
          toggles == null ||
              (opens == null && detail == null && onSelect == null),
@@ -142,6 +143,10 @@ class ListItem {
   /// setting as its detail text, On or Off, and the center button turns it
   /// the other way, with one tick.
   final BoolSetting? toggles;
+
+  /// Whether the row ends with a check mark, for the chosen one of a set of
+  /// choices. The check takes the place of the chevron.
+  final bool checked;
 
   /// The list whose current order the row shows as its detail text, or
   /// null.

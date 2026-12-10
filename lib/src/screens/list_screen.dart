@@ -512,7 +512,7 @@ class ListScreenState extends State<ListScreen> {
 }
 
 /// One row of a list: the title on the left, then the optional detail text
-/// and chevron on the right. The selected row is filled with the theme's
+/// and the chevron or check mark on the right. The selected row is filled with the theme's
 /// selection gradient.
 class ListRow extends StatelessWidget {
   const ListRow({required this.item, required this.selected, super.key});
@@ -549,6 +549,7 @@ class ListRow extends StatelessWidget {
 
     return Semantics(
       selected: selected,
+      checked: item.checked ? true : null,
       child: DecoratedBox(
         decoration: BoxDecoration(
           gradient: selected ? theme.selectionGradient : null,
@@ -586,7 +587,13 @@ class ListRow extends StatelessWidget {
                     ),
                   ),
                 ),
-              if (item.showsChevron)
+              if (item.checked)
+                SizedBox(
+                  width: chevronWidth,
+                  height: theme.listRowHeight,
+                  child: CustomPaint(painter: CheckPainter(color: foreground)),
+                )
+              else if (item.showsChevron)
                 SizedBox(
                   width: chevronWidth,
                   height: theme.listRowHeight,
@@ -660,4 +667,35 @@ class ChevronPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(ChevronPainter oldDelegate) => oldDelegate.color != color;
+}
+
+/// Paints a row's check mark: a tick 8 pt wide and 6 pt tall, in the
+/// chevron's place, with its right end 5 pt from the right edge, vertically
+/// centered.
+class CheckPainter extends CustomPainter {
+  const CheckPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double right = size.width - 5;
+    final double middle = size.height / 2;
+    final Path path = Path()
+      ..moveTo(right - 8, middle)
+      ..lineTo(right - 5, middle + 3)
+      ..lineTo(right, middle - 3);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(CheckPainter oldDelegate) => oldDelegate.color != color;
 }
