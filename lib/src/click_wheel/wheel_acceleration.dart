@@ -45,14 +45,13 @@ class WheelAccelerationConfig {
        assert(minRows >= 0),
        assert(lookaheadSteps >= 0);
 
-  /// The defaults, a starting point for tuning on a phone: two rows per step
-  /// from 1.25 turns per second, four from 1.75, and eight from 2.25 (at 15°
-  /// per step).
+  /// The defaults: two rows per step from about 1.7 turns per second, and
+  /// three from 2.5 (at 15° per step). Gentle enough that a fast spin stays
+  /// readable and easy to stop.
   static const List<WheelAccelerationLevel> defaultLevels =
       <WheelAccelerationLevel>[
-        WheelAccelerationLevel(30, 2),
-        WheelAccelerationLevel(42, 4),
-        WheelAccelerationLevel(54, 8),
+        WheelAccelerationLevel(40, 2),
+        WheelAccelerationLevel(60, 3),
       ];
 
   /// No acceleration: every step moves one row.
