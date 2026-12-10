@@ -122,9 +122,21 @@ class SearchScreenState extends State<SearchScreen> {
 
   bool get _loggedIn => _spotify?.account.isLoggedIn ?? false;
 
+  // Whether the screen opened with the last search, rather than empty.
+  bool _restored = false;
+
   @override
   void initState() {
     super.initState();
+    // Opening Search again while the app runs shows the last search, from
+    // the cache, with the keyboard down so the results are in view.
+    final String last = _loggedIn ? _spotify?.searches?.lastText ?? '' : '';
+    if (last.isNotEmpty) {
+      _restored = true;
+      _text.text = last;
+      _handledText = last;
+      _query.value = _queryFor(last);
+    }
     _source.addListener(_rowsChanged);
     _query.addListener(_queryChanged);
     _focus.addListener(_focusChanged);
@@ -198,6 +210,7 @@ class SearchScreenState extends State<SearchScreen> {
     // Typing is input, so the screen stays lit.
     Backlight.maybeOf(context)?.wake();
     final TextEditingValue value = _text.value;
+    _spotify?.searches?.lastText = value.text;
     if (value.composing.isValid) {
       // An input method, such as for Chinese or Japanese, is still
       // composing: wait until the text is committed.
@@ -394,6 +407,7 @@ class SearchScreenState extends State<SearchScreen> {
             children: <Widget>[
               if (_loggedIn)
                 _SearchField(
+                  autofocus: !_restored,
                   editableKey: _editable,
                   controller: _text,
                   focusNode: _focus,
@@ -453,6 +467,7 @@ class SearchScreenState extends State<SearchScreen> {
 /// placeholder while it's empty.
 class _SearchField extends StatelessWidget {
   const _SearchField({
+    required this.autofocus,
     required this.editableKey,
     required this.controller,
     required this.focusNode,
@@ -460,6 +475,7 @@ class _SearchField extends StatelessWidget {
     required this.onSubmitted,
   });
 
+  final bool autofocus;
   final GlobalKey<EditableTextState> editableKey;
   final TextEditingController controller;
   final FocusNode focusNode;
@@ -533,7 +549,7 @@ class _SearchField extends StatelessWidget {
                           key: editableKey,
                           controller: controller,
                           focusNode: focusNode,
-                          autofocus: true,
+                          autofocus: autofocus,
                           style: theme.listTextStyle,
                           cursorColor: textColor,
                           backgroundCursorColor: hintColor,
