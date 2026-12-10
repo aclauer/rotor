@@ -67,13 +67,18 @@ abstract final class MenuTree {
   );
 
   /// Settings: the toggles, which show On or Off and change with the center
-  /// button, Sorting, Speakers, then the Spotify account.
+  /// button, Backlight, Sorting, Speakers, then the Spotify account.
   static const ListSpec settings = ListSpec(
     title: 'Settings',
     items: <ListItem>[
       ListItem(title: 'Haptics', toggles: BoolSetting.haptics),
       ListItem(title: 'Click Sound', toggles: BoolSetting.clickSound),
       ListItem(title: 'Large Text', toggles: BoolSetting.largeText),
+      ListItem(
+        title: 'Backlight',
+        showsChoiceOf: BacklightTimer.setting,
+        opens: ListSpec(title: 'Backlight', items: backlightOptions),
+      ),
       // Keeps the Live Activity current while locked. Its buttons only show
       // while this is on, since they need Rotor running in the background.
       ListItem(title: 'Background Updates', toggles: BoolSetting.keepalive),
@@ -100,26 +105,35 @@ abstract final class MenuTree {
     items: <ListItem>[
       ListItem(
         title: 'Songs',
-        showsSortOf: SortedList.songs,
+        showsChoiceOf: SortedList.songs,
         opens: ListSpec.source(title: 'Songs', source: _songsSorts),
       ),
       ListItem(
         title: 'Albums',
-        showsSortOf: SortedList.albums,
+        showsChoiceOf: SortedList.albums,
         opens: ListSpec.source(title: 'Albums', source: _albumsSorts),
       ),
       ListItem(
         title: 'Podcasts',
-        showsSortOf: SortedList.podcasts,
+        showsChoiceOf: SortedList.podcasts,
         opens: ListSpec.source(title: 'Podcasts', source: _podcastsSorts),
       ),
     ],
   );
 
+  /// Settings → Backlight: how long the screen stays lit without input, with
+  /// a check mark on the current choice.
+  static const List<ListItem> backlightOptions = <ListItem>[
+    ListItem(title: 'Always On', chooses: BacklightTimer.alwaysOn),
+    ListItem(title: '10 Seconds', chooses: BacklightTimer.tenSeconds),
+    ListItem(title: '30 Seconds', chooses: BacklightTimer.thirtySeconds),
+    ListItem(title: '1 Minute', chooses: BacklightTimer.oneMinute),
+  ];
+
   /// The rows that choose [list]'s order.
   static List<ListItem> sortOptions(SortedList list) => <ListItem>[
     for (final LibrarySort sort in list.options)
-      ListItem(title: sort.label, choosesSort: SortChoice(list, sort)),
+      ListItem(title: sort.label, chooses: SortChoice(list, sort)),
   ];
 
   static ListSource _songsSorts(BuildContext context) =>
