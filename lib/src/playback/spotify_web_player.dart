@@ -326,6 +326,7 @@ class SpotifyWebPlayer {
       case PlayTrack(:final String uri):
         await _put(url, <String, Object>{
           'uris': <String>[uri],
+          ...?_resumeBody(request),
         }, attempt);
       case PlayContext(:final String uri):
         await _put(url, <String, Object>{'context_uri': uri}, attempt);
@@ -337,10 +338,12 @@ class SpotifyWebPlayer {
             request.queueUris.isEmpty
                 ? <String, Object>{
                     'uris': <String>[request.trackUri],
+                    ...?_resumeBody(request),
                   }
                 : <String, Object>{
                     'uris': request.queueUris,
                     'offset': <String, Object>{'position': request.queueIndex},
+                    ...?_resumeBody(request),
                   },
             attempt,
           );
@@ -351,6 +354,15 @@ class SpotifyWebPlayer {
       case PlayShuffled():
         throw StateError('Shuffling never goes through the Web API');
     }
+  }
+
+  /// The start position for an episode's resume point, if [request] has
+  /// one.
+  static Map<String, Object>? _resumeBody(PlayRequest request) {
+    final Duration? resumeAt = request.resumeAt;
+    return resumeAt == null
+        ? null
+        : <String, Object>{'position_ms': resumeAt.inMilliseconds};
   }
 
   /// Whether [contextUri] names a collection, such as the liked songs, that
@@ -403,7 +415,11 @@ class SpotifyWebPlayer {
         try {
           await _put(
             url,
-            <String, Object>{'context_uri': contextUri, 'offset': offset},
+            <String, Object>{
+              'context_uri': contextUri,
+              'offset': offset,
+              ...?_resumeBody(request),
+            },
             attempt,
             contextMayBeRefused: true,
           );
@@ -424,6 +440,7 @@ class SpotifyWebPlayer {
     }
     await _put(url, <String, Object>{
       'uris': <String>[request.trackUri],
+      ...?_resumeBody(request),
     }, attempt);
   }
 
