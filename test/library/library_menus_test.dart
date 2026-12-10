@@ -1207,6 +1207,7 @@ void main() {
       await open(tester, 4);
       expect(_title(tester), 'Settings');
       expect(_titles(tester), <String>[
+        'About',
         'Haptics',
         'Click Sound',
         'Large Text',
@@ -1214,6 +1215,7 @@ void main() {
         'Background Updates',
         'Sorting',
         'Podcasts',
+        'Engraving',
         'Speakers',
         'Spotify',
       ]);

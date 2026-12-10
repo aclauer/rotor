@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/settings/settings_store.dart';
@@ -304,6 +306,8 @@ class RotorSettings extends ChangeNotifier {
     chartRangeKey,
     stopwatchLogsKey,
     stopwatchStateKey,
+    serialNumberKey,
+    engravingKey,
   };
 
   /// The key [chartRange] is saved under.
@@ -314,6 +318,18 @@ class RotorSettings extends ChangeNotifier {
 
   /// The key [stopwatchState] is saved under.
   static const String stopwatchStateKey = 'stopwatch_state';
+
+  /// The key [serialNumber] is saved under.
+  static const String serialNumberKey = 'serial_number';
+
+  /// The key [engraving] is saved under.
+  static const String engravingKey = 'engraving';
+
+  /// How many lines an engraving has.
+  static const int engravingLines = 2;
+
+  /// The most characters a line of the engraving holds.
+  static const int engravingLineLength = 24;
 
   // Values changed this launch, so a read never waits on a save.
   final Map<BoolSetting, bool> _changed = <BoolSetting, bool>{};
@@ -326,6 +342,8 @@ class RotorSettings extends ChangeNotifier {
   bool _stopwatchLogsChanged = false;
   String? _changedStopwatchState;
   bool _stopwatchStateChanged = false;
+  String? _serialNumber;
+  List<String>? _changedEngraving;
 
   /// The settings from the closest [RotorSettingsScope] above [context], or
   /// null. Rebuilds [context] when a setting changes.
@@ -498,6 +516,97 @@ class RotorSettings extends ChangeNotifier {
         () => _store.setString(stopwatchStateKey, state),
       ),
     );
+  }
+
+  /// This install's serial number, shown in Settings → About, or null
+  /// until [ensureSerialNumber] makes one. A saved value that isn't a
+  /// serial number reads as none.
+  String? get serialNumber {
+    final String? known = _serialNumber ?? _store.getString(serialNumberKey);
+    return known != null && isSerialNumber(known)
+        ? _serialNumber = known
+        : null;
+  }
+
+  /// The [serialNumber], made at random and saved the first time it's
+  /// needed. It stays with the app's saved settings, so it survives
+  /// relaunches and a backup restored to a phone, and changes only when
+  /// they're lost, such as when the app is deleted. It never leaves the
+  /// phone.
+  String ensureSerialNumber() {
+    final String? known = serialNumber;
+    if (known != null) {
+      return known;
+    }
+    final String made = makeSerialNumber(Random.secure());
+    unawaited(
+      _save(serialNumberKey, () => _store.setString(serialNumberKey, made)),
+    );
+    return _serialNumber = made;
+  }
+
+  /// The characters of a serial number: capital letters and digits, without
+  /// the ones easily mistaken for others (I, O).
+  static const String serialAlphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ0123456789';
+
+  /// A new serial number from [random], in the iPod's format: 11
+  /// characters from [serialAlphabet], the first a digit.
+  static String makeSerialNumber(Random random) {
+    final StringBuffer serial = StringBuffer()..write(random.nextInt(10));
+    for (int i = 1; i < 11; i++) {
+      serial.write(serialAlphabet[random.nextInt(serialAlphabet.length)]);
+    }
+    return serial.toString();
+  }
+
+  /// Whether [text] is a serial number [makeSerialNumber] could make.
+  static bool isSerialNumber(String text) =>
+      RegExp(r'^[0-9][A-HJ-NP-Z0-9]{10}$').hasMatch(text);
+
+  /// The engraving's lines, from Settings → Engraving, each without
+  /// surrounding spaces: always [engravingLines] of them, empty when not
+  /// set. It never leaves the phone.
+  List<String> get engraving {
+    final List<String>? changed = _changedEngraving;
+    if (changed != null) {
+      return changed;
+    }
+    return _engravingLines(_store.getString(engravingKey) ?? '');
+  }
+
+  /// Whether the engraving has any text.
+  bool get isEngraved => engraving.any((String line) => line.isNotEmpty);
+
+  /// Sets the engraving to [lines], cut to [engravingLines] lines of at
+  /// most [engravingLineLength] characters, or removes it when they're all
+  /// empty.
+  void setEngraving(List<String> lines) {
+    final List<String> clean = _engravingLines(lines.join('\n'));
+    if (listEquals(clean, engraving)) {
+      return;
+    }
+    _changedEngraving = clean;
+    final String? saved = clean.every((String line) => line.isEmpty)
+        ? null
+        : clean.join('\n');
+    unawaited(_save(engravingKey, () => _store.setString(engravingKey, saved)));
+    notifyListeners();
+  }
+
+  static List<String> _engravingLines(String text) {
+    final List<String> lines = text.split('\n');
+    return List<String>.unmodifiable(<String>[
+      for (int i = 0; i < engravingLines; i++)
+        i < lines.length ? _engravingLine(lines[i]) : '',
+    ]);
+  }
+
+  static String _engravingLine(String line) {
+    final String trimmed = line.trim();
+    final Characters characters = trimmed.characters;
+    return characters.length <= engravingLineLength
+        ? trimmed
+        : characters.take(engravingLineLength).toString().trim();
   }
 
   Future<void> _save(String key, Future<void> Function() write) async {

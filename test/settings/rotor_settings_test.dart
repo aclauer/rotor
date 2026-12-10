@@ -173,6 +173,8 @@ void main() {
         'chart_range',
         'stopwatch_logs',
         'stopwatch_state',
+        'serial_number',
+        'engraving',
       });
     });
 

@@ -35,6 +35,7 @@ class CachedList<T> extends ChangeNotifier {
       _items.addAll(first.items);
       _last = first;
       _pageCount = 1;
+      _skipped = first.skipped;
     }
   }
 
@@ -104,6 +105,27 @@ class CachedList<T> extends ChangeNotifier {
 
   /// Whether every page is loaded.
   bool get isComplete => _last != null && !_last!.hasNext;
+
+  /// How many items the list has, or null before a page is loaded.
+  ///
+  /// Once every page is loaded, it's the items loaded. Before that, it's
+  /// Spotify's count less the entries skipped so far, such as local files,
+  /// so it only moves down as pages load and lands on the loaded count.
+  /// Entries skipped on pages not loaded yet still count until they load.
+  int? get total {
+    final SpotifyPage<T>? last = _last;
+    if (last == null) {
+      return null;
+    }
+    if (isComplete) {
+      return _items.length;
+    }
+    final int left = last.total - _skipped;
+    return left < _items.length ? _items.length : left;
+  }
+
+  // Entries Spotify listed that the pages loaded so far skipped.
+  int _skipped = 0;
 
   /// Why loading stopped, or null.
   Object? get error => _error;
@@ -289,6 +311,7 @@ class CachedList<T> extends ChangeNotifier {
     final bool fresh = _stale;
     final List<T> loaded = fresh ? <T>[] : _items;
     int pages = fresh ? 0 : _pageCount;
+    int skipped = fresh ? 0 : _skipped;
     SpotifyPage<T>? last = fresh ? null : _last;
     bool current() => !_cancelled && id == _loadId;
     _loading = true;
@@ -305,9 +328,11 @@ class CachedList<T> extends ChangeNotifier {
         loaded.addAll(page.items);
         last = page;
         pages++;
+        skipped += page.skipped;
         if (!fresh) {
           _last = page;
           _pageCount = pages;
+          _skipped = skipped;
         }
         final int? limit = _pageLimit;
         if (limit != null) {
@@ -335,6 +360,7 @@ class CachedList<T> extends ChangeNotifier {
           ..addAll(loaded);
         _last = last;
         _pageCount = pages;
+        _skipped = skipped;
         _stale = false;
         _generation++;
       }

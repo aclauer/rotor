@@ -1,6 +1,6 @@
 # Feedback and settings
 
-Each wheel step that moves plays a haptic tick and a soft click. Both can be turned off in Settings, and both are on by default. Settings also has Large Text, off by default, [Backlight](#backlight), which dims the screen after a while without input, Always On by default, Background Updates, on by default, which keeps the [Live Activity](now-playing.md#live-activity) current while the phone is locked, Sorting, which chooses the order of Songs, Albums and Podcasts, Podcasts, which chooses how fast episodes play, and Speakers, which chooses the Spotify Connect device that plays.
+Each wheel step that moves plays a haptic tick and a soft click. Both can be turned off in Settings, and both are on by default. Settings starts with [About](#about), and also has [Engraving](#engraving), Large Text, off by default, [Backlight](#backlight), which dims the screen after a while without input, Always On by default, Background Updates, on by default, which keeps the [Live Activity](now-playing.md#live-activity) current while the phone is locked, Sorting, which chooses the order of Songs, Albums and Podcasts, Podcasts, which chooses how fast episodes play, and Speakers, which chooses the Spotify Connect device that plays.
 
 ## Wheel feedback
 
@@ -121,6 +121,34 @@ Settings → Speakers lists the user's Spotify Connect devices, like the iPod's 
 - **Scopes.** It needs `user-read-playback-state` and `user-modify-playback-state`, which `SpotifyScopes.all` has always asked for, so existing logins already have them.
 - **The client.** `SpotifyDevices` (`lib/src/spotify/spotify_devices.dart`) is the interface; `SpotifyWebDevices` uses `SpotifyWebApi.send`, so it shares the token refresh, retries and errors. It turns a `SpotifyApiForbidden` whose `reason` is `PREMIUM_REQUIRED` into `SpotifyPremiumRequired`; other code still gets the `SpotifyApiForbidden`. Without a `SpotifyDevices` in `RotorSpotify`, Speakers says "Speakers aren't available." `SpotifyDevice` is a plain value (ID, name, type, active, restricted), so other playback code can share it. Spotify keeps device IDs only for a while, so the list is read fresh rather than saved.
 
+## About
+
+Settings → About (`AboutMenu`, `lib/src/settings/about_menu.dart`) is the first row of Settings, as on the iPod. Its rows have their values as detail text:
+
+| Row | Value |
+|---|---|
+| Songs, Albums, Artists, Playlists, Podcasts | How many the library has: Liked Songs, saved albums, followed artists, playlists and saved shows |
+| Capacity | ∞ (a screen reader hears "Unlimited"): the Spotify catalog has no size |
+| Version | The app's version and build, such as "0.1.0 (1)", from its package info ([`package_info_plus`](https://pub.dev/packages/package_info_plus)) |
+| Serial | This install's serial number |
+
+- **Counts** come from the cached library lists (`RotorSpotify.savedTracks` and the others), the same ones the menus show. `CachedList.total` is the number of items once a list is whole, else Spotify's count from the last page loaded. Opening About warms the first page of each list not loaded yet, one at a time (`CachedList.warm`), so the counts fill in; the rows update as the lists load. A count shows "Loading…" until known, and "—" while logged out or after its list failed. Numbers use the phone's locale, such as "1,234".
+- **Version** shows "Loading…" until it's read, and "—" if it can't be.
+- **Serial number.** `RotorSettings.ensureSerialNumber` makes it the first time About opens, from `Random.secure`, in the iPod's format: 11 capital letters and digits, the first a digit, without I and O (`makeSerialNumber`). It's saved under `serial_number` with the other settings (`NSUserDefaults` on iOS), so it survives relaunches and is restored with a backup of the phone; it changes only when the app's data is lost, such as when the app is deleted. A saved value that isn't a serial number reads as none (`serialNumber` is null) and a new one is made. The back of the device reads `serialNumber` and leaves the line out without one.
+
+### The back of the device
+
+The center button on Serial fades the screen into the back of the device (`DeviceBackScreen`, `lib/src/settings/device_back.dart`): a mirror-steel surface (a diagonal gradient of light and dark greys with a soft highlight), the Rotor mark (a click wheel: a ring, the center button and a notch for MENU), the engraving's lines and "Serial No." with the serial, all drawn in Flutter. Text and the mark are cut into the steel: darker than it, with a light edge below. The route is a 350 ms crossfade (`DeviceBackRoute`), not a slide or a 3D turn. The center button and MENU go back, with the same fade; the wheel's steps do nothing. A screen reader hears it as one element: "Back of the device", the lines and the serial number.
+
+## Engraving
+
+Settings → Engraving (`EngravingScreen`, `lib/src/settings/engraving_screen.dart`) has two lines to type, each a rounded field in the search field's style (`EngravingField`) with its placeholder ("Line 1", "Line 2") while empty. The first line has the keyboard when the screen opens.
+
+- A line holds up to 24 characters (`RotorSettings.engravingLineLength`). Every change is saved at once under `engraving`, as the two lines joined by a line break, without surrounding spaces; clearing both removes it.
+- The wheel moves between the lines, with one tick. The center button and the keyboard's Next go to the second line; on the second, they (and Done) put the keyboard away. Typing keeps the screen lit. MENU goes back.
+
+**Privacy.** The engraving and the serial number are kept in the settings store on the phone only. Rotor never sends them to Spotify or anywhere else.
+
 ## Tests
 
 - `test/settings/rotor_settings_test.dart`: defaults (Large Text off), toggling, saving and a relaunch on the same fake store, and a failed save; the same for the sort orders, their stable keys and values, and saved orders a list doesn't offer; and the podcast speed: its default (Spotify), saving, going back to Spotify and a relaunch, 1× as its own choice, its stable key and values, and an unknown saved value.
@@ -134,6 +162,7 @@ Settings → Speakers lists the user's Spotify Connect devices, like the iPod's 
 - `test/screens/list_screen_test.dart` checks Large Text on a 320 x 568 pt phone: whole rows with the highlight in view, ellipsized titles and details, the art panel, and a golden image.
 - `test/spotify/spotify_devices_test.dart`: device parsing (IDs that are null or empty, restricted devices, entries skipped), type labels, the requests and the transfer body, 204 from `GET /me/player`, and the Premium, 403, 404 and network errors.
 - `test/settings/speakers_menu_test.dart` drives the app: the rows, their types and the check, the None row with no active device, moving playback with and without something playing, the check moving, devices that can't be chosen, the empty message, a new load each time the screen opens, the error messages and the retry, the login row, and golden images of the list and the empty state.
+- `test/settings/about_test.dart`: the serial number (made once, its format, kept across a relaunch, a bad saved value made again), the engraving (trimming, cutting, clearing, saving), Settings → About driven in the app (the counts with a fake library, logged out, the version loading, failing and read) and the back of the device (its text, the fade, center and MENU going back), Settings → Engraving (typing both lines, the center button and the wheel moving between them, the length limit, opening with the saved lines), and a golden image of the back.
 - `FakeClickSound`, `FakeSettingsStore` and `FakeSpotifyDevices` are in `test/support/`.
 
 The sound's feel and volume, mixing with Spotify, and the silent switch can only be checked on a phone, and so can moving playback to a real speaker.
