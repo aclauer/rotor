@@ -102,7 +102,7 @@ class ListItem {
     this.hidden = false,
     this.toggles,
     this.art,
-    this.shows,
+    this.showsChoiceOf,
     this.chooses,
     this.checked = false,
   }) : assert(
@@ -112,7 +112,7 @@ class ListItem {
          'has no onSelect.',
        ),
        assert(
-         shows == null || detail == null,
+         showsChoiceOf == null || detail == null,
          'A row that shows a setting has its value as its detail.',
        ),
        assert(
@@ -172,13 +172,13 @@ class ListItem {
   /// choices. The check takes the place of the chevron.
   final bool checked;
 
-  /// The setting whose current value the row shows as its detail text,
-  /// such as a list's order, or null.
-  final ShownSetting? shows;
+  /// The setting whose current value the row shows as its detail text, such
+  /// as a list's order, or null.
+  final ChoiceSetting? showsChoiceOf;
 
-  /// The setting value the row picks, such as a list's order, or null. The
-  /// row shows [checkMark] while the choice is current, and the center
-  /// button makes it current, with one tick.
+  /// The value the row picks for its setting, such as an order for a list,
+  /// or null. The row shows [checkMark] while the choice is current, and the
+  /// center button makes it current, with one tick.
   final SettingChoice? chooses;
 
   /// The detail of the current choice among [chooses] rows. The list
@@ -186,23 +186,23 @@ class ListItem {
   static const String checkMark = '\u2713';
 
   /// Whether the row is the current choice of a choice list: a [checked]
-  /// row, or a [chooses] row whose value is the setting's current one. The
-  /// row shows a check mark, and a choice list opens with it highlighted.
+  /// row, or a [chooses] row while its value is current. The row shows a
+  /// check mark, and a choice list opens with it highlighted.
   bool isCurrentChoice(RotorSettings? settings) {
     if (checked) {
       return true;
     }
     final SettingChoice? choice = chooses;
-    return choice != null && settings != null && settings.isChosen(choice);
+    return choice != null && settings != null && choice.isChosenIn(settings);
   }
 
   /// The detail text to show: On or Off for a row that [toggles] a setting,
-  /// the value of the setting a row [shows], a [checkMark] on the current
-  /// [chooses] row, and [detail] for any other row. Rows that show a
+  /// the value of the setting a row [showsChoiceOf], a [checkMark] on the
+  /// current [chooses] row, and [detail] for any other row. Rows that show a
   /// setting show nothing without [settings].
   String? detailFor(RotorSettings? settings) {
     final BoolSetting? setting = toggles;
-    final ShownSetting? shown = shows;
+    final ChoiceSetting? shown = showsChoiceOf;
     final SettingChoice? choice = chooses;
     if (setting == null && shown == null && choice == null) {
       return detail;
@@ -216,7 +216,7 @@ class ListItem {
     if (shown != null) {
       return shown.labelIn(settings);
     }
-    return settings.isChosen(choice!) ? checkMark : null;
+    return choice!.isChosenIn(settings) ? checkMark : null;
   }
 }
 
@@ -241,7 +241,12 @@ class ListRows {
     this.errorMessage,
     this.emptyMessage,
     this.order = 0,
+    this.letters,
   }) : assert(
+         letters == null || letters.length == items.length,
+         'letters has one letter per row.',
+       ),
+       assert(
          error == null || !isLoading,
          'An error stops loading: isLoading must be false.',
        ),
@@ -279,6 +284,11 @@ class ListRows {
   /// row, so the highlight never lands on a different item.
   final int order;
 
+  /// The letter each row is filed under, one per item, for a list in
+  /// alphabetical order, or null for a list in any other order. While the
+  /// wheel spins fast, the list screen shows the highlighted row's letter.
+  final List<String>? letters;
+
   /// These rows, in the order numbered [order].
   ListRows inOrder(int order) => order == this.order
       ? this
@@ -289,6 +299,7 @@ class ListRows {
           errorMessage: errorMessage,
           emptyMessage: emptyMessage,
           order: order,
+          letters: letters,
         );
 }
 

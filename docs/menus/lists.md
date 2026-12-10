@@ -32,7 +32,7 @@ What the screen shows:
 - the title bar with the spec's title
 - one row per item, `listRowHeight` tall (taller with Large Text, see [Feedback and settings](../feedback-and-settings.md#large-text)), with the title on the left in `listTextStyle`, and the detail text in `listDetailTextStyle` and the chevron on the right
 - the highlighted row filled with `selectionGradient`, its title in `listSelectedTextStyle`, and its detail, chevron and check mark in `selectionForegroundColor`
-- on the chosen row of a set of choices (`ListItem.isCurrentChoice`: a `checked` row, or the current value among `chooses` rows), a drawn check mark (`CheckMarkPainter`) in the chevron's place, never a font glyph: a short and a long stroke, 9 x 7 pt at the Classic row height, in a box `ListRow.chevronWidth` wide; both grow with the row height under Large Text, so the check always fits. A screen reader hears the row as checked. When the rows first arrive, the highlight starts on that row, as on the iPod, so pressing the center button right away keeps the choice
+- on the chosen row of a set of choices (`ListItem.isCurrentChoice`: a `checked` row, or a `chooses` row while its value is current), a drawn check mark (`CheckMarkPainter`) in the chevron's place, never a font glyph: a short and a long stroke, 9 x 7 pt at the Classic row height, in a box `ListRow.chevronWidth` wide; both grow with the row height under Large Text, so the check always fits. A screen reader hears the row as checked. When the rows first arrive, the highlight starts on that row, as on the iPod, so pressing the center button right away keeps the choice
 
 Scrolling:
 
@@ -48,4 +48,4 @@ Art panel: the highlighted row's image, or in menus the cover of what's playing,
 
 ## Tests
 
-- `test/screens/list_screen_test.dart` checks scrolling a long list, acceleration (fast and slow spins, stopping at either end, which lists accelerate, the main menu, screen reader adjustments, and a list loaded in pages), async sources, the art panel and the rows, and has golden images of the Music menu and of a long list scrolled down (`test/screens/goldens/`). Golden images are made on Linux only; see [Device layout](../device-layout.md#golden-images).
+- `test/screens/list_screen_test.dart` checks scrolling a long list, acceleration (fast and slow spins, stopping at either end, which lists accelerate, the main menu, screen reader adjustments, and a list loaded in pages), `test/screens/letter_overlay_test.dart` checks the letter on a fast spin (when it shows and when it doesn't, "#", fading, and Songs in each order), async sources, the art panel and the rows, and has golden images of the Music menu and of a long list scrolled down (`test/screens/goldens/`). Golden images are made on Linux only; see [Device layout](../device-layout.md#golden-images).

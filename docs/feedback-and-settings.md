@@ -1,6 +1,6 @@
 # Feedback and settings
 
-Each wheel step that moves plays a haptic tick and a soft click. Both can be turned off in Settings, and both are on by default. Settings also has Large Text, off by default, Background Updates, on by default, which keeps the [Live Activity](now-playing.md#live-activity) current while the phone is locked, Sorting, which chooses the order of Songs, Albums and Podcasts, Podcasts, which chooses how fast episodes play, and Speakers, which chooses the Spotify Connect device that plays.
+Each wheel step that moves plays a haptic tick and a soft click. Both can be turned off in Settings, and both are on by default. Settings also has Large Text, off by default, [Backlight](#backlight), which dims the screen after a while without input, Always On by default, Background Updates, on by default, which keeps the [Live Activity](now-playing.md#live-activity) current while the phone is locked, Sorting, which chooses the order of Songs, Albums and Podcasts, Podcasts, which chooses how fast episodes play, and Speakers, which chooses the Spotify Connect device that plays.
 
 ## Wheel feedback
 
@@ -33,7 +33,7 @@ dart run tool/click_sound.dart
 
 ## Settings
 
-- `RotorSettings` (`lib/src/settings/rotor_settings.dart`) holds the on/off settings, each a `BoolSetting` with a key and a default: `haptics`, `click_sound` and `background_keepalive`, all on, and `large_text`, off. It also holds the order of each `SortedList` (see [Sorting](#sorting)) and the `PodcastSpeed` (see [Podcast speed](#podcast-speed)). Changes notify listeners at once and save in the background.
+- `RotorSettings` (`lib/src/settings/rotor_settings.dart`) holds the on/off settings, each a `BoolSetting` with a key and a default: `haptics`, `click_sound` and `background_keepalive`, all on, and `large_text`, off. It also holds the order of each `SortedList` (see [Sorting](#sorting)) the `BacklightTimer` (see [Backlight](#backlight)) and the `PodcastSpeed` (see [Podcast speed](#podcast-speed)). Changes notify listeners at once and save in the background.
 - They're saved in a `SettingsStore` (`lib/src/settings/settings_store.dart`). The app uses `SharedPreferencesSettingsStore` ([`shared_preferences`](https://pub.dev/packages/shared_preferences): `NSUserDefaults` on iOS, `DataStore` on Android), opened by `openSettingsStore` in `main` with `RotorSettings.keys` and the saved device's keys (`PhoneDeviceCache.keys`) before the first frame, so settings persist across launches. If it can't be opened, the app starts with the defaults in memory.
 - `RotorSettingsScope` provides the settings to the screens, and rebuilds rows that show a setting when it changes.
 
@@ -45,9 +45,9 @@ dart run tool/click_sound.dart
 - the center button turns it the other way, then plays one tick that follows the new value: turning Click Sound on plays a click, and turning Haptics off plays only the click
 - a screen reader hears the value with the row, such as "Haptics, On"
 
-To add a setting, add a `BoolSetting` and a row to `MenuTree.settings`. Other rows go in the same list, such as Sorting, [Podcasts](#podcast-speed), [Speakers](#speakers), and Spotify, which opens the account screen.
+To add a setting, add a `BoolSetting` and a row to `MenuTree.settings`. Other rows go in the same list, such as Backlight, Sorting, [Podcasts](#podcast-speed), [Speakers](#speakers), and Spotify, which opens the account screen.
 
-A setting with a set of values uses the shared choice list: a row with `shows` set to a `ShownSetting` shows the current value as its detail and opens the values, one row per `SettingChoice` (`ListItem.chooses`). The current one has the check mark and the highlight starts on it; the center button picks one at once with one tick (`SettingChoice.chooseIn`). `SortedList` with `SortChoice` and `PodcastSpeed` use it.
+A setting with one of a set of values, such as Backlight, a list's order or the podcast speed, uses two interfaces in `rotor_settings.dart`: a `ChoiceSetting` names the current value (`labelIn`), and a `SettingChoice` is one value (`isChosenIn`, `chooseIn`). A row with `showsChoiceOf` shows the setting's current value as its detail and opens its choices; a row with `chooses` is one choice, with the shared check mark while it's current. The choice list opens with the highlight on the current choice, and the center button picks the highlighted one with one tick.
 
 ## Sorting
 
@@ -67,11 +67,23 @@ The defaults are the orders the lists had before they could be changed.
 - **Artist**: the first credited artist, A to Z. Within an artist, songs go album by album (by album title, then disc and track number) and albums go oldest first.
 - **Publisher**: the podcast's publisher, A to Z, then by title.
 
-Every order ignores case and a leading "The ", puts items without the value it sorts by last, and breaks ties by title, then artist. Items that are still equal keep Spotify's order. The orders are `LibraryOrder`s in `LibrarySorting` (`lib/src/library/library_sort.dart`): each item's sort key (its normalized names, dates and numbers) is made once, and then the keys are sorted. They use what the library lists already load: the album's release date, the artists, a track's `disc_number` and `track_number`, and a show's `publisher`.
+Every order ignores case, accents (`sortKey` folds accented Latin letters to their base letters, so "Émilie" sorts with E) and a leading "The ", puts names that don't start with a letter, and missing names, first, puts items without another value it sorts by (such as a release date) last, and breaks ties by title, then artist. Items that are still equal keep Spotify's order. The orders are `LibraryOrder`s in `LibrarySorting` (`lib/src/library/library_sort.dart`): each item's sort key (its normalized names, dates and numbers) is made once, and then the keys are sorted. They use what the library lists already load: the album's release date, the artists, a track's `disc_number` and `track_number`, and a show's `publisher`.
 
+- **Letters.** The orders by a name (Title, Artist and Publisher) are alphabetical: each `LibraryOrder` with a `nameOf` files an item under the name its key starts with (the title, the first artist or the publisher), and `letterOf` turns that name into its letter (`LibrarySorting.indexLetter`) by the same rules as the sort key: a leading "The ", case and accents are ignored ("Émilie" is filed under E), and a name that starts with a digit or a symbol, or is missing, is filed under "#". Names filed under "#" sort before every letter, so "#" is only ever at the start of a list. `CachedListSource` puts each row's letter in `ListRows.letters` for the list screen's [letter on a fast spin](menus/navigation.md#wheel-input). Release Date and Date Added have no letters.
 - `SortedList` names each list, its `options`, its `defaultSort` and the key its order is saved under (`sort_songs`, `sort_albums`, `sort_podcasts`). The order is saved as `LibrarySort.value` text, through `SettingsStore.setString`. A saved order a list doesn't offer, or a saved value that isn't text, reads as its default.
-- A `ListItem` with `shows: SortedList.songs` shows a list's order as its detail; one with `chooses: SortChoice(...)` is an order to pick.
+- `SortedList` is a `ChoiceSetting` and `SortChoice` a `SettingChoice`, so the rows use `showsChoiceOf` and `chooses` (see [The Settings menu](#the-settings-menu)).
 - The lists' sources are `SettingSortedSource`s: they listen to the settings and, when their list's order changes, make the list's `CachedListSource` again in the new order, so an open list reorders without reopening. The list itself is cached, so it isn't loaded again. The new rows carry a new `ListRows.order`, and the list screen then goes back to the first row, so the highlight never lands on a different item.
+
+## Backlight
+
+Settings → Backlight (`MenuTree.backlightOptions`) chooses how long the screen stays lit without input, as on the iPod: Always On (the default), 10 Seconds, 30 Seconds or 1 Minute. It's a `BacklightTimer`, saved under `backlight` as its `value` text (`always_on`, `10_seconds`, `30_seconds`, `1_minute`); a saved value that isn't one of these reads as Always On.
+
+- **Dimming.** `Backlight` (`lib/src/device/backlight.dart`) is lit until the timeout passes with no input, then dims. `DeviceShell` owns one and gives it the setting's timeout, so a new choice applies at once and counts from then. `BacklightShade` lays black over the screen at 92% opacity, fading in over 600 ms, inside the screen's frame: the device body, the bezel and the wheel stay as they are. The shade ignores touches, and it's skipped when painting while lit.
+- **While a finger is down** the screen never dims. The time starts again when the last finger lifts.
+- **Other input.** A touch anywhere on the screen, such as on the search field, lights it and starts the time again, and it acts as usual, since the screen's own controls aren't the wheel. Typing in Search does too (the screen finds the backlight through `BacklightScope`), and while the keyboard is up (`MediaQuery.viewInsets` has a bottom) the screen stays lit (`Backlight.keepLit`).
+- **Lost touches.** `Backlight.reset` forgets the fingers and any swallowed touch, lights the screen and starts the time again. It runs on every app lifecycle change, since a touch can end unheard while the app isn't in front, and when the setting becomes Always On. A finger that lands with an ID still tracked means that touch's end was lost, so it starts over from the new one.
+- **Waking.** Any touch on the wheel lights the screen at once. A touch that lands while the screen is dim only wakes it: its steps, ticks, clicks, center press, hold and ring buttons are all ignored, until every finger has lifted. `DeviceShell` asks `Backlight.accepts()` before passing each wheel callback on. A screen reader action on a dim screen also only wakes it.
+- **The phone's own brightness** never changes, and Rotor doesn't stop the phone from locking on its own: that would change how every phone behaves by default, since Always On is the default.
 
 ## Podcast speed
 
@@ -112,7 +124,8 @@ Settings → Speakers lists the user's Spotify Connect devices, like the iPod's 
 ## Tests
 
 - `test/settings/rotor_settings_test.dart`: defaults (Large Text off), toggling, saving and a relaunch on the same fake store, and a failed save; the same for the sort orders, their stable keys and values, and saved orders a list doesn't offer; and the podcast speed: its default, saving and a relaunch, its stable key and values, and an unknown saved value.
-- `test/library/library_sort_test.dart`: each order's comparison, including "The ", case, missing values and ties. `test/library/library_menus_test.dart` checks that Songs, Albums and Podcasts follow the chosen order, and that an open list reorders when it changes.
+- `test/library/library_sort_test.dart`: each order's comparison, including "The ", case, missing values and ties, Artists by name, and the letters (`indexLetter` and which orders have them). `test/library/library_menus_test.dart` checks that Songs, Albums and Podcasts follow the chosen order, and that an open list reorders when it changes.
+- `test/device/backlight_test.dart`: the timer (dimming, input starting it again, fingers held down, changing the timeout), a touch on a dim screen swallowed until every finger lifts, `reset`, a repeated ID and `keepLit`, and in the app: the shade over the screen only, a touch on the screen lighting it, leaving the app forgetting a touch that never ended, the first turn, press, ring button and hold after dimming only waking, and Settings → Backlight (its rows, the check and highlight on the current choice, picking one with one tick, saving and applying at once). `test/settings/rotor_settings_test.dart` checks the default, the saved values and persistence.
 - `test/feedback/wheel_feedback_test.dart`: the tick and the click follow the settings.
 - `test/feedback/click_sound_test.dart`: the WAV file, the audio session, the rate limit and dropped clicks while loading (with fake voices and a fake clock), and that a sound that can't play never throws.
 - `test/settings/settings_store_test.dart`: the `shared_preferences` store on `InMemorySharedPreferencesAsync`, including its allow list, and the fallback to defaults in memory when the device store fails (`openSettingsStore`).

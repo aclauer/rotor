@@ -1140,6 +1140,7 @@ void main() {
         'Haptics',
         'Click Sound',
         'Large Text',
+        'Backlight',
         'Background Updates',
         'Sorting',
         'Podcasts',
