@@ -373,7 +373,7 @@ void main() {
       await pressMenu(tester);
       await pressMenu(tester);
       library.gate = Completer<void>();
-      await open(tester, 4);
+      await open(tester, 5);
       expect(_title(tester), 'Liked Songs');
       expect(_titles(tester).take(2), <String>['Today', 'Last Week']);
       library.gate!.complete();

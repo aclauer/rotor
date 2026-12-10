@@ -288,6 +288,7 @@ void main() {
     ]);
     expect(MenuTree.musicItems.map((ListItem item) => item.title), <String>[
       'Playlists',
+      'Album of the Day',
       'Artists',
       'Albums',
       'Songs',
@@ -407,13 +408,13 @@ void main() {
       // back gesture (Android 13+) doesn't close the app.
       expect(_frameworkHandlesBack(calls), isTrue);
       await pressCenter(tester);
-      await turnWheel(tester, 1);
+      await turnWheel(tester, 2);
       await pressCenter(tester);
       expect(_title(tester), 'Artists');
 
       await _systemBack(tester);
       expect(_title(tester), 'Music');
-      expect(_selected(tester), 1);
+      expect(_selected(tester), 2);
 
       await _systemBack(tester);
       expect(_title(tester), 'Rotor');

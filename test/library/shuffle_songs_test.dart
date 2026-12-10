@@ -127,7 +127,7 @@ void main() {
     await start(tester);
     // Music → Liked Songs loads them.
     await open(tester, 0);
-    await open(tester, 4);
+    await open(tester, 5);
     expect(_title(tester), 'Liked Songs');
     await pressMenu(tester);
     await pressMenu(tester);
