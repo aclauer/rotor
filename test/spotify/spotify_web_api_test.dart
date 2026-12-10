@@ -321,6 +321,85 @@ void main() {
     }
   });
 
+  test('retries a server error once after a short wait', () async {
+    final SpotifyWebApi client = api(
+      (int call) =>
+          call == 1 ? http.Response('', 502) : json(<String, bool>{'ok': true}),
+    );
+    expect(await client.getJson(meTracks), <String, bool>{'ok': true});
+    expect(requests, hasLength(2));
+    expect(waits, <Duration>[client.serverErrorRetryDelay]);
+  });
+
+  test('a server error that stays fails after one retry', () async {
+    final SpotifyWebApi client = api((_) => http.Response('', 503));
+    await expectLater(
+      client.getJson(meTracks),
+      throwsA(isA<SpotifyApiFailed>()),
+    );
+    expect(requests, hasLength(2));
+  });
+
+  test('a POST isn\'t retried after a server error', () async {
+    final SpotifyWebApi client = api((_) => http.Response('', 502));
+    await expectLater(
+      client.send('POST', meTracks),
+      throwsA(isA<SpotifyApiFailed>()),
+    );
+    expect(requests, hasLength(1));
+    expect(waits, isEmpty);
+  });
+
+  test('beforeSend stops the retry after a server error', () async {
+    final SpotifyWebApi client = api((_) => http.Response('', 502));
+    int sends = 0;
+    await expectLater(
+      client.send(
+        'PUT',
+        meTracks,
+        beforeSend: () {
+          if (++sends > 1) {
+            throw StateError('over');
+          }
+        },
+      ),
+      throwsStateError,
+    );
+    expect(requests, hasLength(1));
+  });
+
+  test('a 404 carries Spotify\'s error message', () async {
+    final SpotifyWebApi client = api(
+      (_) => json(<String, Object>{
+        'error': <String, Object>{'status': 404, 'message': 'Device not found'},
+      }, 404),
+    );
+    await expectLater(
+      client.send('PUT', meTracks),
+      throwsA(
+        isA<SpotifyApiNotFound>().having(
+          (SpotifyApiNotFound e) => e.detail,
+          'detail',
+          'Device not found',
+        ),
+      ),
+    );
+  });
+
+  test('send PUTs a JSON body and answers null for 204', () async {
+    final SpotifyWebApi client = api((_) => http.Response('', 204));
+    expect(
+      await client.send('PUT', meTracks, body: <String, int>{'a': 1}),
+      isNull,
+    );
+    expect(requests.single.method, 'PUT');
+    expect(requests.single.body, '{"a":1}');
+    expect(
+      requests.single.headers['Content-Type'],
+      startsWith('application/json'),
+    );
+  });
+
   test('rejects bodies that are not a JSON object', () async {
     for (final String body in <String>['<html>', '[1, 2]', '']) {
       final SpotifyWebApi client = api((_) => http.Response(body, 200));
