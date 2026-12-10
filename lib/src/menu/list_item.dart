@@ -134,6 +134,9 @@ class ListItem {
 /// - failed: [error] set and [isLoading] false, with any [items] that
 ///   loaded before. The list screen keeps showing those rows, with
 ///   [errorMessage] below them.
+///
+/// A complete list with no [items] shows [emptyMessage], if given,
+/// centered on the screen.
 @immutable
 class ListRows {
   const ListRows({
@@ -141,6 +144,7 @@ class ListRows {
     this.isLoading = false,
     this.error,
     this.errorMessage,
+    this.emptyMessage,
   }) : assert(
          error == null || !isLoading,
          'An error stops loading: isLoading must be false.',
@@ -169,6 +173,10 @@ class ListRows {
   /// A short message for the user about [error], such as "This playlist
   /// can't be opened". Null shows [defaultErrorMessage].
   final String? errorMessage;
+
+  /// What a complete list with no [items] says, such as "No songs", or
+  /// null to show nothing.
+  final String? emptyMessage;
 }
 
 /// Where a list screen's rows come from.

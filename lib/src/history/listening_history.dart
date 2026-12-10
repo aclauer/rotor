@@ -1,0 +1,539 @@
+import 'dart:async';
+import 'dart:collection';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:intl/intl.dart';
+
+import 'package:rotor/src/history/history_store.dart';
+import 'package:rotor/src/spotify/spotify_models.dart';
+import 'package:rotor/src/spotify/spotify_stats.dart';
+
+/// One play of a song, as the listening history keeps it.
+@immutable
+class HistoryPlay {
+  const HistoryPlay({
+    required this.trackUri,
+    required this.name,
+    required this.artists,
+    required this.duration,
+    required this.playedAt,
+    this.album,
+    this.contextUri,
+  });
+
+  /// The play as Spotify reported it.
+  factory HistoryPlay.fromSpotify(SpotifyPlay play) => HistoryPlay(
+    trackUri: play.track.uri,
+    name: play.track.name,
+    artists: List<String>.unmodifiable(
+      play.track.artists.map((SpotifyArtist artist) => artist.name),
+    ),
+    album: play.track.album?.name,
+    duration: play.track.duration,
+    playedAt: play.playedAt.toUtc(),
+    contextUri: play.contextUri,
+  );
+
+  final String trackUri;
+  final String name;
+
+  /// The credited artists' names.
+  final List<String> artists;
+
+  /// The album's name, if known.
+  final String? album;
+  final Duration duration;
+
+  /// When Spotify recorded the play, about when it ended, in UTC.
+  final DateTime playedAt;
+
+  /// The playlist, album or other list the song played from, if known.
+  final String? contextUri;
+
+  /// What makes two plays the same play: the time and the song.
+  String get key => '${playedAt.millisecondsSinceEpoch} $trackUri';
+
+  /// About when the play started: [playedAt] less the song's length.
+  DateTime get startedAt => playedAt.subtract(duration);
+
+  /// The artists, joined for a list row.
+  String get artistNames => artists.join(', ');
+
+  /// The song as a [SpotifyTrack], for the song rows of other lists.
+  SpotifyTrack toTrack() => SpotifyTrack(
+    id: trackUri.split(':').last,
+    uri: trackUri,
+    name: name,
+    duration: duration,
+    artists: <SpotifyArtist>[
+      for (final String artist in artists)
+        SpotifyArtist(id: '', uri: '', name: artist),
+    ],
+  );
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'uri': trackUri,
+    'name': name,
+    'artists': artists,
+    if (album != null) 'album': album,
+    'durationMs': duration.inMilliseconds,
+    'playedAt': playedAt.millisecondsSinceEpoch,
+    if (contextUri != null) 'context': contextUri,
+  };
+
+  /// Reads [toJson]'s map, or returns null if it isn't one.
+  static HistoryPlay? tryParse(Object? json) {
+    if (json is! Map<String, Object?>) {
+      return null;
+    }
+    final Object? uri = json['uri'];
+    final Object? name = json['name'];
+    final Object? artists = json['artists'];
+    final Object? album = json['album'];
+    final Object? durationMs = json['durationMs'];
+    final Object? playedAt = json['playedAt'];
+    final Object? context = json['context'];
+    if (uri is! String ||
+        uri.isEmpty ||
+        name is! String ||
+        artists is! List<Object?> ||
+        durationMs is! int ||
+        playedAt is! int) {
+      return null;
+    }
+    return HistoryPlay(
+      trackUri: uri,
+      name: name,
+      artists: List<String>.unmodifiable(artists.whereType<String>()),
+      album: album is String ? album : null,
+      duration: Duration(milliseconds: durationMs),
+      playedAt: DateTime.fromMillisecondsSinceEpoch(playedAt, isUtc: true),
+      contextUri: context is String ? context : null,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is HistoryPlay &&
+      other.trackUri == trackUri &&
+      other.name == name &&
+      listEquals(other.artists, artists) &&
+      other.album == album &&
+      other.duration == duration &&
+      other.playedAt == playedAt &&
+      other.contextUri == contextUri;
+
+  @override
+  int get hashCode => Object.hash(
+    trackUri,
+    name,
+    Object.hashAll(artists),
+    album,
+    duration,
+    playedAt,
+    contextUri,
+  );
+}
+
+/// Plays with no long gap between them, in play order.
+@immutable
+class HistorySession {
+  HistorySession(List<HistoryPlay> plays)
+    : assert(plays.isNotEmpty, 'A session has at least one play.'),
+      plays = List<HistoryPlay>.unmodifiable(plays);
+
+  /// The plays, oldest first.
+  final List<HistoryPlay> plays;
+
+  /// About when the first song started.
+  DateTime get start => plays.first.startedAt;
+
+  /// When the last song was recorded.
+  DateTime get end => plays.last.playedAt;
+}
+
+/// The sessions of one day.
+@immutable
+class HistoryDay {
+  HistoryDay(this.date, List<HistorySession> sessions)
+    : sessions = List<HistorySession>.unmodifiable(sessions);
+
+  /// The day, as midnight UTC of the same calendar date as the local day,
+  /// so days compare and count without time zones.
+  final DateTime date;
+
+  /// The sessions, newest first.
+  final List<HistorySession> sessions;
+
+  /// How many songs played that day.
+  int get songCount => sessions.fold(
+    0,
+    (int count, HistorySession session) => count + session.plays.length,
+  );
+}
+
+/// Turns a UTC time into the local time of the day boundaries.
+typedef LocalTime = DateTime Function(DateTime utc);
+
+DateTime _deviceLocalTime(DateTime utc) => utc.toLocal();
+
+/// The listening history's rules: what counts as the same play, how long
+/// plays are kept, and how they group into days and sessions. All pure, so
+/// they don't depend on the store or the network.
+abstract final class HistoryRules {
+  /// How long plays are kept.
+  static const Duration keep = Duration(days: 7);
+
+  /// A gap between two plays this long or longer starts a new session.
+  static const Duration sessionGap = Duration(minutes: 30);
+
+  /// [existing] and [incoming] together, each play once, oldest first.
+  /// A play in both keeps [incoming]'s copy.
+  static List<HistoryPlay> merge(
+    Iterable<HistoryPlay> existing,
+    Iterable<HistoryPlay> incoming,
+  ) {
+    final Map<String, HistoryPlay> byKey = <String, HistoryPlay>{
+      for (final HistoryPlay play in existing) play.key: play,
+      for (final HistoryPlay play in incoming) play.key: play,
+    };
+    return byKey.values.toList()..sort(_byTime);
+  }
+
+  /// [plays] without those recorded more than [keep] before [now].
+  static List<HistoryPlay> prune(
+    Iterable<HistoryPlay> plays,
+    DateTime now, {
+    Duration keep = keep,
+  }) {
+    final DateTime oldest = now.subtract(keep);
+    return <HistoryPlay>[
+      for (final HistoryPlay play in plays)
+        if (!play.playedAt.isBefore(oldest)) play,
+    ];
+  }
+
+  /// The newest play's time: plays after it are new.
+  static DateTime? cursor(Iterable<HistoryPlay> plays) {
+    DateTime? latest;
+    for (final HistoryPlay play in plays) {
+      if (latest == null || play.playedAt.isAfter(latest)) {
+        latest = play.playedAt;
+      }
+    }
+    return latest;
+  }
+
+  /// [plays] by local day, newest day first, each split into sessions,
+  /// newest first. A day holds the plays recorded on it in [localTime];
+  /// a session that runs past midnight is split there.
+  static List<HistoryDay> group(
+    Iterable<HistoryPlay> plays, {
+    LocalTime localTime = _deviceLocalTime,
+    Duration gap = sessionGap,
+  }) {
+    final List<HistoryPlay> sorted = plays.toList()..sort(_byTime);
+    final Map<DateTime, List<HistoryPlay>> byDay =
+        <DateTime, List<HistoryPlay>>{};
+    for (final HistoryPlay play in sorted) {
+      byDay
+          .putIfAbsent(dateOf(play.playedAt, localTime), () => <HistoryPlay>[])
+          .add(play);
+    }
+    final List<HistoryDay> days = <HistoryDay>[
+      for (final MapEntry<DateTime, List<HistoryPlay>> day in byDay.entries)
+        HistoryDay(day.key, sessions(day.value, gap: gap).reversed.toList()),
+    ]..sort((HistoryDay a, HistoryDay b) => b.date.compareTo(a.date));
+    return days;
+  }
+
+  /// [plays], oldest first, split wherever [gap] or more passes between
+  /// two plays. The sessions are oldest first.
+  static List<HistorySession> sessions(
+    List<HistoryPlay> plays, {
+    Duration gap = sessionGap,
+  }) {
+    final List<HistorySession> sessions = <HistorySession>[];
+    List<HistoryPlay> current = <HistoryPlay>[];
+    for (final HistoryPlay play in plays) {
+      if (current.isNotEmpty &&
+          play.playedAt.difference(current.last.playedAt) >= gap) {
+        sessions.add(HistorySession(current));
+        current = <HistoryPlay>[];
+      }
+      current.add(play);
+    }
+    if (current.isNotEmpty) {
+      sessions.add(HistorySession(current));
+    }
+    return sessions;
+  }
+
+  /// The local calendar date of [time], as midnight UTC.
+  static DateTime dateOf(
+    DateTime time, [
+    LocalTime localTime = _deviceLocalTime,
+  ]) {
+    final DateTime local = localTime(time.toUtc());
+    return DateTime.utc(local.year, local.month, local.day);
+  }
+
+  /// A day row's name: "Today", "Yesterday", or the weekday and date, such
+  /// as "Monday, Dec 7". [today] is a [dateOf].
+  static String dayLabel(DateTime date, DateTime today) {
+    final int daysAgo = today.difference(date).inDays;
+    return switch (daysAgo) {
+      0 => 'Today',
+      1 => 'Yesterday',
+      _ => DateFormat('EEEE, MMM d', 'en_US').format(date),
+    };
+  }
+
+  /// A session row's name: its times, such as "8:14 PM – 9:02 PM", or one
+  /// time when both are the same.
+  static String sessionLabel(
+    HistorySession session, {
+    LocalTime localTime = _deviceLocalTime,
+  }) {
+    final DateFormat format = DateFormat('h:mm a', 'en_US');
+    final String start = format.format(localTime(session.start.toUtc()));
+    final String end = format.format(localTime(session.end.toUtc()));
+    return start == end ? start : '$start – $end';
+  }
+
+  /// "1 song", "14 songs".
+  static String songCount(int count) => count == 1 ? '1 song' : '$count songs';
+
+  static int _byTime(HistoryPlay a, HistoryPlay b) {
+    final int byTime = a.playedAt.compareTo(b.playedAt);
+    return byTime != 0 ? byTime : a.trackUri.compareTo(b.trackUri);
+  }
+}
+
+/// The songs played over the last [HistoryRules.keep], kept on the device.
+///
+/// Spotify only remembers the last 50 plays, so Rotor keeps its own copy:
+/// - [refresh] asks Spotify for the plays after the newest one kept (all
+///   of the last 50 when none are kept), adds the new ones, drops plays
+///   older than [HistoryRules.keep], and saves to the [store].
+/// - Refreshes don't overlap: a refresh asked for while one runs waits for
+///   it.
+/// - A saved document that can't be read is treated as empty and replaced
+///   on the next save.
+/// - The plays belong to one Spotify user: when [userId] names another
+///   user than the one saved, the kept plays are dropped first.
+class ListeningHistory extends ChangeNotifier {
+  ListeningHistory({
+    required this.fetch,
+    required this.store,
+    this.userId,
+    this.onError,
+    DateTime Function()? clock,
+  }) : clock = clock ?? DateTime.now;
+
+  /// The document format saved in the [store].
+  static const int version = 1;
+
+  /// Asks Spotify for the plays after a time, or the last plays.
+  final Future<List<SpotifyPlay>> Function({DateTime? after}) fetch;
+
+  final HistoryStore store;
+
+  /// The logged-in user's ID, or null while it isn't known.
+  final String? Function()? userId;
+
+  /// Called with each refresh error, such as a login that ended.
+  final void Function(Object error)? onError;
+
+  /// The current time, for pruning.
+  final DateTime Function() clock;
+
+  List<HistoryPlay> _plays = const <HistoryPlay>[];
+  String? _user;
+  Future<void>? _loading;
+  bool _loaded = false;
+  Future<void>? _refreshing;
+  Object? _error;
+  DateTime? _failedAt;
+  int _generation = 0;
+
+  /// The plays kept, oldest first.
+  List<HistoryPlay> get plays => UnmodifiableListView<HistoryPlay>(_plays);
+
+  /// Whether the saved plays have been read.
+  bool get isLoaded => _loaded;
+
+  /// Whether a [refresh] runs.
+  bool get isRefreshing => _refreshing != null;
+
+  /// Why the last refresh failed, or null.
+  Object? get error => _error;
+
+  /// When the last refresh failed, or null.
+  DateTime? get failedAt => _failedAt;
+
+  /// Reads the saved plays, once.
+  Future<void> load() => _loading ??= _read();
+
+  Future<void> _read() async {
+    try {
+      final String? document = await store.read();
+      if (document != null) {
+        final (String? user, List<HistoryPlay> plays) = decode(document);
+        _user = user;
+        _plays = HistoryRules.prune(
+          HistoryRules.merge(const <HistoryPlay>[], plays),
+          clock(),
+        );
+      }
+    } on Object {
+      // The text isn't printed: it's the user's listening history.
+      debugPrint('Listening history was unreadable; starting a new one.');
+      _plays = const <HistoryPlay>[];
+      _user = null;
+    }
+    _loaded = true;
+    notifyListeners();
+  }
+
+  /// Adds the plays Spotify recorded since the newest one kept. While a
+  /// refresh runs, returns that one.
+  Future<void> refresh() {
+    final Future<void>? running = _refreshing;
+    if (running != null) {
+      return running;
+    }
+    final Future<void> refreshing = _refresh();
+    _refreshing = refreshing;
+    notifyListeners();
+    return refreshing;
+  }
+
+  Future<void> _refresh() async {
+    final int generation = _generation;
+    try {
+      await load();
+      final String? user = userId?.call();
+      if (user != null && _user != null && user != _user) {
+        _plays = const <HistoryPlay>[];
+      }
+      final List<SpotifyPlay> fetched = await fetch(
+        after: HistoryRules.cursor(_plays),
+      );
+      if (generation != _generation) {
+        return;
+      }
+      _user = user ?? _user;
+      _plays = HistoryRules.prune(
+        HistoryRules.merge(_plays, fetched.map(HistoryPlay.fromSpotify)),
+        clock(),
+      );
+      _error = null;
+      _failedAt = null;
+      await _save();
+    } on Object catch (error) {
+      if (generation == _generation) {
+        _error = error;
+        _failedAt = clock();
+        onError?.call(error);
+      }
+    } finally {
+      _refreshing = null;
+      notifyListeners();
+    }
+  }
+
+  /// Drops the result of a refresh that is running, for when the login
+  /// changes while it runs.
+  void cancel() {
+    _generation++;
+  }
+
+  Future<void> _save() async {
+    try {
+      await store.write(encode(_user, _plays));
+    } on Object {
+      debugPrint("Listening history couldn't be saved.");
+    }
+  }
+
+  /// The saved document for [plays] of [user].
+  static String encode(String? user, List<HistoryPlay> plays) =>
+      jsonEncode(<String, Object?>{
+        'version': version,
+        'user': ?user,
+        'plays': <Object?>[for (final HistoryPlay play in plays) play.toJson()],
+      });
+
+  /// Reads [encode]'s document. Plays that can't be read are skipped.
+  /// Throws a [FormatException] if the document isn't one.
+  static (String?, List<HistoryPlay>) decode(String document) {
+    final Object? json = jsonDecode(document);
+    if (json is! Map<String, Object?> || json['version'] != version) {
+      throw const FormatException('Not a listening history');
+    }
+    final Object? user = json['user'];
+    final Object? plays = json['plays'];
+    if (plays is! List<Object?>) {
+      throw const FormatException('Not a listening history');
+    }
+    return (
+      user is String ? user : null,
+      <HistoryPlay>[
+        for (final Object? play in plays) ?HistoryPlay.tryParse(play),
+      ],
+    );
+  }
+}
+
+/// Refreshes the [history] when the app starts logged in, when it comes
+/// back to the foreground, and when a login starts, so the history misses
+/// as few of Spotify's last 50 plays as it can.
+class HistoryRefresher {
+  HistoryRefresher({
+    required this.history,
+    required this.login,
+    required this.isLoggedIn,
+    required this.foreground,
+  });
+
+  final ListeningHistory history;
+
+  /// Notifies when the login changes.
+  final Listenable login;
+
+  /// Whether a Spotify login is active.
+  final bool Function() isLoggedIn;
+
+  /// Whether the app is in the foreground.
+  final ValueListenable<bool> foreground;
+
+  bool _could = false;
+  bool _started = false;
+
+  /// Starts following the login and [foreground]. Call once.
+  void start() {
+    assert(!_started, 'HistoryRefresher.start was called twice');
+    _started = true;
+    login.addListener(_update);
+    foreground.addListener(_update);
+    _update();
+  }
+
+  void _update() {
+    final bool can = isLoggedIn() && foreground.value;
+    if (can && !_could) {
+      unawaited(history.refresh());
+    }
+    _could = can;
+  }
+
+  /// Stops following.
+  void dispose() {
+    if (_started) {
+      login.removeListener(_update);
+      foreground.removeListener(_update);
+    }
+  }
+}

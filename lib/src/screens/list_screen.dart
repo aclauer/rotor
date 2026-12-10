@@ -40,7 +40,8 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// since the highlight didn't move; once the rows arrive, the next turn
 /// moves on. If loading fails, the rows that loaded stay, followed by the
 /// error message, and a turn past the last row tries again, once per error. With no rows
-/// at all, the message is centered on the screen.
+/// at all, the message is centered on the screen, as is the list's
+/// [ListRows.emptyMessage] when it has no rows to show.
 ///
 /// A route always shows the same spec. If the screen is given a new one,
 /// such as on a hot reload, it starts over with a new source.
@@ -371,16 +372,18 @@ class ListScreenState extends State<ListScreen> {
                 ? rows.errorMessage ?? ListRows.defaultErrorMessage
                 : rows.isLoading && items.isNotEmpty
                 ? ListScreen.loadingMessage
+                : items.isEmpty && !rows.isLoading
+                ? rows.emptyMessage
                 : null;
             final Widget list;
-            if (items.isEmpty && rows.error != null) {
+            if (items.isEmpty && status != null) {
               list = Center(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: ListRow.padding,
                   ),
                   child: Text(
-                    status!,
+                    status,
                     key: ListScreen.statusKey,
                     textAlign: TextAlign.center,
                     style: theme.listDetailTextStyle,
