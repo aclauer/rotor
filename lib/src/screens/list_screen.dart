@@ -37,7 +37,8 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// asks the source for the rows up to a screenful past it, so a source can
 /// load pages as they're needed.
 ///
-/// While more rows load, a "Loading…" line follows the last row. A turn
+/// While rows load, a "Loading…" line follows the last row, or stands
+/// alone in the first row's place until the first rows arrive. A turn
 /// past the last loaded row asks the source for more and doesn't tick,
 /// since the highlight didn't move; once the rows arrive, the next turn
 /// moves on. If loading fails, the rows that loaded stay, followed by the
@@ -72,7 +73,8 @@ class ListScreen extends StatefulWidget {
   /// The key of the row list, for tests.
   static const Key rowsKey = Key('list-rows');
 
-  /// Shown after the last row while more rows load.
+  /// Shown after the last row while more rows load, and on its own while
+  /// the first rows load.
   static const String loadingMessage = 'Loading…';
 
   /// The key of the line after the last row that says more are loading or
@@ -465,13 +467,15 @@ class ListScreenState extends State<ListScreen> {
             }
             final String? status = rows.error != null
                 ? rows.errorMessage ?? ListRows.defaultErrorMessage
-                : rows.isLoading && items.isNotEmpty
+                : rows.isLoading
                 ? ListScreen.loadingMessage
                 : items.isEmpty && !rows.isLoading
                 ? rows.emptyMessage
                 : null;
             final Widget list;
-            if (items.isEmpty && status != null) {
+            // An error or an empty list's message is centered; loading
+            // shows in the first row's place, as it does below rows.
+            if (items.isEmpty && status != null && !rows.isLoading) {
               list = Center(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
@@ -533,7 +537,7 @@ class ListScreenState extends State<ListScreen> {
 }
 
 /// One row of a list: the title on the left, then the optional detail text
-/// and chevron on the right. The selected row is filled with the theme's
+/// and the chevron or check mark on the right. The selected row is filled with the theme's
 /// selection gradient.
 class ListRow extends StatelessWidget {
   const ListRow({required this.item, required this.selected, super.key});
@@ -550,9 +554,6 @@ class ListRow extends StatelessWidget {
 
   /// The key of a row's check mark, for tests.
   static const Key checkMarkKey = Key('list-row-check-mark');
-
-  /// The space after a check mark, to the row's right edge.
-  static const double checkMarkGap = 2;
 
   /// The widest the detail text gets, as a share of the row's width. Longer
   /// detail text, such as a long artist name, ends with an ellipsis, so the
@@ -573,13 +574,18 @@ class ListRow extends StatelessWidget {
         ? theme.listDetailTextStyle.copyWith(color: foreground)
         : theme.listDetailTextStyle;
     final RotorSettings? settings = RotorSettings.maybeOf(context);
-    final String? detail = item.detailFor(settings);
-    // The current choice of a choice list shows a drawn check mark, in the
-    // row's text color, rather than a font's check glyph.
-    final bool checked = item.isCurrentChoice(settings);
+    // The chosen row of a set of choices ends with a drawn check mark in the
+    // row's text color, in the chevron's place. A sort choice's detail is
+    // that check, not text.
+    final bool showsCheck = item.isCurrentChoice(settings);
+    final String? detail = item.choosesSort == null
+        ? item.detailFor(settings)
+        : null;
+    final double scale = theme.listRowHeight / RotorTheme.classic.listRowHeight;
 
     return Semantics(
       selected: selected,
+      checked: showsCheck ? true : null,
       child: DecoratedBox(
         decoration: BoxDecoration(
           gradient: selected ? theme.selectionGradient : null,
@@ -600,21 +606,7 @@ class ListRow extends StatelessWidget {
                   style: titleStyle,
                 ),
               ),
-              if (detail != null && checked)
-                SizedBox(
-                  width: chevronWidth,
-                  height: theme.listRowHeight,
-                  child: CustomPaint(
-                    key: ListRow.checkMarkKey,
-                    painter: CheckMarkPainter(
-                      color: foreground,
-                      scale:
-                          theme.listRowHeight /
-                          RotorTheme.classic.listRowHeight,
-                    ),
-                  ),
-                )
-              else if (detail != null)
+              if (detail != null)
                 Padding(
                   padding: const EdgeInsets.only(left: 6),
                   child: ConstrainedBox(
@@ -631,8 +623,17 @@ class ListRow extends StatelessWidget {
                     ),
                   ),
                 ),
-              if (checked)
-                const SizedBox(width: ListRow.checkMarkGap)
+              if (showsCheck)
+                SizedBox(
+                  // Grows with the row, so the check fits at every text
+                  // size.
+                  width: chevronWidth * scale,
+                  height: theme.listRowHeight,
+                  child: CustomPaint(
+                    key: ListRow.checkMarkKey,
+                    painter: CheckMarkPainter(color: foreground, scale: scale),
+                  ),
+                )
               else if (item.showsChevron)
                 SizedBox(
                   width: chevronWidth,
@@ -712,7 +713,8 @@ class ChevronPainter extends CustomPainter {
 /// Paints a row's check mark: a short stroke down to the right, then a
 /// long one up to the right, 9 pt wide and 7 pt tall at the Classic row
 /// height, grown by [scale] for taller rows, ending 6 pt from the right
-/// edge and vertically centered.
+/// edge and vertically centered. Drawn in a box [ListRow.chevronWidth]
+/// times [scale] wide, it fits at every scale.
 class CheckMarkPainter extends CustomPainter {
   const CheckMarkPainter({required this.color, this.scale = 1});
 
@@ -721,20 +723,27 @@ class CheckMarkPainter extends CustomPainter {
   /// How much larger than at the Classic row height to draw it.
   final double scale;
 
-  @override
-  void paint(Canvas canvas, Size size) {
+  /// The width of the stroke.
+  double get strokeWidth => 2 * scale;
+
+  /// The check's path in a box of [size], at [scale].
+  static Path pathFor(Size size, double scale) {
     final double right = size.width - 6 * scale;
     final double middle = size.height / 2;
-    final Path path = Path()
+    return Path()
       ..moveTo(right - 9 * scale, middle + 0.5 * scale)
       ..lineTo(right - 5.5 * scale, middle + 3.5 * scale)
       ..lineTo(right, middle - 3.5 * scale);
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
     canvas.drawPath(
-      path,
+      pathFor(size, scale),
       Paint()
         ..color = color
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2 * scale
+        ..strokeWidth = strokeWidth
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );

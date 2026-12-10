@@ -518,4 +518,22 @@ void main() {
       expect(requests, isEmpty);
     });
   });
+
+  test('a 403 keeps the reason Spotify gave', () async {
+    final SpotifyWebApi client = api(
+      (_) => json(<String, Object?>{
+        'error': <String, Object?>{'status': 403, 'reason': 'PREMIUM_REQUIRED'},
+      }, 403),
+    );
+    await expectLater(
+      client.getJson(meTracks),
+      throwsA(
+        isA<SpotifyApiForbidden>().having(
+          (SpotifyApiForbidden e) => e.reason,
+          'reason',
+          'PREMIUM_REQUIRED',
+        ),
+      ),
+    );
+  });
 }

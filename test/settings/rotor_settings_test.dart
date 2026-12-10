@@ -7,13 +7,15 @@ import 'package:rotor/src/settings/settings_store.dart';
 import '../support/fake_settings_store.dart';
 
 void main() {
-  test('haptics and the click sound are on by default', () {
+  test('haptics, the click sound and the keepalive are on by default', () {
     final RotorSettings settings = RotorSettings(FakeSettingsStore());
 
     expect(settings[BoolSetting.haptics], isTrue);
     expect(settings[BoolSetting.clickSound], isTrue);
+    expect(settings[BoolSetting.keepalive], isTrue);
     expect(BoolSetting.haptics.defaultValue, isTrue);
     expect(BoolSetting.clickSound.defaultValue, isTrue);
+    expect(BoolSetting.keepalive.defaultValue, isTrue);
   });
 
   test('large text is off by default', () {
@@ -27,8 +29,14 @@ void main() {
     // Renaming a key would lose what users saved under the old one.
     expect(BoolSetting.haptics.key, 'haptics');
     expect(BoolSetting.clickSound.key, 'click_sound');
+    expect(BoolSetting.keepalive.key, 'background_keepalive');
     expect(BoolSetting.largeText.key, 'large_text');
-    expect(BoolSetting.keys, <String>{'haptics', 'click_sound', 'large_text'});
+    expect(BoolSetting.keys, <String>{
+      'haptics',
+      'click_sound',
+      'background_keepalive',
+      'large_text',
+    });
   });
 
   test('reads what was saved', () {

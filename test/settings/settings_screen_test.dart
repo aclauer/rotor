@@ -97,14 +97,14 @@ void main() {
     expect(_selected(tester), index);
   }
 
-  testWidgets('Settings lists Haptics and Click Sound, both On', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('Settings lists Haptics, Click Sound and Background Updates, '
+      'all On', (WidgetTester tester) async {
     await launch(tester);
     await openSettings(tester);
 
     expect(_detail(tester, 'Haptics'), 'On');
     expect(_detail(tester, 'Click Sound'), 'On');
+    expect(_detail(tester, 'Background Updates'), 'On');
     // Toggles open nothing, so they have no chevron.
     for (final ListRow row in tester.widgetList<ListRow>(
       find.byType(ListRow),
@@ -498,6 +498,60 @@ void main() {
         tester.widget<ClickWheel>(find.byType(ClickWheel)).semanticsValue,
         const WheelSemanticsValue('Title, Selected', increased: 'Date Added'),
       );
+    });
+
+    testWidgets('a screen reader hears the current order as checked', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle semantics = tester.ensureSemantics();
+      await launch(tester);
+      await openSorting(tester);
+      await choose(tester, 'Songs');
+
+      Object node(String title) => tester.getSemantics(
+        find
+            .ancestor(of: find.text(title), matching: find.byType(ListRow))
+            .first,
+      );
+      expect(
+        node('Title'),
+        isSemantics(hasCheckedState: true, isChecked: true),
+      );
+      expect(node('Artist'), isSemantics(hasCheckedState: false));
+      semantics.dispose();
+    });
+
+    testWidgets('with Large Text, the check grows and fits its box', (
+      WidgetTester tester,
+    ) async {
+      store.values['large_text'] = true;
+      await launch(tester);
+      await openSorting(tester);
+      await choose(tester, 'Songs');
+
+      final Finder check = find.byKey(ListRow.checkMarkKey);
+      final CheckMarkPainter painter =
+          tester.widget<CustomPaint>(check).painter! as CheckMarkPainter;
+      final RotorTheme large = RotorTheme.classic.largeText();
+      expect(
+        painter.scale,
+        large.listRowHeight / RotorTheme.classic.listRowHeight,
+      );
+      final Size box = tester.getSize(check);
+      expect(box.width, ListRow.chevronWidth * painter.scale);
+      // The stroke, half its width either side of the path, stays inside.
+      final Rect drawn = CheckMarkPainter.pathFor(
+        box,
+        painter.scale,
+      ).getBounds().inflate(painter.strokeWidth / 2);
+      expect((Offset.zero & box).intersect(drawn), drawn);
+      // And it ends clear of the row's right edge, like the chevron.
+      final Rect row = tester.getRect(
+        find
+            .ancestor(of: find.text('Title'), matching: find.byType(ListRow))
+            .first,
+      );
+      expect(tester.getRect(check).right, lessThanOrEqualTo(row.right));
     });
 
     testWidgets('orders persist after a relaunch', (WidgetTester tester) async {

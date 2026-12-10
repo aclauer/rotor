@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/widgets.dart';
 
@@ -13,10 +14,12 @@ import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/now_playing/now_playing_menu.dart';
 import 'package:rotor/src/playback/playback.dart';
+import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/search/search_cache.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
+import 'package:rotor/src/spotify/spotify_devices.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_search.dart';
@@ -31,6 +34,7 @@ class RotorSpotify {
     required this.account,
     required this.library,
     required this.stats,
+    this.devices,
     this.search,
     HistoryStore? historyStore,
     DateTime Function()? clock,
@@ -47,6 +51,10 @@ class RotorSpotify {
   /// The listening stats behind Main → Stats.
   final SpotifyStats stats;
 
+  /// The Spotify Connect devices behind Settings → Speakers, or null where
+  /// they aren't set up.
+  final SpotifyDevices? devices;
+
   /// The current time, for Recently Played times.
   final DateTime Function() clock;
 
@@ -60,7 +68,7 @@ class RotorSpotify {
   late final SearchCache? searches = switch (search) {
     final SpotifySearch search => SearchCache(
       search,
-      onError: _loadFailed,
+      onError: loadFailed,
       clock: clock,
     ),
     null => null,
@@ -75,7 +83,7 @@ class RotorSpotify {
     store: _historyStore,
     userId: () => account.profile?.id,
     loadUser: account.loadProfile,
-    onError: _loadFailed,
+    onError: loadFailed,
     clock: clock,
   );
 
@@ -93,9 +101,11 @@ class RotorSpotify {
   }
 
   CachedList<T> _list<T>(String key, Future<SpotifyPage<T>> Function() load) =>
-      cache.list<T>(key, load, onError: _loadFailed);
+      cache.list<T>(key, load, onError: loadFailed);
 
-  void _loadFailed(Object error) {
+  /// Handles a failed Spotify request: a login that ended shows the menus
+  /// as logged out.
+  void loadFailed(Object error) {
     // The login ended, for example because Spotify revoked it: show the
     // menus as logged out.
     if (error is SpotifyAuthException || error is SpotifyApiUnauthorized) {
@@ -123,7 +133,7 @@ class RotorSpotify {
   CachedList<SpotifyTrack> albumTracks(SpotifyAlbum album) => cache.list(
     'album:${album.id}',
     () => library.albumTracks(album),
-    onError: _loadFailed,
+    onError: loadFailed,
     first: album is SpotifySavedAlbum ? album.firstTracks : null,
   );
 
@@ -136,8 +146,14 @@ class RotorSpotify {
   CachedList<SpotifyShow> get savedShows =>
       _list('savedShows', library.savedShows);
 
+  /// A show's episodes, as a new list each time, never cached, so opening
+  /// a show shows how far the user got in each episode now, also after
+  /// listening to one.
   CachedList<SpotifyTrack> showEpisodes(SpotifyShow show) =>
-      _list('show:${show.id}', () => library.showEpisodes(show));
+      cache.uncached<SpotifyTrack>(
+        () => library.showEpisodes(show),
+        onError: loadFailed,
+      );
 
   /// Whether the song or album with Spotify URI [uri] is in the library.
   Future<bool> isInLibrary(String uri) =>
@@ -161,13 +177,13 @@ class RotorSpotify {
     }
   }
 
-  /// Runs [request], passing a failure to [_loadFailed] too, so a login
+  /// Runs [request], passing a failure to [loadFailed] too, so a login
   /// that ended shows the menus as logged out.
   Future<T> _reportingErrors<T>(Future<T> Function() request) async {
     try {
       return await request();
     } on Object catch (error) {
-      _loadFailed(error);
+      loadFailed(error);
       rethrow;
     }
   }
@@ -186,7 +202,7 @@ class RotorSpotify {
       cache.uncached<SpotifyPlay>(() async {
         final List<SpotifyPlay> plays = await stats.recentlyPlayed();
         return SpotifyPage<SpotifyPlay>(items: plays, total: plays.length);
-      }, onError: _loadFailed);
+      }, onError: loadFailed);
 }
 
 /// Provides [RotorSpotify] to the screens below it.
@@ -328,6 +344,74 @@ abstract final class SpotifyMenus {
     ),
   );
 
+  /// The title of Main → Shuffle Songs, and of the screen it opens while
+  /// logged out.
+  static const String shuffleSongsTitle = 'Shuffle Songs';
+
+  /// Main → Shuffle Songs: shuffle-plays the liked songs
+  /// ([shuffleLikedSongs]) and opens Now Playing, like the hardware. If it
+  /// fails, the menu stays and the error shows in the error bar.
+  ///
+  /// While not logged in (also while the login is still being checked, or
+  /// without a [SpotifyScope]), it opens [shuffleSongsGate] instead, whose
+  /// one row starts the login, as in Music.
+  static void shuffleSongs(BuildContext context) {
+    final RotorSpotify? spotify = SpotifyScope.maybeOf(context);
+    if (spotify == null || !spotify.account.isLoggedIn) {
+      unawaited(
+        Navigator.of(context).push(ScreenRoute<void>(shuffleSongsGate)),
+      );
+      return;
+    }
+    _play(context, shuffleLikedSongs(spotify));
+  }
+
+  /// What Shuffle Songs opens while logged out: Log in to Spotify, and once
+  /// logged in, a Shuffle Songs row that shuffle-plays.
+  static const ListSpec shuffleSongsGate = ListSpec.source(
+    title: shuffleSongsTitle,
+    source: _shuffleSongsGate,
+  );
+
+  static ListSource _shuffleSongsGate(BuildContext context) => loginGate(
+    context,
+    (_) => StaticListSource(const <ListItem>[
+      ListItem(
+        title: shuffleSongsTitle,
+        onSelect: shuffleSongs,
+        showsChevron: false,
+      ),
+    ]),
+  );
+
+  /// Picks the fallback track of [shuffleLikedSongs]. Tests replace it.
+  @visibleForTesting
+  static Random random = Random();
+
+  /// All liked songs with shuffle on: `spotify:user:<id>:collection`, then
+  /// [likedSongsAlternativeUri], as when a liked song is selected. Without
+  /// the profile, only [likedSongsAlternativeUri]. If Spotify refuses both,
+  /// a random liked song plays, picked from those loaded so far, if any.
+  static PlayRequest shuffleLikedSongs(RotorSpotify spotify) {
+    final String? userId = spotify.account.profile?.id;
+    final List<SpotifyTrack> loaded = spotify.savedTracks.items
+        .where((SpotifyTrack track) => !track.isEpisode)
+        .toList();
+    final String? fallback = loaded.isEmpty
+        ? null
+        : loaded[random.nextInt(loaded.length)].uri;
+    return userId == null
+        ? PlayRequest.shuffle(
+            likedSongsAlternativeUri,
+            fallbackTrackUri: fallback,
+          )
+        : PlayRequest.shuffle(
+            likedSongsUri(userId),
+            alternativeContextUri: likedSongsAlternativeUri,
+            fallbackTrackUri: fallback,
+          );
+  }
+
   /// Settings → Spotify: the account's name and Log Out, or Log In.
   static ListSource account(BuildContext context) {
     final RotorSpotify? spotify = SpotifyScope.maybeOf(context);
@@ -366,22 +450,54 @@ abstract final class SpotifyMenus {
     );
   }
 
-  /// The row of a song or episode: the artist, or an episode's length, on
-  /// the right. Selecting it plays what [play] returns, by default the
-  /// track on its own. Holding the center button on a song opens its
-  /// [LibraryOptions].
+  /// The row of a song or episode: the artist, or an episode's
+  /// [episodeDetail], on the right. Selecting it plays what [play] returns,
+  /// by default the track on its own, an episode from where the user left
+  /// off. Holding the center button on a song opens its [LibraryOptions].
   static ListItem trackRow(
     SpotifyTrack track, {
     PlayRequest Function()? play,
   }) => ListItem(
     title: track.name,
     detail: track.isEpisode
-        ? formatDuration(track.duration)
+        ? episodeDetail(track)
         : _nonEmpty(track.artistNames),
-    onSelect: (BuildContext context) =>
-        _play(context, play?.call() ?? PlayRequest.track(track.uri)),
+    onSelect: (BuildContext context) => _play(
+      context,
+      play?.call() ??
+          PlayRequest.track(track.uri, resumeAt: track.resumePoint?.resumeAt),
+    ),
     onHold: libraryOptions(track),
   );
+
+  /// How far the user got in an episode, for its row: "Played" once played
+  /// to the end, the time left once started ("12 min left",
+  /// "1 hr 5 min left"), else its length ("45:30").
+  static String episodeDetail(SpotifyTrack track) {
+    final SpotifyResumePoint? resume = track.resumePoint;
+    if (resume == null) {
+      return formatDuration(track.duration);
+    }
+    if (resume.fullyPlayed) {
+      return 'Played';
+    }
+    if (resume.position <= Duration.zero) {
+      return formatDuration(track.duration);
+    }
+    return timeLeft(track.duration - resume.position);
+  }
+
+  /// [left] in whole minutes, rounded up so a few seconds left still shows:
+  /// "12 min left", "1 hr left", "1 hr 5 min left".
+  static String timeLeft(Duration left) {
+    final int minutes = max(1, (left.inSeconds / 60).ceil());
+    final int hours = minutes ~/ 60;
+    final int rest = minutes % 60;
+    if (hours == 0) {
+      return '$rest min left';
+    }
+    return rest == 0 ? '$hours hr left' : '$hours hr $rest min left';
+  }
 
   /// What holding the center button on [track]'s row does: opens its
   /// [LibraryOptions] for a song, and nothing for an episode.
@@ -408,7 +524,10 @@ abstract final class SpotifyMenus {
   }) {
     final int? position = track.position;
     if (contextUri == null || position == null) {
-      return PlayRequest.track(track.uri);
+      return PlayRequest.track(
+        track.uri,
+        resumeAt: track.resumePoint?.resumeAt,
+      );
     }
     final (List<String> queue, int queueIndex) = withQueue
         ? _queueAround(track, loaded)
@@ -419,6 +538,7 @@ abstract final class SpotifyMenus {
       index: position,
       trackName: track.name,
       alternativeContextUri: alternativeContextUri,
+      resumeAt: track.resumePoint?.resumeAt,
       trackRepeats:
           loaded.where((SpotifyTrack other) => other.uri == track.uri).length >
           1,
