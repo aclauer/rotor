@@ -193,6 +193,29 @@ class CachedList<T> extends ChangeNotifier {
     return !_cancelled && _last != null;
   }
 
+  /// Loads pages as [request] does until there are at least [count] items
+  /// or no more pages, and completes then, for a caller that needs the
+  /// items rather than a screen that shows them. Pages already loaded
+  /// aren't asked for again, and a load already running is waited for.
+  ///
+  /// Throws the list's error when loading fails, or when it can't try
+  /// again yet (see [retryGapAfter]) or at all ([isErrorPermanent]).
+  Future<void> loadAtLeast(int count) async {
+    while (_stale || (_items.length < count && !isComplete)) {
+      final Future<void>? running = _loading ? _current : null;
+      request(count);
+      if (!_loading) {
+        // The request was ignored: the list failed, or was cancelled.
+        throw _error ?? const SpotifyNotLoggedIn();
+      }
+      await (running ?? _current);
+      final Object? error = _error;
+      if (error != null && !_loading) {
+        throw error;
+      }
+    }
+  }
+
   /// How long requests are ignored after [error]: [retryGap], or
   /// [quotaRetryGap] after [SpotifyQuotaExceeded], or longer when Spotify
   /// asked to wait longer.

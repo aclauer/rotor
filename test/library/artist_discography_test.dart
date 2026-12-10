@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/library/artist_songs.dart';
+import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
@@ -76,15 +79,18 @@ FakeSpotifyLibrary _library({
   int pageSize = 50,
   List<SpotifyAlbum>? albums,
   List<SpotifyAlbum>? singles,
+  List<SpotifyAlbum>? saved,
   Map<String, List<SpotifyTrack>>? tracks,
 }) => FakeSpotifyLibrary(
   pageSize: pageSize,
   artistList: <SpotifyArtist>[_artist],
-  savedAlbumList: <SpotifyAlbum>[
-    _release('Older Saved', '2001-02-03'),
-    _release('Not Theirs', '2024', by: _other),
-    _release('Newer Saved', '2015-06'),
-  ],
+  savedAlbumList:
+      saved ??
+      <SpotifyAlbum>[
+        _release('Older Saved', '2001-02-03'),
+        _release('Not Theirs', '2024', by: _other),
+        _release('Newer Saved', '2015-06'),
+      ],
   artistAlbumLists: <String, List<SpotifyAlbum>>{
     'art1':
         albums ??
@@ -200,6 +206,22 @@ void main() {
     // In Spotify's order, which isn't by date.
     expect(_titles(tester), <String>['Guest Spot', 'Newer Guest Spot']);
     expect(library.calls['artistAppearsOn'], 1);
+  });
+
+  testWidgets('Albums in Library without their albums says so', (
+    WidgetTester tester,
+  ) async {
+    await start(
+      tester,
+      _library(
+        saved: <SpotifyAlbum>[_release('Not Theirs', '2024', by: _other)],
+      ),
+    );
+    await openArtist(tester);
+
+    await open(tester, 0);
+    expect(_titles(tester), isEmpty);
+    expect(_status(tester), SpotifyMenus.noAlbumsMessage);
   });
 
   testWidgets('an empty group says so', (WidgetTester tester) async {
@@ -352,33 +374,89 @@ void main() {
   });
 
   group('ArtistSongs', () {
+    /// The first page of [_artist]'s songs, from lists kept in [cache].
+    Future<SpotifyPage<ArtistSong>> firstPage(
+      SpotifyLibrary library, {
+      LibraryCache? cache,
+    }) {
+      final LibraryCache lists = cache ?? LibraryCache(retryGap: Duration.zero);
+      return ArtistSongs.firstPage(
+        albums: lists.list(
+          'artistAlbums:album:art1',
+          () => library.artistAlbums(_artist, SpotifyAlbumGroup.album),
+        ),
+        singles: lists.list(
+          'artistAlbums:single:art1',
+          () => library.artistAlbums(_artist, SpotifyAlbumGroup.single),
+        ),
+        tracks: (SpotifyAlbum album) =>
+            lists.list('album:${album.id}', () => library.albumTracks(album)),
+      );
+    }
+
+    Future<List<ArtistSong>> everySong(SpotifyPage<ArtistSong> first) async =>
+        <ArtistSong>[
+          await for (final SpotifyPage<ArtistSong> page in first.andFollowing())
+            ...page.items,
+        ];
+
     test('merges albums and singles, newest first', () async {
-      final FakeSpotifyLibrary fake = _library(pageSize: 1);
-      final List<String> names = <String>[];
-      final List<String> albums = <String>[];
-      await for (final SpotifyPage<ArtistSong> page
-          in (await ArtistSongs.firstPage(fake, _artist)).andFollowing()) {
-        for (final ArtistSong song in page.items) {
-          names.add(song.track.name);
-          albums.add(song.album.id);
-        }
-      }
-      expect(names, <String>[
+      final List<ArtistSong> songs = await everySong(
+        await firstPage(_library(pageSize: 1)),
+      );
+      expect(songs.map((ArtistSong s) => s.track.name), <String>[
         'Second 1',
         'Second 2',
         'Single 1',
         'First 1',
         'First 2',
       ]);
-      expect(albums, <String>['Second', 'Second', 'Single', 'First', 'First']);
+      expect(songs.map((ArtistSong s) => s.album.id), <String>[
+        'Second',
+        'Second',
+        'Single',
+        'First',
+        'First',
+      ]);
+    });
+
+    test('reuses the pages the album lists already loaded', () async {
+      final FakeSpotifyLibrary fake = _library();
+      final LibraryCache cache = LibraryCache();
+      await cache
+          .list(
+            'artistAlbums:album:art1',
+            () => fake.artistAlbums(_artist, SpotifyAlbumGroup.album),
+          )
+          .loadAtLeast(10);
+      final SpotifyAlbum second = fake.artistAlbumLists['art1']!.first;
+      await cache
+          .list('album:Second', () => fake.albumTracks(second))
+          .loadAtLeast(10);
+      expect(fake.calls, <String, int>{'artistAlbums': 1, 'albumTracks': 1});
+
+      final SpotifyPage<ArtistSong> first = await firstPage(fake, cache: cache);
+      expect(first.items, hasLength(2));
+      // Only the singles were new.
+      expect(fake.calls, <String, int>{
+        'artistAlbums': 1,
+        'albumTracks': 1,
+        'artistSingles': 1,
+      });
+    });
+
+    test('asks for the albums and the singles at the same time', () async {
+      final _StartCountingLibrary fake = _StartCountingLibrary(_library());
+      final Future<SpotifyPage<ArtistSong>> first = firstPage(fake);
+      await Future<void>.delayed(Duration.zero);
+      expect(fake.started, <String>['album', 'single']);
+      fake.release.complete();
+      expect((await first).items, hasLength(2));
     });
 
     test('a failed request asks for the same album again', () async {
       final FakeSpotifyLibrary fake = _library();
-      final SpotifyPage<ArtistSong> first = await ArtistSongs.firstPage(
-        fake,
-        _artist,
-      );
+      final SpotifyPage<ArtistSong> first = await firstPage(fake);
       expect(first.items.map((ArtistSong s) => s.track.name), <String>[
         'Second 1',
         'Second 2',
@@ -390,6 +468,19 @@ void main() {
 
       final SpotifyPage<ArtistSong> second = await first.next();
       expect(second.items.single.track.name, 'Single 1');
+      // The album lists loaded once.
+      expect(fake.calls['artistAlbums'], 1);
+      expect(fake.calls['artistSingles'], 1);
+    });
+
+    test('an album Spotify can\'t find is skipped', () async {
+      final FakeSpotifyLibrary fake = _library();
+      final SpotifyPage<ArtistSong> first = await firstPage(fake);
+      fake.errors['albumTracks'] = const SpotifyApiNotFound();
+
+      final SpotifyPage<ArtistSong> rest = await first.next();
+      expect(rest.items, isEmpty);
+      expect(rest.hasNext, isFalse);
     });
 
     test('a release without a date counts as the oldest', () {
@@ -403,4 +494,28 @@ void main() {
       expect(ArtistSongs.isNewer(undated, dated), isFalse);
     });
   });
+}
+
+/// A library whose album lists record which group was asked for and then
+/// wait for [release].
+class _StartCountingLibrary extends FakeSpotifyLibrary {
+  _StartCountingLibrary(FakeSpotifyLibrary from)
+    : super(
+        artistAlbumLists: from.artistAlbumLists,
+        artistSingleLists: from.artistSingleLists,
+        albumTrackLists: from.albumTrackLists,
+      );
+
+  final List<String> started = <String>[];
+  final Completer<void> release = Completer<void>();
+
+  @override
+  Future<SpotifyPage<SpotifyAlbum>> artistAlbums(
+    SpotifyArtist artist,
+    SpotifyAlbumGroup group,
+  ) async {
+    started.add(group.apiValue);
+    await release.future;
+    return super.artistAlbums(artist, group);
+  }
 }

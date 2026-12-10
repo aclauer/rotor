@@ -1,3 +1,4 @@
+import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 
@@ -15,17 +16,24 @@ class ArtistSong {
 /// Every song of an artist's albums and singles as one list of pages:
 /// album by album, newest first, each album's songs in track order.
 ///
+/// It reads the same cached lists the album screens show: the artist's
+/// albums, their singles, and each album's songs. So a page one of them
+/// already loaded isn't asked for again, and what All Songs loads is there
+/// when one of them opens.
+///
 /// Nothing loads ahead: each page is the next page of the current album's
 /// songs, or the first page of the next album, whose list of albums loads
 /// a page at a time too. A failed request is tried again by asking for the
-/// same page again, and nothing is skipped.
+/// same page again, and nothing is skipped, except an album Spotify can't
+/// find.
 abstract final class ArtistSongs {
-  /// The first page of [artist]'s songs. Later pages load through
-  /// [SpotifyPage.next].
-  static Future<SpotifyPage<ArtistSong>> firstPage(
-    SpotifyLibrary library,
-    SpotifyArtist artist,
-  ) => _Discography(library, artist).nextPage();
+  /// The first page of the songs of the [albums] and [singles] lists, both
+  /// newest first. [tracks] gives an album's list of songs.
+  static Future<SpotifyPage<ArtistSong>> firstPage({
+    required CachedList<SpotifyAlbum> albums,
+    required CachedList<SpotifyAlbum> singles,
+    required CachedList<SpotifyTrack> Function(SpotifyAlbum album) tracks,
+  }) => _Discography(albums, singles, tracks).nextPage();
 
   /// Whether [a] came out after [b], comparing Spotify's release dates
   /// (`2004`, `2004-10` or `2004-10-04`) as text. A release without a date
@@ -36,52 +44,67 @@ abstract final class ArtistSongs {
 
 /// Walks one artist's albums and singles, merged newest first.
 class _Discography {
-  _Discography(SpotifyLibrary library, SpotifyArtist artist)
-    : _library = library,
-      _albums = _Releases(() => library.artistAlbums(artist, .album)),
-      _singles = _Releases(() => library.artistAlbums(artist, .single));
+  _Discography(
+    CachedList<SpotifyAlbum> albums,
+    CachedList<SpotifyAlbum> singles,
+    this._tracksOf,
+  ) : _albums = _Releases(albums),
+      _singles = _Releases(singles);
 
-  final SpotifyLibrary _library;
   final _Releases _albums;
   final _Releases _singles;
+  final CachedList<SpotifyTrack> Function(SpotifyAlbum album) _tracksOf;
 
-  // The album whose songs are being listed, and its last page loaded.
+  // The album whose songs are being listed, and how many of them are.
   SpotifyAlbum? _album;
-  SpotifyPage<SpotifyTrack>? _tracks;
+  int _listed = 0;
 
   // How many songs are listed so far.
   int _count = 0;
 
   Future<SpotifyPage<ArtistSong>> nextPage() async {
-    final SpotifyAlbum? album = _album;
-    final SpotifyPage<SpotifyTrack>? tracks = _tracks;
-    if (album != null && tracks != null && tracks.hasNext) {
-      return _pageOf(album, await tracks.next());
+    while (true) {
+      final SpotifyAlbum? album = _album;
+      if (album != null) {
+        final CachedList<SpotifyTrack> tracks = _tracksOf(album);
+        try {
+          await tracks.loadAtLeast(_listed + 1);
+        } on Object catch (error) {
+          if (!CachedList.isPermanent(error)) {
+            rethrow;
+          }
+          // Spotify can't find the album: go on with the next one.
+          _album = null;
+          continue;
+        }
+        if (tracks.items.length > _listed) {
+          return _pageOf(album, tracks);
+        }
+        _album = null;
+      }
+      final _Releases? from = await _newer();
+      final SpotifyAlbum? next = from?.current;
+      if (from == null || next == null) {
+        return SpotifyPage<ArtistSong>(items: <ArtistSong>[], total: _count);
+      }
+      from.advance();
+      _album = next;
+      _listed = 0;
     }
-    final _Releases? from = await _newer();
-    final SpotifyAlbum? next = from?.current;
-    if (from == null || next == null) {
-      return SpotifyPage<ArtistSong>(items: <ArtistSong>[], total: _count);
-    }
-    final SpotifyPage<SpotifyTrack> first = await _library.albumTracks(next);
-    // Moves on only once the album's songs are in, so a failed request
-    // asks for the same album again.
-    from.advance();
-    _album = next;
-    return _pageOf(next, first);
   }
 
   SpotifyPage<ArtistSong> _pageOf(
     SpotifyAlbum album,
-    SpotifyPage<SpotifyTrack> tracks,
+    CachedList<SpotifyTrack> tracks,
   ) {
-    _tracks = tracks;
-    _count += tracks.items.length;
+    final List<SpotifyTrack> songs = tracks.items.sublist(_listed);
+    _listed += songs.length;
+    _count += songs.length;
     final bool done =
-        !tracks.hasNext && _albums.isExhausted && _singles.isExhausted;
+        tracks.isComplete && _albums.isExhausted && _singles.isExhausted;
     return SpotifyPage<ArtistSong>(
       items: <ArtistSong>[
-        for (final SpotifyTrack track in tracks.items) ArtistSong(album, track),
+        for (final SpotifyTrack track in songs) ArtistSong(album, track),
       ],
       // Unknown until the last album: as many songs as listed so far.
       total: _count,
@@ -92,8 +115,9 @@ class _Discography {
   /// The releases whose next album is the newer one, or null when both
   /// are done. On a tie, albums come before singles.
   Future<_Releases?> _newer() async {
-    final SpotifyAlbum? album = await _albums.peek();
-    final SpotifyAlbum? single = await _singles.peek();
+    final [SpotifyAlbum? album, SpotifyAlbum? single] = await Future.wait(
+      <Future<SpotifyAlbum?>>[_albums.peek(), _singles.peek()],
+    );
     if (album == null) {
       return single == null ? null : _singles;
     }
@@ -106,36 +130,23 @@ class _Discography {
 
 /// One group of an artist's releases, read one album at a time.
 class _Releases {
-  _Releases(this._loadFirst);
+  _Releases(this._list);
 
-  final Future<SpotifyPage<SpotifyAlbum>> Function() _loadFirst;
-  SpotifyPage<SpotifyAlbum>? _page;
+  final CachedList<SpotifyAlbum> _list;
   int _index = 0;
 
   /// The album [peek] found last, or null.
-  SpotifyAlbum? get current {
-    final SpotifyPage<SpotifyAlbum>? page = _page;
-    return page != null && _index < page.items.length
-        ? page.items[_index]
-        : null;
-  }
+  SpotifyAlbum? get current =>
+      _index < _list.items.length ? _list.items[_index] : null;
 
   /// Whether every album has been passed, as far as is known without a
   /// request.
-  bool get isExhausted {
-    final SpotifyPage<SpotifyAlbum>? page = _page;
-    return page != null && _index >= page.items.length && !page.hasNext;
-  }
+  bool get isExhausted => _list.isComplete && _index >= _list.items.length;
 
-  /// The next album, loading pages of albums as needed, or null when
+  /// The next album, loading the list's next page if needed, or null when
   /// there are no more.
   Future<SpotifyAlbum?> peek() async {
-    SpotifyPage<SpotifyAlbum> page = _page ??= await _loadFirst();
-    while (_index >= page.items.length && page.hasNext) {
-      page = await page.next();
-      _page = page;
-      _index = 0;
-    }
+    await _list.loadAtLeast(_index + 1);
     return current;
   }
 

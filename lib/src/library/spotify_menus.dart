@@ -148,7 +148,7 @@ class RotorSpotify {
   CachedList<SpotifyArtist> get followedArtists =>
       _list('followedArtists', library.followedArtists);
 
-  /// The releases of [artist] in [group], newest first.
+  /// The releases of [artist] in [group], in Spotify's order.
   CachedList<SpotifyAlbum> artistAlbums(
     SpotifyArtist artist,
     SpotifyAlbumGroup group,
@@ -161,7 +161,11 @@ class RotorSpotify {
   /// first, loaded one album at a time as far as it's asked for.
   CachedList<ArtistSong> artistSongs(SpotifyArtist artist) => _list(
     'artistSongs:${artist.id}',
-    () => ArtistSongs.firstPage(library, artist),
+    () => ArtistSongs.firstPage(
+      albums: artistAlbums(artist, SpotifyAlbumGroup.album),
+      singles: artistAlbums(artist, SpotifyAlbumGroup.single),
+      tracks: albumTracks,
+    ),
   );
 
   CachedList<SpotifyShow> get savedShows =>
@@ -499,12 +503,14 @@ abstract final class SpotifyMenus {
   /// [episodeDetail], on the right. Selecting it plays what [play] returns,
   /// by default the track on its own, an episode from where the user left
   /// off. Holding the center button on a song opens its [LibraryOptions].
+  /// The art is [images], by default the track's own.
   static ListItem trackRow(
     SpotifyTrack track, {
     PlayRequest Function()? play,
+    List<SpotifyImage>? images,
   }) => ListItem(
     title: track.name,
-    art: SpotifyArt(track.images),
+    art: SpotifyArt(images ?? track.images),
     detail: track.isEpisode
         ? episodeDetail(track)
         : _nonEmpty(track.artistNames),
@@ -755,7 +761,8 @@ abstract final class SpotifyMenus {
     RotorSpotify spotify,
   ) => _likedSong(spotify);
 
-  /// The row of an artist, as in Artists: it opens their albums.
+  /// The row of an artist, as in Artists: it opens their discography
+  /// ([artistMenu]).
   static ListItem Function(SpotifyArtist artist) artistRow(
     RotorSpotify spotify,
   ) => _artist(spotify);
@@ -868,6 +875,7 @@ abstract final class SpotifyMenus {
       list,
       (ArtistSong song) => trackRow(
         song.track,
+        images: song.album.images,
         play: () => playFrom(
           song.album.uri,
           song.track,

@@ -141,8 +141,9 @@ abstract interface class SpotifyLibrary {
   /// Saved podcasts.
   Future<SpotifyPage<SpotifyShow>> savedShows();
 
-  /// The releases of [artist] in [group], in Spotify's order, which is
-  /// newest first.
+  /// The releases of [artist] in [group], in Spotify's order: newest
+  /// first for albums and singles, an order of Spotify's own for the
+  /// releases the artist appears on.
   Future<SpotifyPage<SpotifyAlbum>> artistAlbums(
     SpotifyArtist artist,
     SpotifyAlbumGroup group,
