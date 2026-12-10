@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/stats/charts/stats_charts.dart';
 
@@ -100,6 +101,7 @@ class ListItem {
     this._showsChevron,
     this.hidden = false,
     this.toggles,
+    this.art,
     this.showsSortOf,
     this.choosesSort,
     this.checked = false,
@@ -160,6 +162,11 @@ class ListItem {
   /// setting as its detail text, On or Off, and the center button turns it
   /// the other way, with one tick.
   final BoolSetting? toggles;
+
+  /// The row's image for the art panel, such as an album cover, or null
+  /// for a menu row, which shows what's playing instead. See
+  /// `ListArtPanel`.
+  final ItemArt? art;
 
   /// Whether the row ends with a check mark, for the chosen one of a set of
   /// choices. The check takes the place of the chevron.

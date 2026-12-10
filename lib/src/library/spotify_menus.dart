@@ -3,6 +3,8 @@ import 'dart:math';
 
 import 'package:flutter/widgets.dart';
 
+import 'package:rotor/src/art/art_cache.dart';
+import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/history/history_store.dart';
 import 'package:rotor/src/history/listening_history.dart';
 import 'package:rotor/src/library/artist_songs.dart';
@@ -37,6 +39,7 @@ class RotorSpotify {
     required this.stats,
     this.devices,
     this.search,
+    this.art,
     HistoryStore? historyStore,
     DateTime Function()? clock,
   }) : clock = clock ?? DateTime.now,
@@ -61,6 +64,10 @@ class RotorSpotify {
 
   /// The lists loaded so far.
   final LibraryCache cache;
+
+  /// The images of library rows for the art panel, or null to show the
+  /// placeholder instead (see [SpotifyArt]).
+  final ArtCache? art;
 
   /// Searches the Spotify catalog, or null where search isn't set up.
   final SpotifySearch? search;
@@ -217,6 +224,30 @@ class RotorSpotify {
         final List<SpotifyPlay> plays = await stats.recentlyPlayed();
         return SpotifyPage<SpotifyPlay>(items: plays, total: plays.length);
       }, onError: loadFailed);
+}
+
+/// The art of a Spotify item's row: the smallest of its [images] at least
+/// as wide as the panel, loaded through [RotorSpotify.art]. With no images,
+/// or no [SpotifyScope] or [RotorSpotify.art] above, the placeholder.
+class SpotifyArt implements ItemArt {
+  SpotifyArt(this.images);
+
+  final List<SpotifyImage> images;
+
+  @override
+  ArtSource? sourceFor(BuildContext context, int pixels) {
+    final ArtCache? cache = SpotifyScope.maybeOf(context)?.art;
+    final SpotifyImage? image = SpotifyImage.pick(images, size: pixels);
+    if (cache == null || image == null) {
+      return null;
+    }
+    final String url = image.url;
+    return ArtSource(
+      key: url,
+      load: () => cache.load(url),
+      peek: () => cache.peek(url),
+    );
+  }
 }
 
 /// Provides [RotorSpotify] to the screens below it.
@@ -473,6 +504,7 @@ abstract final class SpotifyMenus {
     PlayRequest Function()? play,
   }) => ListItem(
     title: track.name,
+    art: SpotifyArt(track.images),
     detail: track.isEpisode
         ? episodeDetail(track)
         : _nonEmpty(track.artistNames),
@@ -700,6 +732,7 @@ abstract final class SpotifyMenus {
       final int? count = userId != null ? playlist.totalItems : null;
       return ListItem(
         title: playlist.name,
+        art: SpotifyArt(playlist.images),
         detail: count?.toString(),
         opens: ListSpec.source(
           title: playlist.name,
@@ -738,6 +771,7 @@ abstract final class SpotifyMenus {
   /// [unreadablePlaylistMessage] instead of the songs.
   static ListItem unreadablePlaylist(SpotifyPlaylist playlist) => ListItem(
     title: playlist.name,
+    art: SpotifyArt(playlist.images),
     onSelect: (BuildContext context) =>
         _play(context, PlayRequest.context(playlist.uri)),
   );
@@ -747,6 +781,7 @@ abstract final class SpotifyMenus {
   ) =>
       (SpotifyArtist artist) => ListItem(
         title: artist.name,
+        art: SpotifyArt(artist.images),
         opens: ListSpec.source(
           title: artist.name,
           source: (_) => StaticListSource(artistMenu(spotify, artist)),
@@ -852,6 +887,7 @@ abstract final class SpotifyMenus {
   }) =>
       (SpotifyAlbum album) => ListItem(
         title: album.name,
+        art: SpotifyArt(album.images),
         detail: detail(album),
         onHold: LibraryOptions.onHold(uri: album.uri, title: album.name),
         opens: ListSpec.source(
@@ -863,6 +899,7 @@ abstract final class SpotifyMenus {
   static ListItem Function(SpotifyShow show) _show(RotorSpotify spotify) =>
       (SpotifyShow show) => ListItem(
         title: show.name,
+        art: SpotifyArt(show.images),
         opens: ListSpec.source(
           title: show.name,
           source: (_) => CachedListSource<SpotifyTrack>(
