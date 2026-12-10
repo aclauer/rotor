@@ -82,3 +82,17 @@ Future<void> pressCenter(WidgetTester tester) async {
   await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
   await tester.pumpAndSettle();
 }
+
+/// Holds the center button for [duration], long enough to count as a hold
+/// by default, then lifts the finger and lets the screen settle.
+Future<void> holdCenter(
+  WidgetTester tester, {
+  Duration duration = ClickWheel.defaultHoldDuration,
+}) async {
+  final TestGesture gesture = await tester.startGesture(
+    tester.getCenter(find.byType(ClickWheel)),
+  );
+  await tester.pump(duration);
+  await gesture.up();
+  await tester.pumpAndSettle();
+}

@@ -1,0 +1,425 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:rotor/src/device/title_bar.dart';
+import 'package:rotor/src/library/library_options.dart';
+import 'package:rotor/src/library/spotify_menus.dart';
+import 'package:rotor/src/rotor_app.dart';
+import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/spotify/spotify_api_exception.dart';
+import 'package:rotor/src/spotify/spotify_auth.dart';
+import 'package:rotor/src/spotify/spotify_models.dart';
+import 'package:rotor/src/spotify/spotify_stats.dart';
+import 'package:rotor/src/stats/stats_menu.dart';
+
+import '../spotify/fakes.dart';
+import '../support/fake_haptics.dart';
+import '../support/fake_playback.dart';
+import '../support/phones.dart';
+import '../support/spotify.dart';
+import '../support/wheel.dart';
+
+String _title(WidgetTester tester) =>
+    tester.widget<TitleBar>(find.byType(TitleBar).last).title;
+
+int _selected(WidgetTester tester) =>
+    tester.state<ListScreenState>(find.byType(ListScreen).last).selectedIndex;
+
+List<String> _titles(WidgetTester tester) => tester
+    .widgetList<ListRow>(find.byType(ListRow))
+    .map((ListRow row) => row.item.title)
+    .toList();
+
+String? _status(WidgetTester tester) {
+  final Finder status = find.byKey(ListScreen.statusKey);
+  return status.evaluate().isEmpty ? null : tester.widget<Text>(status).data;
+}
+
+final SpotifyArtist _artist = SpotifyArtist(
+  id: 'art1',
+  uri: 'spotify:artist:art1',
+  name: 'The Fakes',
+);
+
+final SpotifyAlbum _saved = SpotifyAlbum(
+  id: 'alb1',
+  uri: 'spotify:album:alb1',
+  name: 'Stubs',
+  artists: <SpotifyArtist>[_artist],
+);
+
+final SpotifyAlbum _unsaved = SpotifyAlbum(
+  id: 'alb2',
+  uri: 'spotify:album:alb2',
+  name: 'Mocks',
+  artists: <SpotifyArtist>[_artist],
+);
+
+final SpotifyTrack _episode = SpotifyTrack(
+  id: 'ep1',
+  uri: 'spotify:episode:ep1',
+  name: 'Episode 1',
+  duration: const Duration(minutes: 30),
+  artists: <SpotifyArtist>[],
+  isEpisode: true,
+);
+
+FakeSpotifyLibrary _library() => FakeSpotifyLibrary(
+  savedTrackList: <SpotifyTrack>[
+    fakeTrack('Zebra', artist: 'Zed'),
+    fakeTrack('apple', artist: 'Ann'),
+  ],
+  savedAlbumList: <SpotifyAlbum>[_saved],
+  albumTrackLists: <String, List<SpotifyTrack>>{
+    'alb1': <SpotifyTrack>[fakeTrack('Mocked'), fakeTrack('apple')],
+    'alb2': <SpotifyTrack>[fakeTrack('Unsaved')],
+  },
+  artistList: <SpotifyArtist>[_artist],
+  artistAlbumLists: <String, List<SpotifyAlbum>>{
+    'art1': <SpotifyAlbum>[_saved, _unsaved],
+  },
+);
+
+void main() {
+  late FakeHaptics haptics;
+  late FakeSpotifyAuth auth;
+  late FakeSpotifyLibrary library;
+  late FakePlayback playback;
+
+  Future<void> start(WidgetTester tester, {RotorSettings? settings}) async {
+    usePhone(tester, iPhone17Pro);
+    haptics = FakeHaptics();
+    auth = FakeSpotifyAuth(loggedIn: true);
+    library = _library();
+    playback = FakePlayback();
+    await tester.pumpWidget(
+      RotorApp(
+        haptics: haptics,
+        playback: playback,
+        settings: settings,
+        spotify: fakeSpotify(auth: auth, library: library),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  /// Highlights row [index] of the list on top.
+  Future<void> highlight(WidgetTester tester, int index) =>
+      turnWheel(tester, index - _selected(tester));
+
+  /// Highlights row [index] of the list on top and presses the center
+  /// button.
+  Future<void> open(WidgetTester tester, int index) async {
+    await highlight(tester, index);
+    await pressCenter(tester);
+  }
+
+  // Music's rows.
+  const int artists = 1;
+  const int albums = 2;
+  const int songs = 3;
+  const int likedSongs = 4;
+
+  /// Lets the confirmation show and the screen go back.
+  Future<void> confirm(WidgetTester tester) async {
+    await tester.pump(LibraryOptions.confirmationDuration);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('holding a saved song offers to remove it, and removes it', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await open(tester, 0);
+    await open(tester, songs);
+    expect(_titles(tester), <String>['apple', 'Zebra']);
+    final int ticks = haptics.ticks;
+
+    await holdCenter(tester);
+
+    // The hold ticks once and opens the options, titled with the song.
+    expect(haptics.ticks, ticks + 1);
+    expect(_title(tester), 'apple');
+    expect(_titles(tester), <String>[LibraryOptions.removeTitle]);
+    // The hold didn't also play the song.
+    expect(playback.requests, isEmpty);
+
+    await pressCenter(tester);
+    expect(library.libraryChanges, <String>['-spotify:track:apple']);
+    expect(_titles(tester), <String>[LibraryOptions.removedTitle]);
+
+    await confirm(tester);
+    expect(_title(tester), 'Songs');
+    expect(_titles(tester), <String>['Zebra']);
+
+    // Liked Songs shares the list.
+    await pressMenu(tester);
+    await open(tester, likedSongs);
+    expect(_titles(tester), <String>['Zebra']);
+  });
+
+  testWidgets('holding an unsaved song offers to add it, and adds it', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await open(tester, 0);
+    // Load Songs first, so it has to load again to show the new song.
+    await open(tester, likedSongs);
+    expect(_titles(tester), <String>['Zebra', 'apple']);
+    await pressMenu(tester);
+    await open(tester, artists);
+    await open(tester, 0);
+    await open(tester, 1);
+    expect(_title(tester), 'Mocks');
+
+    await holdCenter(tester);
+    expect(_title(tester), 'Unsaved');
+    expect(_titles(tester), <String>[LibraryOptions.addTitle]);
+
+    await pressCenter(tester);
+    expect(_titles(tester), <String>[LibraryOptions.addedTitle]);
+    await confirm(tester);
+    expect(_title(tester), 'Mocks');
+    expect(library.libraryChanges, <String>['+spotify:track:Unsaved']);
+
+    await pressMenu(tester);
+    await pressMenu(tester);
+    await pressMenu(tester);
+    await open(tester, likedSongs);
+    expect(_titles(tester), <String>['Unsaved', 'Zebra', 'apple']);
+  });
+
+  testWidgets('a song added while Songs sorts by title shows in its place', (
+    WidgetTester tester,
+  ) async {
+    await start(
+      tester,
+      settings: RotorSettings.inMemory()
+        ..setSort(SortedList.songs, LibrarySort.title),
+    );
+    await open(tester, 0);
+    await open(tester, songs);
+    expect(_titles(tester), <String>['apple', 'Zebra']);
+    await pressMenu(tester);
+    await open(tester, artists);
+    await open(tester, 0);
+    await open(tester, 0);
+    expect(_titles(tester), <String>['Mocked', 'apple']);
+
+    await holdCenter(tester);
+    expect(_titles(tester), <String>[LibraryOptions.addTitle]);
+    await pressCenter(tester);
+    await confirm(tester);
+
+    await pressMenu(tester);
+    await pressMenu(tester);
+    await pressMenu(tester);
+    await open(tester, songs);
+    expect(_titles(tester), <String>['apple', 'Mocked', 'Zebra']);
+  });
+
+  testWidgets('a song removed from sorted Songs leaves it at once', (
+    WidgetTester tester,
+  ) async {
+    await start(
+      tester,
+      settings: RotorSettings.inMemory()
+        ..setSort(SortedList.songs, LibrarySort.artist),
+    );
+    await open(tester, 0);
+    await open(tester, songs);
+    // By artist: Ann, Zed.
+    expect(_titles(tester), <String>['apple', 'Zebra']);
+
+    await highlight(tester, 1);
+    await holdCenter(tester);
+    await pressCenter(tester);
+    await confirm(tester);
+
+    // The open list shows the new rows in its order without reopening.
+    expect(_title(tester), 'Songs');
+    expect(_titles(tester), <String>['apple']);
+  });
+
+  testWidgets('albums can be added and removed from their rows', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await open(tester, 0);
+    await open(tester, albums);
+    expect(_titles(tester), <String>['Stubs']);
+    await pressMenu(tester);
+    await open(tester, artists);
+    await open(tester, 0);
+    expect(_titles(tester), <String>['Stubs', 'Mocks']);
+
+    await highlight(tester, 1);
+    await holdCenter(tester);
+    expect(_title(tester), 'Mocks');
+    expect(_titles(tester), <String>[LibraryOptions.addTitle]);
+    await pressCenter(tester);
+    await confirm(tester);
+
+    await highlight(tester, 0);
+    await holdCenter(tester);
+    expect(_titles(tester), <String>[LibraryOptions.removeTitle]);
+    await pressCenter(tester);
+    await confirm(tester);
+
+    expect(library.libraryChanges, <String>[
+      '+spotify:album:alb2',
+      '-spotify:album:alb1',
+    ]);
+    await pressMenu(tester);
+    await pressMenu(tester);
+    await open(tester, albums);
+    expect(_titles(tester), <String>['Mocks']);
+  });
+
+  testWidgets('MENU backs out without changing anything', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await open(tester, 0);
+    await open(tester, songs);
+
+    await holdCenter(tester);
+    expect(_titles(tester), <String>[LibraryOptions.removeTitle]);
+    await pressMenu(tester);
+
+    expect(_title(tester), 'Songs');
+    expect(library.libraryChanges, isEmpty);
+    expect(_titles(tester), <String>['apple', 'Zebra']);
+  });
+
+  testWidgets('a press shorter than a hold still plays the song', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await open(tester, 0);
+    await open(tester, songs);
+
+    await holdCenter(tester, duration: const Duration(milliseconds: 300));
+
+    // It plays, which opens Now Playing, and the options never open.
+    expect(playback.requests, hasLength(1));
+    expect(library.calls['isInLibrary'], isNull);
+    expect(find.text(LibraryOptions.removeTitle), findsNothing);
+  });
+
+  testWidgets('holding a menu row is an ordinary press', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+
+    await holdCenter(tester);
+
+    expect(_title(tester), 'Music');
+  });
+
+  testWidgets('a failed check shows its message and retries on a turn', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await open(tester, 0);
+    await open(tester, songs);
+    library.errors['isInLibrary'] = const SpotifyApiUnreachable(
+      'Could not reach Spotify.',
+    );
+
+    await holdCenter(tester);
+    expect(_titles(tester), isEmpty);
+    expect(find.text('Could not reach Spotify.'), findsOneWidget);
+
+    library.errors.remove('isInLibrary');
+    await turnWheel(tester, 1);
+    expect(_titles(tester), <String>[LibraryOptions.removeTitle]);
+  });
+
+  testWidgets('a failed change keeps the row, and selecting it retries', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await open(tester, 0);
+    await open(tester, songs);
+    await holdCenter(tester);
+    library.errors['removeFromLibrary'] = const SpotifyApiFailed(500);
+
+    await pressCenter(tester);
+    expect(_titles(tester), <String>[LibraryOptions.removeTitle]);
+    expect(_status(tester), 'Spotify request failed (HTTP 500).');
+
+    library.errors.remove('removeFromLibrary');
+    await pressCenter(tester);
+    expect(_titles(tester), <String>[LibraryOptions.removedTitle]);
+  });
+
+  testWidgets('a login without the library permission asks to log in again', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await open(tester, 0);
+    await open(tester, songs);
+    await holdCenter(tester);
+    library.errors['removeFromLibrary'] = const SpotifyPermissionMissing();
+
+    await pressCenter(tester);
+    expect(_titles(tester), <String>[LibraryOptions.logInAgainTitle]);
+    expect(_status(tester), const SpotifyPermissionMissing().message);
+    expect(library.libraryChanges, isEmpty);
+
+    // Logging in again checks the song with the new login.
+    library.errors.remove('removeFromLibrary');
+    final int checks = library.calls['isInLibrary']!;
+    await pressCenter(tester);
+    expect(auth.logInCalls, 1);
+    expect(library.calls['isInLibrary'], checks + 1);
+    expect(_title(tester), 'apple');
+    expect(_titles(tester), <String>[LibraryOptions.removeTitle]);
+
+    await pressCenter(tester);
+    expect(library.libraryChanges, <String>['-spotify:track:apple']);
+  });
+
+  testWidgets('a cancelled login again shows why below the row', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await open(tester, 0);
+    await open(tester, songs);
+    library.errors['isInLibrary'] = const SpotifyPermissionMissing();
+    await holdCenter(tester);
+    expect(_titles(tester), <String>[LibraryOptions.logInAgainTitle]);
+
+    auth.logInError = const SpotifyLoginCancelled();
+    await pressCenter(tester);
+
+    expect(_titles(tester), <String>[LibraryOptions.logInAgainTitle]);
+    expect(_status(tester), 'Login was cancelled.');
+  });
+
+  test('an episode has no options, so holding it is a press', () {
+    expect(SpotifyMenus.trackRow(_episode).onHold, isNull);
+  });
+
+  test('every song and album row has the options', () {
+    final RotorSpotify spotify = fakeSpotify();
+    final SpotifyTrack song = fakeTrack('Song');
+    expect(SpotifyMenus.trackRow(song).onHold, isNotNull);
+    expect(SpotifyMenus.albumRow(spotify)(_saved).onHold, isNotNull);
+    expect(
+      StatsMenu.trackRow(SpotifyRanked<SpotifyTrack>(1, song)).onHold,
+      isNotNull,
+    );
+    expect(
+      StatsMenu.playRow(
+        SpotifyPlay(track: song, playedAt: DateTime.utc(2026)),
+        DateTime.utc(2026),
+      ).onHold,
+      isNotNull,
+    );
+    // Artists and playlists have none.
+    expect(SpotifyMenus.artistRow(spotify)(_artist).onHold, isNull);
+  });
+}
