@@ -466,7 +466,37 @@ abstract final class SpotifyMenus {
           );
   }
 
-  /// Settings → Spotify: the account's name and Log Out, or Log In.
+  /// The row in Settings → Spotify that logs out, after [confirmLogOut].
+  static const String logOutTitle = 'Log Out';
+
+  /// The title of the screen that asks before logging out.
+  static const String confirmLogOutTitle = 'Log Out?';
+
+  /// The row of [confirmLogOut] that goes back without logging out.
+  static const String cancelTitle = 'Cancel';
+
+  /// Asks before logging out of [account], as the iPod asks before a reset:
+  /// Cancel first, so a stray press of the center button changes nothing,
+  /// then Log Out. Either goes back to Settings → Spotify; MENU cancels.
+  static ListSpec confirmLogOut(SpotifyAccount account) => ListSpec(
+    title: confirmLogOutTitle,
+    items: <ListItem>[
+      ListItem(
+        title: cancelTitle,
+        onSelect: (BuildContext context) => Navigator.of(context).pop(),
+      ),
+      ListItem(
+        title: logOutTitle,
+        onSelect: (BuildContext context) {
+          Navigator.of(context).pop();
+          unawaited(account.logOut());
+        },
+      ),
+    ],
+  );
+
+  /// Settings → Spotify: the account's name and Log Out, or Log In. Log
+  /// Out asks first ([confirmLogOut]).
   static ListSource account(BuildContext context) {
     final RotorSpotify? spotify = SpotifyScope.maybeOf(context);
     if (spotify == null) {
@@ -481,8 +511,19 @@ abstract final class SpotifyMenus {
           items: <ListItem>[
             ListItem(title: account.profile?.name ?? 'Spotify account'),
             ListItem(
-              title: 'Log Out',
-              onSelect: (_) => unawaited(account.logOut()),
+              title: logOutTitle,
+              onSelect: (BuildContext context) {
+                // While a logout runs, the row stays until it ends: asking
+                // again would only offer the same logout twice.
+                if (account.isBusy || !account.isLoggedIn) {
+                  return;
+                }
+                unawaited(
+                  Navigator.of(context)
+                      .push(ScreenRoute<void>(confirmLogOut(account))),
+                );
+              },
+              showsChevron: true,
             ),
           ],
           isLoading: account.isBusy,
