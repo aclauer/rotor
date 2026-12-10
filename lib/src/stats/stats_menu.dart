@@ -116,11 +116,13 @@ abstract final class StatsMenu {
 
   /// A Top Tracks row: "1. Title", with the artists on the right.
   /// Selecting it plays the song on its own, as [SpotifyMenus.trackRow]
-  /// does: a top list has no Spotify context to play it in.
+  /// does: a top list has no Spotify context to play it in. Holding the
+  /// center button opens the song's library options.
   static ListItem trackRow(SpotifyRanked<SpotifyTrack> ranked) => ListItem(
     title: '${ranked.rank}. ${ranked.item.name}',
     detail: _orNull(ranked.item.artistNames),
     onSelect: SpotifyMenus.trackRow(ranked.item).onSelect,
+    onHold: SpotifyMenus.libraryOptions(ranked.item),
   );
 
   /// A Top Artists row: "1. Name". Selecting it opens the artist's albums,
@@ -140,7 +142,8 @@ abstract final class StatsMenu {
   /// A Recently Played row: the song, with how long ago it played and the
   /// artists, as other song lists show them, on the right. The time comes
   /// first, so a long artist name is what gets shortened. Selecting it
-  /// plays the song on its own, as [SpotifyMenus.trackRow] does.
+  /// plays the song on its own, as [SpotifyMenus.trackRow] does. Holding
+  /// the center button opens the song's library options.
   static ListItem playRow(SpotifyPlay play, DateTime now) {
     final String ago = timeAgo(play.playedAt, now);
     final String artists = play.track.artistNames;
@@ -148,6 +151,7 @@ abstract final class StatsMenu {
       title: play.track.name,
       detail: artists.isEmpty ? ago : '$ago · $artists',
       onSelect: SpotifyMenus.trackRow(play.track).onSelect,
+      onHold: SpotifyMenus.libraryOptions(play.track),
     );
   }
 
