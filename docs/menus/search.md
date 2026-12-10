@@ -12,7 +12,7 @@ A row per kind, rather than one list with section headers, because:
 - each kind opens as an ordinary list screen, which already pages, scrolls and handles errors;
 - it's how the classic iPod's menus are built: a row opens a list.
 
-**Opening results.** A row opens a `ListScreen` of every result of its kind, loaded 10 at a time as the highlight moves. The rows are the library's (`SpotifyMenus.trackRow`, `albumRow`, `artistRow` and `playlistRow`): an album opens its songs, an artist their albums, and a playlist its songs if it's the user's own or collaborative, or else, through `SpotifyMenus.unreadablePlaylist` as in Playlists, it plays as a whole. Selecting a song plays it on its own (see [Playback](../playback.md#playing-a-selection)).
+**Opening results.** A row opens a `ListScreen` of every result of its kind, loaded 10 at a time as the highlight moves. The rows are the library's (`SpotifyMenus.trackRow`, `albumRow`, `artistRow` and `playlistRow`): an album opens its songs, an artist their albums, and a playlist its songs if it's the user's own or collaborative, or else, through `SpotifyMenus.unreadablePlaylist` as in Playlists, it plays as a whole. Selecting a song plays the song results loaded so far in order from it (`SpotifyMenus.playInList`; see [Playback](../playback.md#playing-a-list-of-tracks)).
 
 **The wheel and the keyboard.** The device layout doesn't move for the keyboard. On a phone, the keyboard covers the wheel and at most the bottom few points of the screen:
 

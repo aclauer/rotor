@@ -30,6 +30,11 @@ abstract final class LibraryOptions {
   static const String removedTitle = 'Removed from Library';
   static const String logInAgainTitle = 'Log In Again';
 
+  /// Whether the item with Spotify URI [uri] can be saved to the library:
+  /// a Spotify song or album, not a local file or an episode.
+  static bool canSave(String uri) =>
+      uri.startsWith('spotify:track:') || uri.startsWith('spotify:album:');
+
   /// How long the confirmation shows before the screen goes back.
   static const Duration confirmationDuration = Duration(seconds: 1);
 

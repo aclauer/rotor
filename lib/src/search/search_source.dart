@@ -135,7 +135,7 @@ class SearchResultsSource extends ChangeNotifier implements ListSource {
   /// The full list of [kind] results, with the same rows and screens as
   /// the library: an album opens its songs, an artist its albums, a
   /// playlist its songs (one Spotify won't share plays as a whole), and a
-  /// song plays on its own.
+  /// song plays the song results in order from it.
   static ListSource resultsSource(
     RotorSpotify spotify,
     SearchQueryResults results,
@@ -143,7 +143,10 @@ class SearchResultsSource extends ChangeNotifier implements ListSource {
   ) => switch (kind) {
     SearchKind.songs => CachedListSource<SpotifyTrack>(
       results.songs,
-      SpotifyMenus.trackRow,
+      (SpotifyTrack track) => SpotifyMenus.trackRow(
+        track,
+        play: () => SpotifyMenus.playInList(track, results.songs.items),
+      ),
     ),
     SearchKind.albums => CachedListSource<SpotifyAlbum>(
       results.albums,

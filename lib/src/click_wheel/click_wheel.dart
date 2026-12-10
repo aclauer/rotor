@@ -407,6 +407,20 @@ class _ButtonSemantics extends StatelessWidget {
   final VoidCallback? onCenter;
   final WheelHoldCallback? onCenterHold;
 
+  /// The center button's long press: [onCenterHold], then [onCenter] if
+  /// the hold did nothing.
+  VoidCallback? get _longPress {
+    final WheelHoldCallback? hold = onCenterHold;
+    if (hold == null) {
+      return null;
+    }
+    return () {
+      if (!hold()) {
+        onCenter?.call();
+      }
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
@@ -454,9 +468,10 @@ class _ButtonSemantics extends StatelessWidget {
               Rect.fromCircle(center: center, radius: centerRadius),
               'Select',
               onCenter,
-              // A screen reader's long press is a hold. Like its tap, it
-              // plays no tick.
-              onLongPress: onCenterHold,
+              // A screen reader's long press is a hold, and a press when the
+              // hold does nothing, as letting go of the button is. Like its
+              // tap, it plays no tick.
+              onLongPress: _longPress,
             ),
           ],
         );

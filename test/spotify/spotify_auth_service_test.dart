@@ -524,4 +524,26 @@ void main() {
       expect(await auth.isLoggedIn(), isTrue);
     });
   });
+  test('reports the scopes of the stored grant, if known', () async {
+    final SpotifyAuthService auth = service(handler: (_) => tokenResponse());
+    expect(await auth.grantedScopes(), isNull);
+
+    store.tokens = SpotifyTokens(
+      accessToken: 'access',
+      refreshToken: 'refresh',
+      expiresAt: now.add(const Duration(hours: 1)),
+      scope: 'user-library-read  user-library-modify',
+    );
+    expect(
+      await service(handler: (_) => tokenResponse()).grantedScopes(),
+      <String>{'user-library-read', 'user-library-modify'},
+    );
+
+    // A login saved without its scopes says nothing about them.
+    store.tokens = storedTokens(expiresAt: now.add(const Duration(hours: 1)));
+    expect(
+      await service(handler: (_) => tokenResponse()).grantedScopes(),
+      isNull,
+    );
+  });
 }

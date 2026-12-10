@@ -47,7 +47,7 @@ final class SpotifyApiUnauthorized extends SpotifyApiException {
 /// Spotify answered 403. For an app in development mode, this can mean the
 /// account isn't on the app's user list in the Spotify dashboard.
 final class SpotifyApiForbidden extends SpotifyApiException {
-  const SpotifyApiForbidden({this.reason})
+  const SpotifyApiForbidden({this.reason, this.detail})
     : super(
         'Spotify refused the request (HTTP 403). The account may not be '
         'allowed to use this app.',
@@ -56,6 +56,16 @@ final class SpotifyApiForbidden extends SpotifyApiException {
   /// The `reason` in Spotify's error body, such as `PREMIUM_REQUIRED`, or
   /// null when it gave none.
   final String? reason;
+
+  /// The error message in Spotify's answer, if it gave one. Not for the
+  /// user.
+  final String? detail;
+
+  /// Whether Spotify refused because the login lacks a permission (a
+  /// scope), going by its reason or its message.
+  bool get isMissingScope =>
+      (reason?.toLowerCase().contains('scope') ?? false) ||
+      (detail?.toLowerCase().contains('scope') ?? false);
 }
 
 /// Spotify answered 403 because the request needs Spotify Premium

@@ -28,6 +28,7 @@ SpotifyiOS (App Remote SDK) → the Spotify app
   - `track(uri, resumeAt:)`: one track or episode on its own.
   - Both `track` and `inContext` take `resumeAt`, an episode's resume point. See [Resuming an episode](#resuming-an-episode).
   - `inContext(contextUri, trackUri, index)`: a playlist, album or collection from the track at `index`.
+  - `trackList(uris, index:)`: a list Spotify has no URI for, in order, from the track at `index`. See [Playing a list of tracks](#playing-a-list-of-tracks).
   - `context(uri)`: a whole playlist.
   - `shuffle(contextUri, alternativeContextUri, fallbackTrackUri)`: a whole playlist or collection with shuffle on. See [Shuffle Songs](#shuffle-songs).
 - **`SpotifyRemote`** is a thin wrapper over the SDK. All the logic lives in `SpotifyPlayback`, which is unit-tested on a fake remote. `MethodChannelSpotifyRemote` turns bridge errors into `SpotifyRemoteException`s. Where there's no bridge (Android, and tests), every call fails as `unavailable`, so no platform check is needed.
@@ -50,16 +51,17 @@ What each selection sends:
 | `context(uri)` | `{"context_uri": uri}` |
 | `inContext(...)` in an album or playlist | `{"context_uri": contextUri, "offset": {"uri": trackUri}}`, which starts at exactly that track. If refused, or if the track is in the loaded list more than once (`PlayInContext.trackRepeats`), `"offset": {"position": index}` |
 | `inContext(...)` in another context, such as a show | `{"context_uri": contextUri, "offset": {"position": index}}` |
+| `trackList(uris, index:)` | `{"uris": uris, "offset": {"position": index}}`, after shuffle off as for `inContext`. While App Remote is connected, on the active device, without `device_id` |
 | `inContext(...)` in a collection, such as Liked Songs | `{"uris": queueUris, "offset": {"position": queueIndex}}`: up to 50 liked songs around the track in saved order, with up to 10 before it, more near the end (`PlayInContext.queueUris`), since `context_uri` only takes albums, artists, playlists and shows. Without a queue, the track on its own |
 
 - **Refusals.** A 400, or a 404 that isn't about the device, moves on: to the position offset, then `alternativeContextUri`, then the track on its own. Only a 404 for the track on its own, or one about the device, counts as a stale device and starts a lookup; the saved ID is forgotten only when the 404 is about the device. Whether a 404 is about the device comes from Spotify's `error.reason` (such as `NO_ACTIVE_DEVICE`), or from its message when the reason is missing or `UNKNOWN`.
 - **Shuffling** (`shuffle(...)`) skips the Web API and connects as below, since only App Remote turns shuffle on and tries its fallbacks.
 - **The index** is the track's place in the Web API list, which is what `offset.position` counts.
-- **Shuffle.** For `inContext`, Rotor first sends `PUT /me/player/shuffle?state=false&device_id=<id>` and waits for it, so the selected track plays on in order. An idle device may refuse it; then the play goes on. Once the play has succeeded, shuffle off is asked once more on its own: its answer never turns the play into a fallback, it isn't bound by the 2 seconds, and it isn't sent after a newer selection or a login change.
+- **Shuffle.** For `inContext` and `trackList`, Rotor first sends `PUT /me/player/shuffle?state=false&device_id=<id>` and waits for it, so the selected track plays on in order. An idle device may refuse it; then the play goes on. Once the play has succeeded, shuffle off is asked once more on its own: its answer never turns the play into a fallback, it isn't bound by the 2 seconds, and it isn't sent after a newer selection or a login change.
 
 **Newer selections.** The selection stays replaceable while the Web API tries it and while Rotor connects after it. If a newer one replaced it, the newer one plays next, the same way.
 
-**After it plays**, Rotor connects App Remote with its own token, without a switch and without an error if it fails, so the player state, cover art and wheel buttons work as before. While App Remote is connected, selections go through it only.
+**After it plays**, Rotor connects App Remote with its own token, without a switch and without an error if it fails, so the player state, cover art and wheel buttons work as before. While App Remote is connected, selections go through it only, except a list of tracks, which only the Web API plays (see [Playing a list of tracks](#playing-a-list-of-tracks)).
 
 **The saved device** (`PhoneDeviceCache`) is the device ID and name, in the settings store (`spotify_phone_device_id`, `spotify_phone_device_name`). It's learned only after a selection plays through App Remote: 2 seconds later (`SpotifyWebPlayer.rememberDelay`), Rotor reads `GET /me/player` and saves the device if it's an active `Smartphone` playing that selection. A lookup updates its ID. It's removed whenever the login changes, logout included, and a save that started before the change is skipped.
 
@@ -69,6 +71,7 @@ What each selection sends:
 
 - `Playback: played through the Web API on the saved device`
 - `Playback: played through the Web API after a device lookup`
+- `Playback: played through the Web API on the active device` (a list of tracks while connected)
 - `Playback: played through App Remote`
 - `Playback: played after switching to Spotify`
 
@@ -125,7 +128,7 @@ When Rotor returns to the foreground, it reconnects quietly, so the buttons work
 | A song in an album | the album from that song |
 | A song in Liked Songs, Songs, or the Recently Added and Liked This Year [smart playlists](menus/library.md#smart-playlists) | Liked Songs from that song, in saved order, also from Songs (which is A–Z). Rotor tries `spotify:user:<id>:collection`, then `spotify:collection:tracks`, since it isn't documented which one App Remote takes; debug builds log a refused one |
 | A podcast episode | the episode on its own (in a playlist, the playlist from it) |
-| A song in Search, a Stats top tracks list, Recently Played, a History session, or the Top 25 and Recently Played smart playlists | the song on its own: these lists have no context Rotor can play from that song |
+| A song in Search, a Stats top tracks list, Recently Played, a History session, or the Top 25 and Recently Played smart playlists | the list in order from that song, as a list of tracks: these lists have no context Rotor can play. See [Playing a list of tracks](#playing-a-list-of-tracks) |
 | A playlist Spotify won't share the songs of | the whole playlist (`SpotifyMenus.unreadablePlaylist`) |
 
 - **The index** is the track's `SpotifyTrack.position`: its place in the Web API list, counting the entries Rotor skips (local files, unplayable tracks). It should match Spotify's own index.
@@ -136,6 +139,18 @@ When Rotor returns to the foreground, it reconnects quietly, so the buttons work
   - If nothing decides within 3 seconds (`startCheckTimeout`), Rotor reads the player state once and decides from that.
   - If Spotify refuses the context, Rotor tries the alternative context, if any, then plays the selected track on its own.
   - A lost connection ends the check and leaves playback as it is.
+
+## Playing a list of tracks
+
+Some lists have no Spotify URI to play them by: Search results, the Stats top tracks and Recently Played, History sessions, and the Top 25 and Recently Played smart playlists. A song there plays the list in order from it, as a `PlayRequest.trackList` (`PlayTrackList`). `SpotifyMenus.playInList` makes it from the list as shown when the song is selected:
+
+- **The window.** Up to 50 songs around the selected one (`SpotifyMenus.maxQueue`), with up to 10 before it, more near the end, the same window as Liked Songs' queue. Only Spotify track URIs are listed besides the selected song. A list with the same song twice, such as Stats → Recently Played, keeps both.
+- **The selected row.** The song is found in the list by the row selected, so a song listed twice starts at the one chosen. Failing that, such as for a list loaded again since, it's the first with the same URI and position (`SpotifyMenus._indexOf`).
+- **On its own.** An episode, a local file, or a song no longer in the list plays as `PlayRequest.track`, as before.
+- **While not connected, the Web API plays it** on the saved phone, with `{"uris": window, "offset": {"position": index}}` after shuffle off, the same way as any selection ([Playing through the Web API first](#playing-through-the-web-api-first)).
+- **While App Remote is connected, the Web API plays it too**, since App Remote can't start a list of tracks, but on Spotify's **active device**: the play and shuffle requests have no `device_id`, so a list plays wherever Spotify plays now, such as a speaker the phone casts to, as every other selection does through App Remote. There's no saved phone and no lookup. The attempt has a shorter limit, `SpotifyWebPlayer.activeDeviceTimeout` (1 second), since App Remote is there to fall back on. A refused shuffle is asked again before the selection ends, not after, so a command after it, such as Shuffle Songs, can't be undone by a late `shuffle=false`. App Remote stays connected and goes on reporting the player state.
+- **A newer selection** during the attempt stops it, and the newer one plays the usual way: a list through the Web API, anything else through App Remote. The shuffle retry isn't sent after a newer selection.
+- **The fallback.** If the Web API doesn't play it (no saved phone, no active device, a refusal, the time limit), App Remote plays the selected song on its own, leaving shuffle as it is, as for `PlayRequest.track`. Spotify then goes on with what it picks next, not with the list. App Remote has a queue call, but Rotor doesn't use it here: songs queued in Spotify stay ahead of whatever plays next, even after another selection, and App Remote can't remove them.
 
 ## Resuming an episode
 
@@ -211,6 +226,7 @@ Android has no App Remote bridge. Without one, playing shows "Spotify isn't avai
 
 - `test/playback/spotify_playback_test.dart` covers `SpotifyPlayback` on a `FakeSpotifyRemote`: connecting with the token, the switch to Spotify, the connect timeout, not installed, no bridge, no Client ID, declining, coming back without approving, Premium, the newest selection while connecting, dropping commands after a failed connection, dispose, an unexpected error, reconnecting and a disconnect during a command, the context checks and fallbacks (including the second Liked Songs URI), shuffling (the order, after a switch, the fallbacks, a context accepted but never started, a refused shuffle, Premium), shuffle off for a song in a context, the buttons, the order of commands, seeking, resuming an episode (from the start, resumed by Spotify or further along, no resume point, the player state read, another track, after a switch, in a playlist, a state from before the play, Spotify resuming just after reporting 0:00, another track starting while settling, no seeking, a refused seek, a lost connection while waiting or settling), the receipt time, the cover cache and the quiet reconnect after a background, in fake time (`fake_async`): no app switch, no error, the background alone marking it disconnected, a late disconnect event, `detached`, no Client ID, none while waiting for Spotify's return, after a refusal or while connecting, a timeout (and its end once Rotor leaves), leaving again while connecting, Control Center while connecting, settling and quick flips, Control Center, a command and a newer selection waiting for it, and dispose.
 - `test/playback/spotify_web_player_test.dart` covers the Web API path on a fake HTTP client: the saved device, shuffle off before playing and a refused shuffle, each kind of selection and its refusals, a stale ID's lookup and retry, which devices count, no Premium, no login, the timeout and the requests it stops, saving the active device only when it plays the selection, forgetting it on logout, and in `SpotifyPlayback` the fallbacks, the path each one logs, and a newer selection during the Web API attempt.
+- `test/playback/play_track_list_test.dart` covers a list of tracks: the Web API body and shuffle off, a refused shuffle, saving the phone that plays it, and in `SpotifyPlayback` the Web API while disconnected and while connected, the App Remote fallback without a saved phone, after a refusal and without the Web API, the active device while connected (no device ID, no lookup, its time limit, the shuffle retry before the play ends and not after a newer selection, a newer list), a newer selection during the attempt, and a switch to Spotify that started the track. It runs in fake time (`test/support/fake_time.dart`).
 - `test/playback/spotify_remote_test.dart` covers the channel calls (including `setShuffle`), their arguments, the answers, the error codes and a missing bridge.
 - `test/playback/playback_wiring_test.dart` covers ⏯ ⏮ ⏭ on any screen, the error bar and the connecting message. It has a golden image of the bar (`test/playback/goldens/`).
 - `test/library/library_menus_test.dart` covers what each selection plays, with a `FakePlayback` (`test/support/fake_playback.dart`).
