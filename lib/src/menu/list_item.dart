@@ -116,6 +116,7 @@ class ListItem {
     this.chooses,
     this.checked = false,
     this.startsPlayback = false,
+    this.speaksDetail = false,
   }) : assert(
          !startsPlayback ||
              (opens == null && _showsChevron != true && !checked),
@@ -155,6 +156,7 @@ class ListItem {
     onSelect: onSelect,
     onHold: onHold,
     showsChevron: _showsChevron,
+    speaksDetail: speaksDetail,
     hidden: hidden,
     toggles: toggles,
     art: art,
@@ -218,6 +220,11 @@ class ListItem {
   /// Song and episode rows leave it off: every row of a song list plays, so
   /// a marker on each would say nothing.
   final bool startsPlayback;
+
+  /// Whether a screen reader hears the detail after the title, as
+  /// "Title, Detail", for a row whose detail is its value, such as a
+  /// label and value row. Other rows are read by their title alone.
+  final bool speaksDetail;
 
   /// What a screen reader hears after the title of a row that
   /// [startsPlayback].

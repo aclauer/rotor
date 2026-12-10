@@ -18,6 +18,7 @@ class HistoryPlay {
     required this.artists,
     required this.duration,
     required this.playedAt,
+    this.artistUris = const <String>[],
     this.album,
     this.contextUri,
     this.image,
@@ -29,6 +30,9 @@ class HistoryPlay {
     name: play.track.name,
     artists: List<String>.unmodifiable(
       play.track.artists.map((SpotifyArtist artist) => artist.name),
+    ),
+    artistUris: List<String>.unmodifiable(
+      play.track.artists.map((SpotifyArtist artist) => artist.uri),
     ),
     album: play.track.album?.name,
     duration: play.track.duration,
@@ -46,6 +50,10 @@ class HistoryPlay {
 
   /// The credited artists' names.
   final List<String> artists;
+
+  /// The credited artists' Spotify URIs, in the order of [artists], or
+  /// empty for a play saved before they were kept.
+  final List<String> artistUris;
 
   /// The album's name, if known.
   final String? album;
@@ -86,6 +94,7 @@ class HistoryPlay {
     'uri': trackUri,
     'name': name,
     'artists': artists,
+    if (artistUris.isNotEmpty) 'artistUris': artistUris,
     if (album != null) 'album': album,
     'durationMs': duration.inMilliseconds,
     'playedAt': playedAt.millisecondsSinceEpoch,
@@ -106,6 +115,7 @@ class HistoryPlay {
     final Object? uri = json['uri'];
     final Object? name = json['name'];
     final Object? artists = json['artists'];
+    final Object? artistUris = json['artistUris'];
     final Object? album = json['album'];
     final Object? durationMs = json['durationMs'];
     final Object? playedAt = json['playedAt'];
@@ -122,6 +132,9 @@ class HistoryPlay {
       trackUri: uri,
       name: name,
       artists: List<String>.unmodifiable(artists.whereType<String>()),
+      artistUris: artistUris is List<Object?>
+          ? List<String>.unmodifiable(artistUris.whereType<String>())
+          : const <String>[],
       album: album is String ? album : null,
       duration: Duration(milliseconds: durationMs),
       playedAt: DateTime.fromMillisecondsSinceEpoch(playedAt, isUtc: true),
@@ -136,6 +149,7 @@ class HistoryPlay {
       other.trackUri == trackUri &&
       other.name == name &&
       listEquals(other.artists, artists) &&
+      listEquals(other.artistUris, artistUris) &&
       other.album == album &&
       other.duration == duration &&
       other.playedAt == playedAt &&
@@ -147,6 +161,7 @@ class HistoryPlay {
     trackUri,
     name,
     Object.hashAll(artists),
+    Object.hashAll(artistUris),
     album,
     duration,
     playedAt,
