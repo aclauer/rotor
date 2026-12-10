@@ -165,6 +165,7 @@ class SpotifyTrack {
     this.addedAt,
     this.isEpisode = false,
     this.position,
+    this.explicit = false,
     this.discNumber,
     this.trackNumber,
   }) : artists = List<SpotifyArtist>.unmodifiable(artists),
@@ -195,6 +196,9 @@ class SpotifyTrack {
   /// track uses it. Null when unknown.
   final int? position;
 
+  /// Whether Spotify marks the track as explicit.
+  final bool explicit;
+
   /// The disc of the album the song is on, from 1, when Spotify says.
   final int? discNumber;
 
@@ -213,6 +217,7 @@ class SpotifyTrack {
     addedAt: addedAt,
     isEpisode: isEpisode,
     position: position,
+    explicit: explicit,
     discNumber: discNumber,
     trackNumber: trackNumber,
   );
@@ -292,6 +297,7 @@ class SpotifyTrack {
       artists: _artists(json['artists']),
       album: resolvedAlbum,
       images: resolvedAlbum?.images ?? const <SpotifyImage>[],
+      explicit: json['explicit'] == true,
       discNumber: _int(json['disc_number']),
       trackNumber: _int(json['track_number']),
     );
