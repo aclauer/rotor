@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:rotor/src/feedback/click_sound.dart';
+import 'package:rotor/src/library/library_warmer.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/playback/spotify_playback.dart';
@@ -54,6 +55,8 @@ Future<void> main() async {
     appLifecycle: SpotifyPlayback.appLifecycleStates(),
   );
   unawaited(account.start());
+  // Kept for the app's life, like the account it follows.
+  LibraryWarmer(spotify: spotify, foreground: AppForeground()).start();
   final AudioClickSound clickSound = AudioClickSound();
   runApp(
     RotorApp(

@@ -15,6 +15,8 @@ import 'package:rotor/src/spotify/spotify_config.dart';
 /// - After a 429 it waits for `Retry-After` and retries, at most
 ///   [maxRateLimitRetries] times and only when the wait is no longer than
 ///   [maxRetryAfter]. Otherwise it throws [SpotifyRateLimited].
+/// - A 429 whose body says the quota is used up (`QUOTA_EXCEEDED`) isn't
+///   retried: it throws [SpotifyQuotaExceeded] at once.
 /// - Only ever sends the token to URLs under [baseUrl], including `next`
 ///   links taken from responses.
 ///
@@ -80,6 +82,12 @@ class SpotifyWebApi {
           token = await auth.accessToken(forceRefresh: true);
         case 401:
           throw const SpotifyApiUnauthorized();
+        case 429 when _isQuotaExceeded(response):
+          throw SpotifyQuotaExceeded(
+            retryAfter: response.headers.containsKey('retry-after')
+                ? _retryAfter(response)
+                : null,
+          );
         case 429:
           final Duration wait = _retryAfter(response);
           if (rateLimitRetries >= maxRateLimitRetries || wait > maxRetryAfter) {
@@ -120,6 +128,23 @@ class SpotifyWebApi {
       throw const SpotifyApiUnreachable('Could not reach Spotify.');
     }
   }
+
+  /// Whether a 429 says the quota is used up: `{"error": {"reason":
+  /// "QUOTA_EXCEEDED"}}`. Any other body, including none, is a rate limit.
+  static bool _isQuotaExceeded(http.Response response) {
+    try {
+      final Object? json = jsonDecode(utf8.decode(response.bodyBytes));
+      return json is Map<String, Object?> &&
+          json['error'] is Map<String, Object?> &&
+          (json['error']! as Map<String, Object?>)['reason'] ==
+              quotaExceededReason;
+    } on FormatException {
+      return false;
+    }
+  }
+
+  /// The `reason` of a 429 sent when the quota is used up.
+  static const String quotaExceededReason = 'QUOTA_EXCEEDED';
 
   /// The wait a 429 asks for: `Retry-After` in seconds or as an HTTP date,
   /// else [defaultRetryAfter].
