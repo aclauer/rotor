@@ -608,21 +608,21 @@ class ListScreenState extends State<ListScreen> {
                 children: <Widget>[list, letter],
               );
             }
-            return Stack(
-              fit: StackFit.expand,
+            // The letter sits over the rows, not the art panel.
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    Expanded(child: list),
-                    SizedBox(
-                      key: ListScreen.artPanelKey,
-                      width: constraints.maxWidth * ListScreen.artPanelFraction,
-                      child: art,
-                    ),
-                  ],
+                Expanded(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: <Widget>[list, letter],
+                  ),
                 ),
-                letter,
+                SizedBox(
+                  key: ListScreen.artPanelKey,
+                  width: constraints.maxWidth * ListScreen.artPanelFraction,
+                  child: art,
+                ),
               ],
             );
           },
@@ -632,7 +632,7 @@ class ListScreenState extends State<ListScreen> {
   }
 }
 
-/// The letter of an alphabetical list, large in the middle of the screen,
+/// The letter of an alphabetical list, large in the middle of the rows,
 /// while the wheel spins fast through it. It shows at once and fades out
 /// over [ListScreen.letterFade]. Screen readers and touches ignore it.
 class LetterOverlay extends StatelessWidget {

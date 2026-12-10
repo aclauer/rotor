@@ -112,10 +112,10 @@ void main() {
       ),
       findsOneWidget,
     );
-    // In the middle of the screen.
+    // In the middle of the rows.
     final Rect box = tester.getRect(find.byKey(LetterOverlay.boxKey));
-    final Rect list = tester.getRect(find.byType(ListScreen));
-    expect(box.center.dx, closeTo(list.center.dx, 1));
+    final Rect rows = tester.getRect(find.byKey(ListScreen.rowsKey));
+    expect(box.center.dx, closeTo(rows.center.dx, 1));
     expect(box.width, box.height);
   });
 
