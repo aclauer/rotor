@@ -62,6 +62,19 @@ void main() {
     expect(a.profile?.id, 'me');
   });
 
+  test('loading the profile while it loads waits for the same load', () async {
+    auth.loggedIn = true;
+    final SpotifyAccount a = account();
+    final Future<void> started = a.start();
+    await Future<void>.delayed(Duration.zero);
+
+    await a.loadProfile();
+
+    expect(a.profile?.id, 'me');
+    expect(profileLoads, 1);
+    await started;
+  });
+
   test('logs in and out, starting a new session each time', () async {
     final SpotifyAccount a = account();
     await a.start();

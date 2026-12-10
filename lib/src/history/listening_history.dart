@@ -182,9 +182,10 @@ DateTime _deviceLocalTime(DateTime utc) => utc.toLocal();
 /// plays are kept, and how they group into days and sessions. All pure, so
 /// they don't depend on the store or the network.
 abstract final class HistoryRules {
-  /// How many days back plays are kept, besides today: from the start of
-  /// that day, in the device's time zone, so the oldest day is whole.
-  static const int keepDays = 7;
+  /// How many days before today plays are kept: with today, the last 7
+  /// days. The oldest is kept from its start, in the device's time zone,
+  /// so it is whole.
+  static const int keepDays = 6;
 
   /// A gap between two plays this long or longer starts a new session.
   static const Duration sessionGap = Duration(minutes: 30);
@@ -324,8 +325,8 @@ abstract final class HistoryRules {
   }
 }
 
-/// The songs played over the last [HistoryRules.keepDays] days, kept on the
-/// device.
+/// The songs played today and over the [HistoryRules.keepDays] days before,
+/// kept on the device.
 ///
 /// Spotify only remembers the last 50 plays, so Rotor keeps its own copy:
 /// - [refresh] asks Spotify for the plays after the newest one kept (all
@@ -336,15 +337,17 @@ abstract final class HistoryRules {
 /// - A saved document that can't be read is treated as empty and replaced
 ///   on the next save.
 /// - The plays belong to one Spotify user. Until [userId] is known, the
-///   history shows no plays and a refresh waits; [userChanged] runs it
-///   once the user is known. Plays saved for another user, or for no
-///   user, are dropped before new ones are added. [clear] forgets them,
-///   for when the login changes.
+///   history shows no plays, and a refresh asks [loadUser] for the user
+///   and waits; [userChanged] runs it once the user is known. If the user
+///   can't be loaded, [error] is a [HistoryUserUnavailable]. Plays saved
+///   for another user, or for no user, are hidden, and dropped before new
+///   ones are added, so a login change doesn't need to delete them.
 class ListeningHistory extends ChangeNotifier {
   ListeningHistory({
     required this.fetch,
     required this.store,
     this.userId,
+    this.loadUser,
     this.onError,
     DateTime Function()? clock,
   }) : clock = clock ?? DateTime.now;
@@ -360,6 +363,10 @@ class ListeningHistory extends ChangeNotifier {
   /// The logged-in user's ID, or null while it isn't known.
   final String? Function()? userId;
 
+  /// Loads the logged-in user, such as the Spotify profile, so [userId]
+  /// knows it. Completes when the load ends, whether it worked or not.
+  final Future<void> Function()? loadUser;
+
   /// Called with each refresh error, such as a login that ended.
   final void Function(Object error)? onError;
 
@@ -373,6 +380,7 @@ class ListeningHistory extends ChangeNotifier {
   Future<void>? _refreshing;
   int _refreshingGeneration = 0;
   bool _waitingForUser = false;
+  Future<void>? _loadingUser;
   Object? _error;
   DateTime? _failedAt;
   int _generation = 0;
@@ -384,9 +392,11 @@ class ListeningHistory extends ChangeNotifier {
   /// The plays kept, oldest first. Empty until the user is known, and
   /// while the kept plays belong to someone else.
   List<HistoryPlay> get plays {
-    final String? Function()? user = userId;
-    if (user != null && (user() == null || user() != _user)) {
-      return const <HistoryPlay>[];
+    if (userId != null) {
+      final String? user = userId!();
+      if (user == null || user != _user) {
+        return const <HistoryPlay>[];
+      }
     }
     return UnmodifiableListView<HistoryPlay>(_plays);
   }
@@ -394,8 +404,8 @@ class ListeningHistory extends ChangeNotifier {
   /// Whether the saved plays have been read.
   bool get isLoaded => _loaded;
 
-  /// Whether a [refresh] runs.
-  bool get isRefreshing => _refreshing != null;
+  /// Whether a [refresh] runs, or waits for [loadUser].
+  bool get isRefreshing => _refreshing != null || _loadingUser != null;
 
   /// Why the last refresh failed, or null.
   Object? get error => _error;
@@ -433,12 +443,12 @@ class ListeningHistory extends ChangeNotifier {
   /// Adds the plays Spotify recorded since the newest one kept. While a
   /// refresh runs for the current login, returns that one; one running for
   /// an older login is followed by a new one. Until the user is known, it
-  /// only reads the saved plays, and refreshes once [userChanged] reports
-  /// the user.
+  /// reads the saved plays and asks [loadUser] for the user, and refreshes
+  /// once the user is known.
   Future<void> refresh() {
     if (!hasUser) {
       _waitingForUser = true;
-      return load();
+      return _loadingUser ??= _loadUser();
     }
     final Future<void>? running = _refreshing;
     final int generation = _generation;
@@ -462,8 +472,28 @@ class ListeningHistory extends ChangeNotifier {
     return refreshing;
   }
 
+  Future<void> _loadUser() async {
+    notifyListeners();
+    try {
+      await load();
+      try {
+        await loadUser?.call();
+      } on Object {
+        // Seen below: the user is still unknown.
+      }
+      if (!hasUser && loadUser != null) {
+        _error = const HistoryUserUnavailable();
+        _failedAt = clock();
+      }
+    } finally {
+      _loadingUser = null;
+    }
+    userChanged();
+  }
+
   /// Tells the history that the logged-in user may have changed, such as
-  /// when the profile loads. A refresh that waited for the user runs.
+  /// when the profile loads. Once the user is known, a refresh that was
+  /// asked for while it wasn't runs.
   void userChanged() {
     if (_waitingForUser && hasUser) {
       _waitingForUser = false;
@@ -512,16 +542,13 @@ class ListeningHistory extends ChangeNotifier {
     _generation++;
   }
 
-  /// Forgets every play, here and in the [store], and drops a refresh that
-  /// is running, for when the login changes.
-  void clear() {
+  /// For when the login changes: drops a refresh that is running and the
+  /// last error. The kept plays stay, hidden unless they belong to the next
+  /// user; a refresh still wanted runs once that user is known.
+  void loginChanged() {
     cancel();
-    _plays = const <HistoryPlay>[];
-    _user = null;
     _error = null;
     _failedAt = null;
-    _waitingForUser = false;
-    unawaited(_save());
     notifyListeners();
   }
 
@@ -560,6 +587,18 @@ class ListeningHistory extends ChangeNotifier {
       ],
     );
   }
+}
+
+/// The user the history belongs to couldn't be loaded, such as when the
+/// Spotify profile fails to load while offline.
+class HistoryUserUnavailable implements Exception {
+  const HistoryUserUnavailable();
+
+  /// What the list shows.
+  static const String message = "Couldn't load your Spotify account.";
+
+  @override
+  String toString() => 'HistoryUserUnavailable: $message';
 }
 
 /// Refreshes the [history] when the app starts logged in, when it comes

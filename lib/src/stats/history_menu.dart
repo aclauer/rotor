@@ -95,6 +95,7 @@ class HistoryDaysSource extends ChangeNotifier implements ListSource {
   HistoryDaysSource(
     this.history, {
     this.retryGap = CachedList.defaultRetryGap,
+    this.timer = Timer.new,
   }) {
     history.addListener(_changed);
     _value = _rows();
@@ -108,7 +109,7 @@ class HistoryDaysSource extends ChangeNotifier implements ListSource {
     final DateTime now = history.clock().toLocal();
     final DateTime next = DateTime(now.year, now.month, now.day + 1);
     // A moment past midnight, so the new day has begun.
-    _midnight = Timer(next.difference(now) + const Duration(seconds: 1), () {
+    _midnight = timer(next.difference(now) + const Duration(seconds: 1), () {
       _changed();
       _scheduleMidnight();
     });
@@ -118,6 +119,9 @@ class HistoryDaysSource extends ChangeNotifier implements ListSource {
 
   /// How long after a failure a request doesn't try again.
   final Duration retryGap;
+
+  /// Starts the timer that names the days again at midnight.
+  final Timer Function(Duration duration, void Function() callback) timer;
 
   late ListRows _value;
 
@@ -131,15 +135,18 @@ class HistoryDaysSource extends ChangeNotifier implements ListSource {
 
   ListRows _rows() {
     final List<HistoryPlay> plays = history.plays;
+    // Without the user, it waits for one, unless loading the user failed.
     final bool loading =
-        !history.isLoaded || history.isRefreshing || !history.hasUser;
+        !history.isLoaded ||
+        history.isRefreshing ||
+        (!history.hasUser && history.error == null);
     final Object? error = loading ? null : history.error;
     if (plays.isEmpty) {
       if (loading) {
         return ListRows.loading;
       }
       if (error != null) {
-        return ListRows(error: error, errorMessage: libraryErrorMessage(error));
+        return ListRows(error: error, errorMessage: _message(error));
       }
       return const ListRows(emptyMessage: HistoryMenu.emptyMessage);
     }
@@ -148,9 +155,13 @@ class HistoryDaysSource extends ChangeNotifier implements ListSource {
       items: HistoryMenu.dayRows(HistoryRules.group(plays), today),
       isLoading: loading,
       error: error,
-      errorMessage: error == null ? null : libraryErrorMessage(error),
+      errorMessage: error == null ? null : _message(error),
     );
   }
+
+  static String? _message(Object error) => error is HistoryUserUnavailable
+      ? HistoryUserUnavailable.message
+      : libraryErrorMessage(error);
 
   @override
   void request(int count) {

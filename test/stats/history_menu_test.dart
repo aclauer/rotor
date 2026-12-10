@@ -12,6 +12,7 @@ import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
+import 'package:rotor/src/spotify/spotify_profile.dart';
 import 'package:rotor/src/spotify/spotify_stats.dart';
 import 'package:rotor/src/stats/history_menu.dart';
 import 'package:rotor/src/stats/stats_menu.dart';
@@ -61,6 +62,9 @@ void main() {
   RotorSpotify? spotify;
   // While set, the profile loads when it completes.
   Completer<void>? profileGate;
+  late SpotifyProfile profile;
+  // How many profile loads fail before one works.
+  late int profileFailures;
   late FakeSpotifyAuth auth;
 
   setUp(() {
@@ -70,6 +74,8 @@ void main() {
     now = _now;
     spotify = null;
     profileGate = null;
+    profile = fakeProfile;
+    profileFailures = 0;
     auth = FakeSpotifyAuth(loggedIn: true);
     stats = FakeSpotifyStats(
       // Newest first, as Spotify sends them. Songs are 3 minutes long.
@@ -93,7 +99,11 @@ void main() {
       auth: auth,
       loadProfile: () async {
         await profileGate?.future;
-        return fakeProfile;
+        if (profileFailures > 0) {
+          profileFailures--;
+          throw const SpotifyApiUnreachable('offline');
+        }
+        return profile;
       },
     );
     unawaited(account.start());
@@ -260,11 +270,11 @@ void main() {
     expect(_titles(tester).first, 'Today');
   });
 
-  testWidgets('days before the 7th day back are not shown', (
+  testWidgets('days before the last 7 are not shown', (
     WidgetTester tester,
   ) async {
-    // Tuesday the 15th: the history starts at midnight on the 8th.
-    now = DateTime(2026, 12, 15, 12, 30);
+    // Monday the 14th: the last 7 days start at midnight on the 8th.
+    now = DateTime(2026, 12, 14, 12, 30);
 
     await openHistory(tester);
 
@@ -322,14 +332,67 @@ void main() {
     expect(_titles(tester).first, 'Today');
   });
 
-  testWidgets('logging out forgets the history', (WidgetTester tester) async {
-    await openHistory(tester);
-    expect(store.document, isNotNull);
-
+  Future<void> logOutAndIn(WidgetTester tester, SpotifyProfile next) async {
     await spotify!.account.logOut();
     await tester.pumpAndSettle();
+    profile = next;
+    await spotify!.account.logIn();
+    await tester.pumpAndSettle();
+  }
 
-    expect(spotify!.history.plays, isEmpty);
-    expect(ListeningHistory.decode(store.document!).$2, isEmpty);
+  testWidgets('logging out and back in as the same user keeps the history', (
+    WidgetTester tester,
+  ) async {
+    await openHistory(tester);
+    final String saved = store.document!;
+    stats.plays = const <SpotifyPlay>[];
+
+    await logOutAndIn(tester, fakeProfile);
+    await pressMenu(tester);
+    await open(tester, 3);
+
+    expect(_title(tester), 'History');
+    expect(_titles(tester), <String>['Today', 'Yesterday', 'Monday, Dec 7']);
+    expect(ListeningHistory.decode(store.document!).$1, 'me');
+    expect(ListeningHistory.decode(store.document!).$2, hasLength(5));
+    expect(saved, isNotEmpty);
+  });
+
+  testWidgets('another user sees none of the history', (
+    WidgetTester tester,
+  ) async {
+    await openHistory(tester);
+    stats.plays = const <SpotifyPlay>[];
+
+    await logOutAndIn(
+      tester,
+      const SpotifyProfile(id: 'other', displayName: 'Other Listener'),
+    );
+    await pressMenu(tester);
+    await open(tester, 3);
+
+    expect(_title(tester), 'History');
+    expect(_rows(tester), isEmpty);
+    expect(find.text(HistoryMenu.emptyMessage), findsOneWidget);
+    expect(ListeningHistory.decode(store.document!).$1, 'other');
+  });
+
+  testWidgets('a profile that fails to load shows a message, then retries', (
+    WidgetTester tester,
+  ) async {
+    // Fails at startup and when History asks again, as offline.
+    profileFailures = 2;
+
+    await openHistory(tester);
+
+    expect(find.text(HistoryUserUnavailable.message), findsOneWidget);
+    expect(stats.loads, isEmpty);
+
+    now = now.add(const Duration(seconds: 5));
+    await turnWheel(tester, 1);
+    await tester.pumpAndSettle();
+
+    expect(stats.loads, hasLength(1));
+    expect(_titles(tester).first, 'Today');
   });
 }

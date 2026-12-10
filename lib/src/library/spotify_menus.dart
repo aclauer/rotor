@@ -73,6 +73,7 @@ class RotorSpotify {
     fetch: stats.recentlyPlayed,
     store: _historyStore,
     userId: () => account.profile?.id,
+    loadUser: account.loadProfile,
     onError: _loadFailed,
     clock: clock,
   );
@@ -84,8 +85,7 @@ class RotorSpotify {
       _session = account.session;
       cache.clear();
       searches?.clear();
-      // The plays belong to the login that ended.
-      history.clear();
+      history.loginChanged();
     }
     // The profile, and so the user the history belongs to, may have loaded.
     history.userChanged();

@@ -298,11 +298,11 @@ void main() {
     // Local times, so the day boundaries hold in any time zone.
     final DateTime now = DateTime(2026, 12, 9, 12).toUtc();
 
-    test('keeps the whole day 7 days back and drops older plays', () {
-      expect(HistoryRules.oldestKept(now), DateTime(2026, 12, 2).toUtc());
+    test('keeps today and the whole 6 days before, and drops older', () {
+      expect(HistoryRules.oldestKept(now), DateTime(2026, 12, 3).toUtc());
       final List<HistoryPlay> plays = <HistoryPlay>[
-        _play('Too Old', DateTime(2026, 12, 1, 23, 59, 59, 999).toUtc()),
-        _play('Just In', DateTime(2026, 12, 2).toUtc()),
+        _play('Too Old', DateTime(2026, 12, 2, 23, 59, 59, 999).toUtc()),
+        _play('Just In', DateTime(2026, 12, 3).toUtc()),
         _play('Recent', now.subtract(const Duration(hours: 1))),
       ];
 
@@ -489,7 +489,7 @@ void main() {
       expect(_names(restarted.plays), <String>['A', 'B']);
     });
 
-    test('drops plays older than 7 days as time passes', () async {
+    test('drops plays from before the last 7 days as time passes', () async {
       // Local times: A late one night, B just after midnight.
       now = DateTime(2026, 12, 9, 12).toUtc();
       stats.plays = <SpotifyPlay>[
@@ -497,7 +497,8 @@ void main() {
         _spotifyPlay('A', DateTime(2026, 12, 8, 23, 50).toUtc()),
       ];
       await history().refresh();
-      now = DateTime(2026, 12, 16, 12).toUtc();
+      // The last 7 days now start on the 9th.
+      now = DateTime(2026, 12, 15, 12).toUtc();
       stats.plays = const <SpotifyPlay>[];
 
       final ListeningHistory later = history();
@@ -602,15 +603,87 @@ void main() {
       expect(ListeningHistory.decode(store.document!).$1, 'me');
     });
 
-    test('clear forgets the plays here and in the store', () async {
+    test('a login change keeps the saved plays for the same user', () async {
+      final ListeningHistory h = history();
+      await h.refresh();
+      final String saved = store.document!;
+
+      h.loginChanged();
+      user = null;
+      expect(h.plays, isEmpty);
+      user = 'me';
+
+      expect(_names(h.plays), <String>['A', 'B']);
+      expect(store.document, saved);
+    });
+
+    test('a login change hides the plays from another user', () async {
       final ListeningHistory h = history();
       await h.refresh();
 
-      h.clear();
-      await Future<void>.delayed(Duration.zero);
+      h.loginChanged();
+      user = 'someone else';
 
       expect(h.plays, isEmpty);
-      expect(ListeningHistory.decode(store.document!).$2, isEmpty);
+    });
+
+    for (final bool loginChangeFirst in <bool>[true, false]) {
+      test(
+        'the refresh wanted at login runs once the user is known '
+        '(login change ${loginChangeFirst ? 'before' : 'after'} the refresh)',
+        () async {
+          final ListeningHistory h = history();
+          user = null;
+          if (loginChangeFirst) {
+            h.loginChanged();
+          }
+          await h.refresh();
+          if (!loginChangeFirst) {
+            h.loginChanged();
+          }
+          expect(stats.loads, isEmpty);
+
+          user = 'me';
+          h.userChanged();
+          await pumpEventQueue();
+
+          expect(stats.loads, <String>['recentlyPlayed']);
+          expect(_names(h.plays), <String>['A', 'B']);
+        },
+      );
+    }
+
+    test('asks for the user, and reports when it fails to load', () async {
+      int loads = 0;
+      final ListeningHistory h = ListeningHistory(
+        fetch: stats.recentlyPlayed,
+        store: store,
+        userId: () => user,
+        // Fails once, as offline, then loads.
+        loadUser: () async {
+          loads++;
+          if (loads > 1) {
+            user = 'me';
+          }
+        },
+        clock: () => now,
+      );
+      user = null;
+
+      await h.refresh();
+
+      expect(loads, 1);
+      expect(h.error, isA<HistoryUserUnavailable>());
+      expect(h.isRefreshing, isFalse);
+      expect(stats.loads, isEmpty);
+
+      await h.refresh();
+      await pumpEventQueue();
+
+      expect(loads, 2);
+      expect(stats.loads, <String>['recentlyPlayed']);
+      expect(h.error, isNull);
+      expect(_names(h.plays), <String>['A', 'B']);
     });
 
     test('a refresh after a cancel fetches again', () async {
