@@ -388,6 +388,13 @@ void main() {
               ],
             ),
             SpotifyTrack(
+              id: 'unknown',
+              uri: 'spotify:track:unknown',
+              name: 'No Length',
+              duration: Duration.zero,
+              artists: <SpotifyArtist>[_artist],
+            ),
+            SpotifyTrack(
               id: 'long',
               uri: 'spotify:track:long',
               name: 'Epic',
@@ -402,11 +409,19 @@ void main() {
       await open(tester, 2);
       await open(tester, 0);
 
-      expect(_titles(tester), <String>['Mocked', 'Guest Spot', 'Duet', 'Epic']);
+      expect(_titles(tester), <String>[
+        'Mocked',
+        'Guest Spot',
+        'Duet',
+        'No Length',
+        'Epic',
+      ]);
       expect(_details(tester), <String?>[
         '3:00',
         'Someone Else',
         'The Fakes, A Guest',
+        // A missing length shows the artist rather than "0:00".
+        'The Fakes',
         '1:02:03',
       ]);
     });

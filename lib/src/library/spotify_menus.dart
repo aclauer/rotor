@@ -726,7 +726,8 @@ abstract final class SpotifyMenus {
   /// The detail of a song in [album]'s song list: its length, as on an
   /// iPod album, since every song shares the album's artist. A song whose
   /// artists differ from the album's, such as on a compilation or with a
-  /// featured artist, shows its artists instead.
+  /// featured artist, or whose length is unknown, shows its artists
+  /// instead.
   static String? albumTrackDetail(SpotifyAlbum album, SpotifyTrack track) {
     if (track.isEpisode) {
       return episodeDetail(track);
@@ -741,7 +742,8 @@ abstract final class SpotifyMenus {
         trackArtists.isEmpty ||
         (trackArtists.length == albumArtists.length &&
             trackArtists.containsAll(albumArtists));
-    return sameArtists
+    // A song without a known length shows its artists rather than "0:00".
+    return sameArtists && track.duration > Duration.zero
         ? formatDuration(track.duration)
         : _nonEmpty(track.artistNames);
   }
