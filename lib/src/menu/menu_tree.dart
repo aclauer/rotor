@@ -1,11 +1,14 @@
 import 'package:flutter/widgets.dart';
 
+import 'package:rotor/src/extras/stopwatch_screen.dart';
 import 'package:rotor/src/library/album_of_the_day.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/now_playing/now_playing_menu.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/search/search_screen.dart';
+import 'package:rotor/src/settings/about_menu.dart';
+import 'package:rotor/src/settings/engraving_screen.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/settings/speakers_menu.dart';
 import 'package:rotor/src/stats/stats_menu.dart';
@@ -71,14 +74,40 @@ abstract final class MenuTree {
   /// Extras: small tools.
   static const ListSpec extras = ListSpec(
     title: 'Extras',
-    items: <ListItem>[ListItem(title: 'Clock', opens: ClockSpec())],
+    items: <ListItem>[
+      ListItem(title: 'Clock', opens: ClockSpec()),
+      ListItem(title: StopwatchScreen.title, opens: stopwatch),
+    ],
   );
 
-  /// Settings: the toggles, which show On or Off and change with the center
-  /// button, Backlight, Sorting, Podcasts, Speakers, then the Spotify account.
+  /// Extras → Stopwatch: the timer, then the logs of past runs.
+  static const ListSpec stopwatch = ListSpec(
+    title: StopwatchScreen.title,
+    items: <ListItem>[
+      // The timer is its own screen, not a list spec.
+      ListItem(
+        title: 'Timer',
+        onSelect: StopwatchScreen.open,
+        showsChevron: true,
+      ),
+      ListItem(
+        title: 'Logs',
+        opens: ListSpec.source(title: 'Logs', source: StopwatchLogs.logs),
+      ),
+    ],
+  );
+
+  /// Settings: About, the toggles, which show On or Off and change with the
+  /// center button, Backlight, Sorting, Podcasts, Engraving, Speakers, then
+  /// the Spotify account.
   static const ListSpec settings = ListSpec(
     title: 'Settings',
     items: <ListItem>[
+      // First, as on the iPod.
+      ListItem(
+        title: AboutMenu.title,
+        opens: ListSpec.source(title: AboutMenu.title, source: AboutMenu.about),
+      ),
       ListItem(title: 'Haptics', toggles: BoolSetting.haptics),
       ListItem(title: 'Click Sound', toggles: BoolSetting.clickSound),
       ListItem(title: 'Large Text', toggles: BoolSetting.largeText),
@@ -92,6 +121,12 @@ abstract final class MenuTree {
       ListItem(title: 'Background Updates', toggles: BoolSetting.keepalive),
       ListItem(title: 'Sorting', opens: sorting),
       ListItem(title: 'Podcasts', opens: podcastSettings),
+      // The engraving screen has text fields, so it isn't a list spec.
+      ListItem(
+        title: EngravingScreen.title,
+        onSelect: EngravingScreen.open,
+        showsChevron: true,
+      ),
       ListItem(
         title: SpeakersMenu.title,
         opens: ListSpec.source(

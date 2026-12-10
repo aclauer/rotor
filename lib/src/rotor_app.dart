@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/battery/battery.dart';
 import 'package:rotor/src/device/device_layout.dart';
+import 'package:rotor/src/extras/stopwatch.dart';
 import 'package:rotor/src/feedback/click_sound.dart';
 import 'package:rotor/src/feedback/wheel_feedback.dart';
 import 'package:rotor/src/haptics/haptics.dart';
@@ -33,6 +34,7 @@ class RotorApp extends StatefulWidget {
     this.spotify,
     this.playback,
     this.battery,
+    this.stopwatch,
     super.key,
   });
 
@@ -70,6 +72,10 @@ class RotorApp extends StatefulWidget {
   /// shows no battery.
   final BatterySource? battery;
 
+  /// The stopwatch in Extras. Defaults to one the app makes, which keeps
+  /// its logs in [settings]. Read once, like [settings].
+  final RotorStopwatch? stopwatch;
+
   @override
   State<RotorApp> createState() => _RotorAppState();
 }
@@ -79,6 +85,7 @@ class _RotorAppState extends State<RotorApp> {
   late final bool _ownsSettings;
   late final RotorSettings _settings;
   late WheelFeedback _feedback;
+  late final RotorStopwatch _stopwatch;
   BatteryMonitor? _battery;
 
   @override
@@ -87,6 +94,7 @@ class _RotorAppState extends State<RotorApp> {
     _ownsSettings = widget.settings == null;
     _settings = widget.settings ?? RotorSettings.inMemory();
     _feedback = _createFeedback();
+    _stopwatch = widget.stopwatch ?? RotorStopwatch(settings: _settings);
     _battery = _createBatteryMonitor();
     // Loads the clock's date formats after the first frame, so opening
     // Clock doesn't stutter and startup isn't slower.
@@ -120,6 +128,10 @@ class _RotorAppState extends State<RotorApp> {
   @override
   void dispose() {
     _battery?.dispose();
+    // A stopwatch the app made itself is its own to dispose.
+    if (widget.stopwatch == null) {
+      _stopwatch.dispose();
+    }
     // Settings the app made itself are its own to dispose.
     if (_ownsSettings) {
       _settings.dispose();
@@ -144,38 +156,42 @@ class _RotorAppState extends State<RotorApp> {
         layout: widget.layout,
         child: RotorSettingsScope(
           settings: _settings,
-          child: WheelFeedbackScope(
-            feedback: _feedback,
-            child: WidgetsApp(
-              title: 'Rotor',
-              color: theme.screenBackground,
-              debugShowCheckedModeBanner: false,
-              navigatorKey: _navigatorKey,
-              // The root screen can't be popped, so MENU and the Android back
-              // gesture do nothing there, instead of closing the app.
-              home: PopScope<Object?>(
-                canPop: false,
-                child: screenFor(widget.root),
-              ),
-              pageRouteBuilder:
-                  <T>(RouteSettings settings, WidgetBuilder builder) =>
-                      PageRouteBuilder<T>(
-                        settings: settings,
-                        pageBuilder: (
-                          BuildContext context,
-                          Animation<double> animation,
-                          Animation<double> secondaryAnimation,
-                        ) => builder(context),
+          child: StopwatchScope(
+            stopwatch: _stopwatch,
+            child: WheelFeedbackScope(
+              feedback: _feedback,
+              child: WidgetsApp(
+                title: 'Rotor',
+                color: theme.screenBackground,
+                debugShowCheckedModeBanner: false,
+                navigatorKey: _navigatorKey,
+                // The root screen can't be popped, so MENU and the Android
+                // back gesture do nothing there, instead of closing the
+                // app.
+                home: PopScope<Object?>(
+                  canPop: false,
+                  child: screenFor(widget.root),
+                ),
+                pageRouteBuilder:
+                    <T>(RouteSettings settings, WidgetBuilder builder) =>
+                        PageRouteBuilder<T>(
+                          settings: settings,
+                          pageBuilder: (
+                            BuildContext context,
+                            Animation<double> animation,
+                            Animation<double> secondaryAnimation,
+                          ) => builder(context),
+                        ),
+                builder: (BuildContext context, Widget? navigator) =>
+                    DefaultTextStyle(
+                      style: RotorTheme.of(context).listTextStyle,
+                      child: DeviceShell(
+                        navigatorKey: _navigatorKey,
+                        haptics: _feedback,
+                        screen: navigator!,
                       ),
-              builder: (BuildContext context, Widget? navigator) =>
-                  DefaultTextStyle(
-                    style: RotorTheme.of(context).listTextStyle,
-                    child: DeviceShell(
-                      navigatorKey: _navigatorKey,
-                      haptics: _feedback,
-                      screen: navigator!,
                     ),
-                  ),
+              ),
             ),
           ),
         ),

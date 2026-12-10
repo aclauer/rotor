@@ -1056,4 +1056,77 @@ void main() {
       source.dispose();
     });
   });
+
+  group('total', () {
+    // Pages of [items] numbers each, from a list Spotify counts as [total]
+    // entries, with [skips] entries skipped on each page.
+    SpotifyPage<int> page(
+      int index, {
+      required int pages,
+      required int total,
+      required int items,
+      required int skips,
+    }) => SpotifyPage<int>(
+      items: <int>[for (int i = 0; i < items; i++) index * items + i],
+      total: total,
+      skippedByReason: <SpotifySkipReason, int>{
+        if (skips > 0) SpotifySkipReason.localFile: skips,
+      },
+      next: index + 1 < pages
+          ? () async => page(
+              index + 1,
+              pages: pages,
+              total: total,
+              items: items,
+              skips: skips,
+            )
+          : null,
+    );
+
+    test('is null before a page loads', () {
+      final CachedList<int> list = CachedList<int>(
+        () async => page(0, pages: 1, total: 3, items: 3, skips: 0),
+      );
+      expect(list.total, isNull);
+    });
+
+    test(
+      'subtracts skipped entries as pages load, then is the count',
+      () async {
+        // 3 pages of 8 entries: 6 items and 2 skipped on each.
+        final CachedList<int> list = CachedList<int>(
+          () async => page(0, pages: 3, total: 24, items: 6, skips: 2),
+        );
+        final List<int?> totals = <int?>[];
+        list.addListener(() => totals.add(list.total));
+
+        list.request(1);
+        await pumpEventQueue();
+        expect(list.total, 22);
+        list.request(7);
+        await pumpEventQueue();
+        expect(list.total, 20);
+        list.request(100);
+        await pumpEventQueue();
+        expect(list.isComplete, isTrue);
+        expect(list.total, 18);
+        expect(list.items, hasLength(18));
+
+        final List<int> known = totals.whereType<int>().toList();
+        for (int i = 1; i < known.length; i++) {
+          expect(known[i], lessThanOrEqualTo(known[i - 1]), reason: '$known');
+        }
+      },
+    );
+
+    test('a list without skips counts Spotify\'s total', () async {
+      final CachedList<int> list = CachedList<int>(
+        () async => page(0, pages: 2, total: 10, items: 5, skips: 0),
+      );
+      list.request(1);
+      await pumpEventQueue();
+      expect(list.isComplete, isFalse);
+      expect(list.total, 10);
+    });
+  });
 }

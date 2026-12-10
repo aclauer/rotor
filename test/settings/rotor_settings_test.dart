@@ -171,6 +171,10 @@ void main() {
         'backlight',
         PodcastSpeed.key,
         'chart_range',
+        'stopwatch_logs',
+        'stopwatch_state',
+        'serial_number',
+        'engraving',
       });
     });
 

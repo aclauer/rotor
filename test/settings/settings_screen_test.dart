@@ -228,7 +228,7 @@ void main() {
         tester.getSize(find.byType(TitleBar)).height,
         large.titleBarHeight,
       );
-      expect(_selected(tester), 2);
+      expect(_selected(tester), 3);
 
       await pressCenter(tester);
 
@@ -338,7 +338,11 @@ void main() {
 
     expect(
       tester.widget<ClickWheel>(find.byType(ClickWheel)).semanticsValue,
-      const WheelSemanticsValue('Haptics, On', increased: 'Click Sound, On'),
+      const WheelSemanticsValue(
+        'Haptics, On',
+        increased: 'Click Sound, On',
+        decreased: 'About',
+      ),
     );
   });
 
