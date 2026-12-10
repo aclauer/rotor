@@ -20,6 +20,7 @@ class HistoryPlay {
     required this.playedAt,
     this.album,
     this.contextUri,
+    this.image,
   });
 
   /// The play as Spotify reported it.
@@ -33,7 +34,12 @@ class HistoryPlay {
     duration: play.track.duration,
     playedAt: play.playedAt.toUtc(),
     contextUri: play.contextUri,
+    image: SpotifyImage.pick(play.track.images, size: imageSize),
   );
+
+  /// The width the kept cover should reach, in pixels: about the art panel
+  /// on a large phone at 3x. The smallest cover at least this wide is kept.
+  static const int imageSize = 480;
 
   final String trackUri;
   final String name;
@@ -50,6 +56,9 @@ class HistoryPlay {
 
   /// The playlist, album or other list the song played from, if known.
   final String? contextUri;
+
+  /// The album cover for the art panel, if known.
+  final SpotifyImage? image;
 
   /// What makes two plays the same play: the time and the song.
   String get key => '${playedAt.millisecondsSinceEpoch} $trackUri';
@@ -70,6 +79,7 @@ class HistoryPlay {
       for (final String artist in artists)
         SpotifyArtist(id: '', uri: '', name: artist),
     ],
+    images: <SpotifyImage>[?image],
   );
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -80,6 +90,12 @@ class HistoryPlay {
     'durationMs': duration.inMilliseconds,
     'playedAt': playedAt.millisecondsSinceEpoch,
     if (contextUri != null) 'context': contextUri,
+    if (image case final SpotifyImage image)
+      'image': <String, Object?>{
+        'url': image.url,
+        if (image.width != null) 'width': image.width,
+        if (image.height != null) 'height': image.height,
+      },
   };
 
   /// Reads [toJson]'s map, or returns null if it isn't one.
@@ -110,6 +126,7 @@ class HistoryPlay {
       duration: Duration(milliseconds: durationMs),
       playedAt: DateTime.fromMillisecondsSinceEpoch(playedAt, isUtc: true),
       contextUri: context is String ? context : null,
+      image: SpotifyImage.tryParse(json['image']),
     );
   }
 
@@ -122,7 +139,8 @@ class HistoryPlay {
       other.album == album &&
       other.duration == duration &&
       other.playedAt == playedAt &&
-      other.contextUri == contextUri;
+      other.contextUri == contextUri &&
+      other.image?.url == image?.url;
 
   @override
   int get hashCode => Object.hash(
@@ -133,6 +151,7 @@ class HistoryPlay {
     duration,
     playedAt,
     contextUri,
+    image?.url,
   );
 }
 
