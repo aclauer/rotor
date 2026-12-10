@@ -84,6 +84,17 @@ class ListScreen extends StatefulWidget {
   /// The key of the art panel's box, for tests.
   static const Key artPanelKey = Key('list-art-panel');
 
+  /// How many whole rows of [rowHeight] fit in [height], keeping
+  /// [bottomInset] clear below the last one. A list that reaches the
+  /// bottom of the screen passes the screen's corner radius, so the rounded
+  /// corners never cut into a highlighted last row. When the space left
+  /// below the rows is already that large, the same rows fit as without it.
+  static int rowsThatFit(
+    double height,
+    double rowHeight, {
+    double bottomInset = 0,
+  }) => math.max(0, ((height - bottomInset) / rowHeight).floor());
+
   /// How many rows the screen assumes fit until its first layout.
   @visibleForTesting
   static const int guessedVisibleRows = 20;
@@ -408,7 +419,11 @@ class ListScreenState extends State<ListScreen> {
             final double rowHeight = theme.listRowHeight;
             final int fit = math.max(
               1,
-              (constraints.maxHeight / rowHeight).floor(),
+              ListScreen.rowsThatFit(
+                constraints.maxHeight,
+                rowHeight,
+                bottomInset: theme.screenRadius,
+              ),
             );
             // Only read outside build, by the wheel and post-frame callbacks,
             // so changing it here doesn't need a rebuild.
