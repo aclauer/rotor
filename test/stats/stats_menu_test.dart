@@ -6,6 +6,7 @@ import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/menu/menu_tree.dart';
+import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
@@ -16,6 +17,7 @@ import 'package:rotor/src/stats/stats_menu.dart';
 
 import '../spotify/fakes.dart';
 import '../support/fake_haptics.dart';
+import '../support/fake_playback.dart';
 import '../support/fake_spotify_stats.dart';
 import '../support/golden_comparator.dart';
 import '../support/phones.dart';
@@ -39,6 +41,14 @@ List<String?> _details(WidgetTester tester) =>
 
 final DateTime _now = DateTime.utc(2026, 11, 29, 12);
 
+final SpotifyAlbum _album = SpotifyAlbum(
+  id: 'alb1',
+  uri: 'spotify:album:alb1',
+  name: 'Mock Sessions',
+  artists: <SpotifyArtist>[fakeArtist('Runner Up')],
+  releaseDate: '2024-03-01',
+);
+
 void main() {
   late FakeHaptics haptics;
   late FakeSpotifyAuth auth;
@@ -46,6 +56,7 @@ void main() {
   late DateTime now;
   RotorSpotify? spotify;
   late FakeSpotifyStats stats;
+  late FakePlayback playback;
 
   final List<SpotifyTrack> tracks = <SpotifyTrack>[
     fakeTrack('Fixture Anthem', artist: 'The Placeholders'),
@@ -58,6 +69,7 @@ void main() {
     auth = FakeSpotifyAuth(loggedIn: true);
     now = _now;
     spotify = null;
+    playback = FakePlayback();
     stats = FakeSpotifyStats(
       tracks: <SpotifyTimeRange, List<SpotifyTrack>>{
         SpotifyTimeRange.shortTerm: tracks,
@@ -105,8 +117,18 @@ void main() {
     await tester.pumpWidget(
       RotorApp(
         haptics: haptics,
+        playback: playback,
         spotify: withSpotify
-            ? spotify = fakeSpotify(auth: auth, stats: stats, clock: () => now)
+            ? spotify = fakeSpotify(
+                auth: auth,
+                stats: stats,
+                library: FakeSpotifyLibrary(
+                  artistAlbumLists: <String, List<SpotifyAlbum>>{
+                    'Runner Up': <SpotifyAlbum>[_album],
+                  },
+                ),
+                clock: () => now,
+              )
             : null,
       ),
     );
@@ -176,7 +198,7 @@ void main() {
       'Mock Orchestra',
       'Test Signal',
     ]);
-    // Songs don't play yet: no chevron.
+    // Songs play on select, like elsewhere: no chevron.
     expect(
       _rows(tester).map((ListRow row) => row.item.showsChevron),
       everyElement(isFalse),
@@ -208,20 +230,72 @@ void main() {
     expect(_details(tester), <String?>[null, null]);
   });
 
-  testWidgets('selecting a song or an artist does nothing and does not tick', (
+  testWidgets('a top track plays on its own', (WidgetTester tester) async {
+    await openStats(tester);
+    await open(tester, 0);
+    await open(tester, 1);
+    final int ticks = haptics.ticks;
+
+    // 6 Months is reversed: its second row is 'Second Favorite'.
+    await open(tester, 1);
+
+    expect(playback.requests, <PlayRequest>[
+      const PlayRequest.track('spotify:track:Second Favorite'),
+    ]);
+    // Now Playing opens once it starts.
+    expect(_title(tester), 'Now Playing');
+    expect(haptics.ticks, ticks + 1);
+  });
+
+  testWidgets('a recently played song plays on its own', (
     WidgetTester tester,
   ) async {
     await openStats(tester);
+    await open(tester, 2);
+
+    await open(tester, 2);
+
+    expect(playback.requests, <PlayRequest>[
+      const PlayRequest.track('spotify:track:Third Wheel'),
+    ]);
+    expect(_title(tester), 'Now Playing');
+  });
+
+  testWidgets('a failed play stays on the list', (WidgetTester tester) async {
+    await openStats(tester);
     await open(tester, 0);
     await open(tester, 0);
-    await turnWheel(tester, 1);
-    final int ticks = haptics.ticks;
+    playback.error = const ConnectionFailed();
 
-    await pressCenter(tester);
+    await open(tester, 2);
 
+    expect(playback.requests, <PlayRequest>[
+      const PlayRequest.track('spotify:track:Third Wheel'),
+    ]);
     expect(_title(tester), '4 Weeks');
-    expect(_selected(tester), 1);
-    expect(haptics.ticks, ticks);
+    expect(_selected(tester), 2);
+    expect(find.text(const ConnectionFailed().message), findsOneWidget);
+  });
+
+  testWidgets('a top artist opens their albums, like Music → Artists', (
+    WidgetTester tester,
+  ) async {
+    await openStats(tester);
+    await open(tester, 1);
+    await open(tester, 1);
+    expect(_title(tester), '6 Months');
+    expect(_titles(tester), <String>['1. Half Year', '2. Runner Up']);
+    expect(
+      _rows(tester).map((ListRow row) => row.item.showsChevron),
+      everyElement(isTrue),
+    );
+
+    await open(tester, 1);
+
+    expect(_title(tester), 'Runner Up');
+    expect(_titles(tester), <String>['Mock Sessions']);
+    expect(_details(tester), <String>['2024']);
+    expect(playback.requests, isEmpty);
   });
 
   testWidgets('Recently Played shows how long ago each song played', (

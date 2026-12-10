@@ -8,7 +8,7 @@ import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_config.dart';
 
-/// Sends authorized GET requests to the Spotify Web API and decodes the JSON.
+/// Sends authorized requests to the Spotify Web API and decodes the JSON.
 ///
 /// - Gets the token from [auth]; after a 401 it refreshes the token and
 ///   retries once.
@@ -17,6 +17,10 @@ import 'package:rotor/src/spotify/spotify_config.dart';
 ///   [maxRetryAfter]. Otherwise it throws [SpotifyRateLimited].
 /// - A 429 whose body says the quota is used up (`QUOTA_EXCEEDED`) isn't
 ///   retried: it throws [SpotifyQuotaExceeded] at once.
+/// - After a server error (5xx), which Spotify often answers for a moment,
+///   it waits [serverErrorRetryDelay] and retries an idempotent request
+///   (GET, PUT, DELETE), at most [maxServerErrorRetries] times. Otherwise it
+///   throws [SpotifyApiFailed].
 /// - Only ever sends the token to URLs under [baseUrl], including `next`
 ///   links taken from responses.
 ///
@@ -30,6 +34,8 @@ class SpotifyWebApi {
     this.requestTimeout = SpotifyConfig.requestTimeout,
     this.maxRateLimitRetries = 2,
     this.maxRetryAfter = const Duration(seconds: 30),
+    this.maxServerErrorRetries = 1,
+    this.serverErrorRetryDelay = const Duration(milliseconds: 300),
     Future<void> Function(Duration)? delay,
     DateTime Function()? clock,
   }) : baseUrl = baseUrl ?? SpotifyConfig.apiBase,
@@ -51,6 +57,12 @@ class SpotifyWebApi {
   /// The longest `Retry-After` that Rotor waits for.
   final Duration maxRetryAfter;
 
+  /// How many times a request is retried after a server error (5xx).
+  final int maxServerErrorRetries;
+
+  /// How long Rotor waits before retrying after a server error.
+  final Duration serverErrorRetryDelay;
+
   /// The wait used when a 429 has no valid `Retry-After`.
   static const Duration defaultRetryAfter = Duration(seconds: 1);
 
@@ -64,19 +76,47 @@ class SpotifyWebApi {
   }
 
   /// GETs [url] and returns the JSON object it answers with.
-  Future<Map<String, Object?>> getJson(Uri url) async {
+  Future<Map<String, Object?>> getJson(Uri url) async =>
+      await send('GET', url) ?? (throw const SpotifyUnexpectedResponse());
+
+  /// Sends [method] to [url], with [body] encoded as JSON if given, and
+  /// returns the JSON object of a successful answer, or null when the
+  /// answer has no body. Only a GET fails on a body that isn't a JSON
+  /// object; other methods answer null for it.
+  ///
+  /// [beforeSend], if given, runs after each access token is read and right
+  /// before each request goes out, retries included; it stops the request
+  /// by throwing.
+  Future<Map<String, Object?>?> send(
+    String method,
+    Uri url, {
+    Object? body,
+    void Function()? beforeSend,
+  }) async {
     if (!_isUnderBase(url)) {
       // Never send the token anywhere else, even if a response links there.
       throw const SpotifyUnexpectedResponse();
     }
     bool refreshed = false;
     int rateLimitRetries = 0;
+    int serverErrorRetries = 0;
     String token = await auth.accessToken();
     while (true) {
-      final http.Response response = await _get(url, token);
+      beforeSend?.call();
+      final http.Response response = await _send(method, url, token, body);
       switch (response.statusCode) {
-        case 200:
-          return _decode(response.bodyBytes);
+        case >= 200 && < 300:
+          if (response.bodyBytes.isEmpty) {
+            return null;
+          }
+          try {
+            return _decode(response.bodyBytes);
+          } on SpotifyUnexpectedResponse {
+            if (method == 'GET') {
+              rethrow;
+            }
+            return null;
+          }
         case 401 when !refreshed:
           refreshed = true;
           token = await auth.accessToken(forceRefresh: true);
@@ -98,12 +138,24 @@ class SpotifyWebApi {
         case 403:
           throw const SpotifyApiForbidden();
         case 404:
-          throw const SpotifyApiNotFound();
+          final Map<String, Object?>? error = _error(response.bodyBytes);
+          throw SpotifyApiNotFound(
+            detail: _text(error?['message']),
+            reason: _text(error?['reason']),
+          );
+        case >= 500 && < 600
+            when serverErrorRetries < maxServerErrorRetries &&
+                _idempotent.contains(method):
+          serverErrorRetries++;
+          await _delay(serverErrorRetryDelay);
         default:
           throw SpotifyApiFailed(response.statusCode);
       }
     }
   }
+
+  /// The methods that are safe to send twice.
+  static const Set<String> _idempotent = <String>{'GET', 'PUT', 'DELETE'};
 
   bool _isUnderBase(Uri url) =>
       url.scheme == baseUrl.scheme &&
@@ -112,13 +164,23 @@ class SpotifyWebApi {
       url.userInfo.isEmpty &&
       url.path.startsWith(baseUrl.path);
 
-  Future<http.Response> _get(Uri url, String accessToken) async {
+  Future<http.Response> _send(
+    String method,
+    Uri url,
+    String accessToken,
+    Object? body,
+  ) async {
+    final http.Request request = http.Request(method, url)
+      ..headers['Authorization'] = 'Bearer $accessToken';
+    if (body != null) {
+      request
+        ..headers['Content-Type'] = 'application/json'
+        ..body = jsonEncode(body);
+    }
     try {
       return await httpClient
-          .get(
-            url,
-            headers: <String, String>{'Authorization': 'Bearer $accessToken'},
-          )
+          .send(request)
+          .then(http.Response.fromStream)
           .timeout(requestTimeout);
     } on TimeoutException {
       throw const SpotifyApiUnreachable('Spotify took too long to answer.');
@@ -163,6 +225,18 @@ class SpotifyWebApi {
       return defaultRetryAfter;
     }
   }
+
+  /// The `error` object of an error answer, or null.
+  static Map<String, Object?>? _error(List<int> body) {
+    try {
+      final Object? error = _decode(body)['error'];
+      return error is Map<String, Object?> ? error : null;
+    } on SpotifyUnexpectedResponse {
+      return null;
+    }
+  }
+
+  static String? _text(Object? value) => value is String ? value : null;
 
   /// Decodes as UTF-8 whatever the `Content-Type` says, as JSON requires.
   static Map<String, Object?> _decode(List<int> body) {
