@@ -74,6 +74,9 @@ abstract final class MenuTree {
       ListItem(title: 'Haptics', toggles: BoolSetting.haptics),
       ListItem(title: 'Click Sound', toggles: BoolSetting.clickSound),
       ListItem(title: 'Large Text', toggles: BoolSetting.largeText),
+      // Keeps the Live Activity current while locked. Its buttons only show
+      // while this is on, since they need Rotor running in the background.
+      ListItem(title: 'Background Updates', toggles: BoolSetting.keepalive),
       ListItem(title: 'Sorting', opens: sorting),
       ListItem(
         title: SpeakersMenu.title,
@@ -140,8 +143,8 @@ abstract final class MenuTree {
     ListItem(title: 'Settings', opens: settings),
     // Starts playback, so no chevron.
     ListItem(
-      title: 'Shuffle Songs',
-      opens: EmptySpec(title: 'Shuffle Songs'),
+      title: SpotifyMenus.shuffleSongsTitle,
+      onSelect: SpotifyMenus.shuffleSongs,
       showsChevron: false,
     ),
     // Shown only while a track is loaded.

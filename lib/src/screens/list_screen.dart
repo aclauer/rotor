@@ -37,7 +37,8 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// asks the source for the rows up to a screenful past it, so a source can
 /// load pages as they're needed.
 ///
-/// While more rows load, a "Loading…" line follows the last row. A turn
+/// While rows load, a "Loading…" line follows the last row, or stands
+/// alone in the first row's place until the first rows arrive. A turn
 /// past the last loaded row asks the source for more and doesn't tick,
 /// since the highlight didn't move; once the rows arrive, the next turn
 /// moves on. If loading fails, the rows that loaded stay, followed by the
@@ -72,7 +73,8 @@ class ListScreen extends StatefulWidget {
   /// The key of the row list, for tests.
   static const Key rowsKey = Key('list-rows');
 
-  /// Shown after the last row while more rows load.
+  /// Shown after the last row while more rows load, and on its own while
+  /// the first rows load.
   static const String loadingMessage = 'Loading…';
 
   /// The key of the line after the last row that says more are loading or
@@ -81,6 +83,17 @@ class ListScreen extends StatefulWidget {
 
   /// The key of the art panel's box, for tests.
   static const Key artPanelKey = Key('list-art-panel');
+
+  /// How many whole rows of [rowHeight] fit in [height], keeping
+  /// [bottomInset] clear below the last one. A list that reaches the
+  /// bottom of the screen passes the screen's corner radius, so the rounded
+  /// corners never cut into a highlighted last row. When the space left
+  /// below the rows is already that large, the same rows fit as without it.
+  static int rowsThatFit(
+    double height,
+    double rowHeight, {
+    double bottomInset = 0,
+  }) => math.max(0, ((height - bottomInset) / rowHeight).floor());
 
   /// How many rows the screen assumes fit until its first layout.
   @visibleForTesting
@@ -406,7 +419,11 @@ class ListScreenState extends State<ListScreen> {
             final double rowHeight = theme.listRowHeight;
             final int fit = math.max(
               1,
-              (constraints.maxHeight / rowHeight).floor(),
+              ListScreen.rowsThatFit(
+                constraints.maxHeight,
+                rowHeight,
+                bottomInset: theme.screenRadius,
+              ),
             );
             // Only read outside build, by the wheel and post-frame callbacks,
             // so changing it here doesn't need a rebuild.
@@ -429,13 +446,15 @@ class ListScreenState extends State<ListScreen> {
             }
             final String? status = rows.error != null
                 ? rows.errorMessage ?? ListRows.defaultErrorMessage
-                : rows.isLoading && items.isNotEmpty
+                : rows.isLoading
                 ? ListScreen.loadingMessage
                 : items.isEmpty && !rows.isLoading
                 ? rows.emptyMessage
                 : null;
             final Widget list;
-            if (items.isEmpty && status != null) {
+            // An error or an empty list's message is centered; loading
+            // shows in the first row's place, as it does below rows.
+            if (items.isEmpty && status != null && !rows.isLoading) {
               list = Center(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(

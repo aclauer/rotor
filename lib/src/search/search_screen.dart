@@ -406,8 +406,13 @@ class SearchScreenState extends State<SearchScreen> {
                       0,
                       constraints.maxHeight - _covered,
                     );
-                    // Only whole rows, above the keyboard.
-                    final int fit = (shown / rowHeight).floor();
+                    // Only whole rows, above the keyboard, or clear of the
+                    // screen's corners when nothing covers the bottom.
+                    final int fit = ListScreen.rowsThatFit(
+                      shown,
+                      rowHeight,
+                      bottomInset: _covered > 0 ? 0 : theme.screenRadius,
+                    );
                     _visibleRows = math.max(1, fit);
                     return Align(
                       alignment: Alignment.topCenter,

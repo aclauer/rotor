@@ -54,6 +54,19 @@ PlayerState _songWith({
   canSeek: canSeek,
 );
 
+/// A podcast episode, as App Remote reports one: the show as the artist.
+const PlayerState _episode = PlayerState(
+  trackUri: 'spotify:episode:flaky',
+  trackName: 'Episode 120: Flaky Tests',
+  artistName: 'The Fixture Hour',
+  albumName: 'The Fixture Hour',
+  imageRef: 'spotify:image:fixture',
+  position: Duration(minutes: 25, seconds: 30),
+  duration: Duration(hours: 1, minutes: 2, seconds: 3),
+  isPaused: true,
+  isEpisode: true,
+);
+
 /// No track loaded, as Spotify reports it.
 const PlayerState _nothing = PlayerState(
   trackUri: '',
@@ -570,6 +583,75 @@ void main() {
     });
   });
 
+  group('an episode', () {
+    PlayerState episodeWith({
+      String artistName = 'The Fixture Hour',
+      String albumName = 'The Fixture Hour',
+      bool isEpisode = true,
+    }) => PlayerState(
+      trackUri: _episode.trackUri,
+      trackName: _episode.trackName,
+      artistName: artistName,
+      albumName: albumName,
+      position: _episode.position,
+      duration: _episode.duration,
+      isPaused: true,
+      isEpisode: isEpisode,
+    );
+
+    test('shows the show in place of the artist, without repeating it', () {
+      expect(NowPlayingScreen.labelsOf(_episode), (
+        artist: 'The Fixture Hour',
+        album: '',
+      ));
+      // Anything else App Remote names, such as a publisher, shows below.
+      expect(
+        NowPlayingScreen.labelsOf(episodeWith(albumName: 'Fixture Media')),
+        (artist: 'The Fixture Hour', album: 'Fixture Media'),
+      );
+      // Without an artist, the album stands in for the show.
+      expect(NowPlayingScreen.labelsOf(episodeWith(artistName: '')), (
+        artist: 'The Fixture Hour',
+        album: '',
+      ));
+      // A song keeps its artist and album, even when they match.
+      expect(
+        NowPlayingScreen.labelsOf(
+          episodeWith(albumName: 'The Fixture Hour', isEpisode: false),
+        ),
+        (artist: 'The Fixture Hour', album: 'The Fixture Hour'),
+      );
+    });
+
+    testWidgets('shows its title and show, and the times past an hour', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester, _episode);
+
+      expect(find.text('Episode 120: Flaky Tests'), findsOneWidget);
+      expect(find.text('The Fixture Hour'), findsOneWidget);
+      expect(_elapsed(tester), '25:30');
+      expect(_remaining(tester), '-36:33');
+    });
+
+    testWidgets('scrubs a long episode in bigger steps', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester, _episode);
+
+      await turnWheel(tester, 2, settle: false);
+      await tester.pump(NowPlayingScreen.seekDelay);
+
+      // 1:02:03 in at most 120 steps: 32 s each.
+      expect(playback.seeks, <Duration>[
+        const Duration(minutes: 25, seconds: 30 + 64),
+      ]);
+      await tester.pump(NowPlayingScreen.scrubIdle);
+    });
+  });
+
   testWidgets('⏯ ⏮ ⏭ work on Now Playing', (WidgetTester tester) async {
     await start(tester);
     await open(tester);
@@ -722,6 +804,70 @@ void main() {
       expect(find.text('Midnight Drive'), findsOneWidget);
     });
 
+    testWidgets('a shuffle shows whichever of its URIs Spotify reports', (
+      WidgetTester tester,
+    ) async {
+      const PlayRequest shuffle = PlayRequest.shuffle(
+        'spotify:user:me:collection',
+        alternativeContextUri: 'spotify:collection:tracks',
+        fallbackTrackUri: 'spotify:track:liked',
+      );
+      PlayerState liked({required String trackUri, String? contextUri}) =>
+          PlayerState(
+            trackUri: trackUri,
+            trackName: 'Liked',
+            artistName: _song.artistName,
+            albumName: _song.albumName,
+            position: Duration.zero,
+            duration: _song.duration,
+            isPaused: true,
+            contextUri: contextUri,
+          );
+      await start(
+        tester,
+        root: ListSpec(
+          title: 'Rotor',
+          items: <ListItem>[
+            ListItem(
+              title: 'Shuffle Songs',
+              onSelect: (BuildContext context) =>
+                  unawaited(playAndOpenNowPlaying(context, shuffle)),
+            ),
+          ],
+        ),
+      );
+      playback.report(
+        _songWith(trackUri: 'spotify:track:before', trackName: 'Before'),
+      );
+      await tester.pump();
+
+      await _center(tester);
+      expect(find.text('Before'), findsNothing);
+
+      // The collection by its other name: shown at once, without waiting
+      // out the start wait.
+      playback.report(
+        liked(
+          trackUri: 'spotify:track:random',
+          contextUri: 'spotify:collection:tracks',
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Liked'), findsOneWidget);
+
+      // The fallback track, too.
+      await pressMenu(tester);
+      playback.report(
+        _songWith(trackUri: 'spotify:track:before', trackName: 'Before'),
+      );
+      await tester.pump();
+      await _center(tester);
+      expect(find.text('Liked'), findsNothing);
+      playback.report(liked(trackUri: 'spotify:track:liked'));
+      await tester.pump();
+      expect(find.text('Liked'), findsOneWidget);
+    });
+
     testWidgets('the wheel doesn\'t scrub before the new track is reported', (
       WidgetTester tester,
     ) async {
@@ -834,6 +980,26 @@ void main() {
         await expectLater(
           find.byType(RotorApp),
           matchesGoldenFile('goldens/now_playing_iphone_17_pro_402x874.png'),
+        );
+      },
+    );
+
+    testWidgets(
+      'Classic Now Playing of an episode on an iPhone 17 Pro',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        await start(tester, devicePixelRatio: 2);
+        final Uint8List art = await _fakeArt(tester);
+        playback.images[_episode.imageRef!] = art;
+        await open(tester, _episode);
+        await showArt(tester, art);
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile(
+            'goldens/now_playing_episode_iphone_17_pro_402x874.png',
+          ),
         );
       },
     );

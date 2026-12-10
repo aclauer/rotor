@@ -23,8 +23,13 @@ import UIKit
 /// already connected).
 ///
 /// When Rotor goes to the background, the bridge disconnects, as Spotify's
-/// SDK asks, unless it is waiting for Spotify's return. The next command
-/// from Dart connects again.
+/// SDK asks, unless it is waiting for Spotify's return or the background
+/// keepalive runs (`BackgroundKeepalive`). Then it disconnects when the
+/// keepalive stops. The next command from Dart connects again.
+///
+/// The Live Activity also uses it, without Dart: its buttons play, pause and
+/// skip (`activityTogglePlayPause`, `activitySkipNext`), and its cover art
+/// comes from `fetchImage`.
 final class SpotifyRemoteBridge: NSObject {
   static let shared = SpotifyRemoteBridge()
 
@@ -42,6 +47,9 @@ final class SpotifyRemoteBridge: NSObject {
   private var awaitingAuthorization = false
 
   private var eventSink: FlutterEventSink?
+
+  /// The last player state Spotify reported.
+  private var lastPlayerState: SPTAppRemotePlayerState?
 
   func register(with registrar: FlutterPluginRegistrar) {
     let methods = FlutterMethodChannel(
@@ -88,6 +96,12 @@ final class SpotifyRemoteBridge: NSObject {
       withPlayer(result) { player, done in player.play(uri, callback: done) }
     case "playInContext":
       playInContext(args, result: result)
+    case "setShuffle":
+      guard let enabled = args["enabled"] as? Bool else {
+        result(argumentError("enabled"))
+        return
+      }
+      withPlayer(result) { player, done in player.setShuffle(enabled, callback: done) }
     case "pause":
       withPlayer(result) { player, done in player.pause(done) }
     case "resume":
@@ -289,6 +303,59 @@ final class SpotifyRemoteBridge: NSObject {
     }
   }
 
+  // MARK: - Live Activity
+
+  /// Plays or pauses for the Live Activity's button. Without a connection it
+  /// does nothing: connecting may need a switch to Spotify, which a button
+  /// on the lock screen can't make.
+  @MainActor func activityTogglePlayPause() async {
+    let paused = lastPlayerState?.isPaused ?? true
+    await activityCommand { player, done in
+      paused ? player.resume(done) : player.pause(done)
+    }
+  }
+
+  /// Skips to the next track for the Live Activity's button. Like
+  /// `activityTogglePlayPause`, it does nothing without a connection.
+  @MainActor func activitySkipNext() async {
+    await activityCommand { player, done in player.skip(toNext: done) }
+  }
+
+  @MainActor private func activityCommand(
+    _ command: (SPTAppRemotePlayerAPI, @escaping SPTAppRemoteCallback) -> Void
+  ) async {
+    guard let player = connectedRemote?.playerAPI else { return }
+    await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+      command(player) { _, _ in done.resume() }
+    }
+  }
+
+  /// Loads the image with Spotify's [imageId] from the Spotify app, or
+  /// answers nil, such as without a connection.
+  func fetchImage(_ imageId: String, size: CGSize, completion: @escaping (UIImage?) -> Void) {
+    Self.onMain {
+      guard let images = self.connectedRemote?.imageAPI else {
+        completion(nil)
+        return
+      }
+      images.fetchImage(forItem: ImageReference(imageId), with: size) {
+        image, _ in
+        Self.onMain { completion(image as? UIImage) }
+      }
+    }
+  }
+
+  /// Disconnects if Rotor is in the background, where it only stayed
+  /// connected for the keepalive.
+  func disconnectIfInBackground() {
+    Self.onMain {
+      guard UIApplication.shared.applicationState == .background,
+        !self.awaitingAuthorization, let remote = self.connectedRemote
+      else { return }
+      remote.disconnect()
+    }
+  }
+
   // MARK: - Connection
 
   private func startConnection(_ result: @escaping FlutterResult) {
@@ -415,6 +482,7 @@ extension SpotifyRemoteBridge: SPTAppRemoteDelegate {
 
 extension SpotifyRemoteBridge: SPTAppRemotePlayerStateDelegate {
   func playerStateDidChange(_ playerState: SPTAppRemotePlayerState) {
+    lastPlayerState = playerState
     send(["event": "playerState", "state": Self.playerStateMap(playerState)])
   }
 }
@@ -469,11 +537,13 @@ extension SpotifyRemoteBridge: FlutterSceneLifeCycleDelegate {
 
   /// Disconnects when Rotor goes to the background, as Spotify's SDK asks,
   /// unless Rotor is waiting for Spotify's return (switching to Spotify
-  /// passes through here). Not in `sceneWillResignActive`, which the switch
-  /// also passes through. Dart hears about it and connects again on the next
-  /// command.
+  /// passes through here) or the keepalive runs. Not in
+  /// `sceneWillResignActive`, which the switch also passes through. Dart
+  /// hears about it and connects again on the next command.
   func sceneDidEnterBackground(_ scene: UIScene) {
-    guard !awaitingAuthorization, let remote = appRemote, remote.isConnected else { return }
+    guard !awaitingAuthorization, !BackgroundKeepalive.shared.isRunning,
+      let remote = appRemote, remote.isConnected
+    else { return }
     remote.disconnect()
   }
 }

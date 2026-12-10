@@ -4,7 +4,7 @@
   "next": null,
   "offset": 0,
   "previous": null,
-  "total": 3,
+  "total": 4,
   "items": [
     {
       "type": "episode",
@@ -15,9 +15,22 @@
       "release_date": "2026-11-20",
       "release_date_precision": "day",
       "is_playable": true,
-      "images": [{"url": "https://i.example.test/ep101", "width": 640, "height": 640}]
+      "images": [{"url": "https://i.example.test/ep101", "width": 640, "height": 640}],
+      "resume_point": {"fully_played": false, "resume_position_ms": 1530000}
     },
     null,
+    {
+      "type": "episode",
+      "id": "ep100",
+      "uri": "spotify:episode:ep100",
+      "name": "Episode 119: Golden Hour",
+      "duration_ms": 2400000,
+      "release_date": "2026-11-13",
+      "release_date_precision": "day",
+      "is_playable": true,
+      "images": [],
+      "resume_point": {"fully_played": true, "resume_position_ms": 0}
+    },
     {
       "type": "episode",
       "id": "ep099",

@@ -19,7 +19,7 @@ The rules a source follows:
 
 What the screen shows:
 
-- **Loading the first rows:** an empty list. Steps do nothing.
+- **Loading the first rows:** a "Loading…" line in the first row's place, as on every list, until the first rows arrive. Steps and the center button do nothing.
 - **Loading more:** the rows so far, then a "Loading…" line, scrolled into view along with the last row when it's highlighted. A turn past the last loaded row asks the source for more and doesn't tick, since the highlight didn't move. Once the rows arrive, the next turn moves on. The screen asks for a screenful ahead, so this is rare.
 - **Failed with no rows:** the `errorMessage` centered on the screen, or "Couldn't load this list" if there's none.
 - **Failed after some rows:** those rows stay, followed by the message on its own line, which can't be highlighted and comes into view with the last row. A turn past the last row retries once; if loading fails again, the next turn past the end retries once more.
@@ -35,7 +35,7 @@ What the screen shows:
 
 Scrolling:
 
-- The list shows only whole rows. The space left below the last row that fits stays empty, so the screen's height doesn't have to be a multiple of the row height.
+- The list shows only whole rows. The space left below the last row that fits stays empty, so the screen's height doesn't have to be a multiple of the row height. The rows also keep the screen's corner radius (`RotorTheme.screenRadius`) clear below the last one (`ListScreen.rowsThatFit`), so the rounded corners never cut into a highlighted last row, with any text size. Where the space left over is already that large, the same rows show as before. The search screen does the same when the keyboard is down.
 - When the highlight would leave the screen, the list jumps by whole rows just far enough to keep it fully visible, as the hardware does.
 - When the row height changes, such as when Large Text is turned on or off, the row that was at the top stays at the top, whole.
 - Touch scrolling is off; the wheel drives the list.
