@@ -95,6 +95,7 @@ class ListItem {
   const ListItem({
     required this.title,
     this.detail,
+    this.spokenDetail,
     this.opens,
     this.onSelect,
     this.onHold,
@@ -105,7 +106,14 @@ class ListItem {
     this.showsChoiceOf,
     this.chooses,
     this.checked = false,
+    this.startsPlayback = false,
   }) : assert(
+         !startsPlayback ||
+             (opens == null && _showsChevron != true && !checked),
+         'A row that starts playback opens no list and ends with its play '
+         'marker, not a chevron or a check mark.',
+       ),
+       assert(
          toggles == null ||
              (opens == null && detail == null && onSelect == null),
          'A toggle row shows its setting as its detail, opens nothing and '
@@ -131,6 +139,10 @@ class ListItem {
   /// Optional short text on the right of the row, such as a count or a
   /// time.
   final String? detail;
+
+  /// What a screen reader reads for [detail] when it should say more than
+  /// is drawn, such as the artists after a time, or null to read [detail].
+  final String? spokenDetail;
 
   /// The screen the center button opens, or null if selecting the row does
   /// nothing.
@@ -171,6 +183,17 @@ class ListItem {
   /// Whether the row ends with a check mark, for the chosen one of a set of
   /// choices. The check takes the place of the chevron.
   final bool checked;
+
+  /// Whether selecting the row starts playback right away, among rows that
+  /// open lists, such as Shuffle Songs in the main menu. The row ends with
+  /// a play marker in the chevron's place, so it isn't taken for a menu.
+  /// Song and episode rows leave it off: every row of a song list plays, so
+  /// a marker on each would say nothing.
+  final bool startsPlayback;
+
+  /// What a screen reader hears after the title of a row that
+  /// [startsPlayback].
+  static const String playsHint = 'Plays';
 
   /// The setting whose current value the row shows as its detail text, such
   /// as a list's order, or null.

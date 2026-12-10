@@ -12,6 +12,7 @@ import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_stats.dart';
+import 'package:rotor/src/stats/stats_menu.dart';
 
 import '../spotify/fakes.dart';
 import '../support/fake_haptics.dart';
@@ -450,7 +451,10 @@ void main() {
       await open(tester, 2);
       await open(tester, 0);
       await open(tester, 0);
-      expect(_title(tester), SpotifyTimeRange.shortTerm.label);
+      expect(
+        _title(tester),
+        StatsMenu.rangeTitle('Top Tracks', SpotifyTimeRange.shortTerm),
+      );
       expect(_titles(tester), <String>['1. Hit']);
       expect(stats.loads, <String>['topTracks short_term 0']);
     });

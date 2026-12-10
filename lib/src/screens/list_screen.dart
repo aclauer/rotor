@@ -495,7 +495,7 @@ class ListScreenState extends State<ListScreen> {
               )
         : null;
     final RotorSettings? settings = RotorSettings.maybeOf(context);
-    String spoken(ListItem item) {
+    String spokenText(ListItem item) {
       final String? detail = item.detailFor(settings);
       if (detail == null) {
         return item.title;
@@ -506,6 +506,12 @@ class ListScreenState extends State<ListScreen> {
       return item.toggles != null || item.showsChoiceOf != null
           ? '${item.title}, $detail'
           : item.title;
+    }
+
+    // A row that plays says so after its title.
+    String spoken(ListItem item) {
+      final String base = spokenText(item);
+      return item.startsPlayback ? '$base, ${ListItem.playsHint}' : base;
     }
 
     return WheelInput(
@@ -707,8 +713,8 @@ class LetterOverlay extends StatelessWidget {
 }
 
 /// One row of a list: the title on the left, then the optional detail text
-/// and the chevron or check mark on the right. The selected row is filled with the theme's
-/// selection gradient.
+/// and the chevron, check mark or play marker on the right. The selected
+/// row is filled with the theme's selection gradient.
 class ListRow extends StatelessWidget {
   const ListRow({required this.item, required this.selected, super.key});
 
@@ -724,6 +730,9 @@ class ListRow extends StatelessWidget {
 
   /// The key of a row's check mark, for tests.
   static const Key checkMarkKey = Key('list-row-check-mark');
+
+  /// The key of a row's play marker, for tests.
+  static const Key playMarkerKey = Key('list-row-play-marker');
 
   /// The widest the detail text gets, as a share of the row's width. Longer
   /// detail text, such as a long artist name, ends with an ellipsis, so the
@@ -756,6 +765,7 @@ class ListRow extends StatelessWidget {
     return Semantics(
       selected: selected,
       checked: showsCheck ? true : null,
+      hint: item.startsPlayback ? ListItem.playsHint : null,
       child: DecoratedBox(
         decoration: BoxDecoration(
           gradient: selected ? theme.selectionGradient : null,
@@ -785,6 +795,7 @@ class ListRow extends StatelessWidget {
                     ),
                     child: Text(
                       detail,
+                      semanticsLabel: item.spokenDetail,
                       maxLines: 1,
                       softWrap: false,
                       overflow: TextOverflow.ellipsis,
@@ -802,6 +813,15 @@ class ListRow extends StatelessWidget {
                   child: CustomPaint(
                     key: ListRow.checkMarkKey,
                     painter: CheckMarkPainter(color: foreground, scale: scale),
+                  ),
+                )
+              else if (item.startsPlayback)
+                SizedBox(
+                  width: chevronWidth * scale,
+                  height: theme.listRowHeight,
+                  child: CustomPaint(
+                    key: ListRow.playMarkerKey,
+                    painter: PlayMarkerPainter(color: foreground, scale: scale),
                   ),
                 )
               else if (item.showsChevron)
@@ -855,11 +875,14 @@ class _StatusRow extends StatelessWidget {
 class ChevronPainter extends CustomPainter {
   const ChevronPainter({required this.color});
 
+  /// How far the tip is from the right edge.
+  static const double tipInset = 7;
+
   final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final double tip = size.width - 7;
+    final double tip = size.width - tipInset;
     final double middle = size.height / 2;
     final Path path = Path()
       ..moveTo(tip - 4, middle - 4)
@@ -878,6 +901,47 @@ class ChevronPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(ChevronPainter oldDelegate) => oldDelegate.color != color;
+}
+
+/// Paints the play marker of a row that starts playback: a filled,
+/// right-pointing triangle 6 pt wide and 8 pt tall at the Classic row
+/// height, grown by [scale] for taller rows, vertically centered, with its
+/// tip 7 pt from the right edge, where the chevron's tip is, so markers
+/// and chevrons line up at every text size. Drawn in a box
+/// [ListRow.chevronWidth] times [scale] wide, it fits at every scale.
+class PlayMarkerPainter extends CustomPainter {
+  const PlayMarkerPainter({required this.color, this.scale = 1});
+
+  final Color color;
+
+  /// How much larger than at the Classic row height to draw it.
+  final double scale;
+
+  /// The triangle's path in a box of [size], at [scale].
+  static Path pathFor(Size size, double scale) {
+    final double right = size.width - ChevronPainter.tipInset;
+    final double middle = size.height / 2;
+    return Path()
+      ..moveTo(right - 6 * scale, middle - 4 * scale)
+      ..lineTo(right, middle)
+      ..lineTo(right - 6 * scale, middle + 4 * scale)
+      ..close();
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawPath(
+      pathFor(size, scale),
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.fill
+        ..isAntiAlias = true,
+    );
+  }
+
+  @override
+  bool shouldRepaint(PlayMarkerPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.scale != scale;
 }
 
 /// Paints a row's check mark: a short stroke down to the right, then a

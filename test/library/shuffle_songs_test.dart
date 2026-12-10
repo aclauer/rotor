@@ -185,6 +185,7 @@ void main() {
       await pressCenter(tester);
       expect(auth.logInCalls, 1);
       expect(_titles(tester), <String>[SpotifyMenus.shuffleSongsTitle]);
+      expect(find.byKey(ListRow.playMarkerKey), findsOneWidget);
 
       await pressCenter(tester);
       expect(playback.requests.single, isA<PlayShuffled>());

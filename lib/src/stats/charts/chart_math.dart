@@ -1,5 +1,6 @@
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/stats/charts/chart_data.dart';
+import 'package:rotor/src/stats/charts/duration_text.dart';
 
 /// The data behind each Stats chart, worked out from lists Rotor already
 /// loads. Pure functions, so each chart can be tested without a screen.
@@ -271,16 +272,25 @@ abstract final class ChartMath {
         longest = track.duration;
       }
     }
-    final List<String> labels = <String>[
+    // Columns draw the short form, captions the long one, and screen
+    // readers read words in full (see DurationText).
+    final List<String> shortLabels = <String>[
       '<${lengthBounds.first}',
       for (int i = 1; i < lengthBounds.length; i++)
         '${lengthBounds[i - 1]}–${lengthBounds[i]}',
       '${lengthBounds.last}+',
     ];
+    final List<String> labels = <String>[
+      'Under ${lengthBounds.first} minutes',
+      for (int i = 1; i < lengthBounds.length; i++)
+        '${lengthBounds[i - 1]} to ${lengthBounds[i]} minutes',
+      '${lengthBounds.last} minutes or more',
+    ];
     final List<ChartBar> bars = <ChartBar>[
       for (int i = 0; i < counts.length; i++)
         ChartBar(
           label: labels[i],
+          shortLabel: shortLabels[i],
           value: counts[i].toDouble(),
           valueLabel: '${counts[i]}',
         ),
@@ -291,8 +301,11 @@ abstract final class ChartMath {
       bars: bars,
       highlight: top,
       caption:
-          'Mostly ${labels[top]} min: ${counts[top]} · Longest '
+          'Mostly ${shortLabels[top]} min: ${counts[top]} · Longest '
           '${duration(longest)}',
+      spokenCaption:
+          'Mostly ${labels[top]}: ${counts[top]}, longest '
+          '${DurationText.spokenClock(longest)}',
     );
   }
 

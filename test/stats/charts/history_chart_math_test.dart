@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/history/listening_history.dart';
 import 'package:rotor/src/stats/charts/chart_data.dart';
+import 'package:rotor/src/stats/charts/duration_text.dart';
 import 'package:rotor/src/stats/charts/history_chart_math.dart';
 
 /// A fixed time zone [hours] from UTC.
@@ -301,19 +302,19 @@ void main() {
     });
 
     test('names whole hours without minutes', () {
-      expect(HistoryChartMath.longMinutes(120), '2 h');
-      expect(HistoryChartMath.shortMinutes(60), '1h');
-      expect(HistoryChartMath.longMinutes(59), '59 min');
-      expect(HistoryChartMath.shortMinutes(0), '0');
+      expect(DurationText.long(120), '2 h');
+      expect(DurationText.short(60), '1h');
+      expect(DurationText.long(59), '59 min');
+      expect(DurationText.short(0), '0');
     });
 
     test('reads the minutes in full', () {
-      expect(HistoryChartMath.spokenMinutes(0), '0 minutes');
-      expect(HistoryChartMath.spokenMinutes(1), '1 minute');
-      expect(HistoryChartMath.spokenMinutes(45), '45 minutes');
-      expect(HistoryChartMath.spokenMinutes(60), '1 hour');
-      expect(HistoryChartMath.spokenMinutes(61), '1 hour 1 minute');
-      expect(HistoryChartMath.spokenMinutes(125), '2 hours 5 minutes');
+      expect(DurationText.spoken(0), '0 minutes');
+      expect(DurationText.spoken(1), '1 minute');
+      expect(DurationText.spoken(45), '45 minutes');
+      expect(DurationText.spoken(60), '1 hour');
+      expect(DurationText.spoken(61), '1 hour 1 minute');
+      expect(DurationText.spoken(125), '2 hours 5 minutes');
 
       final ChartData data = HistoryChartMath.listeningTime(
         <HistoryPlay>[
@@ -363,10 +364,61 @@ void main() {
         '1–2h',
         '2h+',
       ]);
-      expect(data.bars.first.label, 'Under 15 min');
+      expect(data.bars.first.label, 'Under 15 minutes');
       expect(_values(data), <String>['1', '1', '1', '0', '1']);
       expect(data.highlight, 4);
       expect(data.caption, 'Longest: 2 h 30 min, Tue 8:00 PM');
+      expect(
+        data.semanticsLabel,
+        endsWith('. Longest: 2 hours 30 minutes, Tuesday 8:00 PM'),
+      );
+    });
+
+    test('measures a session between the times History shows', () {
+      // Starts at 10:59:50 and ends at 1:38:10: 2 h 38 min 20 s, but
+      // History shows 10:59 AM – 1:38 PM, so the length is 2 h 39 min.
+      final List<HistoryPlay> plays = <HistoryPlay>[
+        _play('First', DateTime.utc(2026, 12, 10, 11, 2, 50)),
+        for (int i = 1; i <= 51; i++)
+          _play('Song $i', DateTime.utc(2026, 12, 10, 11, 2, 50 + 180 * i)),
+        _play('Last', DateTime.utc(2026, 12, 10, 13, 38, 10)),
+      ];
+      final HistorySession session = HistoryRules.group(
+        plays,
+        localTime: _utc,
+      ).single.sessions.single;
+      expect(
+        HistoryRules.sessionLabel(session, localTime: _utc),
+        '10:59 AM – 1:38 PM',
+      );
+      expect(session.end.difference(session.start).inSeconds, 9500);
+      expect(HistoryRules.sessionMinutes(session), 159);
+
+      final ChartData data = HistoryChartMath.sessions(
+        plays,
+        _now,
+        localTime: _utc,
+      );
+      expect(data.caption, 'Longest: 2 h 39 min, Today 10:59 AM');
+      expect(
+        data.semanticsLabel,
+        endsWith('. Longest: 2 hours 39 minutes, Today 10:59 AM'),
+      );
+    });
+
+    test('counts a session in its column by the shown length', () {
+      // 14 min 30 s between the songs' starts and ends, but 10:00 to
+      // 10:15 as shown: 15 minutes, which counts in the second column.
+      final ChartData data = HistoryChartMath.sessions(
+        <HistoryPlay>[
+          _play('First', DateTime.utc(2026, 12, 10, 10, 3, 50)),
+          _play('Last', DateTime.utc(2026, 12, 10, 10, 15, 20)),
+        ],
+        _now,
+        localTime: _utc,
+      );
+      expect(_values(data), <String>['0', '1', '0', '0', '0']);
+      expect(data.caption, 'Longest: 15 min, Today 10:00 AM');
     });
 
     test('a length on a bound counts in the column above', () {

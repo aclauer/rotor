@@ -274,10 +274,30 @@ void main() {
         _track('c', duration: const Duration(minutes: 3, seconds: 59)),
         _track('d', duration: const Duration(minutes: 7, seconds: 41)),
       ]);
-      expect(_labels(data), <String>['<2', '2–3', '3–4', '4–5', '5–6', '6+']);
+      expect(data.bars.map((ChartBar bar) => bar.drawnLabel), <String>[
+        '<2',
+        '2–3',
+        '3–4',
+        '4–5',
+        '5–6',
+        '6+',
+      ]);
+      expect(_labels(data), <String>[
+        'Under 2 minutes',
+        '2 to 3 minutes',
+        '3 to 4 minutes',
+        '4 to 5 minutes',
+        '5 to 6 minutes',
+        '6 minutes or more',
+      ]);
       expect(_values(data), <String>['1', '0', '2', '0', '0', '1']);
       expect(data.highlight, 2);
       expect(data.caption, 'Mostly 3–4 min: 2 · Longest 7:41');
+      // Screen readers get every word in full.
+      expect(
+        data.semanticsLabel,
+        endsWith('. Mostly 3 to 4 minutes: 2, longest 7 minutes 41 seconds'),
+      );
     });
 
     test('is empty without songs', () {
