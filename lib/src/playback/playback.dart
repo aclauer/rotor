@@ -263,6 +263,16 @@ sealed class PlayRequest {
   /// A whole playlist or album from the start.
   const factory PlayRequest.context(String uri) = PlayContext;
 
+  /// A whole playlist or collection ([contextUri]) with shuffle on, so it
+  /// starts at a random track. If Spotify refuses the context,
+  /// [alternativeContextUri] is tried, if given, and then
+  /// [fallbackTrackUri] plays, if given, with shuffle still on.
+  const factory PlayRequest.shuffle(
+    String contextUri, {
+    String? alternativeContextUri,
+    String? fallbackTrackUri,
+  }) = PlayShuffled;
+
   /// What Spotify should start when Rotor has to switch to it to connect.
   String get startUri;
 }
@@ -365,6 +375,40 @@ final class PlayContext extends PlayRequest {
 
   @override
   String toString() => 'PlayRequest.context($uri)';
+}
+
+final class PlayShuffled extends PlayRequest {
+  const PlayShuffled(
+    this.contextUri, {
+    this.alternativeContextUri,
+    this.fallbackTrackUri,
+  });
+
+  final String contextUri;
+
+  /// Another URI for the same context, tried if Spotify refuses
+  /// [contextUri].
+  final String? alternativeContextUri;
+
+  /// A track to play if Spotify refuses every context URI.
+  final String? fallbackTrackUri;
+
+  @override
+  String get startUri => contextUri;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PlayShuffled &&
+      other.contextUri == contextUri &&
+      other.alternativeContextUri == alternativeContextUri &&
+      other.fallbackTrackUri == fallbackTrackUri;
+
+  @override
+  int get hashCode =>
+      Object.hash(contextUri, alternativeContextUri, fallbackTrackUri);
+
+  @override
+  String toString() => 'PlayRequest.shuffle($contextUri)';
 }
 
 /// Why a playback command failed, with a short [message] for the user.

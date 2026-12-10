@@ -35,16 +35,16 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// ⏯ ⏮ ⏭ work as on every screen, through the device shell. MENU goes
 /// back. With no track loaded, it shows [emptyMessage].
 ///
-/// Opened right after a play of [startingUri], it shows nothing until
-/// Spotify reports that track or context, for [startWait] at most, rather
-/// than the track before.
+/// Opened right after a play of one of [startingUris], it shows nothing
+/// until Spotify reports one of them as the track or the context, for
+/// [startWait] at most, rather than the track before.
 class NowPlayingScreen extends StatefulWidget {
-  const NowPlayingScreen({this.startingUri, super.key});
+  const NowPlayingScreen({this.startingUris = const <String>{}, super.key});
 
-  /// The track, episode or context just asked to play, if any.
-  final String? startingUri;
+  /// The tracks, episodes or contexts just asked to play, if any.
+  final Set<String> startingUris;
 
-  /// How long the screen waits for [startingUri] before showing what
+  /// How long the screen waits for [startingUris] before showing what
   /// Spotify reports anyway.
   static const Duration startWait = Duration(seconds: 2);
 
@@ -124,7 +124,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   @override
   void initState() {
     super.initState();
-    if (widget.startingUri != null) {
+    if (widget.startingUris.isNotEmpty) {
       _starting = true;
       _startTimer = Timer(NowPlayingScreen.startWait, () {
         if (mounted && _starting) {
@@ -170,8 +170,8 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     }
     if (_starting &&
         player != null &&
-        (player.trackUri == widget.startingUri ||
-            player.contextUri == widget.startingUri)) {
+        (widget.startingUris.contains(player.trackUri) ||
+            widget.startingUris.contains(player.contextUri))) {
       _starting = false;
       _startTimer?.cancel();
     }

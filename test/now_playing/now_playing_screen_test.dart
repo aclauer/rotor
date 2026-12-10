@@ -722,6 +722,70 @@ void main() {
       expect(find.text('Midnight Drive'), findsOneWidget);
     });
 
+    testWidgets('a shuffle shows whichever of its URIs Spotify reports', (
+      WidgetTester tester,
+    ) async {
+      const PlayRequest shuffle = PlayRequest.shuffle(
+        'spotify:user:me:collection',
+        alternativeContextUri: 'spotify:collection:tracks',
+        fallbackTrackUri: 'spotify:track:liked',
+      );
+      PlayerState liked({required String trackUri, String? contextUri}) =>
+          PlayerState(
+            trackUri: trackUri,
+            trackName: 'Liked',
+            artistName: _song.artistName,
+            albumName: _song.albumName,
+            position: Duration.zero,
+            duration: _song.duration,
+            isPaused: true,
+            contextUri: contextUri,
+          );
+      await start(
+        tester,
+        root: ListSpec(
+          title: 'Rotor',
+          items: <ListItem>[
+            ListItem(
+              title: 'Shuffle Songs',
+              onSelect: (BuildContext context) =>
+                  unawaited(playAndOpenNowPlaying(context, shuffle)),
+            ),
+          ],
+        ),
+      );
+      playback.report(
+        _songWith(trackUri: 'spotify:track:before', trackName: 'Before'),
+      );
+      await tester.pump();
+
+      await _center(tester);
+      expect(find.text('Before'), findsNothing);
+
+      // The collection by its other name: shown at once, without waiting
+      // out the start wait.
+      playback.report(
+        liked(
+          trackUri: 'spotify:track:random',
+          contextUri: 'spotify:collection:tracks',
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Liked'), findsOneWidget);
+
+      // The fallback track, too.
+      await pressMenu(tester);
+      playback.report(
+        _songWith(trackUri: 'spotify:track:before', trackName: 'Before'),
+      );
+      await tester.pump();
+      await _center(tester);
+      expect(find.text('Liked'), findsNothing);
+      playback.report(liked(trackUri: 'spotify:track:liked'));
+      await tester.pump();
+      expect(find.text('Liked'), findsOneWidget);
+    });
+
     testWidgets('the wheel doesn\'t scrub before the new track is reported', (
       WidgetTester tester,
     ) async {
