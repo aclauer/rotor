@@ -286,7 +286,7 @@ class SpotifyWebPlayer {
         await _playOn(cached, request, attempt);
         return WebPlayPath.cachedDevice;
       } on _StaleDevice catch (stale) {
-        if (stale.aboutDevice && attempt.isLive) {
+        if (stale.aboutDevice) {
           await _devices.forgetId(cached, generation: attempt.generation);
         }
       }

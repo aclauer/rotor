@@ -580,7 +580,7 @@ void main() {
       expect(devices.id, 'phone-1');
     });
 
-    test('a device 404 after the attempt ended keeps the ID', () async {
+    test('a device 404 after the attempt ended still forgets the ID', () async {
       await devices.remember('old-id', 'Phone');
       bool wanted = true;
       spotify.onRequest = () => wanted = false;
@@ -592,7 +592,11 @@ void main() {
         ),
         isNull,
       );
-      expect(devices.id, 'old-id');
+      // Spotify said the device is gone, whatever became of the selection.
+      expect(devices.id, isNull);
+      expect(devices.name, 'Phone');
+      // Replaced, so no lookup follows.
+      expect(spotify.calls, hasLength(1));
     });
 
     test('a device not found forgets its ID but keeps its name', () async {
