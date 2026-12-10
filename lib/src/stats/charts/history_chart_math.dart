@@ -279,8 +279,12 @@ abstract final class HistoryChartMath {
     return '$twelve ${hour < 12 ? 'AM' : 'PM'}';
   }
 
-  /// [minutes] for a column's value, such as "45m" or "2h 5m".
+  /// [minutes] for a column's value, such as "45m" or "2h 5m", or "0"
+  /// for none.
   static String shortMinutes(int minutes) {
+    if (minutes == 0) {
+      return '0';
+    }
     if (minutes < 60) {
       return '${minutes}m';
     }

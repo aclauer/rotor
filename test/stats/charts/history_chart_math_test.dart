@@ -295,15 +295,7 @@ void main() {
         localTime: _utc,
       );
 
-      expect(_values(data), <String>[
-        '0m',
-        '0m',
-        '0m',
-        '0m',
-        '2h 15m',
-        '0m',
-        '4m',
-      ]);
+      expect(_values(data), <String>['0', '0', '0', '0', '2h 15m', '0', '4m']);
       expect(data.bars[4].value, 135);
       expect(data.caption, 'Most on Tuesday: 2 h 15 min');
     });
@@ -312,6 +304,7 @@ void main() {
       expect(HistoryChartMath.longMinutes(120), '2 h');
       expect(HistoryChartMath.shortMinutes(60), '1h');
       expect(HistoryChartMath.longMinutes(59), '59 min');
+      expect(HistoryChartMath.shortMinutes(0), '0');
     });
   });
 
