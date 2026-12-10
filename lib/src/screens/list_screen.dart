@@ -146,6 +146,39 @@ class ListScreenState extends State<ListScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _startOnCurrentChoice();
+  }
+
+  // Whether the highlight was placed for the first rows.
+  bool _placed = false;
+
+  /// Once the first rows are in, moves the highlight to the current choice
+  /// of a choice list, so pressing the center button right away keeps it.
+  /// Other lists start on their first row.
+  void _startOnCurrentChoice() {
+    if (_placed || _items.isEmpty) {
+      return;
+    }
+    _placed = true;
+    final RotorSettings? settings = RotorSettings.maybeRead(context);
+    final int index = _items.indexWhere(
+      (ListItem item) => item.isCurrentChoice(settings),
+    );
+    if (index <= 0) {
+      return;
+    }
+    _selected = index;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _reveal();
+        _requestRows();
+      }
+    });
+  }
+
+  @override
   void didUpdateWidget(ListScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     // New tuning, such as after a hot reload, takes effect at once.
@@ -161,10 +194,12 @@ class ListScreenState extends State<ListScreen> {
       _source = widget.spec.createSource(context)..addListener(_rowsChanged);
       _order = _source.value.order;
       _selected = 0;
+      _placed = false;
       _retried = null;
       if (_scroll.hasClients) {
         _scroll.jumpTo(0);
       }
+      _startOnCurrentChoice();
       _requestRows();
     }
   }
@@ -191,6 +226,7 @@ class ListScreenState extends State<ListScreen> {
         _scroll.jumpTo(0);
       }
     }
+    _startOnCurrentChoice();
     setState(() {
       _selected = math.max(0, math.min(_selected, _items.length - 1));
     });
@@ -537,6 +573,9 @@ class ListRow extends StatelessWidget {
   /// to the row's right edge.
   static const double chevronWidth = 18;
 
+  /// The key of a row's check mark, for tests.
+  static const Key checkMarkKey = Key('list-row-check-mark');
+
   /// The widest the detail text gets, as a share of the row's width. Longer
   /// detail text, such as a long artist name, ends with an ellipsis, so the
   /// title always has room.
@@ -555,11 +594,19 @@ class ListRow extends StatelessWidget {
     final TextStyle detailStyle = selected
         ? theme.listDetailTextStyle.copyWith(color: foreground)
         : theme.listDetailTextStyle;
-    final String? detail = item.detailFor(RotorSettings.maybeOf(context));
+    final RotorSettings? settings = RotorSettings.maybeOf(context);
+    // The chosen row of a set of choices ends with a drawn check mark in the
+    // row's text color, in the chevron's place. A sort choice's detail is
+    // that check, not text.
+    final bool showsCheck = item.isCurrentChoice(settings);
+    final String? detail = item.choosesSort == null
+        ? item.detailFor(settings)
+        : null;
+    final double scale = theme.listRowHeight / RotorTheme.classic.listRowHeight;
 
     return Semantics(
       selected: selected,
-      checked: item.checked ? true : null,
+      checked: showsCheck ? true : null,
       child: DecoratedBox(
         decoration: BoxDecoration(
           gradient: selected ? theme.selectionGradient : null,
@@ -597,11 +644,16 @@ class ListRow extends StatelessWidget {
                     ),
                   ),
                 ),
-              if (item.checked)
+              if (showsCheck)
                 SizedBox(
-                  width: chevronWidth,
+                  // Grows with the row, so the check fits at every text
+                  // size.
+                  width: chevronWidth * scale,
                   height: theme.listRowHeight,
-                  child: CustomPaint(painter: CheckPainter(color: foreground)),
+                  child: CustomPaint(
+                    key: ListRow.checkMarkKey,
+                    painter: CheckMarkPainter(color: foreground, scale: scale),
+                  ),
                 )
               else if (item.showsChevron)
                 SizedBox(
@@ -679,33 +731,46 @@ class ChevronPainter extends CustomPainter {
   bool shouldRepaint(ChevronPainter oldDelegate) => oldDelegate.color != color;
 }
 
-/// Paints a row's check mark: a tick 8 pt wide and 6 pt tall, in the
-/// chevron's place, with its right end 5 pt from the right edge, vertically
-/// centered.
-class CheckPainter extends CustomPainter {
-  const CheckPainter({required this.color});
+/// Paints a row's check mark: a short stroke down to the right, then a
+/// long one up to the right, 9 pt wide and 7 pt tall at the Classic row
+/// height, grown by [scale] for taller rows, ending 6 pt from the right
+/// edge and vertically centered. Drawn in a box [ListRow.chevronWidth]
+/// times [scale] wide, it fits at every scale.
+class CheckMarkPainter extends CustomPainter {
+  const CheckMarkPainter({required this.color, this.scale = 1});
 
   final Color color;
 
+  /// How much larger than at the Classic row height to draw it.
+  final double scale;
+
+  /// The width of the stroke.
+  double get strokeWidth => 2 * scale;
+
+  /// The check's path in a box of [size], at [scale].
+  static Path pathFor(Size size, double scale) {
+    final double right = size.width - 6 * scale;
+    final double middle = size.height / 2;
+    return Path()
+      ..moveTo(right - 9 * scale, middle + 0.5 * scale)
+      ..lineTo(right - 5.5 * scale, middle + 3.5 * scale)
+      ..lineTo(right, middle - 3.5 * scale);
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
-    final double right = size.width - 5;
-    final double middle = size.height / 2;
-    final Path path = Path()
-      ..moveTo(right - 8, middle)
-      ..lineTo(right - 5, middle + 3)
-      ..lineTo(right, middle - 3);
     canvas.drawPath(
-      path,
+      pathFor(size, scale),
       Paint()
         ..color = color
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.8
+        ..strokeWidth = strokeWidth
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
   }
 
   @override
-  bool shouldRepaint(CheckPainter oldDelegate) => oldDelegate.color != color;
+  bool shouldRepaint(CheckMarkPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.scale != scale;
 }
