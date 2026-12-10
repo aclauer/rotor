@@ -196,12 +196,12 @@ void main() {
   testWidgets('the soft copy is darker than the image', (
     WidgetTester tester,
   ) async {
-    images.images[_url('white', 300)] = await fakeArt(
+    images.images[_url('one', 300)] = await fakeArt(
       tester,
       from: const Color(0xFFFFFFFF),
       to: const Color(0xFFFFFFFF),
     );
-    await start(tester, <ListItem>[_row('white')]);
+    await start(tester, <ListItem>[_row('one')]);
     await decodeArt(tester);
 
     final ui.Image copy = tester
