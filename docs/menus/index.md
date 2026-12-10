@@ -8,7 +8,7 @@ The menus docs have one file per menu or area:
 - [Library options](library-options.md): adding songs and albums to the library and removing them, and Get Info
 - [Search](search.md): Music → Search
 - [Stats](stats.md): Main → Stats
-- [Extras](extras.md): Extras → Clock
+- [Extras](extras.md): Extras → Clock and Stopwatch
 - Settings: see [Feedback and settings](../feedback-and-settings.md)
 - Now Playing: see [Now Playing](../now-playing.md)
 
@@ -29,7 +29,7 @@ The menus are data, in `lib/src/menu/`:
   - Music: Playlists, [Album of the Day](library.md#album-of-the-day), Artists, Albums, Songs, Liked Songs, Search (`musicItems`), once logged in to Spotify. See [Spotify library menus](library.md). Search opens the [search screen](search.md), which isn't a list, through its `onSelect`, with a chevron.
   - Podcasts: the saved shows, once logged in.
   - Settings: About (see [Feedback and settings](../feedback-and-settings.md#about)), Haptics, Click Sound and Large Text, which are toggles, Backlight (see [Feedback and settings](../feedback-and-settings.md#backlight)), Background Updates, another toggle, then Sorting, Podcasts, Engraving (see [Feedback and settings](../feedback-and-settings.md#engraving)), Speakers (see [Feedback and settings](../feedback-and-settings.md#speakers)) and Spotify.
-  - Extras: Clock, which opens the [clock](extras.md#clock-screen).
+  - Extras: Clock, which opens the [clock](extras.md#clock-screen), and Stopwatch, its Timer and Logs (see [Stopwatch](extras.md#stopwatch)).
   - Stats (`StatsMenu` in `lib/src/stats/stats_menu.dart`): see [Stats](stats.md).
 - `screenFor(spec)` (`lib/src/screens/screen_route.dart`) turns a spec into its screen, and `ScreenRoute` opens it with a short slide from the right.
 

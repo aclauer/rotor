@@ -304,12 +304,20 @@ class RotorSettings extends ChangeNotifier {
     BacklightTimer.key,
     PodcastSpeed.key,
     chartRangeKey,
+    stopwatchLogsKey,
+    stopwatchStateKey,
     serialNumberKey,
     engravingKey,
   };
 
   /// The key [chartRange] is saved under.
   static const String chartRangeKey = 'chart_range';
+
+  /// The key [stopwatchLogs] is saved under.
+  static const String stopwatchLogsKey = 'stopwatch_logs';
+
+  /// The key [stopwatchState] is saved under.
+  static const String stopwatchStateKey = 'stopwatch_state';
 
   /// The key [serialNumber] is saved under.
   static const String serialNumberKey = 'serial_number';
@@ -330,6 +338,10 @@ class RotorSettings extends ChangeNotifier {
   BacklightTimer? _changedBacklight;
   PodcastSpeed? _changedSpeed;
   String? _changedChartRange;
+  String? _changedStopwatchLogs;
+  bool _stopwatchLogsChanged = false;
+  String? _changedStopwatchState;
+  bool _stopwatchStateChanged = false;
   String? _serialNumber;
   List<String>? _changedEngraving;
 
@@ -468,6 +480,41 @@ class RotorSettings extends ChangeNotifier {
     _changedChartRange = range;
     unawaited(
       _save(chartRangeKey, () => _store.setString(chartRangeKey, range)),
+    );
+  }
+
+  /// The saved stopwatch logs, as the text `StopwatchLogs` wrote, or null
+  /// before any were saved.
+  String? get stopwatchLogs => _stopwatchLogsChanged
+      ? _changedStopwatchLogs
+      : _store.getString(stopwatchLogsKey);
+
+  /// Keeps [logs] as the [stopwatchLogs], or removes them when null. The
+  /// stopwatch notifies its own listeners, so this doesn't.
+  void setStopwatchLogs(String? logs) {
+    _stopwatchLogsChanged = true;
+    _changedStopwatchLogs = logs;
+    unawaited(
+      _save(stopwatchLogsKey, () => _store.setString(stopwatchLogsKey, logs)),
+    );
+  }
+
+  /// The stopwatch's run in progress, as the text `RotorStopwatch` wrote,
+  /// or null when it's reset.
+  String? get stopwatchState => _stopwatchStateChanged
+      ? _changedStopwatchState
+      : _store.getString(stopwatchStateKey);
+
+  /// Keeps [state] as the [stopwatchState], or removes it when null. The
+  /// stopwatch notifies its own listeners, so this doesn't.
+  void setStopwatchState(String? state) {
+    _stopwatchStateChanged = true;
+    _changedStopwatchState = state;
+    unawaited(
+      _save(
+        stopwatchStateKey,
+        () => _store.setString(stopwatchStateKey, state),
+      ),
     );
   }
 
