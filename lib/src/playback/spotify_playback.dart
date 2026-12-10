@@ -92,6 +92,13 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 ///
 /// **Cover images** ([fetchImage]) come from the Spotify app, only while
 /// connected, outside the command queue. The last [imageCacheSize] are kept.
+///
+/// **Podcast speed** ([podcastSpeed]) is sent to Spotify only while
+/// connected, outside the command queue, so it never connects or switches
+/// to Spotify itself: once a connection is made, whenever a new episode
+/// plays, and when it changes. A failure is only logged and tried once more
+/// with the episode's next state; otherwise the episode plays at the speed
+/// Spotify has. Null leaves Spotify's speed alone: nothing is sent.
 class SpotifyPlayback implements Playback {
   SpotifyPlayback({
     required this._remote,
@@ -189,6 +196,17 @@ class SpotifyPlayback implements Playback {
   /// The last selection queued, while it can still be replaced: it hasn't
   /// started, and nothing was queued after it.
   _PendingPlay? _replaceablePlay;
+
+  double? _podcastSpeed;
+
+  /// The episode [podcastSpeed] was last sent for on this connection, empty
+  /// when sent with no episode playing, or null when it wasn't sent since
+  /// it changed or the connection was made.
+  String? _speedSentFor;
+
+  /// The episode a failed [podcastSpeed] was already sent again for, so
+  /// each episode gets one retry at most.
+  String? _speedRetriedFor;
 
   /// The app's last lifecycle state. Rotor starts in the foreground.
   AppLifecycleState _lifecycle = AppLifecycleState.resumed;
@@ -551,6 +569,51 @@ class SpotifyPlayback implements Playback {
     ),
   );
 
+  /// How fast podcast episodes play, where 1 is normal speed, or null (the
+  /// default) to leave Spotify's own speed. Songs aren't affected. Setting
+  /// it sends it to Spotify at once while connected, and otherwise once
+  /// connected.
+  double? get podcastSpeed => _podcastSpeed;
+
+  set podcastSpeed(double? speed) {
+    if (speed == _podcastSpeed) {
+      return;
+    }
+    _podcastSpeed = speed;
+    _speedSentFor = null;
+    _speedRetriedFor = null;
+    _sendPodcastSpeed();
+  }
+
+  /// Sends [podcastSpeed] to Spotify while connected, unless it was already
+  /// sent for the episode playing (or, with none, on this connection).
+  void _sendPodcastSpeed() {
+    final double? speed = _podcastSpeed;
+    if (speed == null ||
+        _disposed ||
+        _state.value.connection != PlaybackConnection.connected) {
+      return;
+    }
+    final PlayerState? player = _state.value.player;
+    final String episode = player != null && player.isEpisode
+        ? player.trackUri
+        : '';
+    if (_speedSentFor == episode) {
+      return;
+    }
+    _speedSentFor = episode;
+    unawaited(
+      _remote.setPodcastPlaybackSpeed(speed).catchError((Object error) {
+        debugPrint("Playback: the podcast speed wasn't set: $error");
+        // The next state of the same episode tries once more.
+        if (_speedSentFor == episode && _speedRetriedFor != episode) {
+          _speedRetriedFor = episode;
+          _speedSentFor = null;
+        }
+      }),
+    );
+  }
+
   @override
   Future<Uint8List?> fetchImage(String imageRef) {
     final Future<Uint8List?>? cached = _images.remove(imageRef);
@@ -705,6 +768,8 @@ class SpotifyPlayback implements Playback {
     } on SpotifyRemoteException {
       // The subscription reports it soon.
     }
+    // Sent on each connection, whether or not an episode is playing.
+    _sendPodcastSpeed();
   }
 
   void _onLifecycle(AppLifecycleState state) {
@@ -1120,11 +1185,17 @@ class SpotifyPlayback implements Playback {
     _state.value = _state.value.copyWith(player: received);
     _statesSent++;
     _playerStates.add(received);
+    if (received.isEpisode) {
+      _sendPodcastSpeed();
+    }
   }
 
   void _setConnection(PlaybackConnection connection) {
     if (_disposed) {
       return;
+    }
+    if (connection != PlaybackConnection.connected) {
+      _speedSentFor = null;
     }
     _state.value = _state.value.copyWith(connection: connection);
   }
