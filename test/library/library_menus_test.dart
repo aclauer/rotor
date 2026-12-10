@@ -926,7 +926,12 @@ void main() {
       await start(tester);
       await open(tester, 4);
       expect(_title(tester), 'Settings');
-      expect(_titles(tester), <String>['Haptics', 'Click Sound', 'Spotify']);
+      expect(_titles(tester), <String>[
+        'Haptics',
+        'Click Sound',
+        'Large Text',
+        'Spotify',
+      ]);
 
       await open(tester, spotifyRow);
       expect(_titles(tester), <String>['Test Listener', 'Log Out']);
