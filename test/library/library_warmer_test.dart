@@ -34,6 +34,10 @@ class _RecordingLibrary extends FakeSpotifyLibrary {
           for (int i = 0; i < 3; i++)
             SpotifyAlbum(id: 'a$i', uri: 'spotify:album:a$i', name: 'A$i'),
         ],
+        artistList: <SpotifyArtist>[
+          for (int i = 0; i < 3; i++)
+            SpotifyArtist(id: 'r$i', uri: 'spotify:artist:r$i', name: 'R$i'),
+        ],
         pageSize: 2,
       );
 
@@ -70,6 +74,10 @@ class _RecordingLibrary extends FakeSpotifyLibrary {
   @override
   Future<SpotifyPage<SpotifyAlbum>> savedAlbums() =>
       _record('savedAlbums', super.savedAlbums);
+
+  @override
+  Future<SpotifyPage<SpotifyArtist>> followedArtists() =>
+      _record('followedArtists', super.followedArtists);
 }
 
 void main() {
@@ -79,7 +87,12 @@ void main() {
   late RotorSpotify spotify;
   late LibraryWarmer warmer;
 
-  const List<String> all = <String>['playlists', 'savedTracks', 'savedAlbums'];
+  const List<String> all = <String>[
+    'playlists',
+    'savedTracks',
+    'savedAlbums',
+    'followedArtists',
+  ];
 
   /// Starts the app's Spotify and the warmer, with no delay.
   Future<void> start({bool loggedIn = true, bool inForeground = true}) async {
@@ -106,6 +119,7 @@ void main() {
       'playlists': 1,
       'savedTracks': 1,
       'savedAlbums': 1,
+      'followedArtists': 1,
     });
     expect(spotify.playlists.items, hasLength(2));
     expect(spotify.playlists.isStarted, isFalse);
@@ -281,6 +295,7 @@ void main() {
       'savedTracks',
       'playlists',
       'savedAlbums',
+      'followedArtists',
     ]);
     expect(library.pagesLoaded['savedTracks'], 1);
   });

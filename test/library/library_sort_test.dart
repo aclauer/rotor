@@ -72,6 +72,98 @@ List<String> _podcasts(List<SpotifyShow> shows, LibrarySort sort) =>
     _sorted(shows, LibrarySorting.podcasts(sort)!, (SpotifyShow s) => s.name);
 
 void main() {
+  group('indexLetter', () {
+    test('is the capital first letter, ignoring case and "The "', () {
+      expect(LibrarySorting.indexLetter('apple'), 'A');
+      expect(LibrarySorting.indexLetter('Zebra'), 'Z');
+      expect(LibrarySorting.indexLetter('The Beatles'), 'B');
+      expect(LibrarySorting.indexLetter('the national'), 'N');
+      expect(LibrarySorting.indexLetter('  mango'), 'M');
+      expect(LibrarySorting.indexLetter('Theory'), 'T');
+      expect(LibrarySorting.indexLetter('The'), 'T');
+      // Accents fold to the base letter.
+      expect(LibrarySorting.indexLetter('Émilie'), 'E');
+      expect(LibrarySorting.indexLetter('Ólafur Arnalds'), 'O');
+      expect(LibrarySorting.indexLetter('Ægis'), 'A');
+    });
+
+    test('digits, symbols and missing names are "#"', () {
+      expect(LibrarySorting.indexLetter('1989'), '#');
+      expect(LibrarySorting.indexLetter('The 1975'), '#');
+      expect(LibrarySorting.indexLetter('(What\'s the Story)'), '#');
+      expect(LibrarySorting.indexLetter('!!!'), '#');
+      expect(LibrarySorting.indexLetter('\u{1F600} smile'), '#');
+      expect(LibrarySorting.indexLetter(''), '#');
+      expect(LibrarySorting.indexLetter('   '), '#');
+      expect(LibrarySorting.indexLetter(null), '#');
+    });
+
+    test('alphabetical orders file items by the name they sort by', () {
+      final SpotifyTrack song = _song('The Zoo', artist: 'The Abbots');
+      final SpotifyAlbum album = _album('Yellow', artist: 'Blue');
+      expect(LibrarySorting.songTitles.letterOf!(song), 'Z');
+      expect(LibrarySorting.songArtists.letterOf!(song), 'A');
+      expect(LibrarySorting.albumTitles.letterOf!(album), 'Y');
+      expect(LibrarySorting.albumArtists.letterOf!(album), 'B');
+      expect(
+        LibrarySorting.podcastTitles.letterOf!(_show('Quiet', publisher: 'Ra')),
+        'Q',
+      );
+      expect(
+        LibrarySorting.podcastPublishers.letterOf!(
+          _show('Quiet', publisher: 'Ra'),
+        ),
+        'R',
+      );
+      expect(LibrarySorting.artistNames.letterOf!(_artist('The Cure')), 'C');
+    });
+
+    test('date orders have no letters', () {
+      expect(LibrarySorting.songReleaseDates.letterOf, isNull);
+      expect(LibrarySorting.albumReleaseDates.letterOf, isNull);
+    });
+  });
+
+  test('sortKey folds accents to the base letter', () {
+    expect(LibrarySorting.sortKey('Émilie Simon'), 'emilie simon');
+    expect(LibrarySorting.sortKey('The Ångström'), 'angstrom');
+    expect(LibrarySorting.sortKey('Straße'), 'strasse');
+  });
+
+  test('"#" names sort first, whatever their characters', () {
+    final List<SpotifyArtist> artists = <SpotifyArtist>[
+      _artist('Zed'),
+      _artist('~tilde'),
+      _artist('Émilie'),
+      _artist(''),
+      _artist('Delta'),
+      _artist('\u{1F600} smile'),
+      _artist('1975'),
+      _artist('{curly}'),
+    ];
+    final List<String> names = LibrarySorting.artistNames
+        .sortedIndexes(artists)
+        .map((int i) => artists[i].name)
+        .toList();
+    expect(names.take(5).map(LibrarySorting.indexLetter), everyElement('#'));
+    expect(names.skip(5), <String>['Delta', 'Émilie', 'Zed']);
+  });
+
+  test('Artists sort by name, ignoring case and "The "', () {
+    final List<SpotifyArtist> artists = <SpotifyArtist>[
+      _artist('the Cure'),
+      _artist('ABBA'),
+      _artist('The Beatles'),
+      _artist('1975'),
+    ];
+    expect(
+      LibrarySorting.artistNames
+          .sortedIndexes(artists)
+          .map((int i) => artists[i].name),
+      <String>['1975', 'ABBA', 'The Beatles', 'the Cure'],
+    );
+  });
+
   group('sortKey', () {
     test('ignores case and a leading "The "', () {
       expect(LibrarySorting.sortKey('The Beatles'), 'beatles');
@@ -153,13 +245,14 @@ void main() {
           _song('Untitled', artist: ''),
         ], LibrarySort.artist),
         <String>[
+          // A missing artist files under "#", before every letter.
+          'Untitled',
           'Waterloo',
           'Come Together',
           'Something',
           'Help!',
           'Yesterday',
           'Creep',
-          'Untitled',
         ],
       );
     });
@@ -272,7 +365,7 @@ void main() {
       );
     });
 
-    test('by publisher: A–Z ignoring "The ", missing last, then title', () {
+    test('by publisher: A–Z ignoring "The ", missing first, then title', () {
       expect(
         _podcasts(<SpotifyShow>[
           _show('Nobody'),
@@ -280,7 +373,7 @@ void main() {
           _show('Alpha', publisher: 'the ringer'),
           _show('Mid', publisher: 'NPR'),
         ], LibrarySort.publisher),
-        <String>['Mid', 'Alpha', 'Zulu', 'Nobody'],
+        <String>['Nobody', 'Mid', 'Alpha', 'Zulu'],
       );
     });
   });

@@ -7,8 +7,10 @@ import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 
-/// Loads the first page of Playlists, Liked Songs and Albums in the
-/// background once logged in, so they open at once.
+/// Loads the first page of Playlists, Liked Songs, Albums and Artists in
+/// the background once logged in, so they open at once. Artists are sorted,
+/// so they show once every page is in; most people follow fewer artists
+/// than fit on one page, so the warmed list is usually whole.
 ///
 /// - It starts [startDelay] after the login, or after startup when the
 ///   login was stored, so the requests the user makes come first.
@@ -36,6 +38,7 @@ class LibraryWarmer {
         (RotorSpotify spotify) => spotify.playlists,
         (RotorSpotify spotify) => spotify.savedTracks,
         (RotorSpotify spotify) => spotify.savedAlbums,
+        (RotorSpotify spotify) => spotify.followedArtists,
       ];
 
   final RotorSpotify spotify;
