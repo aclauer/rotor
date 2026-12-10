@@ -7,6 +7,7 @@ import 'package:rotor/src/library/library_sort.dart';
 import 'package:rotor/src/library/library_sources.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/now_playing/now_playing_menu.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/search/search_cache.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
@@ -418,13 +419,10 @@ abstract final class SpotifyMenus {
   /// The liked songs as newer Spotify apps name them.
   static const String likedSongsAlternativeUri = 'spotify:collection:tracks';
 
-  /// Starts [request] on the [Playback] above [context], if there is one.
-  static void _play(BuildContext context, PlayRequest request) {
-    final Playback? playback = PlaybackScope.maybeOf(context);
-    if (playback != null) {
-      unawaited(playback.play(request));
-    }
-  }
+  /// Starts [request] on the [Playback] above [context], if there is one,
+  /// and opens Now Playing once it starts.
+  static void _play(BuildContext context, PlayRequest request) =>
+      unawaited(playAndOpenNowPlaying(context, request));
 
   /// A row of [list], played as [contextUri].
   static CachedListSource<SpotifyTrack> _inContext(
