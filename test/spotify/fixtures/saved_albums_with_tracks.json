@@ -1,0 +1,86 @@
+{
+  "href": "https://api.spotify.com/v1/me/albums?offset=0&limit=50&market=from_token",
+  "limit": 50,
+  "next": null,
+  "offset": 0,
+  "previous": null,
+  "total": 2,
+  "items": [
+    {
+      "added_at": "2026-04-01T00:00:00Z",
+      "album": {
+        "type": "album",
+        "album_type": "album",
+        "id": "alb040",
+        "uri": "spotify:album:alb040",
+        "name": "Long Fixture",
+        "release_date": "2021-06-01",
+        "release_date_precision": "day",
+        "total_tracks": 4,
+        "artists": [{"type": "artist", "id": "art040", "uri": "spotify:artist:art040", "name": "Example Band"}],
+        "images": [{"url": "https://i.example.test/alb040", "width": 640, "height": 640}],
+        "tracks": {
+          "href": "https://api.spotify.com/v1/albums/alb040/tracks?offset=0&limit=3",
+          "limit": 3,
+          "next": "https://api.spotify.com/v1/albums/alb040/tracks?offset=3&limit=3",
+          "offset": 0,
+          "previous": null,
+          "total": 4,
+          "items": [
+            {
+              "type": "track",
+              "id": "trk040",
+              "uri": "spotify:track:trk040",
+              "name": "First Embedded",
+              "is_playable": true,
+              "duration_ms": 120000,
+              "track_number": 1,
+              "disc_number": 1,
+              "is_local": false,
+              "artists": [{"type": "artist", "id": "art040", "uri": "spotify:artist:art040", "name": "Example Band"}]
+            },
+            {
+              "type": "track",
+              "id": "trk041",
+              "uri": "spotify:track:trk041",
+              "name": "Unplayable Embedded",
+              "is_playable": false,
+              "duration_ms": 130000,
+              "track_number": 2,
+              "disc_number": 1,
+              "is_local": false,
+              "artists": [{"type": "artist", "id": "art040", "uri": "spotify:artist:art040", "name": "Example Band"}]
+            },
+            {
+              "type": "track",
+              "id": "trk042",
+              "uri": "spotify:track:trk042",
+              "name": "Third Embedded",
+              "is_playable": true,
+              "duration_ms": 140000,
+              "track_number": 3,
+              "disc_number": 1,
+              "is_local": false,
+              "artists": [{"type": "artist", "id": "art040", "uri": "spotify:artist:art040", "name": "Example Band"}]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "added_at": "2026-03-01T00:00:00Z",
+      "album": {
+        "type": "album",
+        "album_type": "single",
+        "id": "alb041",
+        "uri": "spotify:album:alb041",
+        "name": "No Tracks Sent",
+        "release_date": "2020",
+        "release_date_precision": "year",
+        "total_tracks": 1,
+        "artists": [{"type": "artist", "id": "art040", "uri": "spotify:artist:art040", "name": "Example Band"}],
+        "images": []
+      }
+    }
+  ]
+}
