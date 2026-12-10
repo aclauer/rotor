@@ -307,8 +307,8 @@ abstract final class SpotifyMenus {
   ///
   /// [loaded] is the list loaded so far, in the context's order, to tell
   /// whether the track is in it more than once. With [withQueue], the
-  /// request also lists the track and up to [maxQueue] songs in all from
-  /// [loaded], for a player that can't start the context by its URI.
+  /// request also lists up to [maxQueue] songs from [loaded] around the
+  /// track, for a player that can't start the context by its URI.
   static PlayRequest playFrom(
     String? contextUri,
     SpotifyTrack track, {
@@ -320,6 +320,9 @@ abstract final class SpotifyMenus {
     if (contextUri == null || position == null) {
       return PlayRequest.track(track.uri);
     }
+    final (List<String> queue, int queueIndex) = withQueue
+        ? _queueAround(track, loaded)
+        : (const <String>[], 0);
     return PlayRequest.inContext(
       contextUri: contextUri,
       trackUri: track.uri,
@@ -329,37 +332,60 @@ abstract final class SpotifyMenus {
       trackRepeats:
           loaded.where((SpotifyTrack other) => other.uri == track.uri).length >
           1,
-      queueUris: withQueue ? _queueFrom(track, loaded) : const <String>[],
+      queueUris: queue,
+      queueIndex: queueIndex,
     );
   }
 
   /// The most songs [playFrom] lists for a queue.
   static const int maxQueue = 50;
 
-  /// [track] and the songs after it in [loaded], at most [maxQueue] in all.
-  /// Only songs with a Spotify track URI follow it, as others can't be
-  /// queued by URI.
-  static List<String> _queueFrom(
+  /// The most songs a queue lists before the track, when enough follow it.
+  static const int maxQueueBefore = 10;
+
+  /// Up to [maxQueue] songs of [loaded] around [track], and where [track] is
+  /// among them. Up to [maxQueueBefore] come before it, more when too few
+  /// follow it. Besides [track], only songs with a Spotify track URI are
+  /// listed, as others can't be queued by URI. Without [track] in [loaded],
+  /// the queue is the track alone.
+  static (List<String>, int) _queueAround(
     SpotifyTrack track,
     Iterable<SpotifyTrack> loaded,
   ) {
-    final List<SpotifyTrack> items = loaded.toList();
-    int at = items.indexWhere((SpotifyTrack other) => identical(other, track));
+    final List<SpotifyTrack> all = loaded.toList();
+    int at = all.indexWhere((SpotifyTrack other) => identical(other, track));
     if (at < 0) {
-      at = items.indexWhere(
+      at = all.indexWhere(
         (SpotifyTrack other) =>
             other.uri == track.uri && other.position == track.position,
       );
     }
-    return <String>[
-      track.uri,
-      if (at >= 0)
-        ...items
-            .skip(at + 1)
-            .map((SpotifyTrack other) => other.uri)
-            .where((String uri) => uri.startsWith('spotify:track:'))
-            .take(maxQueue - 1),
+    if (at < 0) {
+      return (<String>[track.uri], 0);
+    }
+    bool queueable(SpotifyTrack other) =>
+        other.uri.startsWith('spotify:track:');
+    final List<String> before = <String>[
+      for (int i = at - 1; i >= 0; i--)
+        if (queueable(all[i])) all[i].uri,
     ];
+    final List<String> after = <String>[
+      for (int i = at + 1; i < all.length; i++)
+        if (queueable(all[i])) all[i].uri,
+    ];
+    final int afterCount = after.length.clamp(
+      0,
+      maxQueue - 1 - before.length.clamp(0, maxQueueBefore),
+    );
+    final int beforeCount = before.length.clamp(0, maxQueue - 1 - afterCount);
+    return (
+      <String>[
+        ...before.take(beforeCount).toList().reversed,
+        track.uri,
+        ...after.take(afterCount),
+      ],
+      beforeCount,
+    );
   }
 
   /// The Spotify URI of the liked songs of user [userId]. Whether App
@@ -392,7 +418,8 @@ abstract final class SpotifyMenus {
   );
 
   /// A liked song's row: it plays Liked Songs from that song. Without the
-  /// profile, Rotor doesn't know the user's ID, so the song plays alone.
+  /// profile, Rotor doesn't know the user's ID, so it uses the collection
+  /// URI that needs none.
   static ListItem Function(SpotifyTrack track) _likedSong(
     RotorSpotify spotify,
   ) =>
@@ -401,9 +428,11 @@ abstract final class SpotifyMenus {
         play: () {
           final String? userId = spotify.account.profile?.id;
           return playFrom(
-            userId == null ? null : likedSongsUri(userId),
+            userId == null ? likedSongsAlternativeUri : likedSongsUri(userId),
             track,
-            alternativeContextUri: likedSongsAlternativeUri,
+            alternativeContextUri: userId == null
+                ? null
+                : likedSongsAlternativeUri,
             loaded: spotify.savedTracks.items,
             withQueue: true,
           );

@@ -340,6 +340,16 @@ void main() {
     expect(requests, hasLength(2));
   });
 
+  test('a POST isn\'t retried after a server error', () async {
+    final SpotifyWebApi client = api((_) => http.Response('', 502));
+    await expectLater(
+      client.send('POST', meTracks),
+      throwsA(isA<SpotifyApiFailed>()),
+    );
+    expect(requests, hasLength(1));
+    expect(waits, isEmpty);
+  });
+
   test('beforeSend stops the retry after a server error', () async {
     final SpotifyWebApi client = api((_) => http.Response('', 502));
     int sends = 0;

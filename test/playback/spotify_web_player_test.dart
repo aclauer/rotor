@@ -61,6 +61,13 @@ class _FakePlayerApi {
   /// How many of the next requests of any kind get a 502.
   int serverErrorsNext = 0;
 
+  /// Track URIs a play of `uris` gets a 404 for that isn't about the
+  /// device.
+  Set<String> missingTracks = <String>{};
+
+  /// Runs as each request arrives.
+  void Function()? onRequest;
+
   /// How many of the next device lists get a 502.
   int devicesServerErrors = 0;
 
@@ -95,6 +102,7 @@ class _FakePlayerApi {
     final String query = url.query.isEmpty ? '' : '?${url.query}';
     final String body = request.body.isEmpty ? '' : ' ${request.body}';
     calls.add('${request.method} ${url.path}$query$body');
+    onRequest?.call();
     final Completer<void>? hang = hangNext;
     hangNext = null;
     await hang?.future;
@@ -156,6 +164,10 @@ class _FakePlayerApi {
             return _error(400, 'Invalid context uri');
           }
           if (missingContexts.contains(context)) {
+            return _error(404, 'Not found.', 'UNKNOWN');
+          }
+          final Object? uris = json['uris'];
+          if (uris is List<Object?> && uris.any(missingTracks.contains)) {
             return _error(404, 'Not found.', 'UNKNOWN');
           }
         }
@@ -438,14 +450,20 @@ void main() {
           alternativeContextUri: 'spotify:collection:tracks',
           trackUri: 'spotify:track:t',
           index: 7,
-          queueUris: <String>['spotify:track:t', 'spotify:track:next'],
+          queueUris: <String>[
+            'spotify:track:before',
+            'spotify:track:t',
+            'spotify:track:next',
+          ],
+          queueIndex: 1,
         ),
       );
 
       expect(path, WebPlayPath.cachedDevice);
       expect(spotify.calls, <String>[
         shuffleOff,
-        '$playUrl {"uris":["spotify:track:t","spotify:track:next"]}',
+        '$playUrl {"uris":["spotify:track:before","spotify:track:t",'
+            '"spotify:track:next"],"offset":{"position":1}}',
       ]);
     });
 
@@ -505,17 +523,32 @@ void main() {
         expect(spotify.calls.first, shuffleOff);
       });
 
-      test('isn\'t retried after a newer selection', () async {
+      test('isn\'t retried once the caller no longer wants it', () async {
         spotify.playServerErrors = 2;
-        player = make(delay: (_) async => player.supersede());
+        bool wanted = true;
+        player = make(delay: (_) async => wanted = false);
 
         expect(
-          await player.play(const PlayRequest.track('spotify:track:a')),
+          await player.play(
+            const PlayRequest.track('spotify:track:a'),
+            isWanted: () => wanted,
+          ),
           isNull,
         );
         expect(spotify.calls, <String>[
           '$playUrl {"uris":["spotify:track:a"]}',
         ]);
+      });
+
+      test('a newer selection elsewhere doesn\'t end the attempt', () async {
+        spotify.playServerErrors = 1;
+        player = make(delay: (_) async => player.supersede());
+
+        expect(
+          await player.play(const PlayRequest.track('spotify:track:a')),
+          WebPlayPath.cachedDevice,
+        );
+        expect(spotify.calls, hasLength(2));
       });
 
       test('from the device lookup plays nothing', () async {
@@ -532,6 +565,34 @@ void main() {
           'GET /v1/me/player/devices',
         ]);
       });
+    });
+
+    test('a 404 that isn\'t about the device keeps its ID', () async {
+      await devices.remember('phone-1', 'Phone');
+      spotify.missingTracks = <String>{'spotify:track:gone'};
+
+      expect(
+        await player.play(const PlayRequest.track('spotify:track:gone')),
+        isNull,
+      );
+      // It still looks the phone up, which finds the same ID.
+      expect(spotify.calls.last, 'GET /v1/me/player/devices');
+      expect(devices.id, 'phone-1');
+    });
+
+    test('a device 404 after the attempt ended keeps the ID', () async {
+      await devices.remember('old-id', 'Phone');
+      bool wanted = true;
+      spotify.onRequest = () => wanted = false;
+
+      expect(
+        await player.play(
+          const PlayRequest.track('spotify:track:a'),
+          isWanted: () => wanted,
+        ),
+        isNull,
+      );
+      expect(devices.id, 'old-id');
     });
 
     test('a device not found forgets its ID but keeps its name', () async {
@@ -979,6 +1040,33 @@ void main() {
         expect(errors, isEmpty);
       },
     );
+
+    test('a selection queued behind a button press doesn\'t end the '
+        'attempt', () async {
+      await devices.remember('phone-1', 'Phone');
+      final Completer<void> hang = Completer<void>();
+      spotify.hangNext = hang;
+
+      final Future<void> first = playback.play(
+        const PlayRequest.track('spotify:track:a'),
+      );
+      await pumpEventQueue();
+      final Future<void> press = playback.togglePlayPause();
+      final Future<void> second = playback.play(
+        const PlayRequest.track('spotify:track:b'),
+      );
+      await pumpEventQueue();
+      // Nothing went to App Remote while the first play was on its way.
+      expect(remote.calls, isEmpty);
+      hang.complete();
+      await Future.wait(<Future<void>>[first, press, second]);
+
+      expect(spotify.calls.first, '$playUrl {"uris":["spotify:track:a"]}');
+      expect(remote.calls, isNot(contains('play spotify:track:a')));
+      expect(remote.calls, isNot(contains(startsWith('authorize'))));
+      expect(remote.calls.last, 'play spotify:track:b');
+      expect(errors, isEmpty);
+    });
 
     test('falls back when the phone isn\'t found', () async {
       await devices.remember('old-id', 'Phone');

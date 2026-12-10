@@ -152,12 +152,16 @@ class SpotifyPlayback implements Playback {
     while (webPlayer != null &&
         _state.value.connection != PlaybackConnection.connected) {
       final PlayRequest request = pending.request;
-      final WebPlayPath? path = await webPlayer.play(request);
+      final WebPlayPath? path = await webPlayer.play(
+        request,
+        isWanted: () => identical(pending.request, request),
+      );
       if (path == null) {
         if (identical(pending.request, request)) {
           break;
         }
-        // A newer selection ended the attempt: try that one instead.
+        // A newer selection replaced it and ended the attempt: try that
+        // one instead.
         continue;
       }
       debugPrint(switch (path) {

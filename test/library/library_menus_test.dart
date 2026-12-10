@@ -475,13 +475,43 @@ void main() {
         index: 2,
         trackName: 'Mango',
         alternativeContextUri: 'spotify:collection:tracks',
-        // The last liked song: nothing follows it.
-        queueUris: <String>['spotify:track:Mango'],
+        // The last liked song: the queue is the songs before it.
+        queueUris: <String>[
+          'spotify:track:Zebra',
+          'spotify:track:apple',
+          'spotify:track:Mango',
+        ],
+        queueIndex: 2,
       );
       expect(playback.requests, <PlayRequest>[mango, mango]);
     });
 
-    testWidgets('without the profile, a liked song plays on its own', (
+    testWidgets('a liked song in the middle queues the songs around it', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester, 0);
+      await open(tester, 4);
+      await open(tester, 1);
+
+      expect(playback.requests, <PlayRequest>[
+        const PlayRequest.inContext(
+          contextUri: 'spotify:user:me:collection',
+          trackUri: 'spotify:track:apple',
+          index: 1,
+          trackName: 'apple',
+          alternativeContextUri: 'spotify:collection:tracks',
+          queueUris: <String>[
+            'spotify:track:Zebra',
+            'spotify:track:apple',
+            'spotify:track:Mango',
+          ],
+          queueIndex: 1,
+        ),
+      ]);
+    });
+
+    testWidgets('without the profile, a liked song plays the collection', (
       WidgetTester tester,
     ) async {
       await start(tester, loadProfile: () async => throw Exception('offline'));
@@ -491,7 +521,17 @@ void main() {
       await pressCenter(tester);
 
       expect(playback.requests, <PlayRequest>[
-        const PlayRequest.track('spotify:track:Zebra'),
+        const PlayRequest.inContext(
+          contextUri: 'spotify:collection:tracks',
+          trackUri: 'spotify:track:Zebra',
+          index: 0,
+          trackName: 'Zebra',
+          queueUris: <String>[
+            'spotify:track:Zebra',
+            'spotify:track:apple',
+            'spotify:track:Mango',
+          ],
+        ),
       ]);
     });
 
@@ -951,7 +991,7 @@ void main() {
     expect(from(loaded[1]).trackRepeats, isFalse);
   });
 
-  test('playFrom with a queue lists the track and the songs after it', () {
+  test('playFrom with a queue lists the songs around the track', () {
     SpotifyTrack track(String uri, int position) => SpotifyTrack(
       id: uri,
       uri: uri,
@@ -960,7 +1000,7 @@ void main() {
       position: position,
     );
     final List<SpotifyTrack> loaded = <SpotifyTrack>[
-      for (int i = 0; i < SpotifyMenus.maxQueue + 10; i++)
+      for (int i = 0; i < SpotifyMenus.maxQueue + 20; i++)
         track(i == 3 ? 'spotify:local:x' : 'spotify:track:$i', i),
     ];
 
@@ -972,15 +1012,36 @@ void main() {
           withQueue: withQueue,
         ) as PlayInContext;
 
-    final List<String> queue = from(loaded[1]).queueUris;
-    expect(queue.take(3), <String>[
+    // Near the start: the songs before it, then the rest after it.
+    final PlayInContext second = from(loaded[1]);
+    expect(second.queueIndex, 1);
+    expect(second.queueUris.take(4), <String>[
+      'spotify:track:0',
       'spotify:track:1',
       'spotify:track:2',
       // A local file can't be queued by URI.
       'spotify:track:4',
     ]);
-    expect(queue, hasLength(SpotifyMenus.maxQueue));
-    expect(from(loaded.last).queueUris, <String>[loaded.last.uri]);
+    expect(second.queueUris, hasLength(SpotifyMenus.maxQueue));
+
+    // In the middle: up to maxQueueBefore before it.
+    final PlayInContext middle = from(loaded[30]);
+    expect(middle.queueIndex, SpotifyMenus.maxQueueBefore);
+    expect(middle.queueUris.first, 'spotify:track:20');
+    expect(middle.queueUris[middle.queueIndex], 'spotify:track:30');
+    expect(middle.queueUris, hasLength(SpotifyMenus.maxQueue));
+
+    // At the end: more before it, as nothing follows.
+    final PlayInContext last = from(loaded.last);
+    expect(last.queueUris, hasLength(SpotifyMenus.maxQueue));
+    expect(last.queueIndex, SpotifyMenus.maxQueue - 1);
+    expect(last.queueUris.last, loaded.last.uri);
+
+    // A track that isn't in the list plays alone.
+    final PlayInContext alone = from(track('spotify:track:other', 99));
+    expect(alone.queueUris, <String>['spotify:track:other']);
+    expect(alone.queueIndex, 0);
+
     expect(from(loaded[1], withQueue: false).queueUris, isEmpty);
   });
 }

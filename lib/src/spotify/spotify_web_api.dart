@@ -18,8 +18,9 @@ import 'package:rotor/src/spotify/spotify_config.dart';
 /// - A 429 whose body says the quota is used up (`QUOTA_EXCEEDED`) isn't
 ///   retried: it throws [SpotifyQuotaExceeded] at once.
 /// - After a server error (5xx), which Spotify often answers for a moment,
-///   it waits [serverErrorRetryDelay] and retries, at most
-///   [maxServerErrorRetries] times. Otherwise it throws [SpotifyApiFailed].
+///   it waits [serverErrorRetryDelay] and retries an idempotent request
+///   (GET, PUT, DELETE), at most [maxServerErrorRetries] times. Otherwise it
+///   throws [SpotifyApiFailed].
 /// - Only ever sends the token to URLs under [baseUrl], including `next`
 ///   links taken from responses.
 ///
@@ -142,7 +143,9 @@ class SpotifyWebApi {
             detail: _text(error?['message']),
             reason: _text(error?['reason']),
           );
-        case >= 500 && < 600 when serverErrorRetries < maxServerErrorRetries:
+        case >= 500 && < 600
+            when serverErrorRetries < maxServerErrorRetries &&
+                _idempotent.contains(method):
           serverErrorRetries++;
           await _delay(serverErrorRetryDelay);
         default:
@@ -150,6 +153,9 @@ class SpotifyWebApi {
       }
     }
   }
+
+  /// The methods that are safe to send twice.
+  static const Set<String> _idempotent = <String>{'GET', 'PUT', 'DELETE'};
 
   bool _isUnderBase(Uri url) =>
       url.scheme == baseUrl.scheme &&
