@@ -82,6 +82,12 @@ Future<void> main() async {
       devices: phoneDevice,
     ),
   );
+  // Spotify plays episodes at the speed chosen in Settings, from the start
+  // and whenever it changes.
+  void followPodcastSpeed() =>
+      playback.podcastSpeed = settings.podcastSpeed.value;
+  followPodcastSpeed();
+  settings.addListener(followPodcastSpeed);
   unawaited(account.start());
   final ValueNotifier<bool> loggedIn = ValueNotifier<bool>(account.isLoggedIn);
   account.addListener(() => loggedIn.value = account.isLoggedIn);

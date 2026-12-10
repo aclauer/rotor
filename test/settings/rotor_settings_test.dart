@@ -169,6 +169,7 @@ void main() {
         ...BoolSetting.keys,
         ...SortedList.keys,
         'backlight',
+        PodcastSpeed.key,
       });
     });
 
@@ -312,6 +313,93 @@ void main() {
       );
 
       expect(settings.backlight, BacklightTimer.alwaysOn);
+    });
+  });
+
+  group('podcast speed', () {
+    test("leaves Spotify's speed by default", () {
+      final RotorSettings settings = RotorSettings(FakeSettingsStore());
+
+      expect(settings.podcastSpeed, PodcastSpeed.spotify);
+      expect(settings.podcastSpeed.value, isNull);
+      expect(PodcastSpeed.setting.labelIn(settings), 'Spotify');
+      expect(PodcastSpeed.normal.value, 1);
+    });
+
+    test('the key and saved values are stable', () {
+      // Renaming either would lose what users saved.
+      expect(PodcastSpeed.key, 'podcast_speed');
+      expect(
+        PodcastSpeed.values.map((PodcastSpeed speed) => speed.saved),
+        <String>['spotify', '0.5', '0.8', '1.0', '1.2', '1.5', '2.0'],
+      );
+      expect(
+        PodcastSpeed.values.map((PodcastSpeed speed) => speed.label),
+        <String>['Spotify', '0.5×', '0.8×', '1×', '1.2×', '1.5×', '2×'],
+      );
+    });
+
+    test('setPodcastSpeed changes the speed, notifies and saves it', () {
+      final FakeSettingsStore store = FakeSettingsStore();
+      final RotorSettings settings = RotorSettings(store);
+      int notified = 0;
+      settings.addListener(() => notified++);
+
+      settings.setPodcastSpeed(PodcastSpeed.fast);
+
+      expect(settings.podcastSpeed, PodcastSpeed.fast);
+      expect(PodcastSpeed.fast.isChosenIn(settings), isTrue);
+      expect(PodcastSpeed.spotify.isChosenIn(settings), isFalse);
+      expect(PodcastSpeed.setting.labelIn(settings), '1.5×');
+      expect(notified, 1);
+      expect(store.textWrites, <(String, String)>[('podcast_speed', '1.5')]);
+
+      settings.setPodcastSpeed(PodcastSpeed.fast);
+
+      expect(notified, 1);
+      expect(store.textWrites, hasLength(1));
+
+      // Back to Spotify's own speed.
+      settings.setPodcastSpeed(PodcastSpeed.spotify);
+
+      expect(settings.podcastSpeed.value, isNull);
+      expect(notified, 2);
+      expect(store.textWrites.last, ('podcast_speed', 'spotify'));
+    });
+
+    test('a choice row picks its speed', () {
+      final RotorSettings settings = RotorSettings(FakeSettingsStore());
+
+      PodcastSpeed.half.chooseIn(settings);
+
+      expect(settings.podcastSpeed, PodcastSpeed.half);
+      expect(PodcastSpeed.half.isChosenIn(settings), isTrue);
+    });
+
+    test('the speed persists to the next launch', () {
+      final FakeSettingsStore store = FakeSettingsStore();
+      RotorSettings(store).setPodcastSpeed(PodcastSpeed.twice);
+
+      expect(RotorSettings(store).podcastSpeed, PodcastSpeed.twice);
+    });
+
+    test("an unknown saved speed reads as Spotify's own", () {
+      final RotorSettings settings = RotorSettings(
+        FakeSettingsStore(const <String, bool>{}, <String, String>{
+          'podcast_speed': '3.0',
+        }),
+      );
+
+      expect(settings.podcastSpeed, PodcastSpeed.spotify);
+    });
+
+    test('1× stays a choice of its own', () {
+      final FakeSettingsStore store = FakeSettingsStore();
+      RotorSettings(store).setPodcastSpeed(PodcastSpeed.normal);
+
+      expect(store.strings['podcast_speed'], '1.0');
+      expect(RotorSettings(store).podcastSpeed, PodcastSpeed.normal);
+      expect(RotorSettings(store).podcastSpeed.value, 1);
     });
   });
 }

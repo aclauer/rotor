@@ -1753,6 +1753,181 @@ void main() {
     });
   });
 
+  group('podcast speed', () {
+    PlayerState episode(String uri, {bool paused = false}) => PlayerState(
+      trackUri: uri,
+      trackName: 'Episode',
+      artistName: 'Show',
+      albumName: 'Show',
+      position: Duration.zero,
+      duration: const Duration(minutes: 40),
+      isPaused: paused,
+      isEpisode: true,
+    );
+
+    List<String> speeds() => remote.calls
+        .where((String call) => call.startsWith('setPodcastPlaybackSpeed'))
+        .toList();
+
+    test('by default nothing is sent', () async {
+      await playback.play(const PlayRequest.track('spotify:episode:e'));
+      remote.report(episode('spotify:episode:e'));
+      await pumpEventQueue();
+
+      expect(speeds(), isEmpty);
+    });
+
+    test('is sent once connected, and never connects itself', () async {
+      playback.podcastSpeed = 1.5;
+      await pumpEventQueue();
+
+      expect(remote.calls, isEmpty);
+      expect(playback.state.value.connection, PlaybackConnection.disconnected);
+
+      await playback.play(const PlayRequest.track('spotify:track:a'));
+      await pumpEventQueue();
+
+      expect(remote.calls.take(3), <String>[
+        'isSpotifyInstalled',
+        'connect',
+        'setPodcastPlaybackSpeed 1.5',
+      ]);
+      expect(speeds(), hasLength(1));
+    });
+
+    test('is sent for each new episode, once', () async {
+      playback.podcastSpeed = 2;
+      await playback.play(const PlayRequest.track('spotify:track:a'));
+      await pumpEventQueue();
+      expect(speeds(), hasLength(1));
+
+      remote.report(episode('spotify:episode:one'));
+      await pumpEventQueue();
+      expect(speeds(), <String>[
+        'setPodcastPlaybackSpeed 2.0',
+        'setPodcastPlaybackSpeed 2.0',
+      ]);
+
+      // A pause or a seek in the same episode, or a song, sends nothing.
+      remote
+        ..report(episode('spotify:episode:one', paused: true))
+        ..report(_state('spotify:track:b'));
+      await pumpEventQueue();
+      expect(speeds(), hasLength(2));
+
+      remote.report(episode('spotify:episode:two'));
+      await pumpEventQueue();
+      expect(speeds(), hasLength(3));
+    });
+
+    test('an episode playing when it connects gets it once', () async {
+      remote.player = episode('spotify:episode:one');
+      playback.podcastSpeed = 0.8;
+
+      await playback.togglePlayPause();
+      await pumpEventQueue();
+
+      expect(speeds(), <String>['setPodcastPlaybackSpeed 0.8']);
+    });
+
+    test('a change is sent at once while connected', () async {
+      playback.podcastSpeed = 1;
+      await playback.play(const PlayRequest.track('spotify:episode:e'));
+      remote.report(episode('spotify:episode:e'));
+      await pumpEventQueue();
+      final int sent = speeds().length;
+
+      playback.podcastSpeed = 1.5;
+      await pumpEventQueue();
+      expect(speeds().skip(sent), <String>['setPodcastPlaybackSpeed 1.5']);
+
+      // The same speed again sends nothing.
+      playback.podcastSpeed = 1.5;
+      await pumpEventQueue();
+      expect(speeds().skip(sent), hasLength(1));
+      expect(playback.podcastSpeed, 1.5);
+    });
+
+    test('is sent again after the connection drops', () async {
+      playback.podcastSpeed = 1.2;
+      await playback.play(const PlayRequest.track('spotify:episode:e'));
+      remote.report(episode('spotify:episode:e'));
+      await pumpEventQueue();
+      final int sent = speeds().length;
+
+      remote.dropConnection();
+      await pumpEventQueue();
+      // Not connected: a change waits for the connection.
+      playback.podcastSpeed = 1.5;
+      await pumpEventQueue();
+      expect(speeds(), hasLength(sent));
+
+      await playback.skipNext();
+      await pumpEventQueue();
+      expect(speeds().skip(sent), <String>['setPodcastPlaybackSpeed 1.5']);
+    });
+
+    test('switching to a speed and back to Spotify\'s stops sending', () async {
+      await playback.play(const PlayRequest.track('spotify:track:a'));
+      await pumpEventQueue();
+      expect(speeds(), isEmpty);
+
+      playback.podcastSpeed = 1.5;
+      await pumpEventQueue();
+      expect(speeds(), <String>['setPodcastPlaybackSpeed 1.5']);
+
+      // Nothing is restored, and later episodes send nothing.
+      playback.podcastSpeed = null;
+      remote.report(episode('spotify:episode:one'));
+      await pumpEventQueue();
+      remote.dropConnection();
+      await pumpEventQueue();
+      await playback.skipNext();
+      await pumpEventQueue();
+
+      expect(speeds(), hasLength(1));
+      expect(playback.podcastSpeed, isNull);
+    });
+
+    test('a refused speed shows no error, and is retried once per '
+        'episode', () async {
+      remote.alwaysFail['setPodcastPlaybackSpeed'] =
+          SpotifyRemoteError.requestFailed;
+      playback.podcastSpeed = 2;
+
+      await playback.play(const PlayRequest.track('spotify:episode:e'));
+      remote.report(episode('spotify:episode:e'));
+      await pumpEventQueue();
+      expect(speeds(), hasLength(2));
+
+      // The episode's next state tries once more, and then no more.
+      remote.report(episode('spotify:episode:e', paused: true));
+      await pumpEventQueue();
+      expect(speeds(), hasLength(3));
+      remote.report(episode('spotify:episode:e'));
+      await pumpEventQueue();
+      await playback.togglePlayPause();
+      await pumpEventQueue();
+
+      expect(speeds(), hasLength(3));
+      expect(errors, isEmpty);
+      expect(playback.state.value.connection, PlaybackConnection.connected);
+      expect(remote.calls.last, 'pause');
+    });
+
+    test('without a bridge it fails quietly', () async {
+      remote.alwaysFail['setPodcastPlaybackSpeed'] =
+          SpotifyRemoteError.unavailable;
+      playback.podcastSpeed = 1.5;
+
+      await playback.play(const PlayRequest.track('spotify:track:a'));
+      await pumpEventQueue();
+
+      expect(speeds(), hasLength(1));
+      expect(errors, isEmpty);
+    });
+  });
+
   group('player states', () {
     test('are stamped with the time they arrive', () async {
       DateTime now = DateTime.utc(2026, 11, 30, 8);
