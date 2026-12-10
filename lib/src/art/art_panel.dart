@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:rotor/src/art/art_image.dart';
 import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
@@ -258,7 +259,7 @@ class _Cover extends StatefulWidget {
 }
 
 class _CoverState extends State<_Cover> {
-  late _ArtImage _image;
+  late ArtImage _image;
   ImageStream? _stream;
   ImageStreamListener? _listener;
   ImageInfo? _info;
@@ -269,7 +270,7 @@ class _CoverState extends State<_Cover> {
   @override
   void initState() {
     super.initState();
-    _image = _ArtImage(widget.url, widget.bytes);
+    _image = ArtImage(widget.url, widget.bytes);
   }
 
   @override
@@ -282,7 +283,7 @@ class _CoverState extends State<_Cover> {
   void didUpdateWidget(_Cover oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.url != widget.url) {
-      _image = _ArtImage(widget.url, widget.bytes);
+      _image = ArtImage(widget.url, widget.bytes);
       _resolve();
     }
   }
@@ -425,49 +426,6 @@ class _CoverState extends State<_Cover> {
     Object error,
     StackTrace? stack,
   ) => const _Placeholder(key: ArtPanel.placeholderKey);
-}
-
-/// Encoded image bytes, decoded once per [url] in the image cache, however
-/// many copies of the bytes there are.
-@immutable
-class _ArtImage extends ImageProvider<_ArtImage> {
-  const _ArtImage(this.url, this.bytes);
-
-  final String url;
-  final Uint8List bytes;
-
-  @override
-  Future<_ArtImage> obtainKey(ImageConfiguration configuration) =>
-      SynchronousFuture<_ArtImage>(this);
-
-  @override
-  ImageStreamCompleter loadImage(_ArtImage key, ImageDecoderCallback decode) =>
-      OneFrameImageStreamCompleter(_decode(key, decode));
-
-  static Future<ImageInfo> _decode(
-    _ArtImage key,
-    ImageDecoderCallback decode,
-  ) async {
-    final ui.ImmutableBuffer buffer = await ui.ImmutableBuffer.fromUint8List(
-      key.bytes,
-    );
-    final ui.Codec codec = await decode(buffer);
-    try {
-      final ui.FrameInfo frame = await codec.getNextFrame();
-      return ImageInfo(image: frame.image, debugLabel: key.url);
-    } finally {
-      codec.dispose();
-    }
-  }
-
-  @override
-  bool operator ==(Object other) => other is _ArtImage && other.url == url;
-
-  @override
-  int get hashCode => url.hashCode;
-
-  @override
-  String toString() => '_ArtImage($url)';
 }
 
 /// The panel with no image: a plain fill with a faint disc in the middle.
