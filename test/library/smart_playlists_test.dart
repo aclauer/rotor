@@ -427,9 +427,12 @@ void main() {
       expect(_status(tester), isNull);
       expect(stats.loads, <String>['topTracks short_term 0']);
 
+      // The 25 shown, in order, from the song.
       await pressCenter(tester);
       expect(playback.requests, <PlayRequest>[
-        const PlayRequest.track('spotify:track:Hit 25'),
+        PlayRequest.trackList(<String>[
+          for (int i = 1; i <= 25; i++) 'spotify:track:Hit $i',
+        ], index: 24),
       ]);
     });
 
@@ -468,9 +471,13 @@ void main() {
       expect(_title(tester), 'Recently Played');
       expect(_titles(tester), <String>['Again', 'Once']);
 
+      // The songs shown, in order, from the song.
       await open(tester, 1);
       expect(playback.requests, <PlayRequest>[
-        const PlayRequest.track('spotify:track:Once'),
+        const PlayRequest.trackList(<String>[
+          'spotify:track:Again',
+          'spotify:track:Once',
+        ], index: 1),
       ]);
     });
 

@@ -177,7 +177,9 @@ void main() {
     );
   });
 
-  testWidgets('selecting a song plays it', (WidgetTester tester) async {
+  testWidgets('selecting a song plays the session in order from it', (
+    WidgetTester tester,
+  ) async {
     await openHistory(tester);
     await open(tester, 0);
     await open(tester, 0);
@@ -185,7 +187,10 @@ void main() {
     await open(tester, 1);
 
     expect(playback.requests, <PlayRequest>[
-      const PlayRequest.track('spotify:track:Night Two'),
+      const PlayRequest.trackList(<String>[
+        'spotify:track:Night One',
+        'spotify:track:Night Two',
+      ], index: 1),
     ]);
     expect(_title(tester), 'Now Playing');
   });
