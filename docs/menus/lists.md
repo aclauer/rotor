@@ -36,7 +36,7 @@ What the screen shows:
 
 Scrolling:
 
-- The list shows only whole rows. The space left below the last row that fits stays empty, so the screen's height doesn't have to be a multiple of the row height.
+- The list shows only whole rows. The space left below the last row that fits stays empty, so the screen's height doesn't have to be a multiple of the row height. The rows also keep the screen's corner radius (`RotorTheme.screenRadius`) clear below the last one (`ListScreen.rowsThatFit`), so the rounded corners never cut into a highlighted last row, with any text size. Where the space left over is already that large, the same rows show as before. The search screen does the same when the keyboard is down.
 - When the highlight would leave the screen, the list jumps by whole rows just far enough to keep it fully visible, as the hardware does.
 - When the row height changes, such as when Large Text is turned on or off, the row that was at the top stays at the top, whole.
 - Touch scrolling is off; the wheel drives the list.
