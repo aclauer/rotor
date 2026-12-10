@@ -266,6 +266,32 @@ void main() {
       expect(spotify.calls, <String>['$playUrl {"uris":["spotify:track:a"]}']);
     });
 
+    test('starts an episode at its resume point', () async {
+      await devices.remember('phone-1', 'Phone');
+
+      await player.play(
+        const PlayRequest.track(
+          'spotify:episode:e',
+          resumeAt: Duration(minutes: 12),
+        ),
+      );
+      await player.play(
+        const PlayRequest.inContext(
+          contextUri: 'spotify:show:s',
+          trackUri: 'spotify:episode:e',
+          index: 3,
+          resumeAt: Duration(minutes: 12),
+        ),
+      );
+
+      expect(spotify.calls, <String>[
+        '$playUrl {"uris":["spotify:episode:e"],"position_ms":720000}',
+        shuffleOff,
+        '$playUrl {"context_uri":"spotify:show:s",'
+            '"offset":{"position":3},"position_ms":720000}',
+      ]);
+    });
+
     test(
       'turns shuffle off, then plays a playlist from the track\'s URI',
       () async {

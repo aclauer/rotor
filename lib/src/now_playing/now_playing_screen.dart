@@ -83,6 +83,25 @@ class NowPlayingScreen extends StatefulWidget {
   static const Key elapsedKey = Key('now-playing-elapsed');
   static const Key remainingKey = Key('now-playing-remaining');
 
+  /// The two lines under the title: the artist and the album, or for an
+  /// episode, the show and whatever else App Remote names as its album,
+  /// such as the publisher. App Remote names an episode's show as its
+  /// artist; if it doesn't, the album's name stands in for the show. A line
+  /// that would only repeat the show is empty, and an empty line isn't
+  /// shown.
+  static ({String artist, String album}) labelsOf(PlayerState player) {
+    if (!player.isEpisode) {
+      return (artist: player.artistName, album: player.albumName);
+    }
+    final String show = player.artistName.isNotEmpty
+        ? player.artistName
+        : player.albumName;
+    return (
+      artist: show,
+      album: player.albumName == show ? '' : player.albumName,
+    );
+  }
+
   @override
   State<NowPlayingScreen> createState() => NowPlayingScreenState();
 }
@@ -395,15 +414,22 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
       style: style,
     );
 
+    final ({String artist, String album}) labels = NowPlayingScreen.labelsOf(
+      player,
+    );
     final Widget details = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: textAlignment,
       children: <Widget>[
         line(player.trackName, theme.nowPlayingTitleStyle, maxLines: 2),
-        const SizedBox(height: 4),
-        line(player.artistName, theme.nowPlayingArtistStyle),
-        const SizedBox(height: 3),
-        line(player.albumName, theme.nowPlayingAlbumStyle),
+        if (labels.artist.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 4),
+          line(labels.artist, theme.nowPlayingArtistStyle),
+        ],
+        if (labels.album.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 3),
+          line(labels.album, theme.nowPlayingAlbumStyle),
+        ],
       ],
     );
 
