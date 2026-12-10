@@ -174,4 +174,4 @@ Rotor bundles [Source Sans 3](https://github.com/adobe-fonts/source-sans) by Ado
 - [Menus and navigation](docs/menus/index.md): the menu tree, the list screen, and how wheel input reaches the screen on top
 - [Playback](docs/playback.md): connecting to the Spotify app, playing selections, the wheel's playback buttons and playback errors
 - [Feedback and settings](docs/feedback-and-settings.md): the click sound, its audio session, the Settings toggles, Sorting and Speakers
-- [Now Playing](docs/now-playing.md): the Now Playing screen, its progress, scrubbing with the wheel and cover art
+- [Now Playing](docs/now-playing.md): the Now Playing screen, its progress, scrubbing with the wheel, cover art and the Live Activity
