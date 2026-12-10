@@ -11,6 +11,7 @@ import 'package:rotor/src/history/listening_history.dart';
 import 'package:rotor/src/library/library_warmer.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
+import 'package:rotor/src/playback/now_playing_activity.dart';
 import 'package:rotor/src/playback/spotify_playback.dart';
 import 'package:rotor/src/playback/spotify_remote.dart';
 import 'package:rotor/src/playback/spotify_web_player.dart';
@@ -60,12 +61,15 @@ Future<void> main() async {
     ..forgetOnLoginChange(account);
   // Where there's no Spotify bridge (Android), every command fails
   // with "Spotify isn't available on this device."
+  late final NowPlayingActivityController activityController;
   final SpotifyPlayback playback = SpotifyPlayback(
     remote: MethodChannelSpotifyRemote(),
     auth: auth,
     clientId: SpotifyConfig.clientId,
     redirectUri: SpotifyConfig.redirectUri,
     appLifecycle: SpotifyPlayback.appLifecycleStates(),
+    // The bridge stays connected in the background while the keepalive runs.
+    staysConnectedInBackground: () => activityController.isKeepaliveRunning,
     webPlayer: SpotifyWebPlayer(
       // Its own client, so a slow answer or a rate limit fails fast and
       // playback falls back to the Spotify app instead of waiting.
@@ -79,6 +83,23 @@ Future<void> main() async {
     ),
   );
   unawaited(account.start());
+  final ValueNotifier<bool> loggedIn = ValueNotifier<bool>(account.isLoggedIn);
+  account.addListener(() => loggedIn.value = account.isLoggedIn);
+  // Until the first lifecycle change, counted as in the foreground: the
+  // bridge checks again before it starts an activity.
+  final ValueNotifier<bool> inForeground = ValueNotifier<bool>(true);
+  AppLifecycleListener(
+    onStateChange: (AppLifecycleState state) =>
+        inForeground.value = state == AppLifecycleState.resumed,
+  );
+  activityController = NowPlayingActivityController(
+    playback: playback,
+    activity: const MethodChannelNowPlayingActivity(),
+    keepalive: const MethodChannelBackgroundKeepalive(),
+    settings: settings,
+    loggedIn: loggedIn,
+    inForeground: inForeground,
+  );
   // Kept for the app's life, like the account they follow.
   final AppForeground foreground = AppForeground();
   LibraryWarmer(spotify: spotify, foreground: foreground).start();

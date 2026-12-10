@@ -165,6 +165,7 @@ class SpotifyTrack {
     this.addedAt,
     this.isEpisode = false,
     this.position,
+    this.resumePoint,
     this.explicit = false,
     this.discNumber,
     this.trackNumber,
@@ -196,6 +197,10 @@ class SpotifyTrack {
   /// track uses it. Null when unknown.
   final int? position;
 
+  /// How far the user got in an episode, or null for a song, or when
+  /// Spotify didn't say (it needs the `user-read-playback-position` scope).
+  final SpotifyResumePoint? resumePoint;
+
   /// Whether Spotify marks the track as explicit.
   final bool explicit;
 
@@ -217,6 +222,7 @@ class SpotifyTrack {
     addedAt: addedAt,
     isEpisode: isEpisode,
     position: position,
+    resumePoint: resumePoint,
     explicit: explicit,
     discNumber: discNumber,
     trackNumber: trackNumber,
@@ -284,6 +290,7 @@ class SpotifyTrack {
         artists: <SpotifyArtist>[?showAsArtist],
         images: images.isEmpty && show != null ? show.images : images,
         isEpisode: true,
+        resumePoint: SpotifyResumePoint.tryParse(json['resume_point']),
       );
     }
     final SpotifyAlbum? trackAlbum = SpotifyAlbum.tryParse(json['album']);
@@ -300,6 +307,33 @@ class SpotifyTrack {
       explicit: json['explicit'] == true,
       discNumber: _int(json['disc_number']),
       trackNumber: _int(json['track_number']),
+    );
+  }
+}
+
+/// How far the user got in an episode: the Web API's `resume_point`.
+class SpotifyResumePoint {
+  const SpotifyResumePoint({required this.fullyPlayed, required this.position});
+
+  /// Whether the user played the episode to the end.
+  final bool fullyPlayed;
+
+  /// The user's most recent position in the episode.
+  final Duration position;
+
+  /// Where playing the episode should start: [position], or null to start
+  /// from the beginning, when the episode was played to the end or never
+  /// started.
+  Duration? get resumeAt =>
+      fullyPlayed || position <= Duration.zero ? null : position;
+
+  static SpotifyResumePoint? tryParse(Object? json) {
+    if (json is! Map<String, Object?>) {
+      return null;
+    }
+    return SpotifyResumePoint(
+      fullyPlayed: json['fully_played'] == true,
+      position: Duration(milliseconds: _int(json['resume_position_ms']) ?? 0),
     );
   }
 }

@@ -5,6 +5,7 @@ import UIKit
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var clickSound: ClickSoundBridge?
+  private let nowPlayingActivity = NowPlayingActivityBridge()
 
   override func application(
     _ application: UIApplication,
@@ -21,6 +22,24 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "ClickSoundBridge") {
       clickSound = ClickSoundBridge(registrar: registrar)
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "RotorNowPlayingActivity") {
+      nowPlayingActivity.register(with: registrar)
+    }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "RotorBackgroundKeepalive") {
+      BackgroundKeepalive.shared.register(with: registrar)
+    }
+  }
+
+  override func application(
+    _ application: UIApplication,
+    willFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
+  ) -> Bool {
+    // Set before launch finishes: a Live Activity button can launch Rotor in
+    // the background just to run its intent.
+    NowPlayingControls.togglePlayPause = { await SpotifyRemoteBridge.shared.activityTogglePlayPause() }
+    NowPlayingControls.skipNext = { await SpotifyRemoteBridge.shared.activitySkipNext() }
+    BackgroundKeepalive.shared.onStop = { SpotifyRemoteBridge.shared.disconnectIfInBackground() }
+    return super.application(application, willFinishLaunchingWithOptions: launchOptions)
   }
 }
 
