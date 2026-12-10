@@ -71,6 +71,7 @@ class ListItem {
     this._showsChevron,
     this.hidden = false,
     this.toggles,
+    this.checked = false,
   }) : assert(
          toggles == null ||
              (opens == null && detail == null && onSelect == null),
@@ -111,6 +112,10 @@ class ListItem {
   /// the other way, with one tick.
   final BoolSetting? toggles;
 
+  /// Whether the row ends with a check mark, for the chosen one of a set of
+  /// choices. The check takes the place of the chevron.
+  final bool checked;
+
   /// The detail text to show: On or Off for a row that [toggles] a setting
   /// (nothing without [settings]), and [detail] for any other row.
   String? detailFor(RotorSettings? settings) {
@@ -134,6 +139,8 @@ class ListItem {
 /// - failed: [error] set and [isLoading] false, with any [items] that
 ///   loaded before. The list screen keeps showing those rows, with
 ///   [errorMessage] below them.
+///
+/// A complete list with no [items] shows [emptyMessage], if it has one.
 @immutable
 class ListRows {
   const ListRows({
@@ -141,6 +148,7 @@ class ListRows {
     this.isLoading = false,
     this.error,
     this.errorMessage,
+    this.emptyMessage,
   }) : assert(
          error == null || !isLoading,
          'An error stops loading: isLoading must be false.',
@@ -169,6 +177,10 @@ class ListRows {
   /// A short message for the user about [error], such as "This playlist
   /// can't be opened". Null shows [defaultErrorMessage].
   final String? errorMessage;
+
+  /// Shown centered on the screen when the list is complete and has no
+  /// rows, to say why. Null shows nothing.
+  final String? emptyMessage;
 }
 
 /// Where a list screen's rows come from.

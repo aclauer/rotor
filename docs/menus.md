@@ -11,12 +11,12 @@
 The menus are data, in `lib/src/menu/`:
 
 - `ScreenSpec` is what a screen shows: a `ListSpec` (a list), a `ClockSpec` (the clock) or an `EmptySpec` (a title bar only, for items that don't do anything yet).
-- A `ListItem` is one row: a title, optional detail text on the right (such as a count), and the `ScreenSpec` it `opens`, or an `onSelect` action that runs in place instead (such as Log In). It shows a chevron when it opens something and has no `onSelect`, unless `showsChevron` says otherwise. A row whose `toggles` names a setting shows On or Off as its detail, and the center button changes it (see [Feedback and settings](feedback-and-settings.md#the-settings-menu)). Detail text longer than 45% of the row ends with an ellipsis, so the title always has room. `StaticListSource` leaves `hidden` items out; other sources leave out their own.
+- A `ListItem` is one row: a title, optional detail text on the right (such as a count), and the `ScreenSpec` it `opens`, or an `onSelect` action that runs in place instead (such as Log In). It shows a chevron when it opens something and has no `onSelect`, unless `showsChevron` says otherwise. A `checked` row shows a check mark in the chevron's place, for the chosen one of a set of choices. A row whose `toggles` names a setting shows On or Off as its detail, and the center button changes it (see [Feedback and settings](feedback-and-settings.md#the-settings-menu)). Detail text longer than 45% of the row ends with an ellipsis, so the title always has room. `StaticListSource` leaves `hidden` items out; other sources leave out their own.
 - `MenuTree` (`menu_tree.dart`) is the whole tree:
   - Main: Music, Podcasts, Stats, Extras, Settings, Shuffle Songs, and Now Playing, which is hidden for now. Shuffle Songs has no chevron.
   - Music: Playlists, Artists, Albums, Songs, Liked Songs, Search (`musicItems`), once logged in to Spotify. See [Spotify library menus](#spotify-library-menus). Search opens the [search screen](#search), which isn't a list, through its `onSelect`, with a chevron.
   - Podcasts: the saved shows, once logged in.
-  - Settings: Haptics, Click Sound and Large Text, all toggles, then Spotify.
+  - Settings: Haptics, Click Sound and Large Text, all toggles, then Speakers (see [Feedback and settings](feedback-and-settings.md#speakers)) and Spotify.
   - Extras: Clock, which opens the [clock](#clock-screen).
   - Stats (`StatsMenu` in `lib/src/stats/stats_menu.dart`): see [Stats](#stats).
   - Everything else opens an `EmptySpec` with the item's name.
@@ -47,7 +47,7 @@ What the screen shows:
 - **Loading more:** the rows so far, then a "Loading…" line, scrolled into view along with the last row when it's highlighted. A turn past the last loaded row asks the source for more and doesn't tick, since the highlight didn't move. Once the rows arrive, the next turn moves on. The screen asks for a screenful ahead, so this is rare.
 - **Failed with no rows:** the `errorMessage` centered on the screen, or "Couldn't load this list" if there's none.
 - **Failed after some rows:** those rows stay, followed by the message on its own line, which can't be highlighted and comes into view with the last row. A turn past the last row retries once; if loading fails again, the next turn past the end retries once more.
-- **An empty list:** nothing. Steps and the center button do nothing.
+- **An empty list:** the list's `emptyMessage` centered on the screen, or nothing without one. Steps and the center button do nothing.
 
 ## Stats
 
@@ -66,7 +66,7 @@ Main → Stats (`StatsMenu` in `lib/src/stats/stats_menu.dart`) is built like th
 
 - the title bar with the spec's title
 - one row per item, `listRowHeight` tall (taller with Large Text, see [Feedback and settings](feedback-and-settings.md#large-text)), with the title on the left in `listTextStyle`, and the detail text in `listDetailTextStyle` and the chevron on the right
-- the highlighted row filled with `selectionGradient`, its title in `listSelectedTextStyle`, and its detail and chevron in `selectionForegroundColor`
+- the highlighted row filled with `selectionGradient`, its title in `listSelectedTextStyle`, and its detail, chevron and check mark in `selectionForegroundColor`
 
 Scrolling:
 

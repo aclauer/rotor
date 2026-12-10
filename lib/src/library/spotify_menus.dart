@@ -10,6 +10,7 @@ import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/search/search_cache.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
+import 'package:rotor/src/spotify/spotify_devices.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_search.dart';
@@ -24,6 +25,7 @@ class RotorSpotify {
     required this.account,
     required this.library,
     required this.stats,
+    required this.devices,
     this.search,
     DateTime Function()? clock,
   }) : clock = clock ?? DateTime.now,
@@ -38,6 +40,9 @@ class RotorSpotify {
   /// The listening stats behind Main → Stats.
   final SpotifyStats stats;
 
+  /// The Spotify Connect devices behind Settings → Speakers.
+  final SpotifyDevices devices;
+
   /// The current time, for Recently Played times.
   final DateTime Function() clock;
 
@@ -51,7 +56,7 @@ class RotorSpotify {
   late final SearchCache? searches = switch (search) {
     final SpotifySearch search => SearchCache(
       search,
-      onError: _loadFailed,
+      onError: loadFailed,
       clock: clock,
     ),
     null => null,
@@ -68,9 +73,11 @@ class RotorSpotify {
   }
 
   CachedList<T> _list<T>(String key, Future<SpotifyPage<T>> Function() load) =>
-      cache.list<T>(key, load, onError: _loadFailed);
+      cache.list<T>(key, load, onError: loadFailed);
 
-  void _loadFailed(Object error) {
+  /// Handles a failed Spotify request: a login that ended shows the menus
+  /// as logged out.
+  void loadFailed(Object error) {
     // The login ended, for example because Spotify revoked it: show the
     // menus as logged out.
     if (error is SpotifyAuthException || error is SpotifyApiUnauthorized) {
@@ -98,7 +105,7 @@ class RotorSpotify {
   CachedList<SpotifyTrack> albumTracks(SpotifyAlbum album) => cache.list(
     'album:${album.id}',
     () => library.albumTracks(album),
-    onError: _loadFailed,
+    onError: loadFailed,
     first: album is SpotifySavedAlbum ? album.firstTracks : null,
   );
 
@@ -128,7 +135,7 @@ class RotorSpotify {
       cache.uncached<SpotifyPlay>(() async {
         final List<SpotifyPlay> plays = await stats.recentlyPlayed();
         return SpotifyPage<SpotifyPlay>(items: plays, total: plays.length);
-      }, onError: _loadFailed);
+      }, onError: loadFailed);
 }
 
 /// Provides [RotorSpotify] to the screens below it.

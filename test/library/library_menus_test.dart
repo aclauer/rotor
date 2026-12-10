@@ -772,6 +772,7 @@ void main() {
         'Haptics',
         'Click Sound',
         'Large Text',
+        'Speakers',
         'Spotify',
       ]);
 

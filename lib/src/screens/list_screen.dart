@@ -40,7 +40,8 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// since the highlight didn't move; once the rows arrive, the next turn
 /// moves on. If loading fails, the rows that loaded stay, followed by the
 /// error message, and a turn past the last row tries again, once per error. With no rows
-/// at all, the message is centered on the screen.
+/// at all, the message is centered on the screen, and so is the list's
+/// [ListRows.emptyMessage] when it loaded no rows.
 ///
 /// A route always shows the same spec. If the screen is given a new one,
 /// such as on a hot reload, it starts over with a new source.
@@ -372,15 +373,22 @@ class ListScreenState extends State<ListScreen> {
                 : rows.isLoading && items.isNotEmpty
                 ? ListScreen.loadingMessage
                 : null;
+            final String? centered = items.isNotEmpty
+                ? null
+                : rows.error != null
+                ? status
+                : rows.isLoading
+                ? null
+                : rows.emptyMessage;
             final Widget list;
-            if (items.isEmpty && rows.error != null) {
+            if (centered != null) {
               list = Center(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: ListRow.padding,
                   ),
                   child: Text(
-                    status!,
+                    centered,
                     key: ListScreen.statusKey,
                     textAlign: TextAlign.center,
                     style: theme.listDetailTextStyle,
@@ -435,7 +443,7 @@ class ListScreenState extends State<ListScreen> {
 }
 
 /// One row of a list: the title on the left, then the optional detail text
-/// and chevron on the right. The selected row is filled with the theme's
+/// and the chevron or check mark on the right. The selected row is filled with the theme's
 /// selection gradient.
 class ListRow extends StatelessWidget {
   const ListRow({required this.item, required this.selected, super.key});
@@ -472,6 +480,7 @@ class ListRow extends StatelessWidget {
 
     return Semantics(
       selected: selected,
+      checked: item.checked ? true : null,
       child: DecoratedBox(
         decoration: BoxDecoration(
           gradient: selected ? theme.selectionGradient : null,
@@ -509,7 +518,13 @@ class ListRow extends StatelessWidget {
                     ),
                   ),
                 ),
-              if (item.showsChevron)
+              if (item.checked)
+                SizedBox(
+                  width: chevronWidth,
+                  height: theme.listRowHeight,
+                  child: CustomPaint(painter: CheckPainter(color: foreground)),
+                )
+              else if (item.showsChevron)
                 SizedBox(
                   width: chevronWidth,
                   height: theme.listRowHeight,
@@ -583,4 +598,35 @@ class ChevronPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(ChevronPainter oldDelegate) => oldDelegate.color != color;
+}
+
+/// Paints a row's check mark: a tick 8 pt wide and 6 pt tall, in the
+/// chevron's place, with its right end 5 pt from the right edge, vertically
+/// centered.
+class CheckPainter extends CustomPainter {
+  const CheckPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double right = size.width - 5;
+    final double middle = size.height / 2;
+    final Path path = Path()
+      ..moveTo(right - 8, middle)
+      ..lineTo(right - 5, middle + 3)
+      ..lineTo(right, middle - 3);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(CheckPainter oldDelegate) => oldDelegate.color != color;
 }

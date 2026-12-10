@@ -8,7 +8,7 @@ import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_config.dart';
 
-/// Sends authorized GET requests to the Spotify Web API and decodes the JSON.
+/// Sends authorized requests to the Spotify Web API and decodes the JSON.
 ///
 /// - Gets the token from [auth]; after a 401 it refreshes the token and
 ///   retries once.
@@ -17,6 +17,9 @@ import 'package:rotor/src/spotify/spotify_config.dart';
 ///   [maxRetryAfter]. Otherwise it throws [SpotifyRateLimited].
 /// - A 429 whose body says the quota is used up (`QUOTA_EXCEEDED`) isn't
 ///   retried: it throws [SpotifyQuotaExceeded] at once.
+/// - A 403 whose body says the account needs Premium (`PREMIUM_REQUIRED`)
+///   throws [SpotifyPremiumRequired]; any other 403 throws
+///   [SpotifyApiForbidden].
 /// - Only ever sends the token to URLs under [baseUrl], including `next`
 ///   links taken from responses.
 ///
@@ -64,7 +67,25 @@ class SpotifyWebApi {
   }
 
   /// GETs [url] and returns the JSON object it answers with.
-  Future<Map<String, Object?>> getJson(Uri url) async {
+  Future<Map<String, Object?>> getJson(Uri url) async =>
+      _decode((await _send('GET', url)).bodyBytes);
+
+  /// GETs [url] and returns the JSON object it answers with, or null when
+  /// Spotify answers 204 No Content.
+  Future<Map<String, Object?>?> getJsonOrNull(Uri url) async {
+    final http.Response response = await _send('GET', url);
+    return response.statusCode == 204 ? null : _decode(response.bodyBytes);
+  }
+
+  /// PUTs [body] as JSON to [url]. Any 2xx answer is success; its body is
+  /// ignored.
+  Future<void> putJson(Uri url, Map<String, Object?> body) async {
+    await _send('PUT', url, jsonEncode(body));
+  }
+
+  /// Sends one request, with the token, retrying as the class describes,
+  /// and returns the 2xx response.
+  Future<http.Response> _send(String method, Uri url, [String? body]) async {
     if (!_isUnderBase(url)) {
       // Never send the token anywhere else, even if a response links there.
       throw const SpotifyUnexpectedResponse();
@@ -73,16 +94,16 @@ class SpotifyWebApi {
     int rateLimitRetries = 0;
     String token = await auth.accessToken();
     while (true) {
-      final http.Response response = await _get(url, token);
+      final http.Response response = await _request(method, url, token, body);
       switch (response.statusCode) {
-        case 200:
-          return _decode(response.bodyBytes);
+        case >= 200 && < 300:
+          return response;
         case 401 when !refreshed:
           refreshed = true;
           token = await auth.accessToken(forceRefresh: true);
         case 401:
           throw const SpotifyApiUnauthorized();
-        case 429 when _isQuotaExceeded(response):
+        case 429 when _errorReason(response) == quotaExceededReason:
           throw SpotifyQuotaExceeded(
             retryAfter: response.headers.containsKey('retry-after')
                 ? _retryAfter(response)
@@ -95,6 +116,8 @@ class SpotifyWebApi {
           }
           rateLimitRetries++;
           await _delay(wait);
+        case 403 when _errorReason(response) == premiumRequiredReason:
+          throw const SpotifyPremiumRequired();
         case 403:
           throw const SpotifyApiForbidden();
         case 404:
@@ -112,14 +135,21 @@ class SpotifyWebApi {
       url.userInfo.isEmpty &&
       url.path.startsWith(baseUrl.path);
 
-  Future<http.Response> _get(Uri url, String accessToken) async {
+  Future<http.Response> _request(
+    String method,
+    Uri url,
+    String accessToken,
+    String? body,
+  ) async {
+    final Map<String, String> headers = <String, String>{
+      'Authorization': 'Bearer $accessToken',
+      if (body != null) 'Content-Type': 'application/json',
+    };
     try {
-      return await httpClient
-          .get(
-            url,
-            headers: <String, String>{'Authorization': 'Bearer $accessToken'},
-          )
-          .timeout(requestTimeout);
+      return await switch (method) {
+        'PUT' => httpClient.put(url, headers: headers, body: body),
+        _ => httpClient.get(url, headers: headers),
+      }.timeout(requestTimeout);
     } on TimeoutException {
       throw const SpotifyApiUnreachable('Spotify took too long to answer.');
     } on http.ClientException {
@@ -129,22 +159,27 @@ class SpotifyWebApi {
     }
   }
 
-  /// Whether a 429 says the quota is used up: `{"error": {"reason":
-  /// "QUOTA_EXCEEDED"}}`. Any other body, including none, is a rate limit.
-  static bool _isQuotaExceeded(http.Response response) {
+  /// The `reason` in an error body: `{"error": {"reason": "..."}}`, or null
+  /// for any other body, including none.
+  static String? _errorReason(http.Response response) {
     try {
       final Object? json = jsonDecode(utf8.decode(response.bodyBytes));
-      return json is Map<String, Object?> &&
-          json['error'] is Map<String, Object?> &&
-          (json['error']! as Map<String, Object?>)['reason'] ==
-              quotaExceededReason;
+      if (json is Map<String, Object?> && json['error'] is Map) {
+        final Object? reason =
+            (json['error']! as Map<Object?, Object?>)['reason'];
+        return reason is String ? reason : null;
+      }
+      return null;
     } on FormatException {
-      return false;
+      return null;
     }
   }
 
   /// The `reason` of a 429 sent when the quota is used up.
   static const String quotaExceededReason = 'QUOTA_EXCEEDED';
+
+  /// The `reason` of a 403 sent when the account needs Spotify Premium.
+  static const String premiumRequiredReason = 'PREMIUM_REQUIRED';
 
   /// The wait a 429 asks for: `Retry-After` in seconds or as an HTTP date,
   /// else [defaultRetryAfter].

@@ -1,6 +1,6 @@
 # Feedback and settings
 
-Each wheel step that moves plays a haptic tick and a soft click. Both can be turned off in Settings, and both are on by default. Settings also has Large Text, off by default.
+Each wheel step that moves plays a haptic tick and a soft click. Both can be turned off in Settings, and both are on by default. Settings also has Large Text, off by default, and Speakers, which chooses the Spotify Connect device that plays.
 
 ## Wheel feedback
 
@@ -45,7 +45,7 @@ dart run tool/click_sound.dart
 - the center button turns it the other way, then plays one tick that follows the new value: turning Click Sound on plays a click, and turning Haptics off plays only the click
 - a screen reader hears the value with the row, such as "Haptics, On"
 
-To add a setting, add a `BoolSetting` and a row to `MenuTree.settings`. Other rows go in the same list, such as Spotify, which opens the account screen.
+To add a setting, add a `BoolSetting` and a row to `MenuTree.settings`. Other rows go in the same list, such as [Speakers](#speakers) and Spotify, which opens the account screen.
 
 ## Large Text
 
@@ -63,6 +63,18 @@ The heights are rounded to whole points, so the highlight and the title bar keep
 
 The text doesn't follow the phone's own text size: rows and the title bar have fixed heights, so they use `TextScaler.noScaling`, and following the system would need a three-way setting (Off, On, Follow System) and layouts for every system size. The explicit toggle keeps the look predictable.
 
+## Speakers
+
+Settings → Speakers lists the user's Spotify Connect devices, like the iPod's Speakers menu, and moves playback between them. It's separate from Rotor's own playback path: it only talks to the Web API.
+
+- **The list.** `SpeakersMenu.speakers` (`lib/src/settings/speakers_menu.dart`) makes a `SpeakersSource`, behind the login like the Spotify menus (logged out, it shows "Log in to Spotify"). It loads `GET /me/player/devices` each time the screen opens, so going back and in again refreshes it; there's no Refresh row. Each row is the device's name, with its type on the right (Computer, Phone, Speaker, TV and so on; unknown types show nothing) and a check mark on the active device in the chevron's place.
+- **Choosing a device.** The center button on a device asks `GET /me/player` whether something is playing, then sends `PUT /me/player` with `{"device_ids": [id], "play": playing}`, so music that was playing keeps playing there and a paused player stays paused. Once Spotify accepts, the check moves to that device. While this runs, "Loading…" shows below the rows and other selections are ignored. The active device does nothing.
+- **Devices that can't be chosen.** Spotify lists some devices without an ID, and marks some as restricted (they take no Web API commands). They're still listed, with Unavailable on the right, and the center button does nothing on them. A device without an ID can still have the check.
+- **No devices.** The list says "No speakers found. Speakers that are asleep or closed don't appear." (`ListRows.emptyMessage`, centered like an error).
+- **Errors.** A failed load shows the message centered, and a failed move keeps the rows and the check, with the message below them. A turn past the last row loads the list again. A 403 whose body says `PREMIUM_REQUIRED` shows "Choosing a speaker needs Spotify Premium."; a 404 shows "That speaker isn't available now."; others show the usual Spotify message, such as "Could not reach Spotify.". A login that ended switches to the login row, as in the other Spotify menus.
+- **Scopes.** It needs `user-read-playback-state` and `user-modify-playback-state`, which `SpotifyScopes.all` has always asked for, so existing logins already have them.
+- **The client.** `SpotifyDevices` (`lib/src/spotify/spotify_devices.dart`) is the interface; `SpotifyWebDevices` uses `SpotifyWebApi`, which sends PUTs with a JSON body as well as GETs, with the same token refresh and rate-limit retries. `SpotifyDevice` is a plain value (ID, name, type, active, restricted), so other playback code can share it. Spotify keeps device IDs only for a while, so the list is read fresh rather than saved.
+
 ## Tests
 
 - `test/settings/rotor_settings_test.dart`: defaults (Large Text off), toggling, saving and a relaunch on the same fake store, and a failed save.
@@ -72,6 +84,8 @@ The text doesn't follow the phone's own text size: rows and the title bar have f
 - `test/settings/settings_screen_test.dart` drives the app: the toggles, persistence across a relaunch (Large Text too, which is large from the first frame), Large Text growing the screen at once, exactly one click per step that moves and none for a refused step or with the setting off, and golden images of the Settings menu, also with Large Text on a 320 x 568 pt phone.
 - `test/theme/rotor_theme_test.dart` checks what `largeText()` grows, by how much, and that it leaves the rest alone.
 - `test/screens/list_screen_test.dart` checks Large Text on a 320 x 568 pt phone: whole rows with the highlight in view, ellipsized titles and details, the art panel, and a golden image.
-- `FakeClickSound` and `FakeSettingsStore` are in `test/support/`.
+- `test/spotify/spotify_devices_test.dart`: device parsing (IDs that are null or empty, restricted devices, entries skipped), type labels, the requests and the transfer body, 204 from `GET /me/player`, and the Premium, 403, 404 and network errors.
+- `test/settings/speakers_menu_test.dart` drives the app: the rows, their types and the check, moving playback with and without something playing, the check moving, devices that can't be chosen, the empty message, a new load each time the screen opens, the error messages and the retry, the login row, and golden images of the list and the empty state.
+- `FakeClickSound`, `FakeSettingsStore` and `FakeSpotifyDevices` are in `test/support/`.
 
-The sound's feel and volume, mixing with Spotify, and the silent switch can only be checked on a phone.
+The sound's feel and volume, mixing with Spotify, and the silent switch can only be checked on a phone, and so can moving playback to a real speaker.

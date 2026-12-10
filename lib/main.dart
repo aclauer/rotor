@@ -14,6 +14,7 @@ import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/settings/settings_store.dart';
 import 'package:rotor/src/spotify/spotify_auth_service.dart';
 import 'package:rotor/src/spotify/spotify_config.dart';
+import 'package:rotor/src/spotify/spotify_devices.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_profile.dart';
 import 'package:rotor/src/spotify/spotify_search.dart';
@@ -44,6 +45,7 @@ Future<void> main() async {
     library: SpotifyWebLibrary(api),
     search: SpotifyWebSearch(api),
     stats: SpotifyWebStats(api),
+    devices: SpotifyWebDevices(api),
   );
   // Where there's no Spotify bridge (Android), every command fails
   // with "Spotify isn't available on this device."

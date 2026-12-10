@@ -54,6 +54,12 @@ final class SpotifyApiForbidden extends SpotifyApiException {
       );
 }
 
+/// Spotify answered 403 because the request needs Spotify Premium
+/// (`reason: "PREMIUM_REQUIRED"`), such as controlling playback.
+final class SpotifyPremiumRequired extends SpotifyApiException {
+  const SpotifyPremiumRequired() : super('This needs Spotify Premium.');
+}
+
 /// Spotify only shares the items of playlists the user owns or
 /// collaborates on, and answered 403 for another one.
 final class SpotifyPlaylistNotReadable extends SpotifyApiException {
