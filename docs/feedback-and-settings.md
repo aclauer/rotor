@@ -1,6 +1,6 @@
 # Feedback and settings
 
-Each wheel step that moves plays a haptic tick and a soft click. Both can be turned off in Settings, and both are on by default. Settings also has Large Text, off by default, and Sorting, which chooses the order of Songs, Albums and Podcasts.
+Each wheel step that moves plays a haptic tick and a soft click. Both can be turned off in Settings, and both are on by default. Settings also has Large Text, off by default, Background Updates, on by default, which keeps the [Live Activity](now-playing.md#live-activity) current while the phone is locked, and Sorting, which chooses the order of Songs, Albums and Podcasts.
 
 ## Wheel feedback
 
@@ -33,7 +33,7 @@ dart run tool/click_sound.dart
 
 ## Settings
 
-- `RotorSettings` (`lib/src/settings/rotor_settings.dart`) holds the on/off settings, each a `BoolSetting` with a key and a default: `haptics` and `click_sound`, both on, and `large_text`, off. It also holds the order of each `SortedList` (see [Sorting](#sorting)). Changes notify listeners at once and save in the background.
+- `RotorSettings` (`lib/src/settings/rotor_settings.dart`) holds the on/off settings, each a `BoolSetting` with a key and a default: `haptics`, `click_sound` and `background_keepalive`, all on, and `large_text`, off. It also holds the order of each `SortedList` (see [Sorting](#sorting)). Changes notify listeners at once and save in the background.
 - They're saved in a `SettingsStore` (`lib/src/settings/settings_store.dart`). The app uses `SharedPreferencesSettingsStore` ([`shared_preferences`](https://pub.dev/packages/shared_preferences): `NSUserDefaults` on iOS, `DataStore` on Android), opened by `openSettingsStore` in `main` with `RotorSettings.keys` and the saved device's keys (`PhoneDeviceCache.keys`) before the first frame, so settings persist across launches. If it can't be opened, the app starts with the defaults in memory.
 - `RotorSettingsScope` provides the settings to the screens, and rebuilds rows that show a setting when it changes.
 

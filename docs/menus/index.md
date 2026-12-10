@@ -28,7 +28,7 @@ The menus are data, in `lib/src/menu/`:
   - Main (`mainItems`): Music, Podcasts, Stats, Extras, Settings, Shuffle Songs, and Now Playing, which shows only while Spotify has a track loaded (`NowPlayingGateSource`). Shuffle Songs has no chevron.
   - Music: Playlists, Artists, Albums, Songs, Liked Songs, Search (`musicItems`), once logged in to Spotify. See [Spotify library menus](library.md). Search opens the [search screen](search.md), which isn't a list, through its `onSelect`, with a chevron.
   - Podcasts: the saved shows, once logged in.
-  - Settings: Haptics, Click Sound and Large Text, all toggles, then Spotify.
+  - Settings: Haptics, Click Sound, Large Text and Background Updates, all toggles, then Sorting and Spotify.
   - Extras: Clock, which opens the [clock](extras.md#clock-screen).
   - Stats (`StatsMenu` in `lib/src/stats/stats_menu.dart`): see [Stats](stats.md).
   - Everything else opens an `EmptySpec` with the item's name.
