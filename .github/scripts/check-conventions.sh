@@ -13,6 +13,8 @@ fail() {
 }
 
 # --- No AI co-authors (checked first) -------------------------------------
+# Human and bot co-authors are fine; a co-author that names an AI tool is not.
+ai_coauthor_pattern='claude|anthropic|openai|chatgpt|gpt|copilot|gemini|codex|codeium|cursor|devin|aider'
 ai_pattern='claude|anthropic|openai|chatgpt|gpt-[0-9]|copilot|gemini|codex|cursor|devin|\[bot\]'
 # GitHub's automation account, which merges branches to keep the PR stack up
 # to date, is not an AI tool. Its merge commits are allowed because squash
@@ -24,8 +26,8 @@ while read -r sha; do
   message="$(git log -1 --format=%B "$sha")"
   identities="$(git log -1 --format='%an <%ae>%n%cn <%ce>' "$sha")"
   parents="$(git log -1 --format=%p "$sha" | wc -w)"
-  if grep -qiE '^[[:space:]]*co-authored-by:' <<<"$message"; then
-    fail "Commit $short has a Co-authored-by trailer. Co-author trailers are not allowed."
+  if grep -iE '^[[:space:]]*co-authored-by:' <<<"$message" | grep -qiE "$ai_coauthor_pattern"; then
+    fail "Commit $short has an AI co-author. AI co-authors are not allowed."
   fi
   if ((parents >= 2)) && [[ "$identities" == "$stack_bot"$'\n'"$stack_bot" ]]; then
     : # Allowed; the trailer and attribution checks still apply.
@@ -58,11 +60,24 @@ else
 fi
 
 # --- Branch commits -------------------------------------------------------
+# A commit GitHub made by squash-merging a pull request into this branch takes
+# its message from that PR's title, which is checked by the PR title rules, so
+# it skips the branch commit rules. It is recognized by GitHub's web-flow
+# committer, a single parent, and a valid PR title ending in the PR's number.
+is_pr_squash_merge() {
+  local sha="$1"
+  [[ "$(git log -1 --format='%cn <%ce>' "$sha")" == 'GitHub <noreply@github.com>' ]] || return 1
+  (($(git log -1 --format=%p "$sha" | wc -w) == 1)) || return 1
+  [[ "$(git log -1 --format=%s "$sha")" =~ ^(feat|fix|chore|perf):\ [^[:space:]].*\ \(#[0-9]+\)$ ]]
+}
+
 while read -r sha; do
   [[ -z "$sha" ]] && continue
   subject="$(git log -1 --format=%s "$sha")"
-  body="$(git log -1 --format=%b "$sha")"
+  # Co-author trailers are allowed, so they don't count as a body.
+  body="$(git log -1 --format=%b "$sha" | grep -viE '^[[:space:]]*co-authored-by:' || true)"
   short="${sha:0:7}"
+  is_pr_squash_merge "$sha" && continue
   if [[ ! "$subject" =~ ^[A-Z] ]]; then
     fail "Commit $short must start with a capital letter: '$subject'"
   fi
