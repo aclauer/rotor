@@ -262,6 +262,55 @@ RotorSettings _largeText() =>
     RotorSettings(MemorySettingsStore(<String, bool>{'large_text': true}));
 
 void main() {
+  for (final Phone phone in <Phone>[...allSizes, iPhone14ProMax]) {
+    for (final bool largeText in <bool>[false, true]) {
+      testWidgets(
+        '${phone.name}${largeText ? ' with Large Text' : ''}: the last row '
+        'stays clear of the screen corners',
+        (WidgetTester tester) async {
+          usePhone(tester, phone);
+          await tester.pumpWidget(
+            RotorApp(
+              root: songs(60),
+              haptics: FakeHaptics(),
+              settings: largeText ? _largeText() : null,
+            ),
+          );
+          await tester.pumpAndSettle();
+          final RotorTheme theme = largeText
+              ? RotorTheme.classic.largeText()
+              : RotorTheme.classic;
+          final double rowHeight = theme.listRowHeight;
+          // The space the rows can take: down to the bottom of the screen.
+          final Rect area = tester.getRect(
+            find
+                .ancestor(
+                  of: find.byKey(ListScreen.rowsKey),
+                  matching: find.byType(Align),
+                )
+                .first,
+          );
+
+          // Scrolled to the end, the highlighted last row is the lowest.
+          await turnWheel(tester, 62);
+          final (Rect viewport, Rect last) = _viewportAndHighlight(tester);
+          expect(_selected(tester), 59);
+          expect(last.bottom, closeTo(viewport.bottom, 0.001));
+          // Clear of the rounded corners...
+          expect(
+            last.bottom,
+            lessThanOrEqualTo(area.bottom - theme.screenRadius + 0.001),
+          );
+          // ...with as many whole rows as fit above them.
+          expect(
+            viewport.height + rowHeight,
+            greaterThan(area.height - theme.screenRadius),
+          );
+        },
+      );
+    }
+  }
+
   for (final Phone phone in allSizes) {
     testWidgets('${phone.name}: a long list keeps the highlight in view', (
       WidgetTester tester,
