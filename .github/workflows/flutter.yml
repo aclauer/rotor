@@ -1,86 +1,120 @@
 name: Flutter
 
+# Pull requests get fast checks on Linux: format and analyze report first, and
+# the tests run in parallel shards. "Analyze and test" sums them up. Pushes to
+# main run the same checks after the merge and save the caches that pull
+# requests restore.
 on:
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
+# A new push to a pull request cancels its older run. Runs on main finish, so
+# their caches are saved.
 concurrency:
   group: flutter-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  analyze-and-test:
-    name: Analyze and test
+  analyze:
+    name: Format and analyze
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
+    outputs:
+      native: ${{ steps.changes.outputs.native }}
+    steps:
+      # The second commit is the base: the target branch for a pull request's
+      # merge commit, or the previous commit on main.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2
+      - id: changes
+        run: bash .github/scripts/changed-files.sh HEAD^1 HEAD
+      - if: steps.changes.outputs.code == 'true'
+        uses: ./.github/actions/setup-flutter
+      - if: steps.changes.outputs.code == 'true'
+        run: dart format --output=none --set-exit-if-changed .
+      - if: steps.changes.outputs.code == 'true'
+        run: flutter analyze
+
+  test:
+    name: Tests ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
-          channel: stable
-          flutter-version-file: pubspec.yaml
-          cache: true
-      - run: flutter pub get --enforce-lockfile
-      - run: dart format --output=none --set-exit-if-changed .
-      - run: flutter analyze
-      - run: flutter test
+          fetch-depth: 2
+      - id: changes
+        run: bash .github/scripts/changed-files.sh HEAD^1 HEAD
+      # One job per push to main saves the Linux caches.
+      - if: steps.changes.outputs.code == 'true'
+        uses: ./.github/actions/setup-flutter
+        with:
+          save-cache: ${{ github.event_name == 'push' && matrix.shard == 0 }}
+      - if: steps.changes.outputs.code == 'true'
+        run: bash .github/scripts/test-shard.sh ${{ matrix.shard }} 2
       - name: Upload golden failures
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: golden-failures
+          name: golden-failures-${{ matrix.shard }}
           path: test/**/failures/
           if-no-files-found: ignore
 
-  # Which kinds of files the pull request changes, compared with its base.
-  changes:
-    name: Changes
+  # The check that main's ruleset requires. It passes only when format,
+  # analyze and every test shard passed.
+  analyze-and-test:
+    name: Analyze and test
+    needs: [analyze, test]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    outputs:
-      native: ${{ steps.diff.outputs.native }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
-      - id: diff
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          # Native code, dependencies, bundled assets and CI itself can break
-          # the iOS build in ways the Dart checks can't see.
-          if git diff --name-only "$BASE_SHA...$HEAD_SHA" \
-            | grep -qE '^(ios/|android/|macos/|assets/|pubspec\.(yaml|lock)$|\.github/workflows/)'; then
-            echo "native=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "native=false" >> "$GITHUB_OUTPUT"
-          fi
+          for result in $RESULTS; do
+            if [[ "$result" != success ]]; then
+              echo "::error::Format, analyze or tests didn't pass: $RESULTS"
+              exit 1
+            fi
+          done
+          echo "Format, analyze and tests passed."
 
-  # The macOS build is slow and macOS runners are few, so it runs only where
-  # it can catch something: on pull requests into main, which are the ones
-  # that merge, and on any pull request that changes native files. A pull
-  # request stacked on another one gets it when it's retargeted to main and
-  # brought up to date. A skipped job counts as passing.
+  # The macOS build is slow and macOS runners are few, so on pull requests it
+  # runs only when files that can break it change. Every push to main builds
+  # it, which also saves its caches. A skipped job counts as passing.
   ios-build:
     name: iOS build
-    needs: changes
-    if: github.event.pull_request.base.ref == 'main' || needs.changes.outputs.native == 'true'
+    needs: analyze
+    if: ${{ !cancelled() && (github.event_name == 'push' || needs.analyze.outputs.native == 'true') }}
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+      - uses: ./.github/actions/setup-flutter
         with:
-          channel: stable
-          flutter-version-file: pubspec.yaml
-          cache: true
-      - run: flutter pub get --enforce-lockfile
+          save-cache: ${{ github.event_name == 'push' }}
       # Swift packages, such as the Spotify SDK, are fetched once and reused
       # until the project or the dependencies change.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - if: github.event_name != 'push'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/ios/SourcePackages
+            ~/Library/Caches/org.swift.swiftpm
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('ios/Runner.xcodeproj/project.pbxproj', 'ios/**/Package.resolved', 'pubspec.lock') }}
+          restore-keys: swiftpm-${{ runner.os }}-
+      - if: github.event_name == 'push'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             build/ios/SourcePackages
@@ -90,5 +124,5 @@ jobs:
       - run: flutter build ios --no-codesign --debug --flavor dev
       # The flavors differ only in native settings, so prod is built only
       # when those change.
-      - if: needs.changes.outputs.native == 'true'
+      - if: needs.analyze.outputs.native == 'true'
         run: flutter build ios --no-codesign --debug --flavor prod
