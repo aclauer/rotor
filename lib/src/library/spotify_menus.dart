@@ -7,6 +7,7 @@ import 'package:rotor/src/art/art_cache.dart';
 import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/history/history_store.dart';
 import 'package:rotor/src/history/listening_history.dart';
+import 'package:rotor/src/library/album_of_the_day.dart';
 import 'package:rotor/src/library/artist_songs.dart';
 import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/library_options.dart';
@@ -41,10 +42,12 @@ class RotorSpotify {
     this.search,
     this.art,
     HistoryStore? historyStore,
+    AlbumOfTheDayStore? albumOfTheDayStore,
     DateTime Function()? clock,
   }) : clock = clock ?? DateTime.now,
        cache = LibraryCache(clock: clock),
        _historyStore = historyStore ?? MemoryHistoryStore(),
+       _albumOfTheDayStore = albumOfTheDayStore ?? MemoryAlbumOfTheDayStore(),
        _session = account.session {
     account.addListener(_accountChanged);
   }
@@ -94,6 +97,36 @@ class RotorSpotify {
     onError: loadFailed,
     clock: clock,
   );
+
+  final AlbumOfTheDayStore _albumOfTheDayStore;
+
+  /// The saved Album of the Day state of the logged-in user: a new one
+  /// when none was saved, it can't be read, or it belongs to someone else.
+  Future<AlbumOfTheDayState> albumOfTheDayState() async {
+    final String? user = account.profile?.id;
+    String? document;
+    try {
+      document = await _albumOfTheDayStore.read();
+    } on Object {
+      debugPrint("Album of the Day couldn't be read; starting again.");
+    }
+    final AlbumOfTheDayState? saved = document == null
+        ? null
+        : AlbumOfTheDayState.decode(document);
+    return saved != null && saved.user == user
+        ? saved
+        : AlbumOfTheDayState(user: user);
+  }
+
+  /// Saves [state] as the Album of the Day state. A failure only logs:
+  /// the screen still shows today's album.
+  Future<void> saveAlbumOfTheDayState(AlbumOfTheDayState state) async {
+    try {
+      await _albumOfTheDayStore.write(state.encode());
+    } on Object {
+      debugPrint("Album of the Day couldn't be saved.");
+    }
+  }
 
   int _session;
 
@@ -740,6 +773,20 @@ abstract final class SpotifyMenus {
       ],
       beforeCount,
     );
+  }
+
+  /// Plays [album] from its first song in track order, with shuffle off,
+  /// as selecting the first song of the album's screen does. [songs] are
+  /// the album's songs loaded so far, in track order.
+  static void playAlbum(
+    BuildContext context,
+    SpotifyAlbum album,
+    List<SpotifyTrack> songs,
+  ) {
+    if (songs.isEmpty) {
+      return;
+    }
+    _play(context, playFrom(album.uri, songs.first, loaded: songs));
   }
 
   /// The Spotify URI of the liked songs of user [userId]. Whether App
