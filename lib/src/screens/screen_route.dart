@@ -12,7 +12,7 @@ Widget screenFor(ScreenSpec spec) => switch (spec) {
   ListSpec() => ListScreen(spec: spec),
   EmptySpec() => EmptyScreen(spec: spec),
   ClockSpec() => ClockScreen(spec: spec),
-  NowPlayingSpec() => NowPlayingScreen(startingUri: spec.startingUri),
+  NowPlayingSpec() => NowPlayingScreen(startingUris: spec.startingUris),
   ChartSpec() => ChartScreen(spec: spec),
 };
 
