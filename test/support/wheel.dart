@@ -5,18 +5,30 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/click_wheel/click_wheel.dart';
 
-/// A point on the wheel's ring, [degrees] clockwise from the right, at 70%
-/// of the radius: between the center button and the edge.
-Offset wheelPoint(WidgetTester tester, double degrees) {
+/// A point on the wheel's ring, [degrees] clockwise from the right, at
+/// [fraction] of the radius, 70% by default: between the center button and
+/// the edge.
+Offset wheelPoint(
+  WidgetTester tester,
+  double degrees, {
+  double fraction = 0.7,
+}) {
   final Rect wheel = tester.getRect(find.byType(ClickWheel));
   final double radians = degrees * math.pi / 180;
   return wheel.center +
-      Offset(math.cos(radians), math.sin(radians)) * wheel.width / 2 * 0.7;
+      Offset(math.cos(radians), math.sin(radians)) * wheel.width / 2 * fraction;
 }
 
 /// Turns a finger around the wheel by [steps] steps of 15°: positive is
-/// clockwise. Moves 1° at a time, then lifts the finger and, unless
-/// [settle] is false, lets the screen settle.
+/// clockwise. Lifts the finger and, unless [settle] is false, lets the
+/// screen settle.
+///
+/// The finger touches down near the inner edge of the ring and first
+/// slides straight out, along one angle, past the touch slop: the wheel
+/// doesn't step until a touch leaves the slop, and on a small wheel a turn
+/// of a step or two can stay inside it. Sliding out doesn't change the
+/// angle, so it doesn't step. The finger then turns 1° at a time, so every
+/// step counts on any wheel size.
 Future<void> turnWheel(
   WidgetTester tester,
   int steps, {
@@ -25,12 +37,21 @@ Future<void> turnWheel(
   // From the right side, so the turn starts in the Next quadrant, away from
   // MENU.
   const double start = 0;
+  const double inner = 0.45;
+  const double outer = 0.8;
   final TestGesture gesture = await tester.startGesture(
-    wheelPoint(tester, start),
+    wheelPoint(tester, start, fraction: inner),
   );
+  for (int i = 1; i <= 7; i++) {
+    await gesture.moveTo(
+      wheelPoint(tester, start, fraction: inner + (outer - inner) * i / 7),
+    );
+  }
   final int degrees = steps * 15;
   for (int i = 1; i <= degrees.abs(); i++) {
-    await gesture.moveTo(wheelPoint(tester, start + i * degrees.sign * 1.0));
+    await gesture.moveTo(
+      wheelPoint(tester, start + i * degrees.sign * 1.0, fraction: outer),
+    );
   }
   await gesture.up();
   if (settle) {

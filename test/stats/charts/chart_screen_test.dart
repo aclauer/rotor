@@ -516,6 +516,7 @@ void main() {
     );
     await openChart(tester, 0);
     for (int i = 0; i < indexOf('Time of Day'); i++) {
+      expect(_title(tester), StatsCharts.all[i].title);
       expect(tester.takeException(), isNull, reason: StatsCharts.all[i].title);
       expect(find.byKey(ChartScreen.captionKey), findsOneWidget);
       await turnWheel(tester, 1);
