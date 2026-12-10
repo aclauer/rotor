@@ -105,6 +105,13 @@ void main() {
     expect(ranked.onSelect, same(row.onSelect));
     expect(ranked.onHold, same(hold));
     expect(ranked.showsChevron, isFalse);
+    expect(
+      const ListItem(
+        title: 'Play',
+        startsPlayback: true,
+      ).copyWith(title: 'Again').startsPlayback,
+      isTrue,
+    );
   });
 
   group('date filters', () {

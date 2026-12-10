@@ -290,6 +290,11 @@ void main() {
         true,
         false,
       ]);
+      // It has a play marker in the chevron's place.
+      expect(
+        _rows(tester).map((ListRow row) => row.item.startsPlayback),
+        <bool>[..._smartChevrons.map((_) => false), false, true],
+      );
 
       await open(tester, _firstPlaylist);
       expect(_title(tester), 'Road Trip');
@@ -360,7 +365,70 @@ void main() {
 
       await open(tester, 0);
       expect(_titles(tester), <String>['Mocked']);
-      expect(_details(tester), <String?>['The Fakes']);
+      // A song by the album's artist shows its length instead.
+      expect(_details(tester), <String?>['3:00']);
+    });
+
+    testWidgets('an album shows a song by other artists with its artists', (
+      WidgetTester tester,
+    ) async {
+      final FakeSpotifyLibrary compilation = FakeSpotifyLibrary(
+        savedAlbumList: <SpotifyAlbum>[_album],
+        albumTrackLists: <String, List<SpotifyTrack>>{
+          'alb1': <SpotifyTrack>[
+            fakeTrack('Mocked', artist: 'The Fakes'),
+            fakeTrack('Guest Spot', artist: 'Someone Else'),
+            SpotifyTrack(
+              id: 'feat',
+              uri: 'spotify:track:feat',
+              name: 'Duet',
+              duration: const Duration(minutes: 4, seconds: 5),
+              artists: <SpotifyArtist>[
+                _artist,
+                SpotifyArtist(
+                  id: 'guest',
+                  uri: 'spotify:artist:guest',
+                  name: 'A Guest',
+                ),
+              ],
+            ),
+            SpotifyTrack(
+              id: 'unknown',
+              uri: 'spotify:track:unknown',
+              name: 'No Length',
+              duration: Duration.zero,
+              artists: <SpotifyArtist>[_artist],
+            ),
+            SpotifyTrack(
+              id: 'long',
+              uri: 'spotify:track:long',
+              name: 'Epic',
+              duration: const Duration(hours: 1, minutes: 2, seconds: 3),
+              artists: <SpotifyArtist>[_artist],
+            ),
+          ],
+        },
+      );
+      await start(tester, withLibrary: compilation);
+      await open(tester, 0);
+      await open(tester, 2);
+      await open(tester, 0);
+
+      expect(_titles(tester), <String>[
+        'Mocked',
+        'Guest Spot',
+        'Duet',
+        'No Length',
+        'Epic',
+      ]);
+      expect(_details(tester), <String?>[
+        '3:00',
+        'Someone Else',
+        'The Fakes, A Guest',
+        // A missing length shows the artist rather than "0:00".
+        'The Fakes',
+        '1:02:03',
+      ]);
     });
 
     testWidgets('a saved album opens with the songs it came with', (
@@ -1153,14 +1221,74 @@ void main() {
       await open(tester, spotifyRow);
       expect(_titles(tester), <String>['Test Listener', 'Log Out']);
       expect(_rows(tester).first.item.showsChevron, isFalse);
+      // Log Out opens a screen that asks first.
+      expect(_rows(tester).last.item.showsChevron, isTrue);
 
       await open(tester, 1);
+      expect(_title(tester), 'Log Out?');
+      await open(tester, 1);
       expect(auth.logOutCalls, 1);
+      expect(_title(tester), 'Spotify');
       expect(_titles(tester), <String>['Log In']);
 
       await open(tester, 0);
       expect(auth.logInCalls, 1);
       expect(_titles(tester), <String>['Test Listener', 'Log Out']);
+    });
+
+    testWidgets('Log Out asks first, with Cancel highlighted', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester, 4);
+      await open(tester, spotifyRow);
+      await open(tester, 1);
+
+      expect(_title(tester), 'Log Out?');
+      expect(_titles(tester), <String>['Cancel', 'Log Out']);
+      expect(_selected(tester), 0);
+      expect(
+        _rows(tester).map((ListRow row) => row.item.showsChevron),
+        everyElement(isFalse),
+      );
+
+      // Cancel goes back without logging out.
+      await pressCenter(tester);
+      expect(_title(tester), 'Spotify');
+      expect(_titles(tester), <String>['Test Listener', 'Log Out']);
+      expect(auth.logOutCalls, 0);
+
+      // So does MENU.
+      await pressCenter(tester);
+      expect(_title(tester), 'Log Out?');
+      await pressMenu(tester);
+      expect(_title(tester), 'Spotify');
+      expect(_titles(tester), <String>['Test Listener', 'Log Out']);
+      expect(auth.logOutCalls, 0);
+    });
+
+    testWidgets('Log Out does nothing while a logout runs', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      auth.logOutGate = Completer<void>();
+      await open(tester, 4);
+      await open(tester, spotifyRow);
+      await open(tester, 1);
+      await open(tester, 1);
+      expect(_title(tester), 'Spotify');
+      expect(auth.logOutCalls, 1);
+
+      // Pressing Log Out again while it runs doesn't ask again.
+      expect(_titles(tester), <String>['Test Listener', 'Log Out']);
+      await pressCenter(tester);
+      expect(_title(tester), 'Spotify');
+      expect(auth.logOutCalls, 1);
+
+      auth.logOutGate!.complete();
+      await tester.pumpAndSettle();
+      expect(_titles(tester), <String>['Log In']);
+      expect(auth.logOutCalls, 1);
     });
 
     testWidgets('logging out empties the cache', (WidgetTester tester) async {
@@ -1173,6 +1301,8 @@ void main() {
 
       await open(tester, 4);
       await open(tester, spotifyRow);
+      // Log Out, and confirm.
+      await open(tester, 1);
       await open(tester, 1);
       await open(tester, 0);
       await pressMenu(tester);

@@ -104,6 +104,9 @@ FakeSpotifyLibrary _library() => FakeSpotifyLibrary(
   },
 );
 
+/// The title of a list of results for "mock".
+const String _mockResults = '\u201Cmock\u201D';
+
 /// Index of Search in Music.
 final int _searchRow = MenuTree.musicItems.indexWhere(
   (ListItem item) => item.title == 'Search',
@@ -450,6 +453,136 @@ void main() {
     });
   });
 
+  group('coming back', () {
+    String fieldText(WidgetTester tester) =>
+        tester.widget<EditableText>(find.byType(EditableText)).controller.text;
+
+    testWidgets('Search opens again with the last search, keyboard down', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      showKeyboard(tester, 300);
+      await type(tester, 'Mock ');
+      // MENU hides the keyboard, then goes back.
+      await pressMenu(tester);
+      await pressMenu(tester);
+      expect(_title(tester), 'Music');
+
+      await pressCenter(tester);
+      expect(_title(tester), 'Search');
+      expect(fieldText(tester), 'Mock ');
+      expect(_search(tester).query, 'Mock');
+      expect(_search(tester).isFieldFocused, isFalse);
+      expect(_search(tester).selectedIndex, 0);
+      expect(_titles(tester), <String>[
+        'Songs',
+        'Albums',
+        'Artists',
+        'Playlists',
+      ]);
+      // From the cache: no new search.
+      expect(search.queries, <String>['Mock']);
+
+      // Tapping the field brings the keyboard back to change it.
+      await tester.tap(find.byType(EditableText));
+      await tester.pump();
+      expect(_search(tester).isFieldFocused, isTrue);
+    });
+
+    testWidgets('text too short to search opens empty, with the keyboard', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      await type(tester, 'mock');
+      await type(tester, 'm');
+      await pressMenu(tester);
+
+      await pressCenter(tester);
+      expect(fieldText(tester), isEmpty);
+      expect(_rows(tester), isEmpty);
+      expect(_search(tester).isFieldFocused, isTrue);
+
+      // Even if short or blank text was kept, it isn't restored.
+      for (final String kept in <String>['m', '   ']) {
+        await pressMenu(tester);
+        spotify.searches!.lastText = kept;
+        await pressCenter(tester);
+        expect(fieldText(tester), isEmpty);
+        expect(_search(tester).isFieldFocused, isTrue);
+      }
+    });
+
+    testWidgets('only text that was searched comes back', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      await type(tester, 'mock');
+      await tester.showKeyboard(find.byType(EditableText));
+
+      // Text an input method is still composing isn't kept.
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'mix',
+          selection: TextSelection.collapsed(offset: 3),
+          composing: TextRange(start: 0, end: 3),
+        ),
+      );
+      await tester.pump();
+      expect(spotify.searches!.lastText, 'mock');
+
+      // Nor is text typed but not searched yet.
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'mixer',
+          selection: TextSelection.collapsed(offset: 5),
+        ),
+      );
+      await tester.pump(SearchScreen.debounce ~/ 2);
+      expect(spotify.searches!.lastText, 'mock');
+
+      // Leaving before the search ran keeps the last one that did.
+      await pressMenu(tester);
+      expect(_title(tester), 'Music');
+      expect(spotify.searches!.lastText, 'mock');
+      await pressCenter(tester);
+      expect(fieldText(tester), 'mock');
+      expect(search.queries, <String>['mock']);
+    });
+
+    testWidgets('an emptied field opens empty, with the keyboard', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      await type(tester, 'mock');
+      await type(tester, '');
+      await pressMenu(tester);
+
+      await pressCenter(tester);
+      expect(fieldText(tester), isEmpty);
+      expect(_rows(tester), isEmpty);
+      expect(_search(tester).isFieldFocused, isTrue);
+    });
+
+    testWidgets('logging out forgets the last search', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      await type(tester, 'mock');
+      await spotify.account.logOut();
+      await spotify.account.logIn();
+      await tester.pumpAndSettle();
+      await pressMenu(tester);
+      expect(_title(tester), 'Music');
+
+      // The login reloaded Music, so the highlight is back at the top.
+      await turnWheel(tester, _searchRow);
+      await pressCenter(tester);
+      expect(_title(tester), 'Search');
+      expect(fieldText(tester), isEmpty);
+      expect(_rows(tester), isEmpty);
+    });
+  });
+
   group('results', () {
     testWidgets('a row per kind with results, counting what loaded', (
       WidgetTester tester,
@@ -576,7 +709,7 @@ void main() {
       await type(tester, 'mock');
 
       await pressCenter(tester);
-      expect(_title(tester), 'Songs');
+      expect(_title(tester), _mockResults);
       // The screen asks for a screenful past the highlight: 2 more pages.
       expect(search.laterPages['track'], 2);
       expect(_titles(tester).first, 'Mock Song 1');
@@ -615,7 +748,7 @@ void main() {
       await type(tester, 'mock');
       await turnWheel(tester, 1);
       await pressCenter(tester);
-      expect(_title(tester), 'Albums');
+      expect(_title(tester), _mockResults);
       expect(_titles(tester), <String>['Mock Album']);
       expect(_details(tester), <String>['The Mockers']);
 
@@ -629,7 +762,7 @@ void main() {
       await type(tester, 'mock');
       await turnWheel(tester, 2);
       await pressCenter(tester);
-      expect(_title(tester), 'Artists');
+      expect(_title(tester), _mockResults);
 
       await pressCenter(tester);
       expect(_title(tester), 'The Mockers');
@@ -645,7 +778,7 @@ void main() {
       await type(tester, 'mock');
       await turnWheel(tester, 3);
       await pressCenter(tester);
-      expect(_title(tester), 'Playlists');
+      expect(_title(tester), _mockResults);
       expect(_titles(tester), <String>['Mock Mix', 'Mock Hits']);
       // Counted only when Rotor can list the songs.
       expect(_details(tester), <String?>['1', null]);
@@ -846,7 +979,7 @@ void main() {
 
       await pressCenter(tester);
 
-      expect(_title(tester), 'Songs');
+      expect(_title(tester), _mockResults);
       await pressMenu(tester);
       expect(_title(tester), 'Search');
       expect(_search(tester).isFieldFocused, isFalse);

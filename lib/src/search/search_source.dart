@@ -126,11 +126,15 @@ class SearchResultsSource extends ChangeNotifier implements ListSource {
           ? '$count'
           : '$count+',
       opens: ListSpec.source(
-        title: kind.title,
+        title: resultsTitle(results.query),
         source: (_) => resultsSource(spotify, results, kind),
       ),
     );
   }
+
+  /// The title of a list of results for [query]: the query in quotes, so
+  /// it isn't taken for a library list of the same kind, such as Songs.
+  static String resultsTitle(String query) => '\u201C$query\u201D';
 
   /// The full list of [kind] results, with the same rows and screens as
   /// the library: an album opens its songs, an artist its albums, a
