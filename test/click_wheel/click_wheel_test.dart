@@ -20,6 +20,9 @@ class _Harness {
   /// Whether onStep accepts steps, as a list would until it hits an end.
   bool acceptSteps = true;
 
+  /// What onCenterHold returns, or null for a wheel without it.
+  bool? holdResult;
+
   int get total => steps.fold(0, (int sum, int step) => sum + step);
 
   Widget build({Key? key, double degreesPerStep = 15}) {
@@ -50,6 +53,12 @@ class _Harness {
                 onPlayPause: () => taps.add('playPause'),
                 onPrevious: () => taps.add('previous'),
                 onCenter: () => taps.add('center'),
+                onCenterHold: holdResult == null
+                    ? null
+                    : () {
+                        taps.add('hold');
+                        return holdResult!;
+                      },
               ),
             ),
           ),
@@ -580,6 +589,117 @@ void main() {
       expect(harness.steps, isEmpty);
       expect(harness.haptics.ticks, 0);
       expect(harness.taps, isEmpty);
+    });
+  });
+
+  group('holding the center button', () {
+    const Duration hold = ClickWheel.defaultHoldDuration;
+
+    Future<TestGesture> pressDown(WidgetTester tester) =>
+        tester.startGesture(tester.getCenter(find.byType(ClickWheel)));
+
+    testWidgets('calls onCenterHold, ticks once, and is not also a press', (
+      WidgetTester tester,
+    ) async {
+      final _Harness harness = _Harness()..holdResult = true;
+      await tester.pumpWidget(harness.build());
+
+      final TestGesture gesture = await pressDown(tester);
+      await tester.pump(hold - const Duration(milliseconds: 1));
+      expect(harness.taps, isEmpty);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(harness.taps, <String>['hold']);
+      expect(harness.haptics.ticks, 1);
+
+      await tester.pump(const Duration(seconds: 2));
+      await gesture.up();
+      expect(harness.taps, <String>['hold']);
+      expect(harness.haptics.ticks, 1);
+    });
+
+    testWidgets('a short press is a press, not a hold', (
+      WidgetTester tester,
+    ) async {
+      final _Harness harness = _Harness()..holdResult = true;
+      await tester.pumpWidget(harness.build());
+
+      final TestGesture gesture = await pressDown(tester);
+      await tester.pump(hold ~/ 2);
+      await gesture.up();
+      await tester.pump(hold * 2);
+
+      expect(harness.taps, <String>['center']);
+      expect(harness.haptics.ticks, 0);
+    });
+
+    testWidgets('a hold nothing takes is a press when the finger lifts', (
+      WidgetTester tester,
+    ) async {
+      final _Harness harness = _Harness()..holdResult = false;
+      await tester.pumpWidget(harness.build());
+
+      final TestGesture gesture = await pressDown(tester);
+      await tester.pump(hold * 2);
+      expect(harness.taps, <String>['hold']);
+      await gesture.up();
+
+      expect(harness.taps, <String>['hold', 'center']);
+      expect(harness.haptics.ticks, 0);
+    });
+
+    testWidgets('without onCenterHold, a long press is a press', (
+      WidgetTester tester,
+    ) async {
+      final _Harness harness = _Harness();
+      await tester.pumpWidget(harness.build());
+
+      final TestGesture gesture = await pressDown(tester);
+      await tester.pump(hold * 2);
+      await gesture.up();
+
+      expect(harness.taps, <String>['center']);
+    });
+
+    testWidgets('a finger that slides off is neither a press nor a hold', (
+      WidgetTester tester,
+    ) async {
+      final _Harness harness = _Harness()..holdResult = true;
+      await tester.pumpWidget(harness.build());
+
+      final TestGesture gesture = await pressDown(tester);
+      await gesture.moveBy(const Offset(0, kTouchSlop + 5));
+      await tester.pump(hold * 2);
+      await gesture.up();
+
+      expect(harness.taps, isEmpty);
+    });
+
+    testWidgets('holding the ring is not a hold', (WidgetTester tester) async {
+      final _Harness harness = _Harness()..holdResult = true;
+      await tester.pumpWidget(harness.build());
+
+      final Offset center = tester.getCenter(find.byType(ClickWheel));
+      final TestGesture gesture = await tester.startGesture(
+        _pointAt(center, -90),
+      );
+      await tester.pump(hold * 2);
+      await gesture.up();
+
+      expect(harness.taps, <String>['menu']);
+    });
+
+    testWidgets('a screen reader long press on Select is a hold', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      final _Harness harness = _Harness()..holdResult = true;
+      await tester.pumpWidget(harness.build());
+
+      tester.semantics.longPress(find.semantics.byLabel('Select'));
+
+      expect(harness.taps, <String>['hold']);
+      expect(harness.haptics.ticks, 0);
+      handle.dispose();
     });
   });
 

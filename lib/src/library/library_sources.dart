@@ -59,6 +59,9 @@ class CachedListSource<T> extends ChangeNotifier implements ListSource {
   List<ListItem> _view = const <ListItem>[];
   late ListRows _value;
 
+  // The [CachedList.generation] the rows were made from.
+  int _generation = 0;
+
   @override
   ListRows get value => _value;
 
@@ -89,6 +92,12 @@ class CachedListSource<T> extends ChangeNotifier implements ListSource {
   }
 
   ListRows _rows() {
+    if (list.generation != _generation) {
+      // The list was loaded again: its items aren't the ones mapped.
+      _generation = list.generation;
+      _mapped.clear();
+      _view = const <ListItem>[];
+    }
     final List<ListItem> items = sort == null ? _inOrder() : _sorted();
     final Object? error = list.error;
     if (error != null && !list.isLoading) {

@@ -16,6 +16,10 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// the end of a list can return `false` and stay silent.
 typedef WheelStepCallback = bool Function(int direction);
 
+/// Called when the center button is held. Returns whether the hold did
+/// something; if not, letting go counts as an ordinary center press.
+typedef WheelHoldCallback = bool Function();
+
 /// What a screen reader reads as the click wheel's value: [value] now, and
 /// what it becomes after one step each way.
 @immutable
@@ -54,6 +58,12 @@ class WheelSemanticsValue {
 /// (right), [onPlayPause] (bottom) or [onPrevious] (left). Tapping the center
 /// button calls [onCenter].
 ///
+/// Holding the center button for [holdDuration] without moving calls
+/// [onCenterHold]. When it returns true, the wheel plays one tick and
+/// letting go does nothing more, so a hold is never also a press. When it
+/// returns false, or there is no [onCenterHold], letting go calls [onCenter]
+/// as for a tap, however long the button was held.
+///
 /// The wheel is square and only responds inside its circle; touches in the
 /// corners pass through to whatever is behind it.
 ///
@@ -71,6 +81,8 @@ class ClickWheel extends StatefulWidget {
     this.onNext,
     this.onPlayPause,
     this.onCenter,
+    this.onCenterHold,
+    this.holdDuration = defaultHoldDuration,
     this.haptics = const SystemHaptics(),
     this.degreesPerStep = 15,
     this.hysteresisDegrees = 3,
@@ -90,6 +102,17 @@ class ClickWheel extends StatefulWidget {
   final VoidCallback? onNext;
   final VoidCallback? onPlayPause;
   final VoidCallback? onCenter;
+
+  /// Called when the center button has been held for [holdDuration]. See
+  /// [WheelHoldCallback].
+  final WheelHoldCallback? onCenterHold;
+
+  /// How long the center button is held before [onCenterHold] is called.
+  final Duration holdDuration;
+
+  /// The default [holdDuration]: long enough that a deliberate press is
+  /// never taken for a hold, and short enough to feel immediate.
+  static const Duration defaultHoldDuration = Duration(milliseconds: 600);
 
   /// Plays the tick for each accepted step.
   final Haptics haptics;
@@ -126,6 +149,11 @@ class _ClickWheelState extends State<ClickWheel> {
   Offset _downPosition = Offset.zero;
   _Zone? _downZone;
   bool _isTap = false;
+  Timer? _holdTimer;
+
+  // Whether the current touch was taken as a hold, so letting go does
+  // nothing.
+  bool _held = false;
 
   WheelStepper _createStepper() => WheelStepper(
     degreesPerStep: widget.degreesPerStep,
@@ -181,6 +209,20 @@ class _ClickWheelState extends State<ClickWheel> {
     _isTap = true;
     if (_downZone != _Zone.center) {
       _stepper.start(fromCenter.dx, fromCenter.dy);
+    } else if (widget.onCenterHold != null) {
+      _holdTimer = Timer(widget.holdDuration, _hold);
+    }
+  }
+
+  void _hold() {
+    _holdTimer = null;
+    if (!_isTap || _downZone != _Zone.center) {
+      return;
+    }
+    final bool handled = widget.onCenterHold?.call() ?? false;
+    if (handled) {
+      _held = true;
+      unawaited(widget.haptics.tick());
     }
   }
 
@@ -196,6 +238,8 @@ class _ClickWheelState extends State<ClickWheel> {
         return;
       }
       _isTap = false;
+      // A finger that slides off is neither a press nor a hold.
+      _cancelHold();
     }
     if (!_stepper.isActive) {
       return;
@@ -225,7 +269,7 @@ class _ClickWheelState extends State<ClickWheel> {
     if (event.pointer != _pointer) {
       return;
     }
-    if (_isTap) {
+    if (_isTap && !_held) {
       switch (_downZone) {
         case _Zone.menu:
           widget.onMenu?.call();
@@ -253,9 +297,22 @@ class _ClickWheelState extends State<ClickWheel> {
 
   void _reset() {
     _stepper.end();
+    _cancelHold();
     _pointer = null;
     _downZone = null;
     _isTap = false;
+    _held = false;
+  }
+
+  void _cancelHold() {
+    _holdTimer?.cancel();
+    _holdTimer = null;
+  }
+
+  @override
+  void dispose() {
+    _cancelHold();
+    super.dispose();
   }
 
   @override
@@ -308,6 +365,7 @@ class _ClickWheelState extends State<ClickWheel> {
                   onNext: widget.onNext,
                   onPlayPause: widget.onPlayPause,
                   onCenter: widget.onCenter,
+                  onCenterHold: widget.onCenterHold,
                 ),
               ],
             ),
@@ -338,6 +396,7 @@ class _ButtonSemantics extends StatelessWidget {
     required this.onNext,
     required this.onPlayPause,
     required this.onCenter,
+    required this.onCenterHold,
   });
 
   final double centerButtonFraction;
@@ -346,6 +405,7 @@ class _ButtonSemantics extends StatelessWidget {
   final VoidCallback? onNext;
   final VoidCallback? onPlayPause;
   final VoidCallback? onCenter;
+  final WheelHoldCallback? onCenterHold;
 
   @override
   Widget build(BuildContext context) {
@@ -364,7 +424,12 @@ class _ButtonSemantics extends StatelessWidget {
           height: ring,
         );
 
-        Widget button(Rect rect, String label, VoidCallback? onTap) {
+        Widget button(
+          Rect rect,
+          String label,
+          VoidCallback? onTap, {
+          VoidCallback? onLongPress,
+        }) {
           return Positioned.fromRect(
             rect: rect,
             child: Semantics(
@@ -373,6 +438,7 @@ class _ButtonSemantics extends StatelessWidget {
               enabled: onTap != null,
               label: label,
               onTap: onTap,
+              onLongPress: onLongPress,
               child: const SizedBox.expand(),
             ),
           );
@@ -388,6 +454,9 @@ class _ButtonSemantics extends StatelessWidget {
               Rect.fromCircle(center: center, radius: centerRadius),
               'Select',
               onCenter,
+              // A screen reader's long press is a hold. Like its tap, it
+              // plays no tick.
+              onLongPress: onCenterHold,
             ),
           ],
         );

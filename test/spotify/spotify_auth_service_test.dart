@@ -167,6 +167,7 @@ void main() {
           SpotifyScopes.all,
           containsAll(<String>[
             'user-library-read',
+            'user-library-modify',
             'playlist-read-private',
             'playlist-read-collaborative',
             'user-follow-read',
