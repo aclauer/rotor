@@ -75,6 +75,7 @@ class ChartData {
     this.highlight,
     this.scale,
     this.captionName,
+    this.spokenCaption,
     this.labelEvery = 1,
   }) : bars = List<ChartBar>.unmodifiable(bars),
        assert(labelEvery >= 1, 'Every bar or fewer is labeled.'),
@@ -111,6 +112,11 @@ class ChartData {
   /// the value after it always shows in full.
   final String? captionName;
 
+  /// The [caption] as read aloud, when it abbreviates, such as "Longest:
+  /// 2 hours 5 minutes" for "Longest: 2 h 5 min", or null to read
+  /// [caption].
+  final String? spokenCaption;
+
   /// In a [ChartStyle.columns] chart, how often a column is labeled: 1
   /// labels every column; a larger number labels the first column and
   /// every [labelEvery]th after it, and shows only the highlighted
@@ -145,7 +151,7 @@ class ChartData {
               '${bar.label}: ${bar.spokenValue ?? bar.valueLabel}',
         )
         .join(', ');
-    return '$values. $caption';
+    return '$values. ${spokenCaption ?? caption}';
   }
 }
 

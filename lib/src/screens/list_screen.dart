@@ -786,6 +786,7 @@ class ListRow extends StatelessWidget {
                     ),
                     child: Text(
                       detail,
+                      semanticsLabel: item.spokenDetail,
                       maxLines: 1,
                       softWrap: false,
                       overflow: TextOverflow.ellipsis,

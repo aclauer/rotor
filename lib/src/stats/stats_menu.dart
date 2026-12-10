@@ -50,7 +50,7 @@ abstract final class StatsMenu {
   );
 
   /// A menu of the time ranges, each opening the list [source] makes for
-  /// it, titled with the range's label.
+  /// it, titled with [rangeTitle].
   static ListSpec _ranges(
     String title,
     ListSource Function(BuildContext context, SpotifyTimeRange range) source,
@@ -61,12 +61,17 @@ abstract final class StatsMenu {
         ListItem(
           title: range.label,
           opens: ListSpec.source(
-            title: range.label,
+            title: rangeTitle(title, range),
             source: (BuildContext context) => source(context, range),
           ),
         ),
     ],
   );
+
+  /// The title of a ranked list: the menu's name and the range, such as
+  /// "Top Artists · 4 Weeks", so the list says what it ranks.
+  static String rangeTitle(String title, SpotifyTimeRange range) =>
+      '$title · ${range.label}';
 
   static ListSource _statsSource(BuildContext context) =>
       SpotifyMenus.loginGate(
@@ -172,11 +177,12 @@ abstract final class StatsMenu {
     );
   }
 
-  /// A Recently Played row: the song, with how long ago it played and the
-  /// artists, as other song lists show them, on the right. The time comes
-  /// first, so a long artist name is what gets shortened. Selecting it
-  /// plays the songs of [list] in order from it, as [trackRow] does.
-  /// Holding the center button opens the song's library options.
+  /// A Recently Played row: the song, with how long ago it played on the
+  /// right, and no artists drawn, so the title keeps most of the row; a
+  /// screen reader hears the artists after the time. Selecting
+  /// it plays the songs of
+  /// [list] in order from it, as [trackRow] does. Holding the center
+  /// button opens the song's library options.
   static ListItem playRow(
     SpotifyPlay play,
     DateTime now, {
@@ -186,7 +192,8 @@ abstract final class StatsMenu {
     final String artists = play.track.artistNames;
     return ListItem(
       title: play.track.name,
-      detail: artists.isEmpty ? ago : '$ago · $artists',
+      detail: ago,
+      spokenDetail: artists.isEmpty ? null : '$ago, $artists',
       onSelect: _songRow(play.track, list).onSelect,
       onHold: SpotifyMenus.libraryOptions(play.track),
       art: SpotifyArt(play.track.images),
