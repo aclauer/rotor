@@ -78,9 +78,7 @@ class SpotifyArtist {
     required this.uri,
     required this.name,
     List<SpotifyImage> images = const <SpotifyImage>[],
-    List<String> genres = const <String>[],
-  }) : images = List<SpotifyImage>.unmodifiable(images),
-       genres = List<String>.unmodifiable(genres);
+  }) : images = List<SpotifyImage>.unmodifiable(images);
 
   final String id;
   final String uri;
@@ -88,11 +86,6 @@ class SpotifyArtist {
 
   /// Widest first, as Spotify sends them.
   final List<SpotifyImage> images;
-
-  /// Spotify's genre names for a full artist object, such as a top artist,
-  /// lowercase as sent. Empty for the artists credited on a track or album,
-  /// and for artists Spotify has no genres for.
-  final List<String> genres;
 
   static SpotifyArtist? tryParse(Object? json) {
     if (json is! Map<String, Object?>) {
@@ -108,10 +101,6 @@ class SpotifyArtist {
       uri: uri,
       name: _string(json['name']) ?? '',
       images: _images(json['images']),
-      genres: <String>[
-        if (json['genres'] case final List<Object?> genres)
-          for (final Object? genre in genres) ?_string(genre),
-      ],
     );
   }
 }

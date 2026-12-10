@@ -11,7 +11,7 @@
       "id": "art101",
       "uri": "spotify:artist:art101",
       "name": "The Placeholders",
-      "genres": ["indie pop", "r&b", ""],
+      "genres": [],
       "images": [
         {"url": "https://i.example.test/art101-640", "width": 640, "height": 640},
         {"url": "https://i.example.test/art101-160", "width": 160, "height": 160}

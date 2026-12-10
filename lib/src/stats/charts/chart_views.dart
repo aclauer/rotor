@@ -277,6 +277,7 @@ class _SplitChart extends StatelessWidget {
               decoration: _track(theme),
               clipBehavior: Clip.antiAlias,
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
                   if (width > 0)
                     Container(

@@ -47,13 +47,6 @@ String _message(WidgetTester tester) =>
 
 final DateTime _now = DateTime(2026, 11, 29, 12);
 
-SpotifyArtist _artist(String name, List<String> genres) => SpotifyArtist(
-  id: name,
-  uri: 'spotify:artist:$name',
-  name: name,
-  genres: genres,
-);
-
 SpotifyTrack _track(
   String name, {
   required String artist,
@@ -69,10 +62,11 @@ SpotifyTrack _track(
   artists: <SpotifyArtist>[
     SpotifyArtist(id: artist, uri: 'spotify:artist:$artist', name: artist),
   ],
+  // Songs released in the same year share an album.
   album: SpotifyAlbum(
-    id: 'album-$name',
-    uri: 'spotify:album:album-$name',
-    name: 'Album of $name',
+    id: 'lp-$released',
+    uri: 'spotify:album:lp-$released',
+    name: 'LP $released',
     releaseDate: released,
   ),
   explicit: explicit,
@@ -99,24 +93,6 @@ List<SpotifyTrack> _topTracks(String prefix, int count) => <SpotifyTrack>[
       explicit: i % 3 == 0,
     ),
 ];
-
-final Map<SpotifyTimeRange, List<SpotifyArtist>> _artists =
-    <SpotifyTimeRange, List<SpotifyArtist>>{
-      SpotifyTimeRange.shortTerm: <SpotifyArtist>[
-        _artist('The Placeholders', <String>['indie pop', 'bedroom pop']),
-        _artist('Mock Orchestra', <String>['chamber pop', 'indie pop']),
-        _artist('Test Signal', <String>['shoegaze']),
-        _artist('Fixture Five', <String>['indie rock', 'shoegaze']),
-        _artist('Sample Rate', <String>['synthwave']),
-        _artist('Dry Run', <String>['r&b']),
-      ],
-      SpotifyTimeRange.mediumTerm: <SpotifyArtist>[
-        _artist('Mock Orchestra', <String>['chamber pop']),
-      ],
-      SpotifyTimeRange.longTerm: <SpotifyArtist>[
-        _artist('Null Island', <String>['ambient']),
-      ],
-    };
 
 /// Liked songs, newest first, a few a month back to before the chart.
 List<SpotifyTrack> _likedSongs() => <SpotifyTrack>[
@@ -145,7 +121,6 @@ void main() {
           ..._topTracks('Year', 15),
         ],
       },
-      artists: _artists,
     );
     library = FakeSpotifyLibrary(savedTrackList: _likedSongs());
   });
@@ -195,7 +170,7 @@ void main() {
     expect(row.opens, same(StatsCharts.menu));
     final List<ListItem> items = StatsCharts.menu.items!;
     expect(items.map((ListItem item) => item.title), <String>[
-      'Top Genres',
+      'Top Albums',
       'Musical Age',
       'Artist Share',
       'Song Lengths',
@@ -232,9 +207,9 @@ void main() {
     await openCharts(tester);
     await openChart(tester, 0);
 
-    expect(_title(tester), 'Top Genres');
+    expect(_title(tester), 'Top Albums');
     expect(_text(tester, ChartScreen.spanKey), '4 Weeks 1 of 7');
-    expect(_caption(tester), 'Indie Pop leads with 52%');
+    expect(_caption(tester), 'LP 2013: 5 of 20 top songs');
   });
 
   testWidgets('the wheel moves between charts with a tick, stopping at the '
@@ -249,10 +224,10 @@ void main() {
     expect(haptics.ticks, before + 1);
 
     await turnWheel(tester, -1);
-    expect(_title(tester), 'Top Genres');
+    expect(_title(tester), 'Top Albums');
     // Past the first chart: nothing moves, and nothing ticks.
     await turnWheel(tester, -1);
-    expect(_title(tester), 'Top Genres');
+    expect(_title(tester), 'Top Albums');
     expect(haptics.ticks, before + 2);
 
     await turnWheel(tester, StatsCharts.all.length + 2);
@@ -263,18 +238,18 @@ void main() {
   testWidgets('the center button cycles the time range and keeps it across '
       'charts', (WidgetTester tester) async {
     await openCharts(tester);
-    await openChart(tester, indexOf('Top Genres'));
+    await openChart(tester, indexOf('Top Albums'));
     final int before = haptics.ticks;
 
     await pressCenter(tester);
     expect(_chart(tester).range, SpotifyTimeRange.mediumTerm);
     expect(_text(tester, ChartScreen.spanKey), '6 Months 1 of 7');
-    expect(_caption(tester), 'Chamber Pop leads with 100%');
+    expect(_caption(tester), 'LP 1978: 1 of 3 top songs');
     expect(haptics.ticks, before + 1);
 
     await pressCenter(tester);
     expect(_text(tester, ChartScreen.spanKey), '1 Year 1 of 7');
-    expect(_caption(tester), 'Ambient leads with 100%');
+    expect(_caption(tester), 'LP 2013: 5 of 20 top songs');
 
     await turnWheel(tester, 1);
     expect(_title(tester), 'Musical Age');
@@ -319,7 +294,7 @@ void main() {
       await turnWheel(tester, 1);
     }
     expect(captions, <String>[
-      'Indie Pop leads with 52%',
+      'LP 2013: 5 of 20 top songs',
       'Mostly 2010s: 11 of 20 songs',
       'Top 5 artists: 90% of top songs',
       'Mostly 2–3 min: 6 · Longest 6:49',
@@ -347,7 +322,7 @@ void main() {
     await openCharts(tester);
     await openChart(tester, 0);
 
-    expect(_message(tester), 'Spotify sent no genres for your top artists');
+    expect(_message(tester), 'No top songs for this time');
     expect(find.byKey(ChartScreen.captionKey), findsNothing);
     await turnWheel(tester, 1);
     expect(_message(tester), 'No release dates for these songs');
@@ -409,16 +384,16 @@ void main() {
     useThresholdGoldenComparator();
 
     testWidgets(
-      'Classic Top Genres on an iPhone 17 Pro',
+      'Classic Top Albums on an iPhone 17 Pro',
       skip: !kGoldensSupported,
       tags: kGoldenTag,
       (WidgetTester tester) async {
         await openCharts(tester, devicePixelRatio: 2);
-        await openChart(tester, indexOf('Top Genres'));
+        await openChart(tester, indexOf('Top Albums'));
 
         await expectLater(
           find.byType(RotorApp),
-          matchesGoldenFile('goldens/top_genres_iphone_17_pro_402x874.png'),
+          matchesGoldenFile('goldens/top_albums_iphone_17_pro_402x874.png'),
         );
       },
     );

@@ -57,6 +57,7 @@ class ChartData {
     required List<ChartBar> bars,
     required this.caption,
     this.highlight,
+    this.scale,
   }) : bars = List<ChartBar>.unmodifiable(bars),
        assert(
          highlight == null || (highlight >= 0 && highlight < bars.length),
@@ -74,6 +75,10 @@ class ChartData {
   /// null for none.
   final int? highlight;
 
+  /// The value of a full bar, such as 1 for shares of a whole, or null to
+  /// draw the largest bar full.
+  final double? scale;
+
   /// One line under the chart, such as "Mostly 2010s: 18 songs". For an
   /// empty chart, why it's empty.
   final String caption;
@@ -81,11 +86,14 @@ class ChartData {
   /// Whether there are no bars to draw.
   bool get isEmpty => bars.isEmpty;
 
-  /// The largest bar value, or 0 without bars.
-  double get maxValue => bars.fold<double>(
-    0,
-    (double max, ChartBar bar) => bar.value > max ? bar.value : max,
-  );
+  /// The value of a full bar: [scale], or the largest bar value, or 0
+  /// without bars.
+  double get maxValue =>
+      scale ??
+      bars.fold<double>(
+        0,
+        (double max, ChartBar bar) => bar.value > max ? bar.value : max,
+      );
 
   /// What a screen reader reads for the chart: every bar's label and
   /// value, then the caption.

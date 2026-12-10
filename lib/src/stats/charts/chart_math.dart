@@ -17,41 +17,40 @@ abstract final class ChartMath {
   /// How many months [libraryGrowth] covers, ending with the current one.
   static const int growthMonths = 12;
 
-  /// The genres of [artists], a top artists list in rank order, weighted
-  /// by rank: the first of n artists counts n times, the last once. Each
-  /// genre's share is its weight over the weight of every artist with a
-  /// genre, so an artist with several genres counts for each.
-  static ChartData topGenres(List<SpotifyArtist> artists) {
-    final Map<String, int> weights = <String, int>{};
-    int total = 0;
-    for (int i = 0; i < artists.length; i++) {
-      final Set<String> genres = artists[i].genres.toSet();
-      if (genres.isEmpty) {
+  /// The albums with the most of [tracks], up to [maxBars], each with
+  /// its number of songs. Ties go to the album that comes first in
+  /// [tracks].
+  static ChartData topAlbums(List<SpotifyTrack> tracks) {
+    final Map<String, int> counts = <String, int>{};
+    final Map<String, String> names = <String, String>{};
+    for (final SpotifyTrack track in tracks) {
+      final SpotifyAlbum? album = track.album;
+      if (album == null) {
         continue;
       }
-      final int weight = artists.length - i;
-      total += weight;
-      for (final String genre in genres) {
-        weights[genre] = (weights[genre] ?? 0) + weight;
-      }
+      counts[album.id] = (counts[album.id] ?? 0) + 1;
+      names.putIfAbsent(album.id, () => album.name);
     }
-    if (total == 0) {
-      return ChartData.empty('Spotify sent no genres for your top artists');
+    if (counts.isEmpty) {
+      return ChartData.empty('No top songs for this time');
     }
-    final List<MapEntry<String, int>> ranked = _ranked(weights);
+    final int total = counts.values.fold<int>(0, (int sum, int n) => sum + n);
+    final List<MapEntry<String, int>> ranked = _ranked(counts);
     final List<ChartBar> bars = <ChartBar>[
       for (final MapEntry<String, int> entry in ranked.take(maxBars))
         ChartBar(
-          label: genreName(entry.key),
-          value: entry.value / total,
-          valueLabel: percent(entry.value, total),
+          label: names[entry.key]!,
+          value: entry.value.toDouble(),
+          valueLabel: '${entry.value}',
         ),
     ];
     return ChartData(
       style: ChartStyle.bars,
       bars: bars,
       highlight: 0,
-      caption: '${bars.first.label} leads with ${bars.first.valueLabel}',
+      caption:
+          '${bars.first.label}: ${bars.first.valueLabel} of $total top '
+          '${_songs(total)}',
     );
   }
 
@@ -160,6 +159,7 @@ abstract final class ChartMath {
       style: ChartStyle.bars,
       bars: bars,
       highlight: 0,
+      scale: 1,
       caption: '$who: ${percent(namedTotal, total)} of top songs',
     );
   }
@@ -356,28 +356,6 @@ abstract final class ChartMath {
     final int? year = int.tryParse(releaseDate.substring(0, 4));
     return year == null || year <= 0 ? null : year;
   }
-
-  /// A Spotify genre in title case for a label: each word starts with a
-  /// capital, and words with an ampersand are all capitals.
-  static String genreName(String genre) => genre
-      .split(' ')
-      .map((String word) {
-        if (word.isEmpty) {
-          return word;
-        }
-        if (word.contains('&')) {
-          return word.toUpperCase();
-        }
-        return word
-            .split('-')
-            .map(
-              (String part) => part.isEmpty
-                  ? part
-                  : part[0].toUpperCase() + part.substring(1),
-            )
-            .join('-');
-      })
-      .join(' ');
 
   /// [counts] from the largest down; ties keep the order they were added.
   static List<MapEntry<String, int>> _ranked(Map<String, int> counts) {

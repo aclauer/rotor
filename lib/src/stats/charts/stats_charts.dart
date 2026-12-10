@@ -43,7 +43,7 @@ abstract final class StatsCharts {
   /// Every chart, in the order of the Charts list and the wheel.
   static final List<StatsChart> all = List<StatsChart>.unmodifiable(
     <StatsChart>[
-      const StatsChart(title: 'Top Genres', source: _topGenres),
+      const StatsChart(title: 'Top Albums', source: _topAlbums),
       const StatsChart(title: 'Musical Age', source: _musicalAge),
       const StatsChart(title: 'Artist Share', source: _artistShare),
       const StatsChart(title: 'Song Lengths', source: _songLengths),
@@ -93,18 +93,8 @@ abstract final class StatsCharts {
     ], () => build(_tracks(top)));
   }
 
-  static ChartSource _topGenres(RotorSpotify spotify, SpotifyTimeRange range) {
-    final CachedList<SpotifyRanked<SpotifyArtist>> top = spotify.topArtists(
-      range,
-    );
-    return ChartSource(
-      <ChartInput>[ChartInput(top)],
-      () => ChartMath.topGenres(<SpotifyArtist>[
-        for (final SpotifyRanked<SpotifyArtist> ranked in top.items)
-          ranked.item,
-      ]),
-    );
-  }
+  static ChartSource _topAlbums(RotorSpotify spotify, SpotifyTimeRange range) =>
+      _ofTopTracks(spotify, range, ChartMath.topAlbums);
 
   static ChartSource _musicalAge(
     RotorSpotify spotify,

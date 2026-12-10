@@ -4,17 +4,13 @@ import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/stats/charts/chart_data.dart';
 import 'package:rotor/src/stats/charts/chart_math.dart';
 
-SpotifyArtist _artist(String name, [List<String> genres = const <String>[]]) =>
-    SpotifyArtist(
-      id: name,
-      uri: 'spotify:artist:$name',
-      name: name,
-      genres: genres,
-    );
+SpotifyArtist _artist(String name) =>
+    SpotifyArtist(id: name, uri: 'spotify:artist:$name', name: name);
 
 SpotifyTrack _track(
   String name, {
   String artist = 'Artist',
+  String? album,
   String? released,
   Duration duration = const Duration(minutes: 3, seconds: 30),
   bool explicit = false,
@@ -26,9 +22,9 @@ SpotifyTrack _track(
   duration: duration,
   artists: <SpotifyArtist>[_artist(artist)],
   album: SpotifyAlbum(
-    id: 'album-$name',
-    uri: 'spotify:album:album-$name',
-    name: 'Album',
+    id: album ?? 'album-$name',
+    uri: 'spotify:album:${album ?? 'album-$name'}',
+    name: album ?? 'Album of $name',
     releaseDate: released,
   ),
   explicit: explicit,
@@ -42,35 +38,36 @@ List<String> _values(ChartData data) =>
     data.bars.map((ChartBar bar) => bar.valueLabel).toList();
 
 void main() {
-  group('topGenres', () {
-    test('weights genres by rank and names them in title case', () {
-      final ChartData data = ChartMath.topGenres(<SpotifyArtist>[
-        _artist('A', <String>['indie pop', 'r&b']),
-        _artist('B', <String>['indie pop']),
-        _artist('C'),
-        _artist('D', <String>['lo-fi beats']),
+  group('topAlbums', () {
+    test('counts top songs per album, most first, ties in order', () {
+      final ChartData data = ChartMath.topAlbums(<SpotifyTrack>[
+        _track('a', album: 'Second'),
+        _track('b', album: 'First'),
+        _track('c', album: 'First'),
+        _track('d', album: 'Third'),
+        _track('e', album: 'Second'),
+        _track('f', album: 'First'),
       ]);
-      // Weights 4, 3, (2, no genres), 1: total 8.
       expect(data.style, ChartStyle.bars);
-      expect(_labels(data), <String>['Indie Pop', 'R&B', 'Lo-Fi Beats']);
-      expect(_values(data), <String>['88%', '50%', '13%']);
+      expect(_labels(data), <String>['First', 'Second', 'Third']);
+      expect(_values(data), <String>['3', '2', '1']);
       expect(data.highlight, 0);
-      expect(data.caption, 'Indie Pop leads with 88%');
+      expect(data.scale, isNull);
+      expect(data.caption, 'First: 3 of 6 top songs');
     });
 
-    test('shows at most six genres', () {
-      final ChartData data = ChartMath.topGenres(<SpotifyArtist>[
-        for (int i = 0; i < 10; i++) _artist('$i', <String>['genre $i']),
+    test('shows at most six albums', () {
+      final ChartData data = ChartMath.topAlbums(<SpotifyTrack>[
+        for (int i = 0; i < 10; i++) _track('$i', album: 'Album $i'),
       ]);
       expect(data.bars, hasLength(ChartMath.maxBars));
-      expect(data.bars.first.label, 'Genre 0');
+      expect(data.bars.first.label, 'Album 0');
     });
 
-    test('is empty when Spotify sends no genres', () {
-      expect(ChartMath.topGenres(<SpotifyArtist>[_artist('A')]).isEmpty, true);
-      final ChartData data = ChartMath.topGenres(const <SpotifyArtist>[]);
+    test('is empty without songs', () {
+      final ChartData data = ChartMath.topAlbums(const <SpotifyTrack>[]);
       expect(data.isEmpty, isTrue);
-      expect(data.caption, 'Spotify sent no genres for your top artists');
+      expect(data.caption, 'No top songs for this time');
     });
   });
 
@@ -141,6 +138,9 @@ void main() {
       expect(_labels(data), <String>['A', 'B', 'C', 'D', 'E', 'Other']);
       expect(_values(data), <String>['40%', '20%', '10%', '10%', '10%', '10%']);
       expect(data.highlight, 0);
+      // Shares of the whole: a full bar is 100%.
+      expect(data.scale, 1);
+      expect(data.maxValue, 1);
       expect(data.caption, 'Top 5 artists: 90% of top songs');
     });
 
