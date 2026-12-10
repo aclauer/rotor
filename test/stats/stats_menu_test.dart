@@ -174,7 +174,7 @@ void main() {
     await openStats(tester);
     for (final int index in <int>[0, 1]) {
       await open(tester, index);
-      expect(_titles(tester), <String>['4 Weeks', '6 Months', 'All Time']);
+      expect(_titles(tester), <String>['4 Weeks', '6 Months', '1 Year']);
       await pressMenu(tester);
     }
   });
@@ -211,7 +211,7 @@ void main() {
 
     await pressMenu(tester);
     await open(tester, 2);
-    expect(_title(tester), 'All Time');
+    expect(_title(tester), '1 Year');
     expect(_titles(tester), <String>['1. Second Favorite']);
     expect(stats.loads.last, 'topTracks long_term 0');
   });
@@ -221,7 +221,7 @@ void main() {
     await open(tester, 1);
     await open(tester, 2);
 
-    expect(_title(tester), 'All Time');
+    expect(_title(tester), '1 Year');
     expect(stats.loads, <String>['topArtists long_term 0']);
     expect(_titles(tester), <String>[
       '1. The Placeholders',
