@@ -68,6 +68,7 @@ class ListItem {
     this.detail,
     this.opens,
     this.onSelect,
+    this.onHold,
     this._showsChevron,
     this.hidden = false,
     this.toggles,
@@ -93,6 +94,11 @@ class ListItem {
   /// pressed on the row, instead of opening [opens]. For rows that do
   /// something in place, such as Log In.
   final void Function(BuildContext context)? onSelect;
+
+  /// Called with the list screen's context when the center button is held
+  /// on the row, such as to open options for it. Without it, holding the
+  /// button and letting go is an ordinary press.
+  final void Function(BuildContext context)? onHold;
 
   final bool? _showsChevron;
 

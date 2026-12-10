@@ -8,7 +8,7 @@ import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_config.dart';
 
-/// Sends authorized GET requests to the Spotify Web API and decodes the JSON.
+/// Sends authorized requests to the Spotify Web API and decodes the JSON.
 ///
 /// - Gets the token from [auth]; after a 401 it refreshes the token and
 ///   retries once.
@@ -65,6 +65,34 @@ class SpotifyWebApi {
 
   /// GETs [url] and returns the JSON object it answers with.
   Future<Map<String, Object?>> getJson(Uri url) async {
+    final Object? json = await getJsonValue(url);
+    if (json is! Map<String, Object?>) {
+      throw const SpotifyUnexpectedResponse();
+    }
+    return json;
+  }
+
+  /// GETs [url] and returns the JSON value it answers with, whatever its
+  /// type, for endpoints that answer with something other than an object.
+  Future<Object?> getJsonValue(Uri url) async =>
+      _decode((await _send(_Method.get, url)).bodyBytes);
+
+  /// PUTs to [url] with no body. Any 2xx status counts as done; the body is
+  /// ignored.
+  Future<void> put(Uri url) async {
+    await _send(_Method.put, url);
+  }
+
+  /// DELETEs [url] with no body. Any 2xx status counts as done; the body is
+  /// ignored.
+  Future<void> delete(Uri url) async {
+    await _send(_Method.delete, url);
+  }
+
+  /// Sends [method] to [url], with the token refresh, rate limit and error
+  /// handling described on the class, and returns the successful response:
+  /// 200 for a GET, any 2xx otherwise.
+  Future<http.Response> _send(_Method method, Uri url) async {
     if (!_isUnderBase(url)) {
       // Never send the token anywhere else, even if a response links there.
       throw const SpotifyUnexpectedResponse();
@@ -73,10 +101,13 @@ class SpotifyWebApi {
     int rateLimitRetries = 0;
     String token = await auth.accessToken();
     while (true) {
-      final http.Response response = await _get(url, token);
-      switch (response.statusCode) {
-        case 200:
-          return _decode(response.bodyBytes);
+      final http.Response response = await _request(method, url, token);
+      final int status = response.statusCode;
+      if (status == 200 ||
+          (method != _Method.get && status >= 200 && status < 300)) {
+        return response;
+      }
+      switch (status) {
         case 401 when !refreshed:
           refreshed = true;
           token = await auth.accessToken(forceRefresh: true);
@@ -100,7 +131,7 @@ class SpotifyWebApi {
         case 404:
           throw const SpotifyApiNotFound();
         default:
-          throw SpotifyApiFailed(response.statusCode);
+          throw SpotifyApiFailed(status);
       }
     }
   }
@@ -112,14 +143,20 @@ class SpotifyWebApi {
       url.userInfo.isEmpty &&
       url.path.startsWith(baseUrl.path);
 
-  Future<http.Response> _get(Uri url, String accessToken) async {
+  Future<http.Response> _request(
+    _Method method,
+    Uri url,
+    String accessToken,
+  ) async {
+    final Map<String, String> headers = <String, String>{
+      'Authorization': 'Bearer $accessToken',
+    };
     try {
-      return await httpClient
-          .get(
-            url,
-            headers: <String, String>{'Authorization': 'Bearer $accessToken'},
-          )
-          .timeout(requestTimeout);
+      return await switch (method) {
+        _Method.get => httpClient.get(url, headers: headers),
+        _Method.put => httpClient.put(url, headers: headers),
+        _Method.delete => httpClient.delete(url, headers: headers),
+      }.timeout(requestTimeout);
     } on TimeoutException {
       throw const SpotifyApiUnreachable('Spotify took too long to answer.');
     } on http.ClientException {
@@ -165,16 +202,13 @@ class SpotifyWebApi {
   }
 
   /// Decodes as UTF-8 whatever the `Content-Type` says, as JSON requires.
-  static Map<String, Object?> _decode(List<int> body) {
-    final Object? json;
+  static Object? _decode(List<int> body) {
     try {
-      json = jsonDecode(utf8.decode(body));
+      return jsonDecode(utf8.decode(body));
     } on FormatException {
       throw const SpotifyUnexpectedResponse();
     }
-    if (json is! Map<String, Object?>) {
-      throw const SpotifyUnexpectedResponse();
-    }
-    return json;
   }
 }
+
+enum _Method { get, put, delete }

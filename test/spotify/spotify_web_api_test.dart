@@ -380,4 +380,63 @@ void main() {
     }
     expect(requests, isEmpty);
   });
+
+  group('put and delete', () {
+    final Uri library = Uri.parse(
+      'https://api.spotify.com/v1/me/library?uris=spotify%3Atrack%3At1',
+    );
+
+    test('send their method with the token and accept any 2xx', () async {
+      final SpotifyWebApi client = api(
+        (int call) => http.Response('', call == 1 ? 200 : 204),
+      );
+      await client.put(library);
+      await client.delete(library);
+
+      expect(requests.map((http.Request r) => r.method), <String>[
+        'PUT',
+        'DELETE',
+      ]);
+      expect(
+        requests.map((http.Request r) => r.headers['Authorization']),
+        everyElement('Bearer fake-access-token'),
+      );
+    });
+
+    test('map errors and retry like GET', () async {
+      final SpotifyWebApi client = api(
+        (int call) => switch (call) {
+          1 => http.Response(
+            '',
+            429,
+            headers: <String, String>{'retry-after': '1'},
+          ),
+          2 => http.Response('', 401),
+          3 => http.Response('', 200),
+          _ => http.Response('', 403),
+        },
+      );
+      await client.put(library);
+      expect(waits, <Duration>[const Duration(seconds: 1)]);
+      expect(auth.forceRefreshCalls, 1);
+
+      await expectLater(
+        client.delete(library),
+        throwsA(isA<SpotifyApiForbidden>()),
+      );
+    });
+
+    test('never send the token outside the API root', () async {
+      final SpotifyWebApi client = api((_) => http.Response('', 200));
+      await expectLater(
+        client.put(Uri.parse('https://example.com/v1/me/library')),
+        throwsA(isA<SpotifyUnexpectedResponse>()),
+      );
+      await expectLater(
+        client.delete(Uri.parse('https://example.com/v1/me/library')),
+        throwsA(isA<SpotifyUnexpectedResponse>()),
+      );
+      expect(requests, isEmpty);
+    });
+  });
 }

@@ -23,7 +23,8 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// shows only whole rows, however tall the screen is. The center button
 /// opens the highlighted item's [ListItem.opens], or, on a row that
 /// [ListItem.toggles] a setting, turns the setting the other way and plays
-/// one tick.
+/// one tick. Holding the center button runs the highlighted row's
+/// [ListItem.onHold], if it has one.
 ///
 /// On a list longer than [WheelAccelerationConfig.minListScreens] screenfuls,
 /// a fast spin moves several rows per step (see [WheelAcceleration]), still
@@ -254,6 +255,21 @@ class ListScreenState extends State<ListScreen> {
     unawaited(Navigator.of(context).push(ScreenRoute<void>(spec)));
   }
 
+  /// Runs the highlighted row's [ListItem.onHold], and returns whether it
+  /// has one.
+  bool _hold() {
+    if (_selected >= _items.length) {
+      return false;
+    }
+    final void Function(BuildContext context)? onHold =
+        _items[_selected].onHold;
+    if (onHold == null) {
+      return false;
+    }
+    onHold(context);
+    return true;
+  }
+
   /// Turns [setting] the other way, then plays one tick, which follows the
   /// new value: turning the click sound on plays a click.
   void _toggle(BoolSetting setting) {
@@ -330,6 +346,7 @@ class ListScreenState extends State<ListScreen> {
       onStep: _step,
       onAdjust: _adjust,
       onSelect: _open,
+      onHold: _hold,
       semanticsValue: _selected < items.length
           ? WheelSemanticsValue(
               spoken(items[_selected]),

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/library/library_cache.dart';
+import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/library_sources.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/menu/list_item.dart';
@@ -113,6 +114,39 @@ class RotorSpotify {
 
   CachedList<SpotifyTrack> showEpisodes(SpotifyShow show) =>
       _list('show:${show.id}', () => library.showEpisodes(show));
+
+  /// Whether the song or album with Spotify URI [uri] is in the library.
+  Future<bool> isInLibrary(String uri) =>
+      _reportingErrors(() => library.isInLibrary(uri));
+
+  /// Adds the song or album with Spotify URI [uri] to the library, or
+  /// removes it, unless [saved] is true. Then Songs and Liked Songs, or
+  /// Albums, load again, so they show the change.
+  Future<void> setInLibrary(String uri, {required bool saved}) async {
+    await _reportingErrors(
+      () => saved ? library.addToLibrary(uri) : library.removeFromLibrary(uri),
+    );
+    // Spotify URIs are `spotify:<type>:<id>`.
+    final String? key = switch (uri.split(':')) {
+      [_, 'track', _] => 'savedTracks',
+      [_, 'album', _] => 'savedAlbums',
+      _ => null,
+    };
+    if (key != null) {
+      cache.refresh(key);
+    }
+  }
+
+  /// Runs [request], passing a failure to [_loadFailed] too, so a login
+  /// that ended shows the menus as logged out.
+  Future<T> _reportingErrors<T>(Future<T> Function() request) async {
+    try {
+      return await request();
+    } on Object catch (error) {
+      _loadFailed(error);
+      rethrow;
+    }
+  }
 
   /// Top tracks over [range], kept for the session like the library.
   CachedList<SpotifyRanked<SpotifyTrack>> topTracks(SpotifyTimeRange range) =>
@@ -288,7 +322,8 @@ abstract final class SpotifyMenus {
 
   /// The row of a song or episode: the artist, or an episode's length, on
   /// the right. Selecting it plays what [play] returns, by default the
-  /// track on its own.
+  /// track on its own. Holding the center button on a song opens its
+  /// [LibraryOptions].
   static ListItem trackRow(
     SpotifyTrack track, {
     PlayRequest Function()? play,
@@ -299,7 +334,16 @@ abstract final class SpotifyMenus {
         : _nonEmpty(track.artistNames),
     onSelect: (BuildContext context) =>
         _play(context, play?.call() ?? PlayRequest.track(track.uri)),
+    onHold: libraryOptions(track),
   );
+
+  /// What holding the center button on [track]'s row does: opens its
+  /// [LibraryOptions] for a song, and nothing for an episode.
+  static void Function(BuildContext context)? libraryOptions(
+    SpotifyTrack track,
+  ) => track.isEpisode
+      ? null
+      : LibraryOptions.onHold(uri: track.uri, title: track.name);
 
   /// Plays [contextUri] (or, if Spotify refuses it, [alternativeContextUri])
   /// from [track], or the track on its own when there's no context or Rotor
@@ -460,6 +504,7 @@ abstract final class SpotifyMenus {
       (SpotifyAlbum album) => ListItem(
         title: album.name,
         detail: detail(album),
+        onHold: LibraryOptions.onHold(uri: album.uri, title: album.name),
         opens: ListSpec.source(
           title: album.name,
           source: (_) => CachedListSource<SpotifyTrack>(

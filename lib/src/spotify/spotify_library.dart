@@ -130,6 +130,18 @@ abstract interface class SpotifyLibrary {
   /// The episodes of [show], newest first. Each episode carries the show's
   /// name as its artist.
   Future<SpotifyPage<SpotifyTrack>> showEpisodes(SpotifyShow show);
+
+  /// Whether the song or album with Spotify URI [uri] is in the library.
+  /// Throws [SpotifyPermissionMissing] when the login may not read it.
+  Future<bool> isInLibrary(String uri);
+
+  /// Adds the song or album with Spotify URI [uri] to the library. Throws
+  /// [SpotifyPermissionMissing] when the login may not change it.
+  Future<void> addToLibrary(String uri);
+
+  /// Removes the song or album with Spotify URI [uri] from the library.
+  /// Throws [SpotifyPermissionMissing] when the login may not change it.
+  Future<void> removeFromLibrary(String uri);
 }
 
 /// [SpotifyLibrary] backed by the Web API.
@@ -285,6 +297,39 @@ class SpotifyWebLibrary implements SpotifyLibrary {
     skipReason: _trackSkipReason,
     positioned: _trackAt,
   );
+
+  @override
+  Future<bool> isInLibrary(String uri) async {
+    final Object? json = await _library(
+      () => api.getJsonValue(_libraryUrl('me/library/contains', uri)),
+    );
+    // One flag per URI asked about, in order.
+    if (json is! List<Object?> || json.length != 1 || json.single is! bool) {
+      throw const SpotifyUnexpectedResponse();
+    }
+    return json.single! as bool;
+  }
+
+  @override
+  Future<void> addToLibrary(String uri) =>
+      _library(() => api.put(_libraryUrl('me/library', uri)));
+
+  @override
+  Future<void> removeFromLibrary(String uri) =>
+      _library(() => api.delete(_libraryUrl('me/library', uri)));
+
+  Uri _libraryUrl(String path, String uri) =>
+      api.endpoint(path, <String, String>{'uris': uri});
+
+  /// Runs a library request. A 403 there means the login lacks the
+  /// library permissions, which only logging in again can grant.
+  static Future<T> _library<T>(Future<T> Function() request) async {
+    try {
+      return await request();
+    } on SpotifyApiForbidden {
+      throw const SpotifyPermissionMissing();
+    }
+  }
 
   /// The user's country. Spotify only says whether a track can play
   /// (`is_playable`) when a market is given.
