@@ -146,8 +146,14 @@ class RotorSpotify {
   CachedList<SpotifyShow> get savedShows =>
       _list('savedShows', library.savedShows);
 
+  /// A show's episodes, as a new list each time, never cached, so opening
+  /// a show shows how far the user got in each episode now, also after
+  /// listening to one.
   CachedList<SpotifyTrack> showEpisodes(SpotifyShow show) =>
-      _list('show:${show.id}', () => library.showEpisodes(show));
+      cache.uncached<SpotifyTrack>(
+        () => library.showEpisodes(show),
+        onError: loadFailed,
+      );
 
   /// Whether the song or album with Spotify URI [uri] is in the library.
   Future<bool> isInLibrary(String uri) =>
@@ -444,22 +450,54 @@ abstract final class SpotifyMenus {
     );
   }
 
-  /// The row of a song or episode: the artist, or an episode's length, on
-  /// the right. Selecting it plays what [play] returns, by default the
-  /// track on its own. Holding the center button on a song opens its
-  /// [LibraryOptions].
+  /// The row of a song or episode: the artist, or an episode's
+  /// [episodeDetail], on the right. Selecting it plays what [play] returns,
+  /// by default the track on its own, an episode from where the user left
+  /// off. Holding the center button on a song opens its [LibraryOptions].
   static ListItem trackRow(
     SpotifyTrack track, {
     PlayRequest Function()? play,
   }) => ListItem(
     title: track.name,
     detail: track.isEpisode
-        ? formatDuration(track.duration)
+        ? episodeDetail(track)
         : _nonEmpty(track.artistNames),
-    onSelect: (BuildContext context) =>
-        _play(context, play?.call() ?? PlayRequest.track(track.uri)),
+    onSelect: (BuildContext context) => _play(
+      context,
+      play?.call() ??
+          PlayRequest.track(track.uri, resumeAt: track.resumePoint?.resumeAt),
+    ),
     onHold: libraryOptions(track),
   );
+
+  /// How far the user got in an episode, for its row: "Played" once played
+  /// to the end, the time left once started ("12 min left",
+  /// "1 hr 5 min left"), else its length ("45:30").
+  static String episodeDetail(SpotifyTrack track) {
+    final SpotifyResumePoint? resume = track.resumePoint;
+    if (resume == null) {
+      return formatDuration(track.duration);
+    }
+    if (resume.fullyPlayed) {
+      return 'Played';
+    }
+    if (resume.position <= Duration.zero) {
+      return formatDuration(track.duration);
+    }
+    return timeLeft(track.duration - resume.position);
+  }
+
+  /// [left] in whole minutes, rounded up so a few seconds left still shows:
+  /// "12 min left", "1 hr left", "1 hr 5 min left".
+  static String timeLeft(Duration left) {
+    final int minutes = max(1, (left.inSeconds / 60).ceil());
+    final int hours = minutes ~/ 60;
+    final int rest = minutes % 60;
+    if (hours == 0) {
+      return '$rest min left';
+    }
+    return rest == 0 ? '$hours hr left' : '$hours hr $rest min left';
+  }
 
   /// What holding the center button on [track]'s row does: opens its
   /// [LibraryOptions] for a song, and nothing for an episode.
@@ -486,7 +524,10 @@ abstract final class SpotifyMenus {
   }) {
     final int? position = track.position;
     if (contextUri == null || position == null) {
-      return PlayRequest.track(track.uri);
+      return PlayRequest.track(
+        track.uri,
+        resumeAt: track.resumePoint?.resumeAt,
+      );
     }
     final (List<String> queue, int queueIndex) = withQueue
         ? _queueAround(track, loaded)
@@ -497,6 +538,7 @@ abstract final class SpotifyMenus {
       index: position,
       trackName: track.name,
       alternativeContextUri: alternativeContextUri,
+      resumeAt: track.resumePoint?.resumeAt,
       trackRepeats:
           loaded.where((SpotifyTrack other) => other.uri == track.uri).length >
           1,

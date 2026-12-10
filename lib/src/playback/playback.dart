@@ -239,8 +239,9 @@ sealed class PlayRequest {
   const PlayRequest();
 
   /// One track or episode on its own. Spotify goes on with what it picks
-  /// next.
-  const factory PlayRequest.track(String uri) = PlayTrack;
+  /// next. For an episode, [resumeAt] is where the user left off, if they
+  /// did: see [resumeAt].
+  const factory PlayRequest.track(String uri, {Duration? resumeAt}) = PlayTrack;
 
   /// A playlist, album or collection ([contextUri]) from the track at
   /// [index], its place in Spotify's list. If Spotify refuses the context,
@@ -255,6 +256,7 @@ sealed class PlayRequest {
     required int index,
     String? trackName,
     String? alternativeContextUri,
+    Duration? resumeAt,
     bool trackRepeats,
     List<String> queueUris,
     int queueIndex,
@@ -275,24 +277,36 @@ sealed class PlayRequest {
 
   /// What Spotify should start when Rotor has to switch to it to connect.
   String get startUri;
+
+  /// Where in the episode Spotify should start: the user's resume point.
+  /// If Spotify starts the episode before it, Rotor seeks there. Null
+  /// starts where Spotify starts, as for a song or an episode played to
+  /// the end.
+  Duration? get resumeAt => null;
 }
 
 final class PlayTrack extends PlayRequest {
-  const PlayTrack(this.uri);
+  const PlayTrack(this.uri, {this.resumeAt});
 
   final String uri;
+
+  @override
+  final Duration? resumeAt;
 
   @override
   String get startUri => uri;
 
   @override
-  bool operator ==(Object other) => other is PlayTrack && other.uri == uri;
+  bool operator ==(Object other) =>
+      other is PlayTrack && other.uri == uri && other.resumeAt == resumeAt;
 
   @override
-  int get hashCode => uri.hashCode;
+  int get hashCode => Object.hash(uri, resumeAt);
 
   @override
-  String toString() => 'PlayRequest.track($uri)';
+  String toString() => resumeAt == null
+      ? 'PlayRequest.track($uri)'
+      : 'PlayRequest.track($uri, resumeAt: $resumeAt)';
 }
 
 final class PlayInContext extends PlayRequest {
@@ -302,6 +316,7 @@ final class PlayInContext extends PlayRequest {
     required this.index,
     this.trackName,
     this.alternativeContextUri,
+    this.resumeAt,
     this.trackRepeats = false,
     this.queueUris = const <String>[],
     this.queueIndex = 0,
@@ -311,6 +326,9 @@ final class PlayInContext extends PlayRequest {
   final String trackUri;
   final int index;
   final String? trackName;
+
+  @override
+  final Duration? resumeAt;
 
   /// Another URI for the same context, tried if Spotify refuses
   /// [contextUri].
@@ -338,6 +356,7 @@ final class PlayInContext extends PlayRequest {
       other.index == index &&
       other.trackName == trackName &&
       other.alternativeContextUri == alternativeContextUri &&
+      other.resumeAt == resumeAt &&
       other.trackRepeats == trackRepeats &&
       listEquals(other.queueUris, queueUris) &&
       other.queueIndex == queueIndex;
@@ -349,6 +368,7 @@ final class PlayInContext extends PlayRequest {
     index,
     trackName,
     alternativeContextUri,
+    resumeAt,
     trackRepeats,
     Object.hashAll(queueUris),
     queueIndex,
