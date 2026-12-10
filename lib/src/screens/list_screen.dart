@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import 'package:rotor/src/art/list_art_panel.dart';
 import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/click_wheel/wheel_acceleration.dart';
 import 'package:rotor/src/device/device_layout.dart';
@@ -62,9 +63,9 @@ class ListScreen extends StatefulWidget {
   /// What the list shows.
   final ListSpec spec;
 
-  /// Shown on the right of the rows, such as album art, when the
-  /// [DeviceLayout.showsArtPanel] is on. With no panel, or the setting off,
-  /// the rows fill the width.
+  /// Shown on the right of the rows when [DeviceLayout.showsArtPanel] is
+  /// on, instead of the usual [ListArtPanel] for the highlighted row. With
+  /// the setting off, the rows fill the width.
   final Widget? artPanel;
 
   /// How fast spins speed up the highlight on long lists.
@@ -481,7 +482,12 @@ class ListScreenState extends State<ListScreen> {
     final DeviceLayout layout = DeviceLayout.of(context);
     final ListRows rows = _source.value;
     final List<ListItem> items = rows.items;
-    final Widget? art = layout.showsArtPanel ? widget.artPanel : null;
+    final Widget? art = layout.showsArtPanel
+        ? widget.artPanel ??
+              ListArtPanel(
+                item: _selected < items.length ? items[_selected] : null,
+              )
+        : null;
     final RotorSettings? settings = RotorSettings.maybeOf(context);
     String spoken(ListItem item) {
       final String? detail = item.detailFor(settings);

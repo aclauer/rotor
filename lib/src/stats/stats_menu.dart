@@ -127,6 +127,7 @@ abstract final class StatsMenu {
     detail: _orNull(ranked.item.artistNames),
     onSelect: SpotifyMenus.trackRow(ranked.item).onSelect,
     onHold: SpotifyMenus.libraryOptions(ranked.item),
+    art: SpotifyArt(ranked.item.images),
   );
 
   /// A Top Artists row: "1. Name". Selecting it opens the artist's albums,
@@ -140,6 +141,7 @@ abstract final class StatsMenu {
     return (SpotifyRanked<SpotifyArtist> ranked) => ListItem(
       title: '${ranked.rank}. ${ranked.item.name}',
       opens: row(ranked.item).opens,
+      art: SpotifyArt(ranked.item.images),
     );
   }
 
@@ -156,6 +158,7 @@ abstract final class StatsMenu {
       detail: artists.isEmpty ? ago : '$ago · $artists',
       onSelect: SpotifyMenus.trackRow(play.track).onSelect,
       onHold: SpotifyMenus.libraryOptions(play.track),
+      art: SpotifyArt(play.track.images),
     );
   }
 

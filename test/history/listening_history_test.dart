@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rotor/src/history/history_store.dart';
 import 'package:rotor/src/history/listening_history.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
+import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_stats.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
@@ -250,6 +252,57 @@ void main() {
     test('song counts', () {
       expect(HistoryRules.songCount(1), '1 song');
       expect(HistoryRules.songCount(14), '14 songs');
+    });
+  });
+
+  group('cover', () {
+    SpotifyPlay withCover() => SpotifyPlay(
+      track: SpotifyTrack(
+        id: 'a',
+        uri: 'spotify:track:a',
+        name: 'A',
+        duration: const Duration(minutes: 3),
+        images: const <SpotifyImage>[
+          SpotifyImage(url: 'https://i.example.test/640', width: 640),
+          SpotifyImage(url: 'https://i.example.test/300', width: 300),
+          SpotifyImage(url: 'https://i.example.test/64', width: 64),
+        ],
+      ),
+      playedAt: DateTime.utc(2026, 12, 1, 9),
+    );
+
+    test('keeps the smallest cover as wide as the art panel', () {
+      final HistoryPlay play = HistoryPlay.fromSpotify(withCover());
+      expect(play.image?.url, 'https://i.example.test/640');
+      expect(play.toTrack().images.single.url, 'https://i.example.test/640');
+    });
+
+    test('a song with no cover keeps none', () {
+      final HistoryPlay play = HistoryPlay.fromSpotify(
+        _spotifyPlay('B', DateTime.utc(2026, 12, 1, 9)),
+      );
+      expect(play.image, isNull);
+      expect(play.toTrack().images, isEmpty);
+      expect(play.toJson().containsKey('image'), isFalse);
+    });
+
+    test('is saved and read back', () {
+      final HistoryPlay play = HistoryPlay.fromSpotify(withCover());
+      final HistoryPlay? read = HistoryPlay.tryParse(
+        jsonDecode(jsonEncode(play.toJson())),
+      );
+      expect(read, play);
+      expect(read!.image!.url, 'https://i.example.test/640');
+      expect(read.image!.width, 640);
+    });
+
+    test('a saved play without one reads as having none', () {
+      final Map<String, Object?> json = HistoryPlay.fromSpotify(
+        withCover(),
+      ).toJson()..remove('image');
+      final HistoryPlay? read = HistoryPlay.tryParse(json);
+      expect(read, isNotNull);
+      expect(read!.image, isNull);
     });
   });
 
