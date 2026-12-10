@@ -5,7 +5,7 @@ The click wheel lives in `lib/src/click_wheel/`.
 ## Pieces
 
 - `WheelStepper` (pure Dart) turns touch points, relative to the wheel's center, into signed steps. Clockwise is +1 and counter-clockwise is -1.
-- `ClickWheel` is the widget. It reports steps through `onStep`, and taps through `onMenu` (top), `onNext` (right), `onPlayPause` (bottom), `onPrevious` (left) and `onCenter`.
+- `ClickWheel` is the widget. It reports steps through `onStep`, and taps through `onMenu` (top), `onNext` (right), `onPlayPause` (bottom), `onPrevious` (left) and `onCenter`, and a held center button through `onCenterHold`.
 - `Haptics` (`lib/src/haptics/`) plays the tick. `SystemHaptics` uses `HapticFeedback.selectionClick`. Tests use `FakeHaptics` from `test/support/`, which counts ticks. In the app, the wheel's `Haptics` is a `WheelFeedback`, which plays the tick and the click sound as the settings allow (see [Feedback and settings](feedback-and-settings.md)).
 
 ## Steps
@@ -52,6 +52,7 @@ Time comes from `package:clock`, so widget tests control it with `tester.pump`. 
 - The center button is a circle with a radius of `centerButtonFraction` (default 0.38) of the wheel's radius.
 - The ring is split into four 90° quadrants for the buttons. A touch that starts in the ring and moves less than the touch slop (18 pt) is a tap on the quadrant it started in, and it never steps. Once it moves past the slop, it becomes a drag, and any steps owed since touch-down fire at once. So a drag starts stepping after 18 pt or the first step's angle, whichever comes later.
 - A touch that starts on the center button is a center tap and never scrolls.
+- **Holding the center button.** Held for `holdDuration` (`ClickWheel.defaultHoldDuration`, 600 ms) without moving past the touch slop, it calls `onCenterHold`. When that returns true, the wheel plays one tick and letting go does nothing more, so a hold is never also a press. When it returns false, or there is no `onCenterHold`, letting go calls `onCenter` as for a tap, however long the button was held. A finger that slides past the slop cancels both. Only the center button has a hold; the ring's buttons are taps whatever their length.
 - Once a drag has started in the ring, it keeps scrolling if the finger slips outside the wheel.
 - Only the first finger on the wheel drives steps and taps. Other fingers that land inside the circle are claimed too, so they never reach parents or scrollables, but they are ignored. Once the first finger lifts or is cancelled, the next finger to land takes over. A finger that was already down stays ignored.
 - The wheel claims any touch that lands inside its circle in the gesture arena as soon as the finger lands. Parent tap detectors don't fire for wheel taps, and an enclosing scrollable doesn't scroll while the ring turns. If another recognizer wins the touch anyway, or the touch is cancelled, the wheel stops at once, with no more steps, ticks or taps from that touch.
@@ -65,7 +66,7 @@ Time comes from `package:clock`, so widget tests control it with `tester.pump`. 
 The wheel's look is hidden from screen readers. Instead:
 
 - The wheel is an adjustable control labeled Click wheel. A screen reader's increase calls `onStep(1)` and decrease calls `onStep(-1)`, so a list can be scrolled without a drag. Its value is `ClickWheel.semanticsValue`: the app sets it to the highlighted row, and the rows a step away as the increased and decreased values.
-- Inside it, a button over each part of the ring is labeled Menu, Previous, Next, Play/Pause and Select (the center button). A screen reader tap on one calls the same callback as a real tap.
+- Inside it, a button over each part of the ring is labeled Menu, Previous, Next, Play/Pause and Select (the center button). A screen reader tap on one calls the same callback as a real tap, and a screen reader long press on Select calls `onCenterHold`.
 - Screen reader actions play no haptic tick. These nodes don't take part in hit testing, so touches still reach the wheel.
 
 ## Size and position
