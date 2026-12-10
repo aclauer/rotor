@@ -447,11 +447,7 @@ void main() {
     );
     await start(tester, <ListItem>[_row('junk')]);
 
-    // Let the decode fail.
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 200)),
-    );
-    await tester.pump();
+    await decodeArt(tester);
 
     expect(find.byKey(ArtPanel.placeholderKey), findsOneWidget);
     expect(find.byKey(ArtPanel.imageKey), findsNothing);

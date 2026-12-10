@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:rotor/src/art/art_image.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
@@ -95,6 +96,7 @@ class _AlbumArtState extends State<AlbumArt> {
   Widget build(BuildContext context) {
     final RotorTheme theme = RotorTheme.of(context);
     final Uint8List? bytes = _bytes;
+    final String? shown = _shown;
     final BorderRadius radius = BorderRadius.circular(3);
     return Semantics(
       image: true,
@@ -107,11 +109,11 @@ class _AlbumArtState extends State<AlbumArt> {
         ),
         child: ClipRRect(
           borderRadius: radius,
-          child: bytes == null
+          child: bytes == null || shown == null
               ? ColoredBox(color: theme.progressTrackColor)
-              : Image.memory(
-                  bytes,
+              : Image(
                   key: AlbumArt.imageKey,
+                  image: ArtImage('album-art:$shown', bytes),
                   fit: BoxFit.cover,
                   gaplessPlayback: true,
                   filterQuality: FilterQuality.medium,

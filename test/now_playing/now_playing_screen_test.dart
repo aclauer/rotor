@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -18,6 +17,7 @@ import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/screens/screen_route.dart';
 
+import '../support/fake_art.dart';
 import '../support/fake_haptics.dart';
 import '../support/fake_playback.dart';
 import '../support/golden_comparator.dart';
@@ -117,37 +117,8 @@ Future<void> _press(WidgetTester tester, double degrees) async {
 }
 
 /// A small PNG for the cover, made with the engine.
-Future<Uint8List> _fakeArt(WidgetTester tester) async {
-  final Uint8List? bytes = await tester.runAsync(() async {
-    final ui.PictureRecorder recorder = ui.PictureRecorder();
-    const Rect area = Rect.fromLTWH(0, 0, 64, 64);
-    Canvas(recorder)
-      ..drawRect(
-        area,
-        Paint()
-          ..shader = ui.Gradient.linear(
-            Offset.zero,
-            const Offset(64, 64),
-            const <Color>[Color(0xFF2B5876), Color(0xFFE96443)],
-          ),
-      )
-      ..drawCircle(
-        const Offset(32, 32),
-        14,
-        Paint()
-          ..color = const Color(0x66FFFFFF)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2,
-      );
-    final ui.Image image = await recorder.endRecording().toImage(64, 64);
-    final ByteData? data = await image.toByteData(
-      format: ui.ImageByteFormat.png,
-    );
-    image.dispose();
-    return data!.buffer.asUint8List();
-  });
-  return bytes!;
-}
+Future<Uint8List> _fakeArt(WidgetTester tester) =>
+    fakeArt(tester, ringRadius: 14 / 64, ringWidth: 2);
 
 void main() {
   late FakePlayback playback;
@@ -1098,11 +1069,7 @@ void main() {
   group('golden', () {
     useThresholdGoldenComparator();
 
-    Future<void> showArt(WidgetTester tester, Uint8List art) async {
-      final BuildContext context = tester.element(find.byType(AlbumArt));
-      await tester.runAsync(() => precacheImage(MemoryImage(art), context));
-      await tester.pump();
-    }
+    Future<void> showArt(WidgetTester tester) => decodeArt(tester);
 
     testWidgets(
       'Classic Now Playing on an iPhone 17 Pro',
@@ -1113,7 +1080,7 @@ void main() {
         final Uint8List art = await _fakeArt(tester);
         playback.images[_song.imageRef!] = art;
         await open(tester);
-        await showArt(tester, art);
+        await showArt(tester);
 
         await expectLater(
           find.byType(RotorApp),
@@ -1131,7 +1098,7 @@ void main() {
         final Uint8List art = await _fakeArt(tester);
         playback.images[_episode.imageRef!] = art;
         await open(tester, _episode);
-        await showArt(tester, art);
+        await showArt(tester);
 
         await expectLater(
           find.byType(RotorApp),
@@ -1151,7 +1118,7 @@ void main() {
         final Uint8List art = await _fakeArt(tester);
         playback.images[_song.imageRef!] = art;
         await open(tester);
-        await showArt(tester, art);
+        await showArt(tester);
         await turnWheel(tester, 4, settle: false);
         await tester.pump();
 
