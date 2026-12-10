@@ -70,6 +70,7 @@ abstract final class MenuTree {
     items: <ListItem>[
       ListItem(title: 'Haptics', toggles: BoolSetting.haptics),
       ListItem(title: 'Click Sound', toggles: BoolSetting.clickSound),
+      ListItem(title: 'Large Text', toggles: BoolSetting.largeText),
       ListItem(
         title: 'Spotify',
         opens: ListSpec.source(title: 'Spotify', source: SpotifyMenus.account),

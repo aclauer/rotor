@@ -85,31 +85,33 @@ class RotorTheme with Diagnosticable {
       colors: <Color>[Color(0xFFF4F4F6), Color(0xFFD9DBE0)],
     ),
     titleBarDividerColor: Color(0xFFE3E3E6),
-    titleBarHeight: 20,
+    // 20 x textScale, rounded to whole points.
+    titleBarHeight: 22,
     titleTextStyle: TextStyle(
       fontFamily: RotorFonts.sourceSans3,
-      fontSize: 11.5,
+      fontSize: 11.5 * textScale,
       fontWeight: FontWeight.w600,
       color: Color(0xFF111111),
     ),
     statusIconColor: Color(0xFF111111),
     batteryFillColor: Color(0xFF4CC25A),
-    listRowHeight: 22,
+    // 22 x textScale, rounded to whole points.
+    listRowHeight: 24,
     listTextStyle: TextStyle(
       fontFamily: RotorFonts.sourceSans3,
-      fontSize: 12,
+      fontSize: 12 * textScale,
       fontWeight: FontWeight.w400,
       color: Color(0xFF111111),
     ),
     listSelectedTextStyle: TextStyle(
       fontFamily: RotorFonts.sourceSans3,
-      fontSize: 12,
+      fontSize: 12 * textScale,
       fontWeight: FontWeight.w600,
       color: Color(0xFFFFFFFF),
     ),
     listDetailTextStyle: TextStyle(
       fontFamily: RotorFonts.sourceSans3,
-      fontSize: 10.5,
+      fontSize: 10.5 * textScale,
       fontWeight: FontWeight.w400,
       color: Color(0xFF6B6B6B),
     ),
@@ -121,19 +123,19 @@ class RotorTheme with Diagnosticable {
     selectionForegroundColor: Color(0xFFFFFFFF),
     nowPlayingTitleStyle: TextStyle(
       fontFamily: RotorFonts.sourceSans3,
-      fontSize: 13,
+      fontSize: 13 * textScale,
       fontWeight: FontWeight.w700,
       color: Color(0xFF111111),
     ),
     nowPlayingArtistStyle: TextStyle(
       fontFamily: RotorFonts.sourceSans3,
-      fontSize: 11.5,
+      fontSize: 11.5 * textScale,
       fontWeight: FontWeight.w400,
       color: Color(0xFF111111),
     ),
     nowPlayingAlbumStyle: TextStyle(
       fontFamily: RotorFonts.sourceSans3,
-      fontSize: 11,
+      fontSize: 11 * textScale,
       fontWeight: FontWeight.w400,
       color: Color(0xFF6B6B6B),
     ),
@@ -148,7 +150,7 @@ class RotorTheme with Diagnosticable {
     ),
     progressTimeTextStyle: TextStyle(
       fontFamily: RotorFonts.sourceSans3,
-      fontSize: 10,
+      fontSize: 10 * textScale,
       fontWeight: FontWeight.w400,
       color: Color(0xFF6B6B6B),
     ),
@@ -187,6 +189,45 @@ class RotorTheme with Diagnosticable {
     ),
     centerButtonBorderColor: Color(0xFFCFCFD3),
   );
+
+  /// How much bigger [classic]'s screen text is than the hardware's
+  /// proportions, which read a little small on a phone.
+  ///
+  /// It grows the same things as [largeText]: the list and title bar text,
+  /// the row and title bar heights, and the theme's Now Playing text. MENU,
+  /// the wheel icons and the Clock keep their size.
+  static const double textScale = 1.1;
+
+  /// How much [largeText] scales the text, by default.
+  ///
+  /// Large Text is 1.3 times the hardware's proportions, so it scales
+  /// [classic] by 1.3 / [textScale].
+  static const double largeTextScale = 1.3 / textScale;
+
+  /// A copy of this theme with bigger text on the screen, for the Large
+  /// Text setting.
+  ///
+  /// The list rows, the title bar and the Now Playing text (title, artist,
+  /// album and times) grow by [scale]. The row and title bar heights grow
+  /// with them, rounded to whole points so the highlight and the bar keep
+  /// crisp edges. Everything else stays: the wheel's MENU is printed on
+  /// the hardware, and the Clock is already large.
+  RotorTheme largeText({double scale = largeTextScale}) {
+    TextStyle grow(TextStyle style) =>
+        style.copyWith(fontSize: (style.fontSize ?? 14) * scale);
+    return copyWith(
+      titleBarHeight: (titleBarHeight * scale).roundToDouble(),
+      titleTextStyle: grow(titleTextStyle),
+      listRowHeight: (listRowHeight * scale).roundToDouble(),
+      listTextStyle: grow(listTextStyle),
+      listSelectedTextStyle: grow(listSelectedTextStyle),
+      listDetailTextStyle: grow(listDetailTextStyle),
+      nowPlayingTitleStyle: grow(nowPlayingTitleStyle),
+      nowPlayingArtistStyle: grow(nowPlayingArtistStyle),
+      nowPlayingAlbumStyle: grow(nowPlayingAlbumStyle),
+      progressTimeTextStyle: grow(progressTimeTextStyle),
+    );
+  }
 
   /// The theme from the closest [RotorThemeScope] above [context], or
   /// [RotorTheme.classic] if there is none.
