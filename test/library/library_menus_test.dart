@@ -290,6 +290,11 @@ void main() {
         true,
         false,
       ]);
+      // It has a play marker in the chevron's place.
+      expect(
+        _rows(tester).map((ListRow row) => row.item.startsPlayback),
+        <bool>[..._smartChevrons.map((_) => false), false, true],
+      );
 
       await open(tester, _firstPlaylist);
       expect(_title(tester), 'Road Trip');

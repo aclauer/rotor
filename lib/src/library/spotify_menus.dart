@@ -415,7 +415,7 @@ abstract final class SpotifyMenus {
       ListItem(
         title: shuffleSongsTitle,
         onSelect: shuffleSongs,
-        showsChevron: false,
+        startsPlayback: true,
       ),
     ]),
   );
@@ -802,6 +802,7 @@ abstract final class SpotifyMenus {
     art: SpotifyArt(playlist.images),
     onSelect: (BuildContext context) =>
         _play(context, PlayRequest.context(playlist.uri)),
+    startsPlayback: true,
   );
 
   static ListItem Function(SpotifyArtist artist) _artist(
