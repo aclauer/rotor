@@ -26,11 +26,18 @@ int _selected(WidgetTester tester) =>
     tester.state<ListScreenState>(find.byType(ListScreen)).selectedIndex;
 
 /// The detail text drawn on the right of the row titled [title], or null.
+/// A drawn check mark reads as [ListItem.checkMark].
 String? _detail(WidgetTester tester, String title) {
   final Finder row = find.ancestor(
     of: find.text(title),
     matching: find.byType(ListRow),
   );
+  if (find
+      .descendant(of: row, matching: find.byKey(ListRow.checkMarkKey))
+      .evaluate()
+      .isNotEmpty) {
+    return ListItem.checkMark;
+  }
   final List<String> others = tester
       .widgetList<Text>(find.descendant(of: row, matching: find.byType(Text)))
       .map((Text text) => text.data!)
@@ -405,6 +412,51 @@ void main() {
       expect(_detail(tester, 'Date Added'), ListItem.checkMark);
     });
 
+    testWidgets('a choice list opens on the current choice', (
+      WidgetTester tester,
+    ) async {
+      store.strings['sort_songs'] = 'release_date';
+      await launch(tester);
+      await openSorting(tester);
+      await choose(tester, 'Songs');
+
+      expect(_title(tester), 'Songs');
+      expect(_selected(tester), 2);
+      expect(_detail(tester, 'Release Date'), ListItem.checkMark);
+
+      // Pressing the center button at once keeps the order.
+      await pressCenter(tester);
+      expect(store.strings['sort_songs'], 'release_date');
+      expect(_detail(tester, 'Release Date'), ListItem.checkMark);
+
+      // Other lists still open on their first row.
+      await pressMenu(tester);
+      expect(_title(tester), 'Sorting');
+      expect(_selected(tester), 0);
+    });
+
+    testWidgets('the check mark is drawn in the row text color', (
+      WidgetTester tester,
+    ) async {
+      await launch(tester);
+      await openSorting(tester);
+      await choose(tester, 'Songs');
+
+      // No font glyph: one drawn check, on the current choice.
+      expect(find.text(ListItem.checkMark), findsNothing);
+      expect(find.byKey(ListRow.checkMarkKey), findsOneWidget);
+      CheckMarkPainter painter() =>
+          tester.widget<CustomPaint>(find.byKey(ListRow.checkMarkKey)).painter!
+              as CheckMarkPainter;
+      // Highlighted, it takes the highlight's text color.
+      expect(_selected(tester), 0);
+      expect(painter().color, RotorTheme.classic.selectionForegroundColor);
+
+      await turnWheel(tester, 1);
+      expect(painter().color, RotorTheme.classic.listTextStyle.color);
+      expect(painter().scale, 1);
+    });
+
     testWidgets('the center button picks an order at once, with one tick', (
       WidgetTester tester,
     ) async {
@@ -446,6 +498,60 @@ void main() {
         tester.widget<ClickWheel>(find.byType(ClickWheel)).semanticsValue,
         const WheelSemanticsValue('Title, Selected', increased: 'Date Added'),
       );
+    });
+
+    testWidgets('a screen reader hears the current order as checked', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle semantics = tester.ensureSemantics();
+      await launch(tester);
+      await openSorting(tester);
+      await choose(tester, 'Songs');
+
+      Object node(String title) => tester.getSemantics(
+        find
+            .ancestor(of: find.text(title), matching: find.byType(ListRow))
+            .first,
+      );
+      expect(
+        node('Title'),
+        isSemantics(hasCheckedState: true, isChecked: true),
+      );
+      expect(node('Artist'), isSemantics(hasCheckedState: false));
+      semantics.dispose();
+    });
+
+    testWidgets('with Large Text, the check grows and fits its box', (
+      WidgetTester tester,
+    ) async {
+      store.values['large_text'] = true;
+      await launch(tester);
+      await openSorting(tester);
+      await choose(tester, 'Songs');
+
+      final Finder check = find.byKey(ListRow.checkMarkKey);
+      final CheckMarkPainter painter =
+          tester.widget<CustomPaint>(check).painter! as CheckMarkPainter;
+      final RotorTheme large = RotorTheme.classic.largeText();
+      expect(
+        painter.scale,
+        large.listRowHeight / RotorTheme.classic.listRowHeight,
+      );
+      final Size box = tester.getSize(check);
+      expect(box.width, ListRow.chevronWidth * painter.scale);
+      // The stroke, half its width either side of the path, stays inside.
+      final Rect drawn = CheckMarkPainter.pathFor(
+        box,
+        painter.scale,
+      ).getBounds().inflate(painter.strokeWidth / 2);
+      expect((Offset.zero & box).intersect(drawn), drawn);
+      // And it ends clear of the row's right edge, like the chevron.
+      final Rect row = tester.getRect(
+        find
+            .ancestor(of: find.text('Title'), matching: find.byType(ListRow))
+            .first,
+      );
+      expect(tester.getRect(check).right, lessThanOrEqualTo(row.right));
     });
 
     testWidgets('orders persist after a relaunch', (WidgetTester tester) async {

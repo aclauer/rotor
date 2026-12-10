@@ -238,6 +238,20 @@ void main() {
     expect(_checked(tester), <String>['Den TV']);
   });
 
+  testWidgets('opens with the highlight on the active device', (
+    WidgetTester tester,
+  ) async {
+    devices.list = <SpotifyDevice>[_kitchen, _desk, _phone];
+    await openSpeakers(tester);
+
+    expect(_checked(tester), <String>['Test Phone']);
+    expect(_selected(tester), 2);
+
+    // The center button on it does nothing, as the active device.
+    await pressCenter(tester);
+    expect(devices.transfers, isEmpty);
+  });
+
   testWidgets('no devices shows why', (WidgetTester tester) async {
     devices.list = <SpotifyDevice>[];
     await openSpeakers(tester);
