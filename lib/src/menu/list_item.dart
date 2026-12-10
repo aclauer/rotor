@@ -3,13 +3,14 @@ import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/stats/charts/stats_charts.dart';
 
 /// What a screen shows. Selecting a [ListItem] opens one.
 ///
 /// Screens are data: [ListSpec] is a list screen, [ClockSpec] the clock,
-/// [NowPlayingSpec] the Now Playing screen and [EmptySpec] an empty
-/// placeholder. `screenFor` in `lib/src/screens/screen_route.dart` turns a
-/// spec into a widget.
+/// [NowPlayingSpec] the Now Playing screen, [ChartSpec] a Stats chart and
+/// [EmptySpec] an empty placeholder. `screenFor` in
+/// `lib/src/screens/screen_route.dart` turns a spec into a widget.
 @immutable
 sealed class ScreenSpec {
   const ScreenSpec({required this.title});
@@ -64,12 +65,28 @@ final class ClockSpec extends ScreenSpec {
 
 /// The Now Playing screen: what Spotify plays, with its progress.
 final class NowPlayingSpec extends ScreenSpec {
-  const NowPlayingSpec({this.startingUri}) : super(title: 'Now Playing');
+  const NowPlayingSpec({this.startingUris = const <String>{}})
+    : super(title: 'Now Playing');
 
-  /// The track, episode or context just asked to play, if any. Until
-  /// Spotify reports it, for a short while, the screen shows nothing
+  /// The tracks, episodes or contexts just asked to play, if any, such as a
+  /// context and its fallbacks. Until Spotify reports one of them as the
+  /// track or the context, for a short while, the screen shows nothing
   /// rather than the track before.
-  final String? startingUri;
+  final Set<String> startingUris;
+}
+
+/// A full-screen Stats chart: [charts] in order, opened at [index]. The
+/// wheel moves between them, so the title bar follows the chart shown.
+final class ChartSpec extends ScreenSpec {
+  ChartSpec({required this.charts, this.index = 0})
+    : assert(index >= 0 && index < charts.length, 'No chart at $index.'),
+      super(title: charts[index].title);
+
+  /// Every chart the wheel can move to.
+  final List<StatsChart> charts;
+
+  /// The chart shown first.
+  final int index;
 }
 
 /// One row of a list screen.
@@ -87,6 +104,7 @@ class ListItem {
     this.art,
     this.showsSortOf,
     this.choosesSort,
+    this.checked = false,
   }) : assert(
          toggles == null ||
              (opens == null && detail == null && onSelect == null),
@@ -149,6 +167,10 @@ class ListItem {
   /// for a menu row, which shows what's playing instead. See
   /// `ListArtPanel`.
   final ItemArt? art;
+
+  /// Whether the row ends with a check mark, for the chosen one of a set of
+  /// choices. The check takes the place of the chevron.
+  final bool checked;
 
   /// The list whose current order the row shows as its detail text, or
   /// null.

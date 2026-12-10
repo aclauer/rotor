@@ -5,13 +5,15 @@ import 'package:rotor/src/now_playing/now_playing_screen.dart';
 import 'package:rotor/src/screens/clock_screen.dart';
 import 'package:rotor/src/screens/empty_screen.dart';
 import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/stats/charts/chart_screen.dart';
 
 /// The screen widget that shows [spec].
 Widget screenFor(ScreenSpec spec) => switch (spec) {
   ListSpec() => ListScreen(spec: spec),
   EmptySpec() => EmptyScreen(spec: spec),
   ClockSpec() => ClockScreen(spec: spec),
-  NowPlayingSpec() => NowPlayingScreen(startingUri: spec.startingUri),
+  NowPlayingSpec() => NowPlayingScreen(startingUris: spec.startingUris),
+  ChartSpec() => ChartScreen(spec: spec),
 };
 
 /// The route that opens [ScreenSpec] on the app's navigator: the new screen

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/widgets.dart';
 
@@ -15,10 +16,12 @@ import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/now_playing/now_playing_menu.dart';
 import 'package:rotor/src/playback/playback.dart';
+import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/search/search_cache.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
+import 'package:rotor/src/spotify/spotify_devices.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_search.dart';
@@ -33,6 +36,7 @@ class RotorSpotify {
     required this.account,
     required this.library,
     required this.stats,
+    this.devices,
     this.search,
     this.art,
     HistoryStore? historyStore,
@@ -49,6 +53,10 @@ class RotorSpotify {
 
   /// The listening stats behind Main → Stats.
   final SpotifyStats stats;
+
+  /// The Spotify Connect devices behind Settings → Speakers, or null where
+  /// they aren't set up.
+  final SpotifyDevices? devices;
 
   /// The current time, for Recently Played times.
   final DateTime Function() clock;
@@ -67,7 +75,7 @@ class RotorSpotify {
   late final SearchCache? searches = switch (search) {
     final SpotifySearch search => SearchCache(
       search,
-      onError: _loadFailed,
+      onError: loadFailed,
       clock: clock,
     ),
     null => null,
@@ -82,7 +90,7 @@ class RotorSpotify {
     store: _historyStore,
     userId: () => account.profile?.id,
     loadUser: account.loadProfile,
-    onError: _loadFailed,
+    onError: loadFailed,
     clock: clock,
   );
 
@@ -100,9 +108,11 @@ class RotorSpotify {
   }
 
   CachedList<T> _list<T>(String key, Future<SpotifyPage<T>> Function() load) =>
-      cache.list<T>(key, load, onError: _loadFailed);
+      cache.list<T>(key, load, onError: loadFailed);
 
-  void _loadFailed(Object error) {
+  /// Handles a failed Spotify request: a login that ended shows the menus
+  /// as logged out.
+  void loadFailed(Object error) {
     // The login ended, for example because Spotify revoked it: show the
     // menus as logged out.
     if (error is SpotifyAuthException || error is SpotifyApiUnauthorized) {
@@ -130,7 +140,7 @@ class RotorSpotify {
   CachedList<SpotifyTrack> albumTracks(SpotifyAlbum album) => cache.list(
     'album:${album.id}',
     () => library.albumTracks(album),
-    onError: _loadFailed,
+    onError: loadFailed,
     first: album is SpotifySavedAlbum ? album.firstTracks : null,
   );
 
@@ -168,13 +178,13 @@ class RotorSpotify {
     }
   }
 
-  /// Runs [request], passing a failure to [_loadFailed] too, so a login
+  /// Runs [request], passing a failure to [loadFailed] too, so a login
   /// that ended shows the menus as logged out.
   Future<T> _reportingErrors<T>(Future<T> Function() request) async {
     try {
       return await request();
     } on Object catch (error) {
-      _loadFailed(error);
+      loadFailed(error);
       rethrow;
     }
   }
@@ -193,7 +203,7 @@ class RotorSpotify {
       cache.uncached<SpotifyPlay>(() async {
         final List<SpotifyPlay> plays = await stats.recentlyPlayed();
         return SpotifyPage<SpotifyPlay>(items: plays, total: plays.length);
-      }, onError: _loadFailed);
+      }, onError: loadFailed);
 }
 
 /// The art of a Spotify item's row: the smallest of its [images] at least
@@ -358,6 +368,74 @@ abstract final class SpotifyMenus {
       _likedSong(spotify),
     ),
   );
+
+  /// The title of Main → Shuffle Songs, and of the screen it opens while
+  /// logged out.
+  static const String shuffleSongsTitle = 'Shuffle Songs';
+
+  /// Main → Shuffle Songs: shuffle-plays the liked songs
+  /// ([shuffleLikedSongs]) and opens Now Playing, like the hardware. If it
+  /// fails, the menu stays and the error shows in the error bar.
+  ///
+  /// While not logged in (also while the login is still being checked, or
+  /// without a [SpotifyScope]), it opens [shuffleSongsGate] instead, whose
+  /// one row starts the login, as in Music.
+  static void shuffleSongs(BuildContext context) {
+    final RotorSpotify? spotify = SpotifyScope.maybeOf(context);
+    if (spotify == null || !spotify.account.isLoggedIn) {
+      unawaited(
+        Navigator.of(context).push(ScreenRoute<void>(shuffleSongsGate)),
+      );
+      return;
+    }
+    _play(context, shuffleLikedSongs(spotify));
+  }
+
+  /// What Shuffle Songs opens while logged out: Log in to Spotify, and once
+  /// logged in, a Shuffle Songs row that shuffle-plays.
+  static const ListSpec shuffleSongsGate = ListSpec.source(
+    title: shuffleSongsTitle,
+    source: _shuffleSongsGate,
+  );
+
+  static ListSource _shuffleSongsGate(BuildContext context) => loginGate(
+    context,
+    (_) => StaticListSource(const <ListItem>[
+      ListItem(
+        title: shuffleSongsTitle,
+        onSelect: shuffleSongs,
+        showsChevron: false,
+      ),
+    ]),
+  );
+
+  /// Picks the fallback track of [shuffleLikedSongs]. Tests replace it.
+  @visibleForTesting
+  static Random random = Random();
+
+  /// All liked songs with shuffle on: `spotify:user:<id>:collection`, then
+  /// [likedSongsAlternativeUri], as when a liked song is selected. Without
+  /// the profile, only [likedSongsAlternativeUri]. If Spotify refuses both,
+  /// a random liked song plays, picked from those loaded so far, if any.
+  static PlayRequest shuffleLikedSongs(RotorSpotify spotify) {
+    final String? userId = spotify.account.profile?.id;
+    final List<SpotifyTrack> loaded = spotify.savedTracks.items
+        .where((SpotifyTrack track) => !track.isEpisode)
+        .toList();
+    final String? fallback = loaded.isEmpty
+        ? null
+        : loaded[random.nextInt(loaded.length)].uri;
+    return userId == null
+        ? PlayRequest.shuffle(
+            likedSongsAlternativeUri,
+            fallbackTrackUri: fallback,
+          )
+        : PlayRequest.shuffle(
+            likedSongsUri(userId),
+            alternativeContextUri: likedSongsAlternativeUri,
+            fallbackTrackUri: fallback,
+          );
+  }
 
   /// Settings → Spotify: the account's name and Log Out, or Log In.
   static ListSource account(BuildContext context) {

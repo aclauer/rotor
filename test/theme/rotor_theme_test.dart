@@ -10,7 +10,7 @@ const TextStyle _redText = TextStyle(color: _red);
 
 /// The number of tokens in [RotorTheme]. Update it, and add a case to
 /// [_fieldChanges], when adding a token.
-const int _tokenCount = 43;
+const int _tokenCount = 44;
 
 typedef _FieldChange = ({
   String name,
@@ -303,6 +303,14 @@ final List<_FieldChange> _fieldChanges = <_FieldChange>[
     reset: (RotorTheme t) => t.copyWith(
       progressTimeTextStyle: RotorTheme.classic.progressTimeTextStyle,
     ),
+  ),
+  (
+    name: 'chartBarGradient',
+    change: (RotorTheme t) => t.copyWith(chartBarGradient: _redGradient),
+    read: (RotorTheme t) => t.chartBarGradient,
+    value: _redGradient,
+    reset: (RotorTheme t) =>
+        t.copyWith(chartBarGradient: RotorTheme.classic.chartBarGradient),
   ),
   (
     name: 'clockTimeTextStyle',

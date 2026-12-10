@@ -22,4 +22,4 @@ The shell owns a `WheelRouter` (`lib/src/navigation/wheel_router.dart`).
 
 ## Tests
 
-- `test/navigation/navigation_test.dart` drives the whole app with simulated wheel turns and taps: every menu item opens and MENU comes back, one tick per move and none at the ends, steps reach only the screen on top, MENU and the Android back gesture at the root, and the screen reader adjustments.
+- `test/navigation/navigation_test.dart` drives the whole app with simulated wheel turns and taps: every menu item opens and MENU comes back, one tick per move and none at the ends, steps reach only the screen on top, MENU and the Android back gesture at the root, and the screen reader adjustments. Empty screens are checked on a small test tree, since the menus have none.

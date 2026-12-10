@@ -19,6 +19,7 @@ import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/settings/settings_store.dart';
 import 'package:rotor/src/spotify/spotify_auth_service.dart';
 import 'package:rotor/src/spotify/spotify_config.dart';
+import 'package:rotor/src/spotify/spotify_devices.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_profile.dart';
 import 'package:rotor/src/spotify/spotify_search.dart';
@@ -52,6 +53,7 @@ Future<void> main() async {
     search: SpotifyWebSearch(api),
     stats: SpotifyWebStats(api),
     art: ArtCache.http(httpClient),
+    devices: SpotifyWebDevices(api),
     historyStore: SharedPreferencesHistoryStore(),
   );
   final PhoneDeviceCache phoneDevice = PhoneDeviceCache(store)

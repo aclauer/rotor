@@ -23,7 +23,7 @@ What the screen shows:
 - **Loading more:** the rows so far, then a "Loading…" line, scrolled into view along with the last row when it's highlighted. A turn past the last loaded row asks the source for more and doesn't tick, since the highlight didn't move. Once the rows arrive, the next turn moves on. The screen asks for a screenful ahead, so this is rare.
 - **Failed with no rows:** the `errorMessage` centered on the screen, or "Couldn't load this list" if there's none.
 - **Failed after some rows:** those rows stay, followed by the message on its own line, which can't be highlighted and comes into view with the last row. A turn past the last row retries once; if loading fails again, the next turn past the end retries once more.
-- **An empty list:** nothing, or the list's empty message (`ListRows.emptyMessage`) centered on the screen, such as History's. Steps and the center button do nothing.
+- **An empty list:** nothing, or the list's empty message (`ListRows.emptyMessage`) centered on the screen, such as History's or Speakers'. Steps and the center button do nothing.
 
 ## List screen
 
@@ -31,7 +31,7 @@ What the screen shows:
 
 - the title bar with the spec's title
 - one row per item, `listRowHeight` tall (taller with Large Text, see [Feedback and settings](../feedback-and-settings.md#large-text)), with the title on the left in `listTextStyle`, and the detail text in `listDetailTextStyle` and the chevron on the right
-- the highlighted row filled with `selectionGradient`, its title in `listSelectedTextStyle`, and its detail and chevron in `selectionForegroundColor`
+- the highlighted row filled with `selectionGradient`, its title in `listSelectedTextStyle`, and its detail, chevron and check mark in `selectionForegroundColor`
 
 Scrolling:
 

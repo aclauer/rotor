@@ -47,6 +47,9 @@ abstract interface class SpotifyRemote {
   /// Plays [contextUri] from the track at [index].
   Future<void> playInContext(String contextUri, int index);
 
+  /// Turns Spotify's shuffle on or off.
+  Future<void> setShuffle(bool enabled);
+
   Future<void> pause();
   Future<void> resume();
   Future<void> skipNext();
@@ -239,6 +242,10 @@ class MethodChannelSpotifyRemote implements SpotifyRemote {
     'playInContext',
     <String, Object?>{'contextUri': contextUri, 'index': index},
   );
+
+  @override
+  Future<void> setShuffle(bool enabled) =>
+      _call<void>('setShuffle', <String, Object?>{'enabled': enabled});
 
   @override
   Future<void> pause() => _call<void>('pause');

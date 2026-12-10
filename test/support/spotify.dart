@@ -1,12 +1,14 @@
 import 'package:rotor/src/art/art_cache.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
+import 'package:rotor/src/spotify/spotify_devices.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_profile.dart';
 import 'package:rotor/src/spotify/spotify_search.dart';
 import 'package:rotor/src/spotify/spotify_stats.dart';
 
 import '../spotify/fakes.dart';
+import 'fake_spotify_devices.dart';
 import 'fake_spotify_stats.dart';
 
 /// The logged-in user of [fakeSpotify].
@@ -23,6 +25,7 @@ RotorSpotify fakeSpotify({
   SpotifySearch? search,
   SpotifyStats? stats,
   ArtCache? art,
+  SpotifyDevices? devices,
   Future<SpotifyProfile> Function()? loadProfile,
   DateTime Function()? clock,
 }) {
@@ -37,6 +40,7 @@ RotorSpotify fakeSpotify({
     search: search,
     stats: stats ?? FakeSpotifyStats(),
     art: art,
+    devices: devices ?? FakeSpotifyDevices(),
     clock: clock,
   );
 }
