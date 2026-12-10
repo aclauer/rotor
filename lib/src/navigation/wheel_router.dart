@@ -56,6 +56,24 @@ class WheelRouter extends ChangeNotifier {
   /// an ordinary press.
   bool hold() => _current?.widget.onHold?.call() ?? false;
 
+  /// Sends ⏮ to the current screen's [WheelInput.onPrevious]. Returns
+  /// whether the screen did something with it; if not, the shell plays the
+  /// previous track as usual.
+  bool previous() => _current?.widget.onPrevious?.call() ?? false;
+
+  /// Sends ⏭ to the current screen's [WheelInput.onNext]. Returns whether
+  /// the screen did something with it; if not, the shell skips to the next
+  /// track as usual.
+  bool next() => _current?.widget.onNext?.call() ?? false;
+
+  /// What a screen reader calls ⏮ on the current screen, or null for the
+  /// wheel's own label.
+  String? get previousLabel => _current?.widget.previousLabel;
+
+  /// What a screen reader calls ⏭ on the current screen, or null for the
+  /// wheel's own label.
+  String? get nextLabel => _current?.widget.nextLabel;
+
   /// The current screen's [WheelInput.semanticsValue].
   WheelSemanticsValue? get semanticsValue => _current?.widget.semanticsValue;
 
@@ -120,6 +138,10 @@ class WheelInput extends StatefulWidget {
     this.onAdjust,
     this.onSelect,
     this.onHold,
+    this.onPrevious,
+    this.onNext,
+    this.previousLabel,
+    this.nextLabel,
     this.semanticsValue,
     super.key,
   });
@@ -140,6 +162,24 @@ class WheelInput extends StatefulWidget {
   /// something, such as open options for the highlighted row; if not,
   /// letting go calls [onSelect] as usual.
   final WheelHoldCallback? onHold;
+
+  /// Called when ⏮ is pressed. Returns whether it did something; if not,
+  /// ⏮ goes to the previous track, as on every screen.
+  final bool Function()? onPrevious;
+
+  /// Called when ⏭ is pressed. Returns whether it did something; if not,
+  /// ⏭ goes to the next track, as on every screen.
+  final bool Function()? onNext;
+
+  /// What a screen reader calls ⏮ while this screen is current, when it
+  /// does something else than going to the previous track. Null keeps the
+  /// wheel's own label.
+  final String? previousLabel;
+
+  /// What a screen reader calls ⏭ while this screen is current, when it
+  /// does something else than going to the next track. Null keeps the
+  /// wheel's own label.
+  final String? nextLabel;
 
   /// What a screen reader reads as the wheel's value, such as the
   /// highlighted row.
@@ -177,7 +217,9 @@ class _WheelInputState extends State<WheelInput> {
   @override
   void didUpdateWidget(WheelInput oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.semanticsValue != widget.semanticsValue) {
+    if (oldWidget.semanticsValue != widget.semanticsValue ||
+        oldWidget.previousLabel != widget.previousLabel ||
+        oldWidget.nextLabel != widget.nextLabel) {
       _router?._changed();
     }
   }
