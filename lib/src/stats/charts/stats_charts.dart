@@ -73,11 +73,26 @@ abstract final class StatsCharts {
     ],
   );
 
+  /// How many of a top list's highest ranks a chart covers: Spotify's
+  /// first page. Pages after it, loaded by scrolling a top list, are left
+  /// out, so a chart doesn't change with how far the list was scrolled.
+  static const int sample = SpotifyWebStats.maxPageSize;
+
+  /// The top list's songs ranked within [sample].
   static List<SpotifyTrack> _tracks(
     CachedList<SpotifyRanked<SpotifyTrack>> list,
   ) => <SpotifyTrack>[
-    for (final SpotifyRanked<SpotifyTrack> ranked in list.items) ranked.item,
+    for (final SpotifyRanked<SpotifyTrack> ranked in list.items)
+      if (ranked.rank <= sample) ranked.item,
   ];
+
+  /// The input for a top list: its pages until one reaches past [sample],
+  /// or the list ends.
+  static ChartInput _topInput(CachedList<SpotifyRanked<SpotifyTrack>> list) =>
+      ChartInput.until(
+        list,
+        needsMore: () => list.items.isEmpty || list.items.last.rank < sample,
+      );
 
   /// A chart of the first page of the top tracks over [range].
   static ChartSource _ofTopTracks(
@@ -88,9 +103,7 @@ abstract final class StatsCharts {
     final CachedList<SpotifyRanked<SpotifyTrack>> top = spotify.topTracks(
       range,
     );
-    return ChartSource(<ChartInput>[
-      ChartInput(top),
-    ], () => build(_tracks(top)));
+    return ChartSource(<ChartInput>[_topInput(top)], () => build(_tracks(top)));
   }
 
   static ChartSource _topAlbums(RotorSpotify spotify, SpotifyTimeRange range) =>
@@ -125,8 +138,8 @@ abstract final class StatsCharts {
       SpotifyTimeRange.longTerm,
     );
     return ChartSource(<ChartInput>[
-      ChartInput(recent),
-      ChartInput(year),
+      _topInput(recent),
+      _topInput(year),
     ], () => ChartMath.freshVsFamiliar(_tracks(recent), _tracks(year)));
   }
 
@@ -135,7 +148,9 @@ abstract final class StatsCharts {
     SpotifyTimeRange range,
   ) {
     final CachedList<SpotifyTrack> saved = spotify.savedTracks;
-    final DateTime start = ChartMath.growthStart(spotify.clock());
+    // One time for the window and the chart, so they cover the same months.
+    final DateTime now = spotify.clock();
+    final DateTime start = ChartMath.growthStart(now);
     // Liked songs come newest first: load pages until one reaches back
     // past the first month. A song without a save time can't tell, so
     // loading stops there.

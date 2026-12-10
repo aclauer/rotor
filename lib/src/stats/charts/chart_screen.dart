@@ -164,25 +164,30 @@ class ChartScreenState extends State<ChartScreen> {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  SizedBox(
-                    key: ChartScreen.spanKey,
-                    height: theme.listRowHeight,
-                    child: Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: Text(
-                            span,
-                            style: theme.listDetailTextStyle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                  // The chart's label below already reads the period.
+                  ExcludeSemantics(
+                    child: SizedBox(
+                      key: ChartScreen.spanKey,
+                      height: theme.listRowHeight,
+                      child: Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Text(
+                              span,
+                              style: theme.listDetailTextStyle,
+                              textScaler: TextScaler.noScaling,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                        ),
-                        Text(
-                          '${_index + 1} of ${charts.length}',
-                          style: theme.listDetailTextStyle,
-                          maxLines: 1,
-                        ),
-                      ],
+                          Text(
+                            '${_index + 1} of ${charts.length}',
+                            style: theme.listDetailTextStyle,
+                            textScaler: TextScaler.noScaling,
+                            maxLines: 1,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   Expanded(
@@ -199,6 +204,7 @@ class ChartScreenState extends State<ChartScreen> {
                                   key: ChartScreen.messageKey,
                                   textAlign: TextAlign.center,
                                   style: theme.listDetailTextStyle,
+                                  textScaler: TextScaler.noScaling,
                                 ),
                               )
                             : Padding(
@@ -210,23 +216,17 @@ class ChartScreenState extends State<ChartScreen> {
                       ),
                     ),
                   ),
-                  SizedBox(
-                    height: theme.listRowHeight,
-                    child: message != null
-                        ? null
-                        : Center(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                data!.caption,
-                                key: ChartScreen.captionKey,
-                                style: theme.listTextStyle.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                                maxLines: 1,
-                              ),
+                  // The chart's label above already reads the caption.
+                  ExcludeSemantics(
+                    child: SizedBox(
+                      height: theme.listRowHeight,
+                      child: message != null
+                          ? null
+                          : Center(
+                              key: ChartScreen.captionKey,
+                              child: _Caption(data: data!),
                             ),
-                          ),
+                    ),
                   ),
                 ],
               );
@@ -234,6 +234,41 @@ class ChartScreenState extends State<ChartScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The caption under a chart, on one line. A [ChartData.captionName] that
+/// doesn't fit ends with an ellipsis, so the value after it shows in full;
+/// a caption without one shrinks to fit.
+class _Caption extends StatelessWidget {
+  const _Caption({required this.data});
+
+  final ChartData data;
+
+  @override
+  Widget build(BuildContext context) {
+    final RotorTheme theme = RotorTheme.of(context);
+    final TextStyle style = theme.listTextStyle.copyWith(
+      fontWeight: FontWeight.w600,
+    );
+    Text text(String value) => Text(
+      value,
+      style: style,
+      textScaler: TextScaler.noScaling,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+    final String? name = data.captionName;
+    if (name == null) {
+      return FittedBox(fit: BoxFit.scaleDown, child: text(data.caption));
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Flexible(child: text(name)),
+        text(data.captionValue),
+      ],
     );
   }
 }

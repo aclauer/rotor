@@ -31,8 +31,11 @@ abstract final class ChartMath {
       counts[album.id] = (counts[album.id] ?? 0) + 1;
       names.putIfAbsent(album.id, () => album.name);
     }
-    if (counts.isEmpty) {
+    if (tracks.isEmpty) {
       return ChartData.empty('No top songs for this time');
+    }
+    if (counts.isEmpty) {
+      return ChartData.empty('No albums for these songs');
     }
     final int total = counts.values.fold<int>(0, (int sum, int n) => sum + n);
     final List<MapEntry<String, int>> ranked = _ranked(counts);
@@ -48,6 +51,7 @@ abstract final class ChartMath {
       style: ChartStyle.bars,
       bars: bars,
       highlight: 0,
+      captionName: bars.first.label,
       caption:
           '${bars.first.label}: ${bars.first.valueLabel} of $total top '
           '${_songs(total)}',
@@ -149,7 +153,8 @@ abstract final class ChartMath {
         ChartBar(
           label: 'Other',
           value: other / total,
-          valueLabel: percent(other, total),
+          // The rest of the caption's share, so the two add up to 100%.
+          valueLabel: '${100 - _percentOf(namedTotal, total)}%',
         ),
     ];
     final String who = named.length == 1
@@ -160,7 +165,7 @@ abstract final class ChartMath {
       bars: bars,
       highlight: 0,
       scale: 1,
-      caption: '$who: ${percent(namedTotal, total)} of top songs',
+      caption: '$who: ${_percentOf(namedTotal, total)}% of top songs',
     );
   }
 
@@ -317,18 +322,20 @@ abstract final class ChartMath {
     String caption,
   ) {
     final int total = first + second;
+    final int firstPercent = _percentOf(first, total);
     return ChartData(
       style: ChartStyle.split,
       bars: <ChartBar>[
         ChartBar(
           label: firstLabel,
           value: first / total,
-          valueLabel: percent(first, total),
+          valueLabel: '$firstPercent%',
         ),
+        // The rest of 100%, so the parts never add up to 99% or 101%.
         ChartBar(
           label: secondLabel,
           value: second / total,
-          valueLabel: percent(second, total),
+          valueLabel: '${100 - firstPercent}%',
         ),
       ],
       highlight: 0,
@@ -337,8 +344,10 @@ abstract final class ChartMath {
   }
 
   /// [part] of [whole] as a whole percentage, such as "34%".
-  static String percent(int part, int whole) =>
-      whole == 0 ? '0%' : '${(part * 100 / whole).round()}%';
+  static String percent(int part, int whole) => '${_percentOf(part, whole)}%';
+
+  static int _percentOf(int part, int whole) =>
+      whole == 0 ? 0 : (part * 100 / whole).round();
 
   /// [length] as minutes and seconds, such as "7:41".
   static String duration(Duration length) {

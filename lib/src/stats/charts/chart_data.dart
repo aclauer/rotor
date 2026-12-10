@@ -58,7 +58,12 @@ class ChartData {
     required this.caption,
     this.highlight,
     this.scale,
+    this.captionName,
   }) : bars = List<ChartBar>.unmodifiable(bars),
+       assert(
+         captionName == null || caption.startsWith(captionName),
+         'The caption must start with its name.',
+       ),
        assert(
          highlight == null || (highlight >= 0 && highlight < bars.length),
          'The highlight must be one of the bars.',
@@ -82,6 +87,14 @@ class ChartData {
   /// One line under the chart, such as "Mostly 2010s: 18 songs". For an
   /// empty chart, why it's empty.
   final String caption;
+
+  /// A name the [caption] starts with, such as an album's, or null. The
+  /// screen shortens it with an ellipsis when the caption doesn't fit, so
+  /// the value after it always shows in full.
+  final String? captionName;
+
+  /// The [caption] after its [captionName], or all of it without one.
+  String get captionValue => caption.substring(captionName?.length ?? 0);
 
   /// Whether there are no bars to draw.
   bool get isEmpty => bars.isEmpty;

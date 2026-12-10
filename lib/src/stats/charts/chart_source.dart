@@ -36,7 +36,20 @@ class ChartSource extends ChangeNotifier
     for (final ChartInput input in _inputs) {
       input.list.addListener(_changed);
     }
+    _retryFailed();
     _changed();
+  }
+
+  /// Asks each list that failed, with an error that trying again can fix,
+  /// for its next page once, so opening a chart again retries. The list
+  /// ignores the request within its retry gap.
+  void _retryFailed() {
+    for (final ChartInput input in _inputs) {
+      final CachedList<Object?> list = input.list;
+      if (list.error != null && !list.isLoading && !list.isErrorPermanent) {
+        list.request(list.items.length + 1);
+      }
+    }
   }
 
   /// A source that only shows [message] as its error.

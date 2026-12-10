@@ -119,6 +119,7 @@ class _BarsChart extends StatelessWidget {
                         style: i == data.highlight
                             ? style.copyWith(fontWeight: FontWeight.w600)
                             : style,
+                        textScaler: TextScaler.noScaling,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -137,6 +138,7 @@ class _BarsChart extends StatelessWidget {
                         data.bars[i].valueLabel,
                         style: style,
                         textAlign: TextAlign.right,
+                        textScaler: TextScaler.noScaling,
                         maxLines: 1,
                       ),
                     ),
@@ -175,6 +177,7 @@ class _ColumnsChart extends StatelessWidget {
                   color: theme.listTextStyle.color,
                 )
               : style,
+          textScaler: TextScaler.noScaling,
           maxLines: 1,
         ),
       ),
@@ -307,6 +310,7 @@ class _SplitChart extends StatelessWidget {
               child: Text(
                 '${first.label} ${first.valueLabel}',
                 style: style.copyWith(fontWeight: FontWeight.w600),
+                textScaler: TextScaler.noScaling,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -316,6 +320,7 @@ class _SplitChart extends StatelessWidget {
                 '${second.label} ${second.valueLabel}',
                 style: style,
                 textAlign: TextAlign.right,
+                textScaler: TextScaler.noScaling,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),

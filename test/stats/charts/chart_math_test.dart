@@ -64,10 +64,28 @@ void main() {
       expect(data.bars.first.label, 'Album 0');
     });
 
-    test('is empty without songs', () {
+    test('is empty without songs, or without albums', () {
       final ChartData data = ChartMath.topAlbums(const <SpotifyTrack>[]);
       expect(data.isEmpty, isTrue);
       expect(data.caption, 'No top songs for this time');
+      final ChartData noAlbums = ChartMath.topAlbums(<SpotifyTrack>[
+        SpotifyTrack(
+          id: 'e',
+          uri: 'spotify:episode:e',
+          name: 'Episode',
+          duration: Duration.zero,
+        ),
+      ]);
+      expect(noAlbums.isEmpty, isTrue);
+      expect(noAlbums.caption, 'No albums for these songs');
+    });
+
+    test('names the album first in the caption', () {
+      final ChartData data = ChartMath.topAlbums(<SpotifyTrack>[
+        _track('a', album: 'Only'),
+      ]);
+      expect(data.captionName, 'Only');
+      expect(data.captionValue, ': 1 of 1 top song');
     });
   });
 
@@ -294,6 +312,34 @@ void main() {
       'Explicit: 50%, Clean: 50%. 1 of 2 top songs are explicit',
     );
     expect(ChartData.empty('Nothing').semanticsLabel, 'Nothing');
+  });
+
+  test('split bars always add up to 100%', () {
+    for (int explicit = 0; explicit <= 7; explicit++) {
+      final ChartData data = ChartMath.explicitShare(<SpotifyTrack>[
+        for (int i = 0; i < 7; i++) _track('$i', explicit: i < explicit),
+      ]);
+      final int sum = data.bars
+          .map((ChartBar bar) => int.parse(bar.valueLabel.replaceAll('%', '')))
+          .reduce((int a, int b) => a + b);
+      expect(sum, 100, reason: '$explicit of 7');
+    }
+    // 1 of 8 is 12.5%, which rounds to 13%; the rest is 87%, not 88%.
+    final ChartData data = ChartMath.freshVsFamiliar(
+      <SpotifyTrack>[for (int i = 0; i < 8; i++) _track('$i')],
+      <SpotifyTrack>[for (int i = 1; i < 8; i++) _track('$i')],
+    );
+    expect(_values(data), <String>['13%', '87%']);
+  });
+
+  test('Artist Share\'s Other bar is the rest of the caption\'s share', () {
+    // Six artists with one song each out of seven: the top five are 71%.
+    final ChartData data = ChartMath.artistShare(<SpotifyTrack>[
+      for (int i = 0; i < 7; i++) _track('$i', artist: 'Artist $i'),
+    ]);
+    expect(data.caption, 'Top 5 artists: 71% of top songs');
+    expect(data.bars.last.label, 'Other');
+    expect(data.bars.last.valueLabel, '29%');
   });
 
   test('formats percentages and lengths', () {
