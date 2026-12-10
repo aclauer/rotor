@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 
 import 'package:rotor/src/library/spotify_account.dart';
@@ -507,7 +508,8 @@ class _Attempt {
 
   /// The [PhoneDeviceCache.generation] when it started.
   final int generation;
-  final Stopwatch _watch = Stopwatch()..start();
+  // Timed by [clock], so fake time controls it.
+  final Stopwatch _watch = clock.stopwatch()..start();
   bool abandoned = false;
 
   /// The device to ask for shuffle off again once the play has succeeded,

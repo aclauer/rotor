@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:clock/clock.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart' hide test;
 
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/playback/spotify_playback.dart';
@@ -12,6 +12,7 @@ import 'package:rotor/src/playback/spotify_remote.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
 
 import '../spotify/fakes.dart';
+import '../support/fake_time.dart';
 import 'fake_spotify_remote.dart';
 
 PlayerState _state(
@@ -72,8 +73,9 @@ void main() {
     auth = FakeSpotifyAuth(loggedIn: true);
     lifecycle = StreamController<AppLifecycleState>.broadcast();
     errors = <PlaybackError>[];
-    playback = make();
   });
+
+  setUpInFakeTime(() => playback = make());
 
   tearDown(() {
     playback.dispose();

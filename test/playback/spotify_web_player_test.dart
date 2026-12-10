@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart' hide test;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -15,6 +15,7 @@ import 'package:rotor/src/spotify/spotify_web_api.dart';
 
 import '../spotify/fakes.dart';
 import '../support/fake_settings_store.dart';
+import '../support/fake_time.dart';
 import 'fake_spotify_remote.dart';
 
 /// The Web API player endpoints, answering like Spotify for a phone with
@@ -231,20 +232,17 @@ void main() {
   const String shuffleOff =
       'PUT /v1/me/player/shuffle?state=false&device_id=phone-1';
 
-  SpotifyWebPlayer make({
-    Duration timeout = const Duration(seconds: 2),
-    Future<void> Function(Duration)? delay,
-  }) => SpotifyWebPlayer(
-    api: SpotifyWebApi(
-      auth: auth,
-      httpClient: MockClient(spotify.handle),
-      maxRateLimitRetries: 0,
-      delay: delay ?? (_) async {},
-    ),
-    devices: devices,
-    timeout: timeout,
-    rememberDelay: Duration.zero,
-  );
+  SpotifyWebPlayer make({Future<void> Function(Duration)? delay}) =>
+      SpotifyWebPlayer(
+        api: SpotifyWebApi(
+          auth: auth,
+          httpClient: MockClient(spotify.handle),
+          maxRateLimitRetries: 0,
+          delay: delay ?? (_) async {},
+        ),
+        devices: devices,
+        rememberDelay: Duration.zero,
+      );
 
   setUp(() {
     spotify = _FakePlayerApi();
@@ -307,11 +305,10 @@ void main() {
           spotify.calls.where((String call) => call.startsWith(playUrl)).length;
 
       test('a slow one doesn\'t delay or change the answer', () async {
-        player = make(timeout: const Duration(milliseconds: 30));
         final WebPlayPath? path = await player.play(_inPlaylist);
         final Completer<void> hang = Completer<void>();
         spotify.hangNext = hang;
-        await Future<void>.delayed(const Duration(milliseconds: 60));
+        await Future<void>.delayed(player.timeout * 2);
 
         expect(path, WebPlayPath.cachedDevice);
         expect(spotify.calls.last, shuffleOff);
@@ -722,7 +719,6 @@ void main() {
     });
 
     test('sends nothing more once its time is up', () async {
-      player = make(timeout: const Duration(milliseconds: 30));
       await devices.remember('old-id', 'Phone');
       final Completer<void> hang = Completer<void>();
       spotify.hangNext = hang;
@@ -731,7 +727,7 @@ void main() {
       // The stale ID's answers arrive late; they would lead to the play,
       // a lookup and a retry.
       hang.complete();
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await Future<void>.delayed(player.timeout);
 
       expect(spotify.calls, <String>[
         'PUT /v1/me/player/shuffle?state=false&device_id=old-id',
@@ -742,8 +738,8 @@ void main() {
     test(
       'sends nothing after a token refresh that ends past the deadline',
       () async {
-        auth = _SlowRefreshAuth(const Duration(milliseconds: 60));
-        player = make(timeout: const Duration(milliseconds: 30));
+        auth = _SlowRefreshAuth(const Duration(seconds: 3));
+        player = make();
         await devices.remember('phone-1', 'Phone');
         spotify.unauthorizedNext = 1;
 
@@ -751,7 +747,7 @@ void main() {
           await player.play(const PlayRequest.track('spotify:track:a')),
           isNull,
         );
-        await Future<void>.delayed(const Duration(milliseconds: 100));
+        await Future<void>.delayed(player.timeout * 2);
 
         // The 401 retry would send the play again with the new token.
         expect(spotify.calls, <String>[
@@ -891,6 +887,9 @@ void main() {
           logs.add(message);
         }
       };
+    });
+
+    setUpInFakeTime(() {
       playback = SpotifyPlayback(
         remote: remote,
         auth: auth,
