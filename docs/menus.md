@@ -55,7 +55,7 @@ Main → Stats (`StatsMenu` in `lib/src/stats/stats_menu.dart`) is built like th
 
 - **Logged out:** Stats shows the "Log in to Spotify" row (`SpotifyMenus.loginGate`), as Music does.
 - **Stats:** Top Tracks, Top Artists and Recently Played.
-- **Top Tracks** and **Top Artists:** 4 Weeks, 6 Months and All Time (the `SpotifyTimeRange` labels; All Time is Spotify's long-term range, about the last year of data), each a ranked list. Rows start with the rank (`1. Title`); song rows show the artists on the right.
+- **Top Tracks** and **Top Artists:** 4 Weeks, 6 Months and 1 Year (the `SpotifyTimeRange` labels; 1 Year is Spotify's long-term range, about the last year of data), each a ranked list. Rows start with the rank (`1. Title`); song rows show the artists on the right.
 - **Recently Played:** the last songs, newest first, with how long ago each played on the right: "Now", "5m ago", "2h ago", "3d ago" or "2w ago" (`StatsMenu.timeAgo`, using `RotorSpotify.clock`).
 - **Selecting a song** in a top tracks list or in Recently Played plays it on its own and opens Now Playing once it starts, as a song from Search does (the row's `onSelect` is `SpotifyMenus.trackRow`'s). If the play fails, the list stays and the error shows in the error bar. Song rows have no chevron, as elsewhere. A top list has no Spotify context, and Rotor doesn't know where a recently played song sits in the playlist or album it played from, which `PlayRequest.inContext` needs (see [Playback](playback.md#playing-a-selection)), so both play the song alone.
 - **Selecting an artist** in a top artists list opens their albums, then the songs, as in Music → Artists (the row opens what `SpotifyMenus.artistRow`'s does, titled with the artist's name).

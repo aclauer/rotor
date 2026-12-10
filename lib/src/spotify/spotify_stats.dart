@@ -12,8 +12,8 @@ enum SpotifyTimeRange {
   mediumTerm('medium_term', '6 Months'),
 
   /// Spotify's long-term range: about the last year of data, including new
-  /// data as it comes in. Shown as "All Time".
-  longTerm('long_term', 'All Time');
+  /// data as it comes in. Shown as "1 Year".
+  longTerm('long_term', '1 Year');
 
   const SpotifyTimeRange(this.apiValue, this.label);
 
