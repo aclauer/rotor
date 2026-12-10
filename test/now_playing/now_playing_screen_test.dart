@@ -591,7 +591,11 @@ void main() {
 
       await open(tester);
 
-      expect(playback.imageRequests, <String>[_song.imageRef!]);
+      // The main menu's art panel asks first, then Now Playing.
+      expect(playback.imageRequests, <String>[
+        _song.imageRef!,
+        _song.imageRef!,
+      ]);
       expect(find.byKey(AlbumArt.imageKey), findsOneWidget);
     });
 
@@ -611,7 +615,8 @@ void main() {
     ) async {
       await start(tester);
       await open(tester);
-      expect(playback.imageRequests, hasLength(1));
+      // The main menu's art panel and Now Playing.
+      expect(playback.imageRequests, hasLength(2));
       playback.images[_song.imageRef!] = await _fakeArt(tester);
 
       playback.setConnection(PlaybackConnection.connected);
@@ -619,7 +624,8 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(playback.imageRequests, hasLength(2));
+      // Both again.
+      expect(playback.imageRequests, hasLength(4));
       expect(find.byKey(AlbumArt.imageKey), findsOneWidget);
     });
 

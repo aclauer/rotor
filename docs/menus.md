@@ -75,7 +75,7 @@ Scrolling:
 - Touch scrolling is off; the wheel drives the list.
 - The highlight stays where it was while another screen is on top, so going back returns to the same row.
 
-Art panel: see [Device layout](device-layout.md#art-panel).
+Art panel: the highlighted row's image, or in menus the cover of what's playing, beside the rows. See [Device layout](device-layout.md#art-panel).
 
 `EmptyScreen` shows only the title bar.
 
