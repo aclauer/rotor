@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/device/title_bar.dart';
@@ -79,10 +82,12 @@ HistoryPlay _play(
   String track,
   DateTime playedAt, {
   List<String> artists = const <String>['The Fakes'],
+  List<String> artistUris = const <String>[],
 }) => HistoryPlay(
   trackUri: 'spotify:track:$track',
   name: track,
   artists: artists,
+  artistUris: artistUris,
   duration: const Duration(minutes: 3),
   playedAt: playedAt.toUtc(),
 );
@@ -319,6 +324,127 @@ void main() {
     });
   });
 
+  group('loading', () {
+    test('an artist shows the rows it has at once', () async {
+      library = _library();
+      library.gate = Completer<void>();
+      final GetInfoSource source = await open(
+        ArtistInfo(_artist),
+        withLibrary: library,
+      );
+
+      expect(source.value.isLoading, isFalse);
+      expect(_info(source.value), <String, String?>{
+        GetInfo.playsThisWeekLabel: '3',
+        GetInfo.albumsInLibraryLabel: GetInfo.loadingValue,
+        GetInfo.followedLabel: GetInfo.loadingValue,
+      });
+
+      library.gate!.complete();
+      await _settle();
+      expect(_info(source.value), <String, String?>{
+        GetInfo.playsThisWeekLabel: '3',
+        GetInfo.albumsInLibraryLabel: '1',
+        GetInfo.followedLabel: 'Yes',
+      });
+    });
+
+    test('an album shows its length loading', () async {
+      library = _library();
+      library.gate = Completer<void>();
+      final GetInfoSource source = await open(
+        AlbumInfo(_unsaved),
+        withLibrary: library,
+      );
+
+      expect(_info(source.value)[GetInfo.lengthLabel], GetInfo.loadingValue);
+      library.gate!.complete();
+      await _settle();
+      expect(_info(source.value)[GetInfo.lengthLabel], '3:00');
+    });
+
+    test('saved albums that are complete but out of date load again', () async {
+      library = _library();
+      await open(SongInfo(_liked), withLibrary: library, warmFollowed: true);
+      spotify.savedAlbums.request(50);
+      await _settle();
+      expect(spotify.savedAlbums.isComplete, isTrue);
+      // Nothing shows the saved albums, so the refresh only marks them.
+      library.savedAlbumList.add(_unsaved);
+      spotify.cache.refresh('savedAlbums');
+      expect(spotify.savedAlbums.isStale, isTrue);
+      expect(spotify.savedAlbums.isComplete, isTrue);
+
+      final GetInfoSource source = GetInfoSource(spotify, ArtistInfo(_artist));
+      addTearDown(source.dispose);
+      source.addListener(() {});
+      await _settle();
+
+      expect(_info(source.value)[GetInfo.albumsInLibraryLabel], '2');
+      expect(library.calls['savedAlbums'], 2);
+    });
+
+    test('out-of-date followed artists ask Spotify', () async {
+      library = _library();
+      await open(ArtistInfo(_other), withLibrary: library, warmFollowed: true);
+      library.artistList.clear();
+      spotify.cache.refresh('followedArtists');
+
+      final GetInfoSource source = GetInfoSource(spotify, ArtistInfo(_artist));
+      addTearDown(source.dispose);
+      source.addListener(() {});
+      await _settle();
+
+      expect(_info(source.value)[GetInfo.followedLabel], 'No');
+      expect(library.calls['isInLibrary'], 1);
+    });
+  });
+
+  group('artist plays', () {
+    final SpotifyArtist twin = SpotifyArtist(
+      id: 'art3',
+      uri: 'spotify:artist:art3',
+      name: 'The Fakes',
+    );
+
+    test('count by URI, and by name for plays saved without URIs', () async {
+      final GetInfoSource source = await open(
+        ArtistInfo(_artist),
+        plays: <HistoryPlay>[
+          _play(
+            'Mine',
+            DateTime(2026, 12, 9, 10),
+            artistUris: <String>[_artist.uri],
+          ),
+          // Another artist with the same name.
+          _play(
+            'Theirs',
+            DateTime(2026, 12, 9, 11),
+            artistUris: <String>[twin.uri],
+          ),
+          _play('Old', DateTime(2026, 12, 9, 12)),
+        ],
+      );
+      expect(_info(source.value)[GetInfo.playsThisWeekLabel], '2');
+
+      final GetInfoSource other = GetInfoSource(spotify, ArtistInfo(twin));
+      addTearDown(other.dispose);
+      await _settle();
+      expect(_info(other.value)[GetInfo.playsThisWeekLabel], '2');
+    });
+
+    test('the history keeps the artists\' URIs', () {
+      final HistoryPlay play = _play(
+        'Mine',
+        DateTime(2026, 12, 9, 10),
+        artistUris: <String>[_artist.uri],
+      );
+      expect(HistoryPlay.tryParse(play.toJson()), play);
+      final Map<String, Object?> old = play.toJson()..remove('artistUris');
+      expect(HistoryPlay.tryParse(old)!.artistUris, isEmpty);
+    });
+  });
+
   group('labels', () {
     test('Last Played says today, yesterday or the weekday', () {
       expect(
@@ -461,6 +587,25 @@ void main() {
       expect(info[GetInfo.lengthLabel], '4:05');
       expect(info[GetInfo.albumLabel], 'Stubs');
       expect(info[GetInfo.artistLabel], 'The Fakes');
+    });
+
+    testWidgets('a screen reader hears each label with its value', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await start(tester);
+      await openRow(tester, 'Music');
+      await openRow(tester, 'Artists');
+      await holdCenter(tester);
+      await openRow(tester, GetInfo.title);
+
+      final SemanticsNode wheel = find.semantics
+          .byLabel('Click wheel')
+          .evaluate()
+          .single;
+      expect(wheel.value, '${GetInfo.playsThisWeekLabel}, 3');
+      expect(wheel.increasedValue, '${GetInfo.albumsInLibraryLabel}, 1');
+      handle.dispose();
     });
   });
 }

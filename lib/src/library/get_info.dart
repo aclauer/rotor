@@ -55,9 +55,12 @@ final class ArtistInfo extends InfoSubject {
 /// album or an artist, opened from its library options.
 ///
 /// The values come from what the app already holds (the item itself, the
-/// loaded library lists and the listening history), so the screen sends
-/// at most one request: an album's songs when they aren't all loaded, or
-/// whether an artist is followed when the followed artists don't say.
+/// loaded library lists and the listening history). A value that needs
+/// more shows [loadingValue] until it's in, while the others show at once:
+/// an album's songs, the saved albums for an artist's Albums in Library
+/// (all of their pages, as the artist's own Albums in Library row loads
+/// them), and whether an artist is followed when the loaded followed
+/// artists don't say (one request).
 abstract final class GetInfo {
   static const String title = 'Get Info';
 
@@ -72,6 +75,9 @@ abstract final class GetInfo {
   static const String playsThisWeekLabel = 'Plays This Week';
   static const String albumsInLibraryLabel = 'Albums in Library';
   static const String followedLabel = 'Followed';
+
+  /// The value of a row whose value is still loading.
+  static const String loadingValue = 'Loading…';
 
   /// Last Played for a song with no play in the history.
   static const String neverPlayed = 'Never';
@@ -144,17 +150,19 @@ abstract final class GetInfo {
       ? null
       : releaseDate.substring(0, 4);
 
-  /// Whether a history play is by [artist]. The history keeps artists by
-  /// name.
+  /// Whether a history play credits [artist]: by URI when the play kept
+  /// its artists' URIs, else by name.
   static bool playedBy(HistoryPlay play, SpotifyArtist artist) =>
-      play.artists.contains(artist.name);
+      play.artistUris.isNotEmpty
+      ? play.artistUris.contains(artist.uri)
+      : play.artists.contains(artist.name);
 }
 
 /// The rows of a [GetInfo] screen.
 ///
-/// The rows show once every value is known. A value that failed to load is
-/// left out, with the error below the rows, and a turn past the end tries
-/// again.
+/// The rows show once the history has been read. A value still loading
+/// shows [GetInfo.loadingValue]; one that failed to load is left out, with
+/// the error below the rows, and a turn past the end tries again.
 class GetInfoSource extends ChangeNotifier implements ListSource {
   GetInfoSource(this.spotify, this.subject) {
     spotify.history.addListener(_changed);
@@ -207,9 +215,17 @@ class GetInfoSource extends ChangeNotifier implements ListSource {
     _changed();
   }
 
+  // Whether [_list] holds every item, up to date.
+  bool get _listReady {
+    final CachedList<Object?>? list = _list;
+    return list == null || (list.isComplete && !list.isStale);
+  }
+
   void _requestAll() {
     final CachedList<Object?>? list = _list;
-    if (list != null && !list.isComplete) {
+    // A list that is out of date loads again from the start, even when it
+    // had every page.
+    if (list != null && (list.isStale || !list.isComplete)) {
       // Every page: the values count or add up every item.
       list.request(1 << 30);
     }
@@ -217,10 +233,14 @@ class GetInfoSource extends ChangeNotifier implements ListSource {
 
   bool? _followedFromCache(SpotifyArtist artist) {
     final CachedList<SpotifyArtist> followed = spotify.followedArtists;
+    // Out-of-date rows say nothing: the follow may have changed since.
+    if (followed.isStale) {
+      return null;
+    }
     if (followed.items.any((SpotifyArtist other) => other.id == artist.id)) {
       return true;
     }
-    return followed.isComplete && !followed.isStale ? false : null;
+    return followed.isComplete ? false : null;
   }
 
   Future<void> _checkFollowed(SpotifyArtist artist) async {
@@ -244,36 +264,39 @@ class GetInfoSource extends ChangeNotifier implements ListSource {
     if (_disposed) {
       return;
     }
+    // A list that went out of date while shown loads again.
+    if (!_listReady && _list?.error == null && !(_list?.isLoading ?? true)) {
+      _requestAll();
+    }
     _value = _rows();
     notifyListeners();
   }
 
   ListItem _info(String label, String value) =>
-      ListItem(title: label, detail: value);
+      ListItem(title: label, detail: value, speaksDetail: true);
 
   ListRows _rows() {
     final ListeningHistory history = spotify.history;
-    final CachedList<Object?>? list = _list;
-    final bool listReady = list == null || (list.isComplete && !list.isStale);
-    final Object? listError = list?.error;
-    final bool waiting =
-        !history.isLoaded ||
-        (!listReady && listError == null) ||
-        _checking ||
-        (subject is ArtistInfo && _followed == null && _followedError == null);
-    if (waiting) {
+    if (!history.isLoaded) {
       return ListRows.loading;
     }
+    final bool listReady = _listReady;
+    final Object? listError = listReady ? null : _list?.error;
     final List<ListItem> items = switch (subject) {
       SongInfo(:final SpotifyTrack track) => _songRows(track, history),
-      AlbumInfo(:final SpotifyAlbum album) => _albumRows(album, listReady),
+      AlbumInfo(:final SpotifyAlbum album) => _albumRows(
+        album,
+        listReady,
+        failed: listError != null,
+      ),
       ArtistInfo(:final SpotifyArtist artist) => _artistRows(
         artist,
         history,
         listReady,
+        failed: listError != null,
       ),
     };
-    final Object? error = listReady ? _followedError : listError;
+    final Object? error = listError ?? _followedError;
     return ListRows(
       items: items,
       error: error,
@@ -321,7 +344,11 @@ class GetInfoSource extends ChangeNotifier implements ListSource {
     ];
   }
 
-  List<ListItem> _albumRows(SpotifyAlbum album, bool tracksReady) {
+  List<ListItem> _albumRows(
+    SpotifyAlbum album,
+    bool tracksReady, {
+    required bool failed,
+  }) {
     final String? year = GetInfo.year(album.releaseDate);
     final List<SpotifyTrack> tracks = tracksReady
         ? spotify.albumTracks(album).items
@@ -344,7 +371,9 @@ class GetInfoSource extends ChangeNotifier implements ListSource {
     return <ListItem>[
       if (year != null) _info(GetInfo.yearLabel, year),
       if (count != null) _info(GetInfo.tracksLabel, '$count'),
-      if (tracksReady && length > Duration.zero)
+      if (!tracksReady && !failed)
+        _info(GetInfo.lengthLabel, GetInfo.loadingValue)
+      else if (tracksReady && length > Duration.zero)
         _info(GetInfo.lengthLabel, SpotifyMenus.formatDuration(length)),
       if (addedAt != null) _info(GetInfo.dateAddedLabel, GetInfo.date(addedAt)),
     ];
@@ -353,8 +382,9 @@ class GetInfoSource extends ChangeNotifier implements ListSource {
   List<ListItem> _artistRows(
     SpotifyArtist artist,
     ListeningHistory history,
-    bool albumsReady,
-  ) {
+    bool albumsReady, {
+    required bool failed,
+  }) {
     final int plays = history.plays
         .where((HistoryPlay play) => GetInfo.playedBy(play, artist))
         .length;
@@ -367,9 +397,14 @@ class GetInfoSource extends ChangeNotifier implements ListSource {
     final bool? followed = _followed;
     return <ListItem>[
       _info(GetInfo.playsThisWeekLabel, '$plays'),
-      if (albumsReady) _info(GetInfo.albumsInLibraryLabel, '$albums'),
+      if (albumsReady)
+        _info(GetInfo.albumsInLibraryLabel, '$albums')
+      else if (!failed)
+        _info(GetInfo.albumsInLibraryLabel, GetInfo.loadingValue),
       if (followed != null)
-        _info(GetInfo.followedLabel, followed ? 'Yes' : 'No'),
+        _info(GetInfo.followedLabel, followed ? 'Yes' : 'No')
+      else if (_followedError == null)
+        _info(GetInfo.followedLabel, GetInfo.loadingValue),
     ];
   }
 
