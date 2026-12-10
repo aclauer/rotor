@@ -44,6 +44,9 @@ void main() {
         SpotifyMenus.playInList(list[98], list) as PlayTrackList;
 
     expect(request.uris, hasLength(SpotifyMenus.maxQueue));
+    // One song follows, so 48 come before it: from song 50 on.
+    expect(request.index, 48);
+    expect(request.uris.first, 'spotify:track:50');
     expect(request.trackUri, 'spotify:track:98');
     expect(request.uris.last, 'spotify:track:99');
   });

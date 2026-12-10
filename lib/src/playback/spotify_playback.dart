@@ -40,8 +40,10 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 /// on the hardware. If Spotify refuses that, it plays anyway.
 ///
 /// **Playing a list of tracks** ([PlayTrackList]) goes through the Web API
-/// first even while connected, since App Remote can't start a list. If
-/// that doesn't play, App Remote plays the selected track on its own.
+/// first even while connected, since App Remote can't start a list. While
+/// connected, it plays on Spotify's active device, within
+/// [SpotifyWebPlayer.activeDeviceTimeout]. If that doesn't play, App Remote
+/// plays the selected track on its own.
 ///
 /// **Shuffling** ([PlayShuffled]) turns shuffle on first, then plays the
 /// context, so Spotify starts at a random track rather than the first. It
@@ -273,9 +275,13 @@ class SpotifyPlayback implements Playback {
       // connects after it, and a newer one that replaced it plays next.
       while (webPlayer != null && _triesWebApi(pending.request)) {
         final PlayRequest request = pending.request;
+        // While connected, only a list comes here, and it plays wherever
+        // Spotify plays now, such as a speaker the phone casts to.
         final WebPlayPath? path = await webPlayer.play(
           request,
           isWanted: () => identical(pending.request, request),
+          onActiveDevice:
+              _state.value.connection == PlaybackConnection.connected,
         );
         if (path == null) {
           if (identical(pending.request, request)) {
@@ -290,6 +296,8 @@ class SpotifyPlayback implements Playback {
             'Playback: played through the Web API on the saved device',
           WebPlayPath.lookedUpDevice =>
             'Playback: played through the Web API after a device lookup',
+          WebPlayPath.activeDevice =>
+            'Playback: played through the Web API on the active device',
         });
         if (_state.value.connection != PlaybackConnection.connected) {
           await _connectQuietly();

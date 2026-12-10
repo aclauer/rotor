@@ -32,6 +32,11 @@ class _FakePlayerApi {
   /// When set, the next request waits for it before answering.
   Completer<void>? hangNext;
 
+  /// When set with [hangOn], the first request whose call starts with
+  /// [hangOn] waits for it before answering.
+  Completer<void>? hangMatching;
+  String? hangOn;
+
   Future<http.Response> handle(http.Request request) async {
     final Uri url = request.url;
     final String query = url.query.isEmpty ? '' : '?${url.query}';
@@ -40,6 +45,11 @@ class _FakePlayerApi {
     final Completer<void>? hang = hangNext;
     hangNext = null;
     await hang?.future;
+    final String? prefix = hangOn;
+    if (prefix != null && calls.last.startsWith(prefix)) {
+      hangOn = null;
+      await hangMatching?.future;
+    }
     return switch ((request.method, url.path)) {
       ('PUT', '/v1/me/player/shuffle') => http.Response('', shuffleStatus),
       ('PUT', '/v1/me/player/play') => http.Response(
@@ -62,6 +72,9 @@ void main() {
   const String playUrl = 'PUT /v1/me/player/play?device_id=phone-1';
   const String shuffleOff =
       'PUT /v1/me/player/shuffle?state=false&device_id=phone-1';
+  // On the active device, with no device ID.
+  const String activePlayUrl = 'PUT /v1/me/player/play';
+  const String activeShuffleOff = 'PUT /v1/me/player/shuffle?state=false';
   const PlayRequest list = PlayRequest.trackList(<String>[
     'spotify:track:a',
     'spotify:track:b',
@@ -70,6 +83,19 @@ void main() {
   const String listBody =
       '{"uris":["spotify:track:a","spotify:track:b","spotify:track:c"],'
       '"offset":{"position":1}}';
+  const PlayRequest otherList = PlayRequest.trackList(<String>[
+    'spotify:track:d',
+    'spotify:track:e',
+  ], index: 0);
+  const String otherListBody =
+      '{"uris":["spotify:track:d","spotify:track:e"],"offset":{"position":0}}';
+
+  /// Lets fake time run until [done] holds.
+  Future<void> until(bool Function() done) async {
+    while (!done()) {
+      await Future<void>.delayed(Duration.zero);
+    }
+  }
 
   // Every test runs in fake time: the Web API attempt's limit and the start
   // checks are timers, so no outcome depends on how fast the machine is.
@@ -128,7 +154,8 @@ void main() {
       spotify.shuffleStatus = 403;
 
       final WebPlayPath? path = await player.play(list);
-      await pumpEventQueue();
+      // The retry comes after the answer, on its own.
+      await until(() => spotify.calls.length == 3);
 
       expect(path, WebPlayPath.cachedDevice);
       expect(spotify.calls, <String>[
@@ -136,6 +163,47 @@ void main() {
         '$playUrl $listBody',
         shuffleOff,
       ]);
+    });
+
+    test('on the active device, sends no device ID and needs no saved '
+        'phone', () async {
+      final WebPlayPath? path = await player.play(list, onActiveDevice: true);
+
+      expect(path, WebPlayPath.activeDevice);
+      expect(spotify.calls, <String>[
+        activeShuffleOff,
+        '$activePlayUrl $listBody',
+      ]);
+    });
+
+    test('on the active device, waits for the shuffle retry before '
+        'answering', () async {
+      spotify.shuffleStatus = 403;
+
+      final WebPlayPath? path = await player.play(list, onActiveDevice: true);
+
+      expect(path, WebPlayPath.activeDevice);
+      // Already sent when the play answers.
+      expect(spotify.calls, <String>[
+        activeShuffleOff,
+        '$activePlayUrl $listBody',
+        activeShuffleOff,
+      ]);
+    });
+
+    test('on the active device, a 404 plays nothing and looks nothing '
+        'up', () async {
+      await devices.remember('phone-1', 'Phone');
+      spotify.playStatus = 404;
+
+      final WebPlayPath? path = await player.play(list, onActiveDevice: true);
+
+      expect(path, isNull);
+      expect(spotify.calls, <String>[
+        activeShuffleOff,
+        '$activePlayUrl $listBody',
+      ]);
+      expect(devices.id, 'phone-1');
     });
 
     test('saves the phone when it plays the selected track', () async {
@@ -182,20 +250,143 @@ void main() {
       expect(errors, isEmpty);
     });
 
-    test('while connected, still plays a list through the Web API', () async {
+    /// Connects App Remote through a first play, then forgets the calls.
+    Future<void> connect() async {
       await devices.remember('phone-1', 'Phone');
       await playback.play(const PlayRequest.track('spotify:track:x'));
       expect(playback.state.value.connection, PlaybackConnection.connected);
       spotify.calls.clear();
       remote.calls.clear();
+    }
+
+    test('while connected, plays a list through the Web API on the active '
+        'device', () async {
+      await connect();
 
       await playback.play(list);
 
-      expect(spotify.calls, <String>[shuffleOff, '$playUrl $listBody']);
+      expect(spotify.calls, <String>[
+        activeShuffleOff,
+        '$activePlayUrl $listBody',
+      ]);
       // Nothing more through App Remote, which is still connected.
       expect(remote.calls, isEmpty);
       expect(playback.state.value.connection, PlaybackConnection.connected);
       expect(errors, isEmpty);
+    });
+
+    test('while connected, a refused list plays the track through App '
+        'Remote', () async {
+      await connect();
+      spotify.playStatus = 403;
+
+      await playback.play(list);
+
+      expect(remote.calls, <String>['play spotify:track:b']);
+      expect(errors, isEmpty);
+    });
+
+    test('while connected, a play past the time limit plays the track '
+        'through App Remote', () async {
+      await connect();
+      // The play request never answers.
+      spotify
+        ..hangOn = activePlayUrl
+        ..hangMatching = Completer<void>();
+      final DateTime start = clock.now();
+
+      await playback.play(list);
+
+      expect(
+        clock.now().difference(start),
+        SpotifyWebPlayer.activeDeviceTimeout,
+      );
+      expect(remote.calls, <String>['play spotify:track:b']);
+      expect(errors, isEmpty);
+    });
+
+    test('while connected, a newer track during the attempt plays through '
+        'App Remote instead', () async {
+      await connect();
+      final Completer<void> hang = spotify.hangNext = Completer<void>();
+
+      final Future<void> first = playback.play(list);
+      await until(() => spotify.calls.isNotEmpty);
+      final Future<void> second = playback.play(
+        const PlayRequest.track('spotify:track:d'),
+      );
+      hang.complete();
+      await Future.wait(<Future<void>>[first, second]);
+
+      // The list's attempt ends after its shuffle request.
+      expect(spotify.calls, <String>[activeShuffleOff]);
+      expect(remote.calls, <String>['play spotify:track:d']);
+      expect(errors, isEmpty);
+    });
+
+    test('while connected, a newer list during the attempt goes through the '
+        'Web API', () async {
+      await connect();
+      final Completer<void> hang = spotify.hangNext = Completer<void>();
+
+      final Future<void> first = playback.play(list);
+      await until(() => spotify.calls.isNotEmpty);
+      final Future<void> second = playback.play(otherList);
+      hang.complete();
+      await Future.wait(<Future<void>>[first, second]);
+
+      expect(spotify.calls, <String>[
+        activeShuffleOff,
+        activeShuffleOff,
+        '$activePlayUrl $otherListBody',
+      ]);
+      expect(remote.calls, isEmpty);
+      expect(errors, isEmpty);
+    });
+
+    test('while connected, a selection made before the shuffle retry stops '
+        'it', () async {
+      await connect();
+      spotify
+        ..shuffleStatus = 403
+        ..hangOn = activePlayUrl
+        ..hangMatching = Completer<void>();
+
+      final Future<void> first = playback.play(list);
+      await until(() => spotify.calls.length == 2);
+      final Future<void> second = playback.play(
+        const PlayRequest.track('spotify:track:d'),
+      );
+      spotify.hangMatching!.complete();
+      await Future.wait(<Future<void>>[first, second]);
+
+      // The list played, but its shuffle retry wasn't sent.
+      expect(spotify.calls, <String>[
+        activeShuffleOff,
+        '$activePlayUrl $listBody',
+      ]);
+      expect(remote.calls, <String>['play spotify:track:d']);
+      expect(errors, isEmpty);
+    });
+
+    test('while connected, the shuffle retry is sent before the list\'s '
+        'play ends, so a Shuffle Songs after it stays shuffled', () async {
+      await connect();
+      spotify.shuffleStatus = 403;
+
+      await playback.play(list);
+      // Already sent: nothing of the list's can come after the next command.
+      expect(spotify.calls, <String>[
+        activeShuffleOff,
+        '$activePlayUrl $listBody',
+        activeShuffleOff,
+      ]);
+
+      await playback.play(
+        const PlayRequest.shuffle('spotify:collection:tracks'),
+      );
+      expect(spotify.calls, hasLength(3));
+      expect(remote.calls.first, 'setShuffle true');
     });
 
     test('without a saved phone, App Remote plays the track on its own, '
@@ -219,59 +410,6 @@ void main() {
 
       expect(spotify.calls, contains('$playUrl $listBody'));
       expect(remote.calls.last, 'play spotify:track:b');
-      expect(errors, isEmpty);
-    });
-
-    test('while connected, a refused list plays the track through App '
-        'Remote', () async {
-      await devices.remember('phone-1', 'Phone');
-      await playback.play(const PlayRequest.track('spotify:track:x'));
-      spotify.playStatus = 403;
-      remote.calls.clear();
-
-      await playback.play(list);
-
-      expect(remote.calls, <String>['play spotify:track:b']);
-      expect(errors, isEmpty);
-    });
-
-    test('while connected, a newer selection during the Web API attempt '
-        'plays instead', () async {
-      await devices.remember('phone-1', 'Phone');
-      await playback.play(const PlayRequest.track('spotify:track:x'));
-      spotify.calls.clear();
-      remote.calls.clear();
-      final Completer<void> hang = Completer<void>();
-      spotify.hangNext = hang;
-
-      final Future<void> first = playback.play(list);
-      await pumpEventQueue();
-      final Future<void> second = playback.play(
-        const PlayRequest.track('spotify:track:d'),
-      );
-      hang.complete();
-      await Future.wait(<Future<void>>[first, second]);
-
-      // The list's attempt ends after its shuffle request, and the newer
-      // track goes through App Remote.
-      expect(spotify.calls, <String>[shuffleOff]);
-      expect(remote.calls, <String>['play spotify:track:d']);
-      expect(errors, isEmpty);
-    });
-
-    test('while connected, a Web API attempt past its time limit plays the '
-        'track through App Remote', () async {
-      await devices.remember('phone-1', 'Phone');
-      await playback.play(const PlayRequest.track('spotify:track:x'));
-      remote.calls.clear();
-      // The shuffle request never answers.
-      spotify.hangNext = Completer<void>();
-      final DateTime start = clock.now();
-
-      await playback.play(list);
-
-      expect(clock.now().difference(start), player.timeout);
-      expect(remote.calls, <String>['play spotify:track:b']);
       expect(errors, isEmpty);
     });
 
