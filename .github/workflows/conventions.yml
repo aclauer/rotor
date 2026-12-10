@@ -7,12 +7,18 @@ on:
 permissions:
   contents: read
 
+# A newer event on the same pull request cancels the older check.
+concurrency:
+  group: conventions-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   conventions:
     name: PR title and commits
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - name: Check PR title and commits
