@@ -163,7 +163,9 @@ class SpotifyWebApi {
           rateLimitRetries++;
           await _delay(wait);
         case 403:
-          throw const SpotifyApiForbidden();
+          throw SpotifyApiForbidden(
+            reason: _text(_error(response.bodyBytes)?['reason']),
+          );
         case 404:
           final Map<String, Object?>? error = _error(response.bodyBytes);
           throw SpotifyApiNotFound(

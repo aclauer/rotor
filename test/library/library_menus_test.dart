@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/library_sources.dart';
+import 'package:rotor/src/library/smart_playlists.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/menu/menu_tree.dart';
@@ -46,6 +47,17 @@ String? _status(WidgetTester tester) {
   final Finder status = find.byKey(ListScreen.statusKey);
   return status.evaluate().isEmpty ? null : tester.widget<Text>(status).data;
 }
+
+/// The smart playlists at the top of Playlists, before the user's own.
+const List<String> _smartTitles = <String>[
+  SmartPlaylists.recentlyAddedTitle,
+  SmartPlaylists.top25Title,
+  SmartPlaylists.recentlyPlayedTitle,
+  SmartPlaylists.likedThisYearTitle,
+];
+final int _firstPlaylist = _smartTitles.length;
+final List<String?> _noDetails = List<String?>.filled(_firstPlaylist, null);
+final List<bool> _smartChevrons = List<bool>.filled(_firstPlaylist, true);
 
 final SpotifyArtist _artist = SpotifyArtist(
   id: 'art1',
@@ -265,16 +277,21 @@ void main() {
       await open(tester, 0);
 
       expect(_title(tester), 'Playlists');
-      expect(_titles(tester), <String>['Road Trip', 'Top Hits']);
+      expect(_titles(tester), <String>[
+        ..._smartTitles,
+        'Road Trip',
+        'Top Hits',
+      ]);
       // Only the playlist whose songs Rotor can list is counted.
-      expect(_details(tester), <String?>['2', null]);
+      expect(_details(tester), <String?>[..._noDetails, '2', null]);
       // The followed playlist plays instead of opening.
       expect(_rows(tester).map((ListRow row) => row.item.showsChevron), <bool>[
+        ..._smartChevrons,
         true,
         false,
       ]);
 
-      await open(tester, 0);
+      await open(tester, _firstPlaylist);
       expect(_title(tester), 'Road Trip');
       expect(_titles(tester), <String>['Highway', 'Exit 12']);
       expect(_details(tester), <String?>['Driver', 'Ramp']);
@@ -287,7 +304,7 @@ void main() {
       await open(tester, 0);
       await open(tester, 0);
 
-      await open(tester, 1);
+      await open(tester, _firstPlaylist + 1);
 
       // It opens Now Playing once it starts.
       expect(_title(tester), 'Now Playing');
@@ -305,9 +322,9 @@ void main() {
       await open(tester, 0);
       await open(tester, 0);
       // Without the profile, nothing is counted.
-      expect(_details(tester), <String?>[null, null]);
+      expect(_details(tester), <String?>[..._noDetails, null, null]);
 
-      await open(tester, 1);
+      await open(tester, _firstPlaylist + 1);
 
       expect(_status(tester), unreadablePlaylistMessage);
     });
@@ -591,11 +608,11 @@ void main() {
       await start(tester);
       await open(tester, 0);
       await open(tester, 0);
-      await open(tester, 0);
+      await open(tester, _firstPlaylist);
       await pressMenu(tester);
       await pressMenu(tester);
       await open(tester, 0);
-      await open(tester, 0);
+      await open(tester, _firstPlaylist);
 
       expect(_titles(tester), <String>['Highway', 'Exit 12']);
       expect(library.pagesLoaded['playlists'], 1);
@@ -608,7 +625,7 @@ void main() {
       await start(tester);
       await open(tester, 0);
       await open(tester, 0);
-      await open(tester, 0);
+      await open(tester, _firstPlaylist);
       final int ticks = haptics.ticks;
 
       await open(tester, 1);
@@ -776,7 +793,7 @@ void main() {
         );
         await open(tester, 0);
         await open(tester, 0);
-        await open(tester, 0);
+        await open(tester, _firstPlaylist);
 
         await open(tester, 0);
 
@@ -985,14 +1002,14 @@ void main() {
     await start(tester, loadProfile: () => profile.future);
     await open(tester, 0);
     await open(tester, 0);
-    expect(_details(tester), <String?>[null, null]);
+    expect(_details(tester), <String?>[..._noDetails, null, null]);
 
     profile.complete(fakeProfile);
     await tester.pumpAndSettle();
 
-    expect(_details(tester), <String?>['2', null]);
+    expect(_details(tester), <String?>[..._noDetails, '2', null]);
     // And the followed playlist now plays without a request.
-    await open(tester, 1);
+    await open(tester, _firstPlaylist + 1);
     expect(_title(tester), 'Now Playing');
     expect(playback.requests, <PlayRequest>[
       const PlayRequest.context('spotify:playlist:followed'),
@@ -1124,6 +1141,7 @@ void main() {
         'Click Sound',
         'Large Text',
         'Sorting',
+        'Speakers',
         'Spotify',
       ]);
 
@@ -1302,7 +1320,7 @@ void main() {
         );
         await pressCenter(tester);
         await pressCenter(tester);
-        await turnWheel(tester, 1);
+        await turnWheel(tester, _firstPlaylist + 1);
         await pressCenter(tester);
 
         await expectLater(

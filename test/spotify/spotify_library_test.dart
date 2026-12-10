@@ -86,10 +86,21 @@ void main() {
       expect(track.trackNumber, 4);
       expect(track.images, hasLength(3));
       expect(track.isEpisode, isFalse);
+      expect(track.explicit, isTrue);
+      expect(first.items[1].explicit, isFalse);
+      // When each song was saved, in UTC.
+      expect(track.addedAt, DateTime.utc(2026, 1, 2, 3, 4, 5));
+      expect(track.atPosition(9).addedAt, track.addedAt);
       // Kept when the track gets its position in the list.
       expect(track.atPosition(7).trackNumber, 4);
       expect(track.atPosition(7).discNumber, 2);
       expect(first.items[1].trackNumber, isNull);
+      // When each song was liked, kept with its position.
+      expect(first.items.map((SpotifyTrack t) => t.addedAt), <DateTime>[
+        DateTime.utc(2026, 1, 2, 3, 4, 5),
+        DateTime.utc(2026),
+      ]);
+      expect(track.addedAt!.isUtc, isTrue);
 
       final SpotifyPage<SpotifyTrack> second = await first.next();
       expect(requested, hasLength(2));
@@ -97,6 +108,7 @@ void main() {
       // Positions count the skipped entries, as Spotify does.
       expect(first.items.map((SpotifyTrack t) => t.position), <int>[0, 1]);
       expect(second.items.single.position, 3);
+      expect(second.items.single.addedAt, DateTime.utc(2025, 12, 30));
       expect(second.items.single.images.single.width, isNull);
       expect(second.skipped, 2);
       expect(second.skippedByReason, <SpotifySkipReason, int>{

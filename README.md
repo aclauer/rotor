@@ -93,7 +93,7 @@ The screens are routes on one `Navigator` inside the device, and the click wheel
 
 ## Click sound and settings
 
-Each wheel step that moves plays a haptic tick and a soft click, which mixes with Spotify's audio without pausing or ducking it. Settings → Haptics and Click Sound turn them off, and the choices persist across launches. The click is synthesized by `tool/click_sound.dart`. See [Feedback and settings](docs/feedback-and-settings.md).
+Each wheel step that moves plays a haptic tick and a soft click, which mixes with Spotify's audio without pausing or ducking it. Settings → Haptics and Click Sound turn them off, and the choices persist across launches. Settings → Speakers chooses which Spotify Connect device plays. The click is synthesized by `tool/click_sound.dart`. See [Feedback and settings](docs/feedback-and-settings.md).
 
 ## Spotify login
 
@@ -128,6 +128,7 @@ flutter run -t lib/main_spotify_login.dart --dart-define-from-file=dart_defines.
 - gets the access token from `SpotifyAuth`, and after a 401 refreshes it and retries once
 - waits for `Retry-After` (seconds or an HTTP date) after a 429 and retries, up to twice and only for waits of 30 seconds or less
 - doesn't retry a 429 whose body says the app's quota is used up (`"reason": "QUOTA_EXCEEDED"`, since July 2026), and throws `SpotifyQuotaExceeded` at once
+- throws `SpotifyApiForbidden` for a 403, with the `reason` from its body (such as `PREMIUM_REQUIRED`) if it has one
 - fails after 15 seconds, and reports failures as `SpotifyApiException`s (`lib/src/spotify/spotify_api_exception.dart`)
 - only sends the token to `https://api.spotify.com/v1/`
 
@@ -148,8 +149,9 @@ Once logged in, the login debug entry point (`lib/main_spotify_login.dart`) show
 - The menus call the long-term range "1 Year", since Spotify describes it as about the last year of data, including new data as it comes in.
 - Top lists load 50 at a time with Spotify's `next` link. Each item is a `SpotifyRanked`, which keeps its place in Spotify's ranking (from the page's `offset`), so a skipped entry or a short page doesn't shift the ranks after it.
 - Recently Played is one request: Spotify keeps only the last 50 plays, and no podcast episodes. Each `SpotifyPlay` has the track, when it was played, and the context it played from, if any. With `after`, only the plays after that time are returned, which the listening history uses to add new plays.
+- The charts read fields the menus don't show: a track's `explicit`, and when a liked song was saved (`added_at`, as `SpotifyTrack.addedAt`).
 
-The app shows them under Main → Stats; see [Stats](docs/menus/stats.md).
+The app shows them under Main → Stats, with charts under Stats → Charts; see [Stats](docs/menus/stats.md).
 
 ## Spotify playback
 
@@ -171,5 +173,5 @@ Rotor bundles [Source Sans 3](https://github.com/adobe-fonts/source-sans) by Ado
 - [Device layout](docs/device-layout.md): how the body, screen and wheel are drawn and scaled to the window
 - [Menus and navigation](docs/menus/index.md): the menu tree, the list screen, and how wheel input reaches the screen on top
 - [Playback](docs/playback.md): connecting to the Spotify app, playing selections, the wheel's playback buttons and playback errors
-- [Feedback and settings](docs/feedback-and-settings.md): the click sound, its audio session, and the Settings toggles
+- [Feedback and settings](docs/feedback-and-settings.md): the click sound, its audio session, the Settings toggles, Sorting and Speakers
 - [Now Playing](docs/now-playing.md): the Now Playing screen, its progress, scrubbing with the wheel and cover art

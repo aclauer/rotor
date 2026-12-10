@@ -90,6 +90,10 @@ class CachedList<T> extends ChangeNotifier {
   /// Whether [request] was ever called.
   bool get isStarted => _started;
 
+  /// Whether [refresh] made the items out of date and the next load starts
+  /// over.
+  bool get isStale => _stale;
+
   /// Whether a page is loading.
   bool get isLoading => _loading;
 

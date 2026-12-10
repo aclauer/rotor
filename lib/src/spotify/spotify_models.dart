@@ -162,9 +162,11 @@ class SpotifyTrack {
     List<SpotifyArtist> artists = const <SpotifyArtist>[],
     this.album,
     List<SpotifyImage> images = const <SpotifyImage>[],
+    this.addedAt,
     this.isEpisode = false,
     this.position,
     this.resumePoint,
+    this.explicit = false,
     this.discNumber,
     this.trackNumber,
   }) : artists = List<SpotifyArtist>.unmodifiable(artists),
@@ -185,6 +187,10 @@ class SpotifyTrack {
   /// Whether this is a podcast episode rather than a song.
   final bool isEpisode;
 
+  /// When the user liked the song, in UTC, for a song from the liked songs.
+  /// Null for other lists.
+  final DateTime? addedAt;
+
   /// Where the track sits in the list it was loaded from (a playlist, an
   /// album or the liked songs), from 0, as Spotify counts: entries Rotor
   /// skips, such as local files, count too. Playing the list from this
@@ -194,6 +200,9 @@ class SpotifyTrack {
   /// How far the user got in an episode, or null for a song, or when
   /// Spotify didn't say (it needs the `user-read-playback-position` scope).
   final SpotifyResumePoint? resumePoint;
+
+  /// Whether Spotify marks the track as explicit.
+  final bool explicit;
 
   /// The disc of the album the song is on, from 1, when Spotify says.
   final int? discNumber;
@@ -210,9 +219,11 @@ class SpotifyTrack {
     artists: artists,
     album: album,
     images: images,
+    addedAt: addedAt,
     isEpisode: isEpisode,
     position: position,
     resumePoint: resumePoint,
+    explicit: explicit,
     discNumber: discNumber,
     trackNumber: trackNumber,
   );
@@ -244,11 +255,13 @@ class SpotifyTrack {
 
   /// Parses a track or episode object. Tracks from an album's track list
   /// have no album of their own, so pass it as [album]; episodes from a
-  /// show's episode list have no show, so pass it as [show].
+  /// show's episode list have no show, so pass it as [show]. A liked song's
+  /// save time comes from the entry around it, so pass it as [addedAt].
   static SpotifyTrack? tryParse(
     Object? json, {
     SpotifyAlbum? album,
     SpotifyShow? show,
+    DateTime? addedAt,
   }) {
     if (json is! Map<String, Object?> || skipReason(json) != null) {
       return null;
@@ -287,9 +300,11 @@ class SpotifyTrack {
       uri: uri,
       name: name,
       duration: duration,
+      addedAt: addedAt,
       artists: _artists(json['artists']),
       album: resolvedAlbum,
       images: resolvedAlbum?.images ?? const <SpotifyImage>[],
+      explicit: json['explicit'] == true,
       discNumber: _int(json['disc_number']),
       trackNumber: _int(json['track_number']),
     );
