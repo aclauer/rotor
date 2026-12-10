@@ -301,6 +301,7 @@ class SpotifyWebLibrary implements SpotifyLibrary {
   @override
   Future<bool> isInLibrary(String uri) async {
     final Object? json = await _library(
+      'user-library-read',
       () => api.getJsonValue(_libraryUrl('me/library/contains', uri)),
     );
     // One flag per URI asked about, in order.
@@ -311,23 +312,36 @@ class SpotifyWebLibrary implements SpotifyLibrary {
   }
 
   @override
-  Future<void> addToLibrary(String uri) =>
-      _library(() => api.send('PUT', _libraryUrl('me/library', uri)));
+  Future<void> addToLibrary(String uri) => _library(
+    'user-library-modify',
+    () => api.send('PUT', _libraryUrl('me/library', uri)),
+  );
 
   @override
-  Future<void> removeFromLibrary(String uri) =>
-      _library(() => api.send('DELETE', _libraryUrl('me/library', uri)));
+  Future<void> removeFromLibrary(String uri) => _library(
+    'user-library-modify',
+    () => api.send('DELETE', _libraryUrl('me/library', uri)),
+  );
 
   Uri _libraryUrl(String path, String uri) =>
       api.endpoint(path, <String, String>{'uris': uri});
 
-  /// Runs a library request. A 403 there means the login lacks the
-  /// library permissions, which only logging in again can grant.
-  static Future<T> _library<T>(Future<T> Function() request) async {
+  /// Runs a library request, which needs the permission [scope]. A 403
+  /// means the login lacks it, which only logging in again can grant, when
+  /// Spotify says it's about a scope, or when the login's stored grant
+  /// doesn't include [scope]. Any other 403 stays as it is.
+  Future<T> _library<T>(String scope, Future<T> Function() request) async {
     try {
       return await request();
-    } on SpotifyApiForbidden {
-      throw const SpotifyPermissionMissing();
+    } on SpotifyApiForbidden catch (error) {
+      if (error.isMissingScope) {
+        throw const SpotifyPermissionMissing();
+      }
+      final Set<String>? granted = await api.auth.grantedScopes();
+      if (granted != null && !granted.contains(scope)) {
+        throw const SpotifyPermissionMissing();
+      }
+      rethrow;
     }
   }
 
