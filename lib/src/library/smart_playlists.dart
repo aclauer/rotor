@@ -58,23 +58,41 @@ abstract final class SmartPlaylists {
       _likedSince(spotify, likedThisYearSince(spotify.clock()));
 
   /// The first [topCount] of the 4-week top tracks.
-  static ListSource top25(RotorSpotify spotify) =>
-      DerivedListSource<SpotifyRanked<SpotifyTrack>>(
-        spotify.topTracks(topRange),
-        select: topTracks,
-        isEnough: (List<SpotifyRanked<SpotifyTrack>> loaded) =>
-            loaded.isNotEmpty && loaded.last.rank >= topCount,
-        row: (SpotifyRanked<SpotifyTrack> ranked) =>
-            SpotifyMenus.trackRow(ranked.item),
-      );
+  /// A song plays the list in order from it.
+  static ListSource top25(RotorSpotify spotify) {
+    final CachedList<SpotifyRanked<SpotifyTrack>> list = spotify.topTracks(
+      topRange,
+    );
+    return DerivedListSource<SpotifyRanked<SpotifyTrack>>(
+      list,
+      select: topTracks,
+      isEnough: (List<SpotifyRanked<SpotifyTrack>> loaded) =>
+          loaded.isNotEmpty && loaded.last.rank >= topCount,
+      row: (SpotifyRanked<SpotifyTrack> ranked) => SpotifyMenus.trackRow(
+        ranked.item,
+        play: () => SpotifyMenus.playInList(ranked.item, <SpotifyTrack>[
+          for (final SpotifyRanked<SpotifyTrack> shown in topTracks(list.items))
+            shown.item,
+        ]),
+      ),
+    );
+  }
 
-  /// The recently played songs, newest first, each once.
-  static ListSource recentlyPlayed(RotorSpotify spotify) =>
-      DerivedListSource<SpotifyPlay>(
-        spotify.recentlyPlayed(),
-        select: uniquePlays,
-        row: (SpotifyPlay play) => SpotifyMenus.trackRow(play.track),
-      );
+  /// The recently played songs, newest first, each once. A song plays the
+  /// list in order from it.
+  static ListSource recentlyPlayed(RotorSpotify spotify) {
+    final CachedList<SpotifyPlay> list = spotify.recentlyPlayed();
+    return DerivedListSource<SpotifyPlay>(
+      list,
+      select: uniquePlays,
+      row: (SpotifyPlay play) => SpotifyMenus.trackRow(
+        play.track,
+        play: () => SpotifyMenus.playInList(play.track, <SpotifyTrack>[
+          for (final SpotifyPlay shown in uniquePlays(list.items)) shown.track,
+        ]),
+      ),
+    );
+  }
 
   /// A liked song plays Liked Songs from that song, as in Liked Songs: the
   /// liked songs are in saved order, newest first, so Spotify goes on with

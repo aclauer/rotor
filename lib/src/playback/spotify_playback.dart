@@ -39,6 +39,12 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 /// It turns shuffle off first, so the selected track plays on in order, as
 /// on the hardware. If Spotify refuses that, it plays anyway.
 ///
+/// **Playing a list of tracks** ([PlayTrackList]) goes through the Web API
+/// first even while connected, since App Remote can't start a list. While
+/// connected, it plays on Spotify's active device, within
+/// [SpotifyWebPlayer.activeDeviceTimeout]. If that doesn't play, App Remote
+/// plays the selected track on its own.
+///
 /// **Shuffling** ([PlayShuffled]) turns shuffle on first, then plays the
 /// context, so Spotify starts at a random track rather than the first. It
 /// plays the context even after a switch to Spotify started it, since that
@@ -267,12 +273,15 @@ class SpotifyPlayback implements Playback {
       final SpotifyWebPlayer? webPlayer = _webPlayer;
       // The selection stays replaceable while the Web API tries it and Rotor
       // connects after it, and a newer one that replaced it plays next.
-      while (webPlayer != null &&
-          _state.value.connection != PlaybackConnection.connected) {
+      while (webPlayer != null && _triesWebApi(pending.request)) {
         final PlayRequest request = pending.request;
+        // While connected, only a list comes here, and it plays wherever
+        // Spotify plays now, such as a speaker the phone casts to.
         final WebPlayPath? path = await webPlayer.play(
           request,
           isWanted: () => identical(pending.request, request),
+          onActiveDevice:
+              _state.value.connection == PlaybackConnection.connected,
         );
         if (path == null) {
           if (identical(pending.request, request)) {
@@ -287,8 +296,12 @@ class SpotifyPlayback implements Playback {
             'Playback: played through the Web API on the saved device',
           WebPlayPath.lookedUpDevice =>
             'Playback: played through the Web API after a device lookup',
+          WebPlayPath.activeDevice =>
+            'Playback: played through the Web API on the active device',
         });
-        await _connectQuietly();
+        if (_state.value.connection != PlaybackConnection.connected) {
+          await _connectQuietly();
+        }
         if (identical(pending.request, request)) {
           _take(pending);
           return;
@@ -315,6 +328,14 @@ class SpotifyPlayback implements Playback {
             } else {
               playedFrom = 0;
             }
+          case PlayTrackList(:final String trackUri):
+            // App Remote can't start a list of tracks: the selected one
+            // plays on its own.
+            if (started != trackUri) {
+              await _remote.play(trackUri);
+            } else {
+              playedFrom = 0;
+            }
           case PlayInContext():
             await _setShuffleOff();
             playedFrom = sent();
@@ -333,7 +354,8 @@ class SpotifyPlayback implements Playback {
         final Duration? resumeAt = request.resumeAt;
         final String? episodeUri = switch (request) {
           PlayTrack(:final String uri) => uri,
-          PlayInContext(:final String trackUri) => trackUri,
+          PlayInContext(:final String trackUri) ||
+          PlayTrackList(:final String trackUri) => trackUri,
           PlayContext() || PlayShuffled() => null,
         };
         if (resumeAt != null && episodeUri != null) {
@@ -344,6 +366,13 @@ class SpotifyPlayback implements Playback {
       unawaited(states.cancel());
     }
   }
+
+  /// Whether [request] goes through the Web API first: any selection while
+  /// not connected, and a list of tracks always, since only the Web API
+  /// plays one.
+  bool _triesWebApi(PlayRequest request) =>
+      _state.value.connection != PlaybackConnection.connected ||
+      request is PlayTrackList;
 
   /// Stops [pending] from being replaced by a newer selection.
   void _take(_PendingPlay pending) {
