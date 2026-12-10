@@ -51,6 +51,11 @@ class WheelRouter extends ChangeNotifier {
   /// Sends a center button press to the current screen.
   void select() => _current?.widget.onSelect?.call();
 
+  /// Sends a held center button to the current screen. Returns whether the
+  /// screen did something with it; if not, the wheel treats letting go as
+  /// an ordinary press.
+  bool hold() => _current?.widget.onHold?.call() ?? false;
+
   /// The current screen's [WheelInput.semanticsValue].
   WheelSemanticsValue? get semanticsValue => _current?.widget.semanticsValue;
 
@@ -114,6 +119,7 @@ class WheelInput extends StatefulWidget {
     required this.child,
     this.onAdjust,
     this.onSelect,
+    this.onHold,
     this.semanticsValue,
     super.key,
   });
@@ -129,6 +135,11 @@ class WheelInput extends StatefulWidget {
 
   /// Called when the center button is pressed.
   final VoidCallback? onSelect;
+
+  /// Called when the center button is held. Returns whether it did
+  /// something, such as open options for the highlighted row; if not,
+  /// letting go calls [onSelect] as usual.
+  final WheelHoldCallback? onHold;
 
   /// What a screen reader reads as the wheel's value, such as the
   /// highlighted row.

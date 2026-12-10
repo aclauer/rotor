@@ -65,6 +65,8 @@ abstract final class SpotifyScopes {
   static const List<String> all = <String>[
     // Saved songs, albums and podcasts.
     'user-library-read',
+    // Adding songs and albums to the library and removing them.
+    'user-library-modify',
     // Where the user stopped in podcast episodes, to resume there.
     'user-read-playback-position',
     // Playlists, including private and collaborative ones.

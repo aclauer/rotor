@@ -685,4 +685,152 @@ void main() {
       expect(SpotifyImage.pick(const <SpotifyImage>[], size: 10), isNull);
     });
   });
+
+  group('the library', () {
+    late List<http.Request> sent;
+
+    /// A library whose server answers every request with [respond].
+    SpotifyWebLibrary libraryAnswering(http.Response Function() respond) =>
+        SpotifyWebLibrary(
+          SpotifyWebApi(
+            auth: auth,
+            httpClient: MockClient((http.Request request) async {
+              sent.add(request);
+              return respond();
+            }),
+            delay: (_) async {},
+          ),
+        );
+
+    setUp(() => sent = <http.Request>[]);
+
+    const String track = 'spotify:track:t001';
+    const String album = 'spotify:album:al001';
+
+    test(
+      'checks whether an item is saved with GET me/library/contains',
+      () async {
+        final SpotifyWebLibrary saved = libraryAnswering(
+          () => http.Response('[true]', 200),
+        );
+        expect(await saved.isInLibrary(track), isTrue);
+        final SpotifyWebLibrary notSaved = libraryAnswering(
+          () => http.Response('[false]', 200),
+        );
+        expect(await notSaved.isInLibrary(album), isFalse);
+
+        expect(sent.map((http.Request r) => r.method), <String>['GET', 'GET']);
+        expect(
+          sent.first.url.toString(),
+          'https://api.spotify.com/v1/me/library/contains?uris=spotify%3Atrack%3At001',
+        );
+        expect(sent.last.url.queryParameters['uris'], album);
+        expect(sent.first.headers['Authorization'], 'Bearer fake-access-token');
+      },
+    );
+
+    test('an unexpected check response throws', () async {
+      for (final String body in <String>[
+        '{}',
+        '[]',
+        '[true, false]',
+        '["x"]',
+      ]) {
+        final SpotifyWebLibrary lib = libraryAnswering(
+          () => http.Response(body, 200),
+        );
+        await expectLater(
+          lib.isInLibrary(track),
+          throwsA(isA<SpotifyUnexpectedResponse>()),
+          reason: body,
+        );
+      }
+    });
+
+    test('adds an item with PUT me/library', () async {
+      final SpotifyWebLibrary lib = libraryAnswering(
+        () => http.Response('', 200),
+      );
+      await lib.addToLibrary(album);
+
+      final http.Request request = sent.single;
+      expect(request.method, 'PUT');
+      expect(
+        request.url.toString(),
+        'https://api.spotify.com/v1/me/library?uris=spotify%3Aalbum%3Aal001',
+      );
+      expect(request.body, isEmpty);
+      expect(request.headers['Authorization'], 'Bearer fake-access-token');
+    });
+
+    test('removes an item with DELETE me/library', () async {
+      final SpotifyWebLibrary lib = libraryAnswering(
+        () => http.Response('', 200),
+      );
+      await lib.removeFromLibrary(track);
+
+      final http.Request request = sent.single;
+      expect(request.method, 'DELETE');
+      expect(
+        request.url.toString(),
+        'https://api.spotify.com/v1/me/library?uris=spotify%3Atrack%3At001',
+      );
+    });
+
+    test('any 2xx counts as done for a change', () async {
+      final SpotifyWebLibrary lib = libraryAnswering(
+        () => http.Response('', 204),
+      );
+      await lib.addToLibrary(track);
+      await lib.removeFromLibrary(track);
+      expect(sent, hasLength(2));
+    });
+
+    test('a 403 means the login lacks the permission', () async {
+      final SpotifyWebLibrary lib = libraryAnswering(
+        () => http.Response(
+          '{"error":{"status":403,"message":"Insufficient client scope"}}',
+          403,
+        ),
+      );
+      for (final Future<Object?> Function() call
+          in <Future<Object?> Function()>[
+            () => lib.isInLibrary(track),
+            () => lib.addToLibrary(track),
+            () => lib.removeFromLibrary(album),
+          ]) {
+        await expectLater(
+          call(),
+          throwsA(
+            isA<SpotifyPermissionMissing>().having(
+              (SpotifyPermissionMissing e) => e.message,
+              'message',
+              contains('log in again'),
+            ),
+          ),
+        );
+      }
+    });
+
+    test('a 401 refreshes the token and retries the change', () async {
+      int calls = 0;
+      final SpotifyWebLibrary lib = libraryAnswering(
+        () => ++calls == 1 ? http.Response('', 401) : http.Response('', 200),
+      );
+      await lib.addToLibrary(track);
+
+      expect(sent.map((http.Request r) => r.method), <String>['PUT', 'PUT']);
+      expect(sent.last.headers['Authorization'], 'Bearer fake-access-token-1');
+    });
+
+    test('other errors pass through', () async {
+      final SpotifyWebLibrary lib = libraryAnswering(
+        () => http.Response('', 500),
+      );
+      await expectLater(
+        lib.addToLibrary(track),
+        throwsA(isA<SpotifyApiFailed>()),
+      );
+    });
+  });
 }
