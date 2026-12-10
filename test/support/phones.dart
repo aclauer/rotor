@@ -19,6 +19,14 @@ const Phone iPhone17Pro = (
   padding: EdgeInsets.only(top: 62, bottom: 34),
 );
 
+/// An iPhone 14 Pro Max: 430 x 932 pt, with the Dynamic Island and the
+/// home indicator.
+const Phone iPhone14ProMax = (
+  name: 'iPhone 14 Pro Max 430x932',
+  size: Size(430, 932),
+  padding: EdgeInsets.only(top: 59, bottom: 34),
+);
+
 /// A large phone: 440 x 956 pt.
 const Phone largePhone = (
   name: 'large phone 440x956',
