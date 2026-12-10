@@ -364,7 +364,7 @@ void main() {
 
       await open(tester, 1);
 
-      expect(_title(tester), 'Recently Added');
+      expect(_title(tester), 'Now Playing');
       final PlayInContext request = playback.requests.single as PlayInContext;
       expect(request.contextUri, SpotifyMenus.likedSongsUri(fakeProfile.id));
       expect(

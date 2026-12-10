@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/playback/spotify_remote.dart';
@@ -218,6 +219,22 @@ class FakeSpotifyRemote implements SpotifyRemote {
 
   @override
   Future<void> skipPrevious() => _command('skipPrevious');
+
+  @override
+  Future<void> seekTo(int positionMs) => _command('seekTo', '$positionMs');
+
+  /// The bytes [fetchImage] returns for each image ID. Others fail.
+  final Map<String, Uint8List> images = <String, Uint8List>{};
+
+  @override
+  Future<Uint8List> fetchImage(String imageId, int size) async {
+    await _command('fetchImage', imageId);
+    final Uint8List? bytes = images[imageId];
+    if (bytes == null) {
+      throw const SpotifyRemoteException(SpotifyRemoteError.requestFailed);
+    }
+    return bytes;
+  }
 
   /// How many times [playerState] was called.
   int playerStateCalls = 0;

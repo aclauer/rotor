@@ -151,7 +151,7 @@ The app shows them under Main → Stats; see [Menus and navigation](docs/menus.m
 
 ## Spotify playback
 
-Rotor controls the Spotify app through Spotify's App Remote SDK; Spotify plays the audio. Selecting a song plays it in its playlist or album (liked songs in Liked Songs), selecting a followed playlist plays it as a whole, and the wheel's ⏯ ⏮ ⏭ pause and resume, go back and skip. It needs the Spotify app and a Premium account, so it can only be tried on a phone; in the simulator it shows "Spotify isn't installed."
+Rotor controls the Spotify app through Spotify's App Remote SDK; Spotify plays the audio. Selecting a song plays it in its playlist or album (liked songs in Liked Songs), selecting a followed playlist plays it as a whole, and the wheel's ⏯ ⏮ ⏭ pause and resume, go back and skip. Once something starts, the Now Playing screen shows the track, its cover and its progress, and the wheel scrubs through it (see [Now Playing](docs/now-playing.md)). It needs the Spotify app and a Premium account, so it can only be tried on a phone; in the simulator it shows "Spotify isn't installed."
 
 - The UI uses the `Playback` interface (`lib/src/playback/playback.dart`), whose `SpotifyPlayback` connects with the login's own token, or by switching to the Spotify app, which returns to the flavor's callback URI.
 - On iOS, a small Swift bridge (`ios/Runner/SpotifyRemoteBridge.swift`) talks to Spotify's official SDK, `SpotifyiOS` 5.0.1, which comes in as a Swift package from `github.com/spotify/ios-sdk`. Nothing from the SDK is committed.
@@ -170,3 +170,4 @@ Rotor bundles [Source Sans 3](https://github.com/adobe-fonts/source-sans) by Ado
 - [Menus and navigation](docs/menus.md): the menu tree, the list screen, and how wheel input reaches the screen on top
 - [Playback](docs/playback.md): connecting to the Spotify app, playing selections, the wheel's playback buttons and playback errors
 - [Feedback and settings](docs/feedback-and-settings.md): the click sound, its audio session, and the Settings toggles
+- [Now Playing](docs/now-playing.md): the Now Playing screen, its progress, scrubbing with the wheel and cover art

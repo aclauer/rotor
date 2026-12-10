@@ -269,7 +269,8 @@ void main() {
 
       await open(tester, _firstPlaylist + 1);
 
-      expect(_title(tester), 'Playlists');
+      // It opens Now Playing once it starts.
+      expect(_title(tester), 'Now Playing');
       expect(playback.requests, <PlayRequest>[
         const PlayRequest.context('spotify:playlist:followed'),
       ]);
@@ -592,7 +593,8 @@ void main() {
 
       await open(tester, 1);
 
-      expect(_title(tester), 'Road Trip');
+      // Now Playing opens over the songs once it starts.
+      expect(_title(tester), 'Now Playing');
       expect(haptics.ticks, ticks + 1);
       expect(find.byType(ListScreen, skipOffstage: false), findsNWidgets(4));
       expect(playback.requests, <PlayRequest>[
@@ -632,6 +634,8 @@ void main() {
       await open(tester, 0);
       await open(tester, 4);
       await open(tester, 2);
+      // Back from Now Playing, then to Music.
+      await pressMenu(tester);
       await pressMenu(tester);
       // Songs is A–Z, so 'Mango' is its second row, but third in Liked Songs.
       await open(tester, 3);
@@ -916,7 +920,7 @@ void main() {
     expect(_details(tester), <String?>[..._noDetails, '2', null]);
     // And the followed playlist now plays without a request.
     await open(tester, _firstPlaylist + 1);
-    expect(_title(tester), 'Playlists');
+    expect(_title(tester), 'Now Playing');
     expect(playback.requests, <PlayRequest>[
       const PlayRequest.context('spotify:playlist:followed'),
     ]);
