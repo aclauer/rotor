@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter_test/flutter_test.dart';
+import 'package:clock/clock.dart';
+import 'package:flutter_test/flutter_test.dart' hide test;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -11,6 +12,7 @@ import 'package:rotor/src/spotify/spotify_web_api.dart';
 
 import '../spotify/fakes.dart';
 import '../support/fake_settings_store.dart';
+import '../support/fake_time.dart';
 import 'fake_spotify_remote.dart';
 
 /// The Web API player endpoints for one phone, `phone-1`, recording each
@@ -69,7 +71,9 @@ void main() {
       '{"uris":["spotify:track:a","spotify:track:b","spotify:track:c"],'
       '"offset":{"position":1}}';
 
-  setUp(() {
+  // Every test runs in fake time: the Web API attempt's limit and the start
+  // checks are timers, so no outcome depends on how fast the machine is.
+  setUpInFakeTime(() {
     spotify = _FakePlayerApi();
     auth = FakeSpotifyAuth(loggedIn: true);
     devices = PhoneDeviceCache(FakeSettingsStore());
@@ -156,10 +160,9 @@ void main() {
       clientId: 'client',
       redirectUri: Uri.parse('rotor-dev://callback'),
       webPlayer: webPlayer,
-      startCheckTimeout: const Duration(milliseconds: 50),
     );
 
-    setUp(() {
+    setUpInFakeTime(() {
       remote = FakeSpotifyRemote();
       errors = <PlaybackError>[];
       playback = make(webPlayer: player);
@@ -253,6 +256,22 @@ void main() {
       // track goes through App Remote.
       expect(spotify.calls, <String>[shuffleOff]);
       expect(remote.calls, <String>['play spotify:track:d']);
+      expect(errors, isEmpty);
+    });
+
+    test('while connected, a Web API attempt past its time limit plays the '
+        'track through App Remote', () async {
+      await devices.remember('phone-1', 'Phone');
+      await playback.play(const PlayRequest.track('spotify:track:x'));
+      remote.calls.clear();
+      // The shuffle request never answers.
+      spotify.hangNext = Completer<void>();
+      final DateTime start = clock.now();
+
+      await playback.play(list);
+
+      expect(clock.now().difference(start), player.timeout);
+      expect(remote.calls, <String>['play spotify:track:b']);
       expect(errors, isEmpty);
     });
 
