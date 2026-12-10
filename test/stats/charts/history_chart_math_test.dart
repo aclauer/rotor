@@ -370,7 +370,7 @@ void main() {
       expect(data.caption, 'Longest: 2 h 30 min, Tue 8:00 PM');
       expect(
         data.semanticsLabel,
-        endsWith('. Longest: 2 hours 30 minutes, Tue 8:00 PM'),
+        endsWith('. Longest: 2 hours 30 minutes, Tuesday 8:00 PM'),
       );
     });
 
@@ -400,6 +400,10 @@ void main() {
         localTime: _utc,
       );
       expect(data.caption, 'Longest: 2 h 39 min, Today 10:59 AM');
+      expect(
+        data.semanticsLabel,
+        endsWith('. Longest: 2 hours 39 minutes, Today 10:59 AM'),
+      );
     });
 
     test('counts a session in its column by the shown length', () {

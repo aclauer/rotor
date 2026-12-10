@@ -335,10 +335,10 @@ abstract final class HistoryRules {
     return start == end ? start : '$start – $end';
   }
 
-  /// How long [session] ran, in whole minutes: the minutes between the
-  /// two times [sessionLabel] shows, each cut to the minute as it shows
-  /// them, so a length always matches the times beside it. Every length
-  /// shown for a session, and every count by length, uses this.
+  /// How long [session] ran, in whole minutes: the elapsed minutes between
+  /// the minute-truncated times [sessionLabel] shows, so a length always
+  /// matches the times beside it. Every length shown for a session, and
+  /// every count by length, uses this.
   static int sessionMinutes(HistorySession session) =>
       _wholeMinutes(session.end) - _wholeMinutes(session.start);
 

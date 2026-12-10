@@ -369,6 +369,20 @@ void main() {
     // Only the time, so the title keeps most of the row, and two plays of
     // one title tell apart.
     expect(_details(tester), <String>['Now', '5m ago', '2h ago', '3d ago']);
+    // A screen reader still hears the artists after the time.
+    expect(_rows(tester).map((ListRow row) => row.item.spokenDetail), <String>[
+      'Now, The Placeholders',
+      '5m ago, Mock Orchestra',
+      '2h ago, Test Signal',
+      '3d ago, The Placeholders',
+    ]);
+    final SemanticsHandle semantics = tester.ensureSemantics();
+    await tester.pump();
+    expect(
+      find.bySemanticsLabel(RegExp('5m ago, Mock Orchestra')),
+      findsWidgets,
+    );
+    semantics.dispose();
   });
 
   testWidgets('Recently Played says Loading… until its first rows arrive', (

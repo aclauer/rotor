@@ -208,7 +208,10 @@ abstract final class HistoryChartMath {
         ? date
         : started;
     final String day = _dayName(date, today, short: true);
-    final String at = '$day ${DateFormat('h:mm a', 'en_US').format(start)}';
+    final String time = DateFormat('h:mm a', 'en_US').format(start);
+    final String at = '$day $time';
+    // Read aloud, the day is in full: "Tuesday", not "Tue".
+    final String spokenAt = '${_dayName(date, today)} $time';
     return ChartData(
       style: ChartStyle.columns,
       bars: <ChartBar>[
@@ -222,7 +225,8 @@ abstract final class HistoryChartMath {
       ],
       highlight: top,
       caption: 'Longest: ${DurationText.long(longestMinutes)}, $at',
-      spokenCaption: 'Longest: ${DurationText.spoken(longestMinutes)}, $at',
+      spokenCaption:
+          'Longest: ${DurationText.spoken(longestMinutes)}, $spokenAt',
     );
   }
 

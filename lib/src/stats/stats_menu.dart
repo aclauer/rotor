@@ -178,7 +178,8 @@ abstract final class StatsMenu {
   }
 
   /// A Recently Played row: the song, with how long ago it played on the
-  /// right, and no artists, so the title keeps most of the row. Selecting
+  /// right, and no artists drawn, so the title keeps most of the row; a
+  /// screen reader hears the artists after the time. Selecting
   /// it plays the songs of
   /// [list] in order from it, as [trackRow] does. Holding the center
   /// button opens the song's library options.
@@ -187,9 +188,12 @@ abstract final class StatsMenu {
     DateTime now, {
     List<SpotifyTrack> Function()? list,
   }) {
+    final String ago = timeAgo(play.playedAt, now);
+    final String artists = play.track.artistNames;
     return ListItem(
       title: play.track.name,
-      detail: timeAgo(play.playedAt, now),
+      detail: ago,
+      spokenDetail: artists.isEmpty ? null : '$ago, $artists',
       onSelect: _songRow(play.track, list).onSelect,
       onHold: SpotifyMenus.libraryOptions(play.track),
       art: SpotifyArt(play.track.images),
