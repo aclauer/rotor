@@ -63,7 +63,8 @@ void main() {
 
     expect(results.albums.items.single.name, 'Mock Album');
     expect(results.albums.items.single.artists.single.name, 'The Mockers');
-    expect(results.albums.hasNext, isFalse);
+    // Only an empty page ends a kind, whatever Spotify's total says.
+    expect(results.albums.hasNext, isTrue);
 
     expect(results.artists.items, isEmpty);
     expect(results.artists.hasNext, isFalse);
@@ -91,7 +92,7 @@ void main() {
     // The offset counts the skipped entry too.
     expect(requested.last.queryParameters['offset'], '2');
     expect(second.items.single.name, 'Last Mock');
-    expect(second.hasNext, isFalse);
+    expect(second.hasNext, isTrue);
   });
 
   test('a page of skipped entries goes on while Spotify counts more', () async {
@@ -129,13 +130,64 @@ void main() {
     expect(second.hasNext, isTrue);
   });
 
-  test('stops on an empty page or at the total', () async {
+  test('goes on past a page Spotify calls the last, until an empty one', () async {
+    // The shape Spotify sends for a query with a field filter: songs come
+    // half a page at a time, each page counting only itself and linking no
+    // next page, and a request that includes songs counts the other kinds
+    // only up to the page.
+    String ids(String kind, int from, int count) => <String>[
+      for (int i = from; i < from + count; i++)
+        '{"id": "$kind$i", "uri": "spotify:$kind:$kind$i", "name": "N$i",'
+            ' "duration_ms": 1, "artists": [], "images": []}',
+    ].join(',');
+    String paging(String items, int count, int offset) =>
+        '{"items": [$items], "limit": 10, "offset": $offset,'
+        ' "total": $count, "next": null}';
+    final SpotifySearch searcher = search(<String, http.Response Function()>{
+      'search?q=artist%3Ax&type=track%2Calbum%2Cartist%2Cplaylist&market=from_token&limit=10':
+          () => http.Response(
+            '{"tracks": ${paging(ids('track', 0, 5), 5, 0)},'
+            ' "albums": ${paging(ids('album', 0, 10), 10, 0)},'
+            ' "artists": ${paging(ids('artist', 0, 10), 10, 0)},'
+            ' "playlists": ${paging('', 0, 0)}}',
+            200,
+          ),
+      'search?q=artist%3Ax&type=track&market=from_token&limit=10&offset=10':
+          () => http.Response(
+            '{"tracks": ${paging(ids('track', 10, 5), 5, 10)}}',
+            200,
+          ),
+      'search?q=artist%3Ax&type=album&market=from_token&limit=10&offset=10':
+          () => http.Response('{"albums": ${paging('', 0, 10)}}', 200),
+    }, pageSize: 10);
+
+    final SpotifySearchResults results = await searcher.search('artist:x');
+    expect(results.tracks.items, hasLength(5));
+    expect(results.tracks.hasNext, isTrue);
+    expect(results.albums.hasNext, isTrue);
+    expect(results.artists.hasNext, isTrue);
+    // Field filters don't apply to playlists, so Spotify finds none.
+    expect(results.playlists.items, isEmpty);
+    expect(results.playlists.hasNext, isFalse);
+
+    final SpotifyPage<SpotifyTrack> songs = await results.tracks.next();
+    expect(requested.last.queryParameters['offset'], '10');
+    expect(songs.items.map((SpotifyTrack t) => t.id), <String>[
+      for (int i = 10; i < 15; i++) 'track$i',
+    ]);
+    expect(songs.hasNext, isTrue);
+
+    final SpotifyPage<SpotifyAlbum> albums = await results.albums.next();
+    expect(albums.items, isEmpty);
+    expect(albums.hasNext, isFalse);
+  });
+
+  test('stops on an empty page', () async {
     const String empty = '{"items": [], "total": 0, "next": null}';
     final SpotifySearch searcher = search(<String, http.Response Function()>{
       'search?q=x&type=track%2Calbum%2Cartist%2Cplaylist&market=from_token&limit=2':
           () => http.Response(
-            '{"tracks": {"items": [null, null], "limit": 2, "total": 2,'
-            ' "next": null},'
+            '{"tracks": $empty,'
             ' "albums": {"items": [], "total": 5, "next": "more"},'
             ' "artists": $empty, "playlists": $empty}',
             200,
@@ -147,19 +199,34 @@ void main() {
     expect(results.albums.hasNext, isFalse);
   });
 
-  test('stops at the largest offset Spotify accepts', () async {
-    final String nulls = List<String>.filled(1001, 'null').join(',');
+  test('stops before the largest offset Spotify accepts', () async {
+    // Spotify refuses a request whose offset plus limit passes 1000.
+    String page(int count, int offset) =>
+        '{"items": [${List<String>.filled(count, 'null').join(',')}],'
+        ' "limit": 2, "offset": $offset, "total": 5000, "next": "more"}';
     const String empty = '{"items": [], "total": 0, "next": null}';
     final SpotifySearch searcher = search(<String, http.Response Function()>{
       'search?q=x&type=track%2Calbum%2Cartist%2Cplaylist&market=from_token&limit=2':
           () => http.Response(
-            '{"tracks": {"items": [$nulls], "total": 5000, "next": "more"},'
-            ' "albums": $empty, "artists": $empty, "playlists": $empty}',
+            '{"tracks": ${page(996, 0)}, "albums": ${page(998, 0)},'
+            ' "artists": $empty, "playlists": $empty}',
             200,
           ),
     });
     final SpotifySearchResults results = await searcher.search('x');
-    expect(results.tracks.hasNext, isFalse);
+    // The next pages would ask for 996 to 998, and 998 to 1000.
+    expect(results.tracks.hasNext, isTrue);
+    expect(results.albums.hasNext, isTrue);
+
+    final SpotifySearch past = search(<String, http.Response Function()>{
+      'search?q=y&type=track%2Calbum%2Cartist%2Cplaylist&market=from_token&limit=2':
+          () => http.Response(
+            '{"tracks": ${page(999, 0)}, "albums": $empty,'
+            ' "artists": $empty, "playlists": $empty}',
+            200,
+          ),
+    });
+    expect((await past.search('y')).tracks.hasNext, isFalse);
   });
 
   test('fails on a response without a kind it asked for', () async {
