@@ -16,33 +16,36 @@ Extras → Stopwatch (`MenuTree.stopwatch`) has two rows, as on the iPod: Timer,
 
 ### Timer
 
-`StopwatchScreen` (`lib/src/extras/stopwatch_screen.dart`) shows the title bar "Stopwatch", then the time run in `clockTimeTextStyle`, as minutes, seconds and hundredths ("01:02.34", with the hours first from an hour on, "1:02:03.45"). With laps, the current lap's number and time is below it in `clockDateTextStyle`, then the laps, newest first. Each lap has two lines: "Lap 3" and its split (the time since the lap before), then the song that was playing and the total time at that lap, in the detail style.
+`StopwatchScreen` (`lib/src/extras/stopwatch_screen.dart`) shows the title bar "Stopwatch", then the time run in `clockTimeTextStyle`, as minutes, seconds and hundredths ("01:02.34", with the hours first from an hour on, "1:02:03.45"). Below it, in `clockDateTextStyle`, is the caption "⏭ Lap" until the first lap, then the current lap's number and time. Then come the laps, newest first. Each lap has two lines: "Lap 3" and its split (the time since the lap before), then the song that was playing with its artist ("Song · Artist") and the total time at that lap, in the detail style.
 
 | Control | What it does |
 |---|---|
 | Center | Starts the stopwatch, or pauses it while it runs |
 | ⏭ while running | Records a lap |
-| ⏭ while paused | Skips to the next track, as on every screen |
+| ⏭ while paused with a time | Nothing: it never skips the song while the stopwatch has a time |
+| ⏭ while reset | Skips to the next track, as on every screen |
 | Hold center while paused | Resets to zero, saving a run with laps to Logs |
-| Hold center while running | A press: pauses |
+| Hold center otherwise | Nothing, and letting go isn't a press |
 | Wheel | Scrolls the laps when they don't all fit |
 | MENU | Goes back; the stopwatch keeps running |
 
-Start, pause, a lap and a reset each play one tick. A screen reader hears ⏭ as "Lap" while the stopwatch runs, and the wheel's value is the state, such as "Running, 3 laps".
+Start, pause, a lap and a reset each play one tick. While the stopwatch has a time, a screen reader hears ⏭ as "Lap". The time itself is left out of the semantics tree (it changes every frame); the wheel's value says the state, the time in whole seconds and the laps, such as "Running, 1 minute 2 seconds, 3 laps".
 
-- **The song.** A lap keeps the title of the song in the playback state when it's recorded (`PlayerState.trackName`), or "—" when nothing is playing or the player is paused.
-- **Time.** `RotorStopwatch` (`lib/src/extras/stopwatch.dart`) keeps the time banked before the last start and when it last started, and works out the time from the clock each time it's read, never from frames or timers, so it stays right in the background and while the screen is closed. A clock that goes back counts as no time. It reads `clock.now()` (package:clock), so tests run it in fake time, or a given `now`.
-- **Leaving the screen.** The stopwatch belongs to `RotorApp`, which provides it with `StopwatchScope`, so it keeps running after MENU, as on the iPod. The screen redraws on every frame while the stopwatch runs and the screen is in view, with a ticker that stops when it's paused or covered. Runs aren't kept across launches.
+- **The song.** A lap keeps the title and artist of the song in the playback state when it's recorded (`PlayerState.trackName` and `artistName`), or "—" when nothing is playing or the player is paused.
+- **Time.** `RotorStopwatch` (`lib/src/extras/stopwatch.dart`) keeps the time banked before the last start and when it last started, and works out the time from the clock each time it's read, never from frames or timers, so it stays right in the background and while the screen is closed. It reads `clock.now()` (package:clock), so tests run it in fake time, or a given `now`.
+- **The clock moving.** The time never goes down. If the phone's clock goes back, the stopwatch keeps the most time it has shown, banks it and counts on from the new clock time; a lap recorded then has a split of zero, never less. A clock that jumps forward, such as after a time zone or manual change, counts the jump as time run, the same as time spent away from the app.
+- **Leaving the screen.** The stopwatch belongs to `RotorApp`, which provides it with `StopwatchScope`, so it keeps running after MENU, as on the iPod. Only the time and the line under it (`StopwatchTime`) redraw on every frame while the stopwatch runs and the screen is in view, with a ticker that stops when it's paused or covered; the rest of the screen rebuilds when the stopwatch changes.
+- **Closing the app.** The run in progress (when it started, the time banked, when it last started counting, the most time shown and the laps) is saved as JSON under `stopwatch_state` in the settings store on every change, and read back when the app starts, so a run survives the app being closed. A running stopwatch counts the time it was closed. A reset removes it, and a saved run that can't be read starts reset.
 
 ### Logs
 
-Resetting a run that has laps saves it as a `StopwatchSession`: when it first started, its total and its laps with their songs. Logs lists the sessions newest first, each with its date and start time (in the phone's locale and 12/24-hour setting, like the clock) and its total; it says "No logs" while there are none. A session opens its rows: Total, then each lap as "1. Song" with its split (a screen reader also hears the total at that lap).
+Resetting a run that has laps saves it as a `StopwatchSession`: when it first started, its total and its laps with their songs. Logs lists the sessions newest first, each with its date and start time (in the phone's locale and 12/24-hour setting, like the clock) and its total; it says "No logs" while there are none. A session opens its rows: Total, then each lap as "1. Song · Artist" with its split (a screen reader also hears the total at that lap).
 
-- The last 20 sessions (`RotorStopwatch.maxLogs`) are kept, saved as JSON text under `stopwatch_logs` in the settings store (`RotorSettings.stopwatchLogs`), on the phone only. Text that can't be read reads as no logs, and entries that can't be read are left out.
+- The last 20 sessions (`RotorStopwatch.maxLogs`) are kept, saved as JSON text under `stopwatch_logs` in the settings store (`RotorSettings.stopwatchLogs`), on the phone only. Text that can't be read reads as no logs, and entries that can't be read are left out, including times that are negative or longer than 1,000 days and laps whose split is longer than their total.
 - A run reset without laps saves nothing.
 
 ## Tests
 
 - `test/screens/clock_screen_test.dart` checks the clock at a fixed time, in other locales and in 12 and 24 hours, the update at each minute boundary and on resume, that the timer is cancelled when the screen closes, and that the wheel does nothing but MENU. It has golden images of the clock (`test/screens/goldens/`).
-- `test/extras/stopwatch_test.dart` checks the stopwatch in fake time: the time format, running from the clock (with no reads in between, as in the background), pausing and resuming, a clock that goes back, laps and their splits, totals and songs, resetting only while paused, saving and reading the logs, keeping the last 20, and logs that can't be read.
-- `test/extras/stopwatch_screen_test.dart` drives the app: the Stopwatch menu, starting and pausing, laps with the song playing (and "—" with nothing playing), ⏭ skipping while paused, the stopwatch running on after MENU, resetting with a hold, the session in Logs, the empty Logs, and scrolling the laps with the wheel.
+- `test/extras/stopwatch_test.dart` checks the stopwatch in fake time: the time format and the spoken time, running from the clock (with no reads in between, as in the background), pausing and resuming, the clock going back (after 10 seconds, and by less than a lap's split) and jumping forward, laps and their splits, totals, songs and artists, resetting only while paused, saving and reading the run in progress across a relaunch (running and paused, and damaged), saving and reading the logs, keeping the last 20, and logs that can't be read or hold values out of range.
+- `test/extras/stopwatch_screen_test.dart` drives the app: the Stopwatch menu, starting and pausing, laps with the song and artist playing (and "—" with nothing playing), ⏭ doing nothing while paused and skipping only once reset, the "⏭ Lap" caption, the wheel's spoken value and the time left out of the semantics tree, the stopwatch running on after MENU, a hold doing nothing while running and resetting while paused, the session in Logs, the empty Logs, and scrolling the laps with the wheel.

@@ -172,6 +172,7 @@ void main() {
         PodcastSpeed.key,
         'chart_range',
         'stopwatch_logs',
+        'stopwatch_state',
       });
     });
 

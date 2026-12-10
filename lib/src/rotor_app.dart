@@ -165,8 +165,9 @@ class _RotorAppState extends State<RotorApp> {
                 color: theme.screenBackground,
                 debugShowCheckedModeBanner: false,
                 navigatorKey: _navigatorKey,
-                // The root screen can't be popped, so MENU and the Android back
-                // gesture do nothing there, instead of closing the app.
+                // The root screen can't be popped, so MENU and the Android
+                // back gesture do nothing there, instead of closing the
+                // app.
                 home: PopScope<Object?>(
                   canPop: false,
                   child: screenFor(widget.root),

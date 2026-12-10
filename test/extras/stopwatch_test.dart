@@ -74,20 +74,43 @@ void main() {
     expect(stopwatch.elapsed, const Duration(hours: 2));
   });
 
-  test('a clock that goes back counts as no time', () {
+  test('a clock that goes back never takes time off', () {
     stopwatch.toggle();
-    clock.advance(const Duration(seconds: 5));
-    stopwatch.toggle();
-    stopwatch.toggle();
+    clock.advance(const Duration(seconds: 10));
+    expect(stopwatch.elapsed, const Duration(seconds: 10));
     clock.advance(const Duration(seconds: -30));
-    expect(stopwatch.elapsed, const Duration(seconds: 5));
+    expect(stopwatch.elapsed, const Duration(seconds: 10));
+    clock.advance(const Duration(seconds: 5));
+    expect(stopwatch.elapsed, const Duration(seconds: 15));
+    stopwatch.toggle();
+    expect(stopwatch.elapsed, const Duration(seconds: 15));
+  });
+
+  test('a clock that goes back less than a split keeps the time', () {
+    stopwatch.toggle();
+    clock.advance(const Duration(seconds: 10));
+    stopwatch.lap();
+    clock.advance(const Duration(seconds: -4));
+    expect(stopwatch.elapsed, const Duration(seconds: 10));
+    expect(stopwatch.currentSplit, Duration.zero);
+    stopwatch.lap();
+    expect(stopwatch.laps.last.split, Duration.zero);
+    expect(stopwatch.laps.last.total, const Duration(seconds: 10));
+    clock.advance(const Duration(seconds: 3));
+    expect(stopwatch.elapsed, const Duration(seconds: 13));
+  });
+
+  test('a clock that jumps forward counts the jump', () {
+    stopwatch.toggle();
+    clock.advance(const Duration(hours: 3));
+    expect(stopwatch.elapsed, const Duration(hours: 3));
   });
 
   test('records laps with their split, total and song while running', () {
     expect(stopwatch.lap(song: 'Early'), isFalse);
     stopwatch.toggle();
     clock.advance(const Duration(seconds: 10));
-    expect(stopwatch.lap(song: 'Song A'), isTrue);
+    expect(stopwatch.lap(song: 'Song A', artist: 'Artist A'), isTrue);
     clock.advance(const Duration(seconds: 4));
     expect(stopwatch.currentSplit, const Duration(seconds: 4));
     expect(stopwatch.lap(), isTrue);
@@ -97,6 +120,7 @@ void main() {
         split: Duration(seconds: 10),
         total: Duration(seconds: 10),
         song: 'Song A',
+        artist: 'Artist A',
       ),
       StopwatchLap(split: Duration(seconds: 4), total: Duration(seconds: 14)),
     ]);
@@ -195,5 +219,87 @@ void main() {
     stopwatch.toggle();
     stopwatch.reset();
     expect(changes, 4);
+  });
+
+  group('the run in progress', () {
+    test('is saved on each change and read back after a relaunch', () {
+      final DateTime started = clock.now;
+      stopwatch.toggle();
+      clock.advance(const Duration(seconds: 20));
+      stopwatch.lap(song: 'Song A', artist: 'Artist A');
+      expect(store.strings, contains(RotorSettings.stopwatchStateKey));
+
+      // The app is closed for a minute while it runs.
+      clock.advance(const Duration(minutes: 1));
+      final RotorStopwatch relaunched = make();
+      expect(relaunched.isRunning, isTrue);
+      expect(relaunched.elapsed, const Duration(seconds: 80));
+      expect(relaunched.laps, stopwatch.laps);
+
+      relaunched
+        ..toggle()
+        ..reset();
+      expect(relaunched.logs.single.startedAt, started);
+      expect(store.strings, isNot(contains(RotorSettings.stopwatchStateKey)));
+      expect(make().isReset, isTrue);
+    });
+
+    test('a paused run comes back paused', () {
+      stopwatch.toggle();
+      clock.advance(const Duration(seconds: 7));
+      stopwatch.toggle();
+      clock.advance(const Duration(minutes: 5));
+      final RotorStopwatch relaunched = make();
+      expect(relaunched.isRunning, isFalse);
+      expect(relaunched.elapsed, const Duration(seconds: 7));
+    });
+
+    test('a damaged saved run starts reset', () {
+      for (final String damaged in <String>[
+        'not json',
+        '[]',
+        '{"banked": -5, "shown": 0, "laps": []}',
+        '{"banked": "x", "shown": 0, "laps": []}',
+        '{"banked": 0, "shown": 0, "laps": {}}',
+      ]) {
+        store.strings[RotorSettings.stopwatchStateKey] = damaged;
+        expect(make().isReset, isTrue, reason: damaged);
+      }
+    });
+  });
+
+  test('logs with values out of range are left out', () {
+    store.strings[RotorSettings.stopwatchLogsKey] = jsonEncode(<Object?>[
+      <String, Object?>{'started': -1, 'total': 1000, 'laps': <Object?>[]},
+      <String, Object?>{'started': 0, 'total': 1 << 62, 'laps': <Object?>[]},
+      <String, Object?>{'started': 0, 'total': 1000, 'laps': 'x'},
+      <String, Object?>{
+        'started': 0,
+        'total': 5000,
+        'laps': <Object?>[
+          <String, Object?>{'split': -1, 'total': 1000},
+          <String, Object?>{'split': 3000, 'total': 1000},
+          <String, Object?>{'split': 1000, 'total': 1000, 'song': 7},
+        ],
+      },
+    ]);
+    final StopwatchSession session = make().logs.single;
+    expect(session.total, const Duration(seconds: 5));
+    expect(session.laps.single.song, isNull);
+
+    store.strings[RotorSettings.stopwatchLogsKey] = '{"a": 1}';
+    expect(make().logs, isEmpty);
+  });
+
+  test('speaks the time in whole units', () {
+    expect(spokenStopwatchTime(Duration.zero), '0 seconds');
+    expect(
+      spokenStopwatchTime(const Duration(minutes: 1, seconds: 2)),
+      '1 minute 2 seconds',
+    );
+    expect(
+      spokenStopwatchTime(const Duration(hours: 1, seconds: 1)),
+      '1 hour 1 second',
+    );
   });
 }

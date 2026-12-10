@@ -18,16 +18,20 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// The Stopwatch timer: the time run, large, then the laps, newest first.
 ///
 /// - The center button starts the stopwatch, and pauses it while it runs.
-/// - ⏭ records a lap while it runs, with the title of the song playing.
-///   While paused, ⏭ skips to the next track as on every screen.
+/// - ⏭ records a lap while it runs, with the song playing and its artist.
+///   While the stopwatch has a time, paused or running, ⏭ belongs to it and
+///   never skips the song; only a reset stopwatch lets ⏭ skip as on every
+///   screen. Until the first lap, a caption under the time says so.
 /// - Holding the center button while paused resets it, saving a run with
-///   laps to Stopwatch → Logs.
+///   laps to Stopwatch → Logs. Held at any other time, it does nothing, and
+///   letting go isn't a press.
 /// - The wheel scrolls the laps when they don't all fit.
 /// - MENU goes back. The stopwatch keeps running: it belongs to the app,
 ///   not the screen ([RotorStopwatch]).
 ///
-/// The screen redraws every frame while the stopwatch runs and the screen
-/// is shown, reading the time from the stopwatch each time.
+/// Only the time redraws every frame while the stopwatch runs and the
+/// screen is shown ([StopwatchTime]); the rest of the screen rebuilds when
+/// the stopwatch changes.
 class StopwatchScreen extends StatefulWidget {
   const StopwatchScreen({super.key});
 
@@ -37,11 +41,17 @@ class StopwatchScreen extends StatefulWidget {
   /// What a lap shows for its song when nothing was playing.
   static const String noSong = '—';
 
+  /// The caption under the time until the first lap.
+  static const String lapHint = '⏭ Lap';
+
   /// The key of the large time, for tests.
   static const Key timeKey = Key('stopwatch-time');
 
   /// The key of the current lap's line, for tests.
   static const Key currentLapKey = Key('stopwatch-current-lap');
+
+  /// The key of the caption under the time before the first lap, for tests.
+  static const Key hintKey = Key('stopwatch-hint');
 
   /// Opens the timer.
   static void open(BuildContext context) =>
@@ -69,10 +79,12 @@ class StopwatchRoute extends PageRouteBuilder<void> {
 
 /// The state of a [StopwatchScreen]. Public so tests can check which laps
 /// are in view.
-class StopwatchScreenState extends State<StopwatchScreen>
-    with SingleTickerProviderStateMixin {
-  late final Ticker _ticker = createTicker((_) => setState(() {}));
+class StopwatchScreenState extends State<StopwatchScreen> {
   RotorStopwatch? _stopwatch;
+
+  // The whole seconds run, for the screen reader's value, kept by the
+  // time's ticker.
+  final ValueNotifier<int> _seconds = ValueNotifier<int>(0);
 
   // The newest lap in view, counted from the newest, and how many fit, as
   // of the last layout.
@@ -90,29 +102,20 @@ class StopwatchScreenState extends State<StopwatchScreen>
     if (stopwatch != _stopwatch) {
       _stopwatch?.removeListener(_changed);
       _stopwatch = stopwatch?..addListener(_changed);
-      _syncTicker();
+      _seconds.value = stopwatch?.elapsed.inSeconds ?? 0;
     }
   }
 
   @override
   void dispose() {
     _stopwatch?.removeListener(_changed);
-    _ticker.dispose();
+    _seconds.dispose();
     super.dispose();
   }
 
   void _changed() {
-    _syncTicker();
+    _seconds.value = _stopwatch?.elapsed.inSeconds ?? 0;
     setState(() {});
-  }
-
-  void _syncTicker() {
-    final bool running = _stopwatch?.isRunning ?? false;
-    if (running && !_ticker.isActive) {
-      unawaited(_ticker.start());
-    } else if (!running && _ticker.isActive) {
-      _ticker.stop();
-    }
   }
 
   void _tick() => unawaited(WheelFeedback.maybeOf(context)?.tick());
@@ -126,29 +129,35 @@ class StopwatchScreenState extends State<StopwatchScreen>
     _tick();
   }
 
+  // A hold resets a paused stopwatch. Otherwise it does nothing, and still
+  // counts as handled, so letting go doesn't start or pause it.
   bool _hold() {
     final RotorStopwatch? stopwatch = _stopwatch;
-    if (stopwatch == null || !stopwatch.reset()) {
-      return false;
+    if (stopwatch != null && stopwatch.reset()) {
+      _first = 0;
+      _tick();
     }
-    _first = 0;
-    _tick();
     return true;
   }
 
+  // ⏭ is the stopwatch's while it has a time: a lap while running, nothing
+  // while paused. Only a reset stopwatch lets ⏭ skip the song.
   bool _next() {
     final RotorStopwatch? stopwatch = _stopwatch;
-    if (stopwatch == null || !stopwatch.lap(song: _playingSong())) {
+    if (stopwatch == null || stopwatch.isReset) {
       return false;
     }
-    // The new lap goes on top, so it's in view.
-    _first = 0;
-    _tick();
+    final PlayerState? player = _playing();
+    if (stopwatch.lap(song: player?.trackName, artist: _artistOf(player))) {
+      // The new lap goes on top, so it's in view.
+      _first = 0;
+      _tick();
+    }
     return true;
   }
 
-  /// The title of the song playing now, or null if nothing is.
-  String? _playingSong() {
+  /// What's playing now, or null if nothing is.
+  PlayerState? _playing() {
     final PlayerState? player = PlaybackScope.maybeOf(context)
         ?.state
         .value
@@ -156,7 +165,12 @@ class StopwatchScreenState extends State<StopwatchScreen>
     if (player == null || player.isPaused || player.trackName.isEmpty) {
       return null;
     }
-    return player.trackName;
+    return player;
+  }
+
+  static String? _artistOf(PlayerState? player) {
+    final String? artist = player?.artistName;
+    return artist == null || artist.isEmpty ? null : artist;
   }
 
   bool _step(int direction) {
@@ -170,72 +184,58 @@ class StopwatchScreenState extends State<StopwatchScreen>
     return true;
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final RotorTheme theme = RotorTheme.of(context);
+  /// What a screen reader hears as the wheel's value, such as "Running,
+  /// 1 minute 2 seconds, 3 laps".
+  String _spoken(int seconds) {
     final RotorStopwatch? stopwatch = _stopwatch;
-    final Duration elapsed = stopwatch?.elapsed ?? Duration.zero;
     final List<StopwatchLap> laps = stopwatch?.laps ?? const <StopwatchLap>[];
-    final bool running = stopwatch?.isRunning ?? false;
-    final String state = running
+    final String state = (stopwatch?.isRunning ?? false)
         ? 'Running'
         : (stopwatch?.isReset ?? true)
         ? 'Stopped'
         : 'Paused';
-    return WheelInput(
-      onStep: _step,
-      onSelect: _select,
-      onHold: _hold,
-      onNext: _next,
-      nextLabel: running ? 'Lap' : null,
-      semanticsValue: WheelSemanticsValue(
-        laps.isEmpty ? state : '$state, ${laps.length} laps',
+    return <String>[
+      state,
+      spokenStopwatchTime(Duration(seconds: seconds)),
+      if (laps.isNotEmpty) '${laps.length} lap${laps.length == 1 ? '' : 's'}',
+    ].join(', ');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final RotorTheme theme = RotorTheme.of(context);
+    final RotorStopwatch? stopwatch = _stopwatch;
+    final List<StopwatchLap> laps = stopwatch?.laps ?? const <StopwatchLap>[];
+    final bool reset = stopwatch?.isReset ?? true;
+    final Widget page = ScreenPage(
+      title: StopwatchScreen.title,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          const SizedBox(height: 6),
+          if (stopwatch == null)
+            const SizedBox.shrink()
+          else
+            StopwatchTime(stopwatch: stopwatch, seconds: _seconds),
+          const SizedBox(height: 4),
+          if (laps.isNotEmpty)
+            Container(height: 1, color: theme.titleBarDividerColor),
+          Expanded(child: _lapList(theme, laps)),
+        ],
       ),
-      child: ScreenPage(
-        title: StopwatchScreen.title,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            const SizedBox(height: 6),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  formatStopwatchTime(elapsed),
-                  key: StopwatchScreen.timeKey,
-                  style: theme.clockTimeTextStyle,
-                  maxLines: 1,
-                  textScaler: TextScaler.noScaling,
-                ),
-              ),
-            ),
-            SizedBox(
-              height: 18,
-              child: laps.isEmpty
-                  ? null
-                  : Center(
-                      child: Text(
-                        'Lap ${laps.length + 1}  '
-                        '${formatStopwatchTime(stopwatch!.currentSplit)}',
-                        key: StopwatchScreen.currentLapKey,
-                        style: theme.clockDateTextStyle.copyWith(
-                          fontFeatures: const <FontFeature>[
-                            FontFeature.tabularFigures(),
-                          ],
-                        ),
-                        maxLines: 1,
-                        textScaler: TextScaler.noScaling,
-                      ),
-                    ),
-            ),
-            const SizedBox(height: 4),
-            if (laps.isNotEmpty)
-              Container(height: 1, color: theme.titleBarDividerColor),
-            Expanded(child: _lapList(theme, laps)),
-          ],
-        ),
+    );
+    return ValueListenableBuilder<int>(
+      valueListenable: _seconds,
+      builder: (BuildContext context, int seconds, Widget? page) => WheelInput(
+        onStep: _step,
+        onSelect: _select,
+        onHold: _hold,
+        onNext: _next,
+        nextLabel: reset ? null : 'Lap',
+        semanticsValue: WheelSemanticsValue(_spoken(seconds)),
+        child: page!,
       ),
+      child: page,
     );
   }
 
@@ -274,8 +274,128 @@ class StopwatchScreenState extends State<StopwatchScreen>
       (theme.listRowHeight * 1.5).roundToDouble();
 }
 
+/// The large time and the line under it: the current lap's time, or the
+/// ⏭ caption before the first lap.
+///
+/// While the stopwatch runs and this is shown, a ticker redraws it every
+/// frame, reading the time from [stopwatch], and keeps [seconds] at the
+/// whole seconds run. Only this widget rebuilds per frame. A screen reader
+/// doesn't read it: the wheel's value says the time in whole seconds.
+class StopwatchTime extends StatefulWidget {
+  const StopwatchTime({
+    required this.stopwatch,
+    required this.seconds,
+    super.key,
+  });
+
+  final RotorStopwatch stopwatch;
+
+  /// Set to the whole seconds run on each frame.
+  final ValueNotifier<int> seconds;
+
+  @override
+  State<StopwatchTime> createState() => _StopwatchTimeState();
+}
+
+class _StopwatchTimeState extends State<StopwatchTime>
+    with SingleTickerProviderStateMixin {
+  late final Ticker _ticker = createTicker((_) => setState(() {}));
+
+  @override
+  void initState() {
+    super.initState();
+    widget.stopwatch.addListener(_sync);
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(StopwatchTime oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.stopwatch != widget.stopwatch) {
+      oldWidget.stopwatch.removeListener(_sync);
+      widget.stopwatch.addListener(_sync);
+      _sync();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.stopwatch.removeListener(_sync);
+    _ticker.dispose();
+    super.dispose();
+  }
+
+  void _sync() {
+    final bool running = widget.stopwatch.isRunning;
+    if (running && !_ticker.isActive) {
+      unawaited(_ticker.start());
+    } else if (!running && _ticker.isActive) {
+      _ticker.stop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final RotorTheme theme = RotorTheme.of(context);
+    final RotorStopwatch stopwatch = widget.stopwatch;
+    final Duration elapsed = stopwatch.elapsed;
+    final List<StopwatchLap> laps = stopwatch.laps;
+    // Updated after the frame, as listeners rebuild.
+    final int seconds = elapsed.inSeconds;
+    if (widget.seconds.value != seconds) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        widget.seconds.value = seconds;
+      });
+    }
+    final TextStyle small = theme.clockDateTextStyle.copyWith(
+      fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+    );
+    return ExcludeSemantics(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                formatStopwatchTime(elapsed),
+                key: StopwatchScreen.timeKey,
+                style: theme.clockTimeTextStyle,
+                maxLines: 1,
+                textScaler: TextScaler.noScaling,
+              ),
+            ),
+          ),
+          SizedBox(
+            height: 18,
+            child: Center(
+              child: laps.isEmpty
+                  ? Text(
+                      StopwatchScreen.lapHint,
+                      key: StopwatchScreen.hintKey,
+                      style: small,
+                      maxLines: 1,
+                      textScaler: TextScaler.noScaling,
+                    )
+                  : Text(
+                      'Lap ${laps.length + 1}  '
+                      '${formatStopwatchTime(stopwatch.currentSplit)}',
+                      key: StopwatchScreen.currentLapKey,
+                      style: small,
+                      maxLines: 1,
+                      textScaler: TextScaler.noScaling,
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// One lap in the stopwatch's list: its number and split on the first
-/// line, the song and the total on the second.
+/// line, the song and artist and the total on the second.
 class LapRow extends StatelessWidget {
   const LapRow({required this.number, required this.lap, super.key});
 
@@ -311,12 +431,13 @@ class LapRow extends StatelessWidget {
         ),
       ],
     );
+    final String? song = lap.songAndArtist;
     return Semantics(
       container: true,
       label:
           'Lap $number, ${formatStopwatchTime(lap.split)}, '
           'total ${formatStopwatchTime(lap.total)}, '
-          '${lap.song ?? 'no song'}',
+          '${song ?? 'no song'}',
       excludeSemantics: true,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -330,7 +451,7 @@ class LapRow extends StatelessWidget {
               theme.listTextStyle,
             ),
             line(
-              lap.song ?? StopwatchScreen.noSong,
+              song ?? StopwatchScreen.noSong,
               formatStopwatchTime(lap.total),
               theme.listDetailTextStyle,
             ),
@@ -392,7 +513,8 @@ abstract final class StopwatchLogs {
     ListItem(title: 'Total', detail: formatStopwatchTime(session.total)),
     for (int i = 0; i < session.laps.length; i++)
       ListItem(
-        title: '${i + 1}. ${session.laps[i].song ?? StopwatchScreen.noSong}',
+        title:
+            '${i + 1}. ${session.laps[i].songAndArtist ?? StopwatchScreen.noSong}',
         detail: formatStopwatchTime(session.laps[i].split),
         spokenDetail:
             '${formatStopwatchTime(session.laps[i].split)}, total '

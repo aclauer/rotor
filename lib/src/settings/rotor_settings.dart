@@ -303,6 +303,7 @@ class RotorSettings extends ChangeNotifier {
     PodcastSpeed.key,
     chartRangeKey,
     stopwatchLogsKey,
+    stopwatchStateKey,
   };
 
   /// The key [chartRange] is saved under.
@@ -310,6 +311,9 @@ class RotorSettings extends ChangeNotifier {
 
   /// The key [stopwatchLogs] is saved under.
   static const String stopwatchLogsKey = 'stopwatch_logs';
+
+  /// The key [stopwatchState] is saved under.
+  static const String stopwatchStateKey = 'stopwatch_state';
 
   // Values changed this launch, so a read never waits on a save.
   final Map<BoolSetting, bool> _changed = <BoolSetting, bool>{};
@@ -320,6 +324,8 @@ class RotorSettings extends ChangeNotifier {
   String? _changedChartRange;
   String? _changedStopwatchLogs;
   bool _stopwatchLogsChanged = false;
+  String? _changedStopwatchState;
+  bool _stopwatchStateChanged = false;
 
   /// The settings from the closest [RotorSettingsScope] above [context], or
   /// null. Rebuilds [context] when a setting changes.
@@ -472,6 +478,25 @@ class RotorSettings extends ChangeNotifier {
     _changedStopwatchLogs = logs;
     unawaited(
       _save(stopwatchLogsKey, () => _store.setString(stopwatchLogsKey, logs)),
+    );
+  }
+
+  /// The stopwatch's run in progress, as the text `RotorStopwatch` wrote,
+  /// or null when it's reset.
+  String? get stopwatchState => _stopwatchStateChanged
+      ? _changedStopwatchState
+      : _store.getString(stopwatchStateKey);
+
+  /// Keeps [state] as the [stopwatchState], or removes it when null. The
+  /// stopwatch notifies its own listeners, so this doesn't.
+  void setStopwatchState(String? state) {
+    _stopwatchStateChanged = true;
+    _changedStopwatchState = state;
+    unawaited(
+      _save(
+        stopwatchStateKey,
+        () => _store.setString(stopwatchStateKey, state),
+      ),
     );
   }
 

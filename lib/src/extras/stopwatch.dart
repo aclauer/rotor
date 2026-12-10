@@ -5,10 +5,35 @@ import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/settings/rotor_settings.dart';
 
+/// The longest time a saved stopwatch value may hold. Anything longer, or
+/// negative, is taken as damaged and isn't read.
+const Duration _maxSavedTime = Duration(days: 1000);
+
+/// [json] as a time saved in milliseconds, or null if it isn't one.
+Duration? _savedTime(Object? json) =>
+    json is int && json >= 0 && json <= _maxSavedTime.inMilliseconds
+    ? Duration(milliseconds: json)
+    : null;
+
+/// [json] as a moment saved in milliseconds since the epoch, or null if it
+/// isn't one.
+DateTime? _savedMoment(Object? json) =>
+    json is int && json >= 0 && json <= _maxSavedMoment
+    ? DateTime.fromMillisecondsSinceEpoch(json)
+    : null;
+
+/// The latest moment a saved value may hold: the year 9999.
+const int _maxSavedMoment = 253402300799000;
+
 /// One lap of the stopwatch.
 @immutable
 class StopwatchLap {
-  const StopwatchLap({required this.split, required this.total, this.song});
+  const StopwatchLap({
+    required this.split,
+    required this.total,
+    this.song,
+    this.artist,
+  });
 
   /// How long the lap took: from the previous lap, or the start, to this
   /// one.
@@ -21,10 +46,25 @@ class StopwatchLap {
   /// nothing was playing.
   final String? song;
 
+  /// The song's artist, or null if unknown or nothing was playing.
+  final String? artist;
+
+  /// The song and its artist for a row, such as "Song · Artist", or null
+  /// without a song.
+  String? get songAndArtist {
+    final String? song = this.song;
+    if (song == null) {
+      return null;
+    }
+    final String? artist = this.artist;
+    return artist == null ? song : '$song · $artist';
+  }
+
   Map<String, Object?> toJson() => <String, Object?>{
     'split': split.inMilliseconds,
     'total': total.inMilliseconds,
     if (song != null) 'song': song,
+    if (artist != null) 'artist': artist,
   };
 
   /// Reads a lap [toJson] wrote, or returns null if it's not one.
@@ -32,16 +72,18 @@ class StopwatchLap {
     if (json is! Map<String, Object?>) {
       return null;
     }
-    final Object? split = json['split'];
-    final Object? total = json['total'];
+    final Duration? split = _savedTime(json['split']);
+    final Duration? total = _savedTime(json['total']);
     final Object? song = json['song'];
-    if (split is! int || total is! int) {
+    final Object? artist = json['artist'];
+    if (split == null || total == null || split > total) {
       return null;
     }
     return StopwatchLap(
-      split: Duration(milliseconds: split),
-      total: Duration(milliseconds: total),
+      split: split,
+      total: total,
       song: song is String ? song : null,
+      artist: artist is String && song is String ? artist : null,
     );
   }
 
@@ -50,11 +92,20 @@ class StopwatchLap {
       other is StopwatchLap &&
       other.split == split &&
       other.total == total &&
-      other.song == song;
+      other.song == song &&
+      other.artist == artist;
 
   @override
-  int get hashCode => Object.hash(split, total, song);
+  int get hashCode => Object.hash(split, total, song, artist);
 }
+
+/// Reads the laps in [json], leaving out the ones that can't be read, or
+/// returns null if it isn't a list.
+List<StopwatchLap>? _lapsFromJson(Object? json) => json is List<Object?>
+    ? List<StopwatchLap>.unmodifiable(
+        json.map(StopwatchLap.fromJson).whereType<StopwatchLap>(),
+      )
+    : null;
 
 /// A stopwatch run that was reset with laps, as Stopwatch → Logs keeps it.
 @immutable
@@ -86,19 +137,13 @@ class StopwatchSession {
     if (json is! Map<String, Object?>) {
       return null;
     }
-    final Object? started = json['started'];
-    final Object? total = json['total'];
-    final Object? laps = json['laps'];
-    if (started is! int || total is! int || laps is! List<Object?>) {
+    final DateTime? started = _savedMoment(json['started']);
+    final Duration? total = _savedTime(json['total']);
+    final List<StopwatchLap>? laps = _lapsFromJson(json['laps']);
+    if (started == null || total == null || laps == null) {
       return null;
     }
-    return StopwatchSession(
-      startedAt: DateTime.fromMillisecondsSinceEpoch(started),
-      total: Duration(milliseconds: total),
-      laps: List<StopwatchLap>.unmodifiable(
-        laps.map(StopwatchLap.fromJson).whereType<StopwatchLap>(),
-      ),
-    );
+    return StopwatchSession(startedAt: started, total: total, laps: laps);
   }
 }
 
@@ -108,12 +153,23 @@ class StopwatchSession {
 /// the clock each time it's read, never counted in frames or timer ticks,
 /// so it stays right while the app is in the background.
 ///
+/// The time never goes down. When the clock goes back, such as after the
+/// phone's time is corrected, the stopwatch keeps the time it last showed
+/// and counts on from the new clock time. A clock that jumps forward counts
+/// the jump as time run, as time spent away from the app does.
+///
+/// The run in progress is saved in the [RotorSettings] store on every
+/// change and read back when the stopwatch is made, so a run survives the
+/// app being closed; a running stopwatch counts the time it was closed.
+///
 /// Resetting a run that has laps saves it as a [StopwatchSession] in
-/// [logs], newest first, keeping the last [maxLogs]. The logs are kept in
-/// the [RotorSettings] store, on the phone only.
+/// [logs], newest first, keeping the last [maxLogs]. Everything is kept on
+/// the phone only.
 class RotorStopwatch extends ChangeNotifier {
   RotorStopwatch({this._settings, DateTime Function()? now})
-    : _now = now ?? (() => clock.now());
+    : _now = now ?? (() => clock.now()) {
+    _restore();
+  }
 
   final RotorSettings? _settings;
   final DateTime Function() _now;
@@ -121,10 +177,12 @@ class RotorStopwatch extends ChangeNotifier {
   /// How many sessions [logs] keeps.
   static const int maxLogs = 20;
 
-  // The time run before the last start, and when it last started, while
-  // running.
+  // The time run before the last start or clock correction, when the
+  // stopwatch last started counting while running, and the most time it
+  // has shown, which it never goes below.
   Duration _banked = Duration.zero;
   DateTime? _runningSince;
+  Duration _shown = Duration.zero;
   DateTime? _startedAt;
   final List<StopwatchLap> _laps = <StopwatchLap>[];
   List<StopwatchSession>? _logs;
@@ -139,19 +197,31 @@ class RotorStopwatch extends ChangeNotifier {
   /// Whether the stopwatch is at zero, with no laps.
   bool get isReset => !isRunning && _banked == Duration.zero && _laps.isEmpty;
 
-  /// The time run so far. A clock that went backwards counts as no time.
+  /// The time run so far. It never goes down: see the class comment.
   Duration get elapsed {
     final DateTime? since = _runningSince;
     if (since == null) {
       return _banked;
     }
-    final Duration running = _now().difference(since);
-    return running.isNegative ? _banked : _banked + running;
+    final DateTime now = _now();
+    final Duration time = _banked + now.difference(since);
+    if (now.isBefore(since) || time < _shown) {
+      // The clock went back: keep what was shown and count on from now.
+      _banked = _shown;
+      _runningSince = now;
+      return _shown;
+    }
+    return _shown = time;
   }
 
   /// The time since the last lap, or since the start without laps.
-  Duration get currentSplit =>
-      elapsed - (_laps.isEmpty ? Duration.zero : _laps.last.total);
+  Duration get currentSplit => _since(_lastLapTotal, elapsed);
+
+  Duration get _lastLapTotal =>
+      _laps.isEmpty ? Duration.zero : _laps.last.total;
+
+  static Duration _since(Duration from, Duration to) =>
+      to < from ? Duration.zero : to - from;
 
   /// The laps of this run, first to last.
   List<StopwatchLap> get laps => List<StopwatchLap>.unmodifiable(_laps);
@@ -165,20 +235,27 @@ class RotorStopwatch extends ChangeNotifier {
       final DateTime now = _now();
       _startedAt ??= now;
       _runningSince = now;
+      _shown = _banked;
     }
-    notifyListeners();
+    _changed();
   }
 
-  /// Records a lap with [song], the title of what's playing, while running.
-  /// Returns whether it did.
-  bool lap({String? song}) {
+  /// Records a lap with [song], the title of what's playing, and its
+  /// [artist], while running. Returns whether it did.
+  bool lap({String? song, String? artist}) {
     if (!isRunning) {
       return false;
     }
     final Duration total = elapsed;
-    final Duration last = _laps.isEmpty ? Duration.zero : _laps.last.total;
-    _laps.add(StopwatchLap(split: total - last, total: total, song: song));
-    notifyListeners();
+    _laps.add(
+      StopwatchLap(
+        split: _since(_lastLapTotal, total),
+        total: total,
+        song: song,
+        artist: song == null ? null : artist,
+      ),
+    );
+    _changed();
     return true;
   }
 
@@ -199,10 +276,68 @@ class RotorStopwatch extends ChangeNotifier {
       );
     }
     _banked = Duration.zero;
+    _shown = Duration.zero;
     _startedAt = null;
     _laps.clear();
-    notifyListeners();
+    _changed();
     return true;
+  }
+
+  void _changed() {
+    _saveState();
+    notifyListeners();
+  }
+
+  // The run in progress, saved after every change.
+  void _saveState() {
+    final RotorSettings? settings = _settings;
+    if (settings == null) {
+      return;
+    }
+    if (isReset) {
+      settings.setStopwatchState(null);
+      return;
+    }
+    final DateTime? since = _runningSince;
+    final DateTime? started = _startedAt;
+    settings.setStopwatchState(
+      jsonEncode(<String, Object?>{
+        'banked': _banked.inMilliseconds,
+        'shown': _shown.inMilliseconds,
+        if (since != null) 'since': since.millisecondsSinceEpoch,
+        if (started != null) 'started': started.millisecondsSinceEpoch,
+        'laps': <Object?>[for (final StopwatchLap lap in _laps) lap.toJson()],
+      }),
+    );
+  }
+
+  // Reads back the run saved by [_saveState]. A saved run that can't be
+  // read starts the stopwatch reset.
+  void _restore() {
+    final String? saved = _settings?.stopwatchState;
+    if (saved == null) {
+      return;
+    }
+    try {
+      final Object? json = jsonDecode(saved);
+      if (json is! Map<String, Object?>) {
+        return;
+      }
+      final Duration? banked = _savedTime(json['banked']);
+      final Duration? shown = _savedTime(json['shown']);
+      final List<StopwatchLap>? laps = _lapsFromJson(json['laps']);
+      if (banked == null || shown == null || laps == null) {
+        return;
+      }
+      _banked = banked;
+      _shown = shown < banked ? banked : shown;
+      _runningSince = _savedMoment(json['since']);
+      _startedAt = _savedMoment(json['started']);
+      _laps.addAll(laps);
+    } on Object {
+      // Damaged text reads as no run.
+      return;
+    }
   }
 
   /// The saved sessions, newest first.
@@ -224,7 +359,8 @@ class RotorStopwatch extends ChangeNotifier {
           .whereType<StopwatchSession>()
           .take(maxLogs)
           .toList();
-    } on FormatException {
+    } on Object {
+      // Damaged text reads as no logs.
       return <StopwatchSession>[];
     }
   }
@@ -269,4 +405,18 @@ String formatStopwatchTime(Duration time) {
   final int hours = time.inHours;
   final String rest = '${two(minutes)}:${two(seconds)}.${two(hundredths)}';
   return hours > 0 ? '$hours:$rest' : rest;
+}
+
+/// [time] in whole units for a screen reader, such as "1 minute 2 seconds"
+/// or "1 hour 5 seconds".
+String spokenStopwatchTime(Duration time) {
+  String unit(int count, String name) => '$count $name${count == 1 ? '' : 's'}';
+  final int hours = time.inHours;
+  final int minutes = time.inMinutes % 60;
+  final int seconds = time.inSeconds % 60;
+  return <String>[
+    if (hours > 0) unit(hours, 'hour'),
+    if (minutes > 0) unit(minutes, 'minute'),
+    if (seconds > 0 || (hours == 0 && minutes == 0)) unit(seconds, 'second'),
+  ].join(' ');
 }

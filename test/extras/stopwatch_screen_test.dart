@@ -163,15 +163,78 @@ void main() {
     expect(laps[1].lap.song, 'Midnight Drive');
     expect(laps[0].lap.song, isNull, reason: 'Nothing was playing.');
     expect(laps[0].lap.total, laps[1].lap.total + laps[0].lap.split);
-    expect(find.text('Midnight Drive'), findsOneWidget);
+    expect(find.text('Midnight Drive \u00B7 The Placeholders'), findsOneWidget);
     expect(find.text(StopwatchScreen.noSong), findsOneWidget);
     expect(find.byKey(StopwatchScreen.currentLapKey), findsOneWidget);
 
-    // Paused, ⏭ skips as on every screen.
+    // Paused, ⏭ still belongs to the stopwatch: no lap and no skip.
     await _center(tester);
     await _next(tester);
-    expect(playback.commands, <Object>['next']);
+    expect(playback.commands, isEmpty);
     expect(_laps(tester), hasLength(2));
+
+    // Reset, ⏭ skips as on every screen.
+    await _hold(tester);
+    await _next(tester);
+    expect(playback.commands, <Object>['next']);
+  });
+
+  testWidgets('the lap stores the artist and shows it with the song', (
+    WidgetTester tester,
+  ) async {
+    await openTimer(tester);
+    await _center(tester);
+    playback.report(_song);
+    await _next(tester);
+    expect(_laps(tester).single.lap.artist, 'The Placeholders');
+    expect(find.text('Midnight Drive \u00B7 The Placeholders'), findsOneWidget);
+    await _center(tester);
+  });
+
+  testWidgets('shows the ⏭ Lap caption until the first lap', (
+    WidgetTester tester,
+  ) async {
+    await openTimer(tester);
+    expect(find.byKey(StopwatchScreen.hintKey), findsOneWidget);
+    await _center(tester);
+    expect(find.byKey(StopwatchScreen.hintKey), findsOneWidget);
+    await _next(tester);
+    expect(find.byKey(StopwatchScreen.hintKey), findsNothing);
+    expect(find.byKey(StopwatchScreen.currentLapKey), findsOneWidget);
+    await _center(tester);
+  });
+
+  testWidgets('the wheel value says the state, whole seconds and laps', (
+    WidgetTester tester,
+  ) async {
+    await openTimer(tester);
+    WheelSemanticsValue? value() =>
+        tester.widget<ClickWheel>(find.byType(ClickWheel)).semanticsValue;
+    expect(value()?.value, 'Stopped, 0 seconds');
+    await _center(tester);
+    await tester.pump(const Duration(minutes: 1, seconds: 2));
+    await tester.pump();
+    await _next(tester);
+    await _next(tester);
+    await _next(tester);
+    await tester.pump();
+    expect(value()?.value, 'Running, 1 minute 2 seconds, 3 laps');
+    await _center(tester);
+    await tester.pump();
+    expect(value()?.value, startsWith('Paused, 1 minute'));
+  });
+
+  testWidgets('the time is left out of the semantics tree', (
+    WidgetTester tester,
+  ) async {
+    await openTimer(tester);
+    expect(
+      find.ancestor(
+        of: find.byKey(StopwatchScreen.timeKey),
+        matching: find.byType(ExcludeSemantics),
+      ),
+      findsWidgets,
+    );
   });
 
   testWidgets('keeps running after MENU, and counts the time away', (
@@ -203,9 +266,14 @@ void main() {
     playback.report(_song);
     await _next(tester);
 
-    // Running, a hold is a press: it pauses.
+    // Running, a hold does nothing, and letting go isn't a press.
     await _hold(tester);
     expect(_laps(tester), hasLength(1));
+    final String running = _time(tester);
+    await tester.pump(const Duration(seconds: 1));
+    expect(_time(tester), isNot(running));
+
+    await _center(tester);
     final String paused = _time(tester);
     await tester.pump(const Duration(seconds: 1));
     expect(_time(tester), paused);
@@ -225,7 +293,7 @@ void main() {
     await pressCenter(tester);
     expect(_rows(tester).map((ListRow row) => row.item.title), <String>[
       'Total',
-      '1. Midnight Drive',
+      '1. Midnight Drive \u00B7 The Placeholders',
     ]);
     expect(_rows(tester).first.item.detail, paused);
   });
