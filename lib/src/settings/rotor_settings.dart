@@ -62,8 +62,26 @@ enum LibrarySort {
   final String label;
 }
 
+/// A setting with one of a set of values, such as a list's order. A row
+/// that [ListItem.showsChoiceOf] it shows the current value's label as its
+/// detail text.
+abstract interface class ChoiceSetting {
+  /// The name of the current value in [settings], such as "Title".
+  String labelIn(RotorSettings settings);
+}
+
+/// One value of a [ChoiceSetting]. A row that [ListItem.chooses] it shows a
+/// check mark while it's current, and the center button makes it current.
+abstract interface class SettingChoice {
+  /// Whether this is the current value in [settings].
+  bool isChosenIn(RotorSettings settings);
+
+  /// Makes this the current value in [settings].
+  void chooseIn(RotorSettings settings);
+}
+
 /// A library list whose order the user chooses in Settings → Sorting.
-enum SortedList {
+enum SortedList implements ChoiceSetting {
   /// Music → Songs.
   songs(
     key: 'sort_songs',
@@ -125,15 +143,24 @@ enum SortedList {
   static Set<String> get keys => <String>{
     for (final SortedList list in values) list.key,
   };
+
+  @override
+  String labelIn(RotorSettings settings) => settings.sortOf(this).label;
 }
 
 /// One choice in Settings → Sorting: showing [list] in [sort] order.
 @immutable
-class SortChoice {
+class SortChoice implements SettingChoice {
   const SortChoice(this.list, this.sort);
 
   final SortedList list;
   final LibrarySort sort;
+
+  @override
+  bool isChosenIn(RotorSettings settings) => settings.isChosen(this);
+
+  @override
+  void chooseIn(RotorSettings settings) => settings.setSort(list, sort);
 
   @override
   bool operator ==(Object other) =>
@@ -141,6 +168,72 @@ class SortChoice {
 
   @override
   int get hashCode => Object.hash(list, sort);
+}
+
+/// How long the screen stays lit after the last wheel or button input,
+/// chosen in Settings → Backlight. After that the screen dims until the next
+/// input.
+enum BacklightTimer implements SettingChoice {
+  /// The screen never dims.
+  alwaysOn(value: 'always_on', label: 'Always On'),
+
+  /// Dims after 10 seconds.
+  tenSeconds(
+    value: '10_seconds',
+    label: '10 Seconds',
+    timeout: Duration(seconds: 10),
+  ),
+
+  /// Dims after 30 seconds.
+  thirtySeconds(
+    value: '30_seconds',
+    label: '30 Seconds',
+    timeout: Duration(seconds: 30),
+  ),
+
+  /// Dims after a minute.
+  oneMinute(
+    value: '1_minute',
+    label: '1 Minute',
+    timeout: Duration(minutes: 1),
+  );
+
+  const BacklightTimer({
+    required this.value,
+    required this.label,
+    this.timeout,
+  });
+
+  /// What's saved for this choice.
+  final String value;
+
+  /// The name shown in Settings → Backlight.
+  final String label;
+
+  /// How long the screen stays lit without input, or null to stay lit.
+  final Duration? timeout;
+
+  /// The key the choice is saved under.
+  static const String key = 'backlight';
+
+  /// The choice until the user changes it.
+  static const BacklightTimer defaultTimer = alwaysOn;
+
+  /// The setting itself, for a row that shows the current choice.
+  static const ChoiceSetting setting = _BacklightSetting();
+
+  @override
+  bool isChosenIn(RotorSettings settings) => settings.backlight == this;
+
+  @override
+  void chooseIn(RotorSettings settings) => settings.setBacklight(this);
+}
+
+class _BacklightSetting implements ChoiceSetting {
+  const _BacklightSetting();
+
+  @override
+  String labelIn(RotorSettings settings) => settings.backlight.label;
 }
 
 /// The user's settings.
@@ -159,12 +252,14 @@ class RotorSettings extends ChangeNotifier {
   static Set<String> get keys => <String>{
     ...BoolSetting.keys,
     ...SortedList.keys,
+    BacklightTimer.key,
   };
 
   // Values changed this launch, so a read never waits on a save.
   final Map<BoolSetting, bool> _changed = <BoolSetting, bool>{};
   final Map<SortedList, LibrarySort> _changedSorts =
       <SortedList, LibrarySort>{};
+  BacklightTimer? _changedBacklight;
 
   /// The settings from the closest [RotorSettingsScope] above [context], or
   /// null. Rebuilds [context] when a setting changes.
@@ -223,6 +318,37 @@ class RotorSettings extends ChangeNotifier {
 
   /// Whether [choice] is the order its list is shown in.
   bool isChosen(SortChoice choice) => sortOf(choice.list) == choice.sort;
+
+  /// How long the screen stays lit without input. A saved value that isn't
+  /// a choice reads as the default.
+  BacklightTimer get backlight {
+    final BacklightTimer? changed = _changedBacklight;
+    if (changed != null) {
+      return changed;
+    }
+    final String? saved = _store.getString(BacklightTimer.key);
+    for (final BacklightTimer timer in BacklightTimer.values) {
+      if (timer.value == saved) {
+        return timer;
+      }
+    }
+    return BacklightTimer.defaultTimer;
+  }
+
+  /// Keeps the screen lit for [timer] without input.
+  void setBacklight(BacklightTimer timer) {
+    if (backlight == timer) {
+      return;
+    }
+    _changedBacklight = timer;
+    unawaited(
+      _save(
+        BacklightTimer.key,
+        () => _store.setString(BacklightTimer.key, timer.value),
+      ),
+    );
+    notifyListeners();
+  }
 
   Future<void> _save(String key, Future<void> Function() write) async {
     try {
