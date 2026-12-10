@@ -49,7 +49,7 @@ To add a setting, add a `BoolSetting` and a row to `MenuTree.settings`. Other ro
 
 ## Sorting
 
-Settings → Sorting (`MenuTree.sorting`) has a row for each list whose order the user chooses, Songs, Albums and Podcasts, with the current order as its detail text and a chevron. Each opens the list's orders, with a check mark (`ListItem.checkMark`) on the current one. The center button picks the highlighted order at once, moves the check mark and plays one tick, like a toggle. A screen reader hears the rows as "Songs, Title" and "Title, Selected".
+Settings → Sorting (`MenuTree.sorting`) has a row for each list whose order the user chooses, Songs, Albums and Podcasts, with the current order as its detail text and a chevron. Each opens the list's orders, with a check mark on the current one and the highlight starting on it, as on the iPod, so pressing the center button right away keeps the order. The check mark is drawn (`CheckMarkPainter` in `list_screen.dart`), not a font glyph: a short and a long stroke, 9 x 7 pt at the Classic row height and larger with Large Text, in the row's text color (white on the highlight). Any choice list works the same way: a row that `ListItem.isCurrentChoice` shows the check, and the list opens on it. The center button picks the highlighted order at once, moves the check mark and plays one tick, like a toggle. A screen reader hears the rows as "Songs, Title" and "Title, Selected".
 
 | List | Orders | Default |
 |---|---|---|
@@ -94,7 +94,7 @@ The text doesn't follow the phone's own text size: rows and the title bar have f
 - `test/feedback/wheel_feedback_test.dart`: the tick and the click follow the settings.
 - `test/feedback/click_sound_test.dart`: the WAV file, the audio session, the rate limit and dropped clicks while loading (with fake voices and a fake clock), and that a sound that can't play never throws.
 - `test/settings/settings_store_test.dart`: the `shared_preferences` store on `InMemorySharedPreferencesAsync`, including its allow list, and the fallback to defaults in memory when the device store fails (`openSettingsStore`).
-- `test/settings/settings_screen_test.dart` drives the app: the toggles, Settings → Sorting (the orders, the check mark, picking one with one tick, what a screen reader hears and persistence), persistence across a relaunch (Large Text too, which is large from the first frame), Large Text growing the screen at once, exactly one click per step that moves and none for a refused step or with the setting off, and golden images of the Settings menu, also with Large Text on a 320 x 568 pt phone, and of the orders for Songs.
+- `test/settings/settings_screen_test.dart` drives the app: the toggles, Settings → Sorting (the orders, the check mark and its color, opening on the current order, picking one with one tick, what a screen reader hears and persistence), persistence across a relaunch (Large Text too, which is large from the first frame), Large Text growing the screen at once, exactly one click per step that moves and none for a refused step or with the setting off, and golden images of the Settings menu, also with Large Text on a 320 x 568 pt phone, and of the orders for Songs.
 - `test/theme/rotor_theme_test.dart` checks what `largeText()` grows, by how much, and that it leaves the rest alone.
 - `test/screens/list_screen_test.dart` checks Large Text on a 320 x 568 pt phone: whole rows with the highlight in view, ellipsized titles and details, the art panel, and a golden image.
 - `FakeClickSound` and `FakeSettingsStore` are in `test/support/`.

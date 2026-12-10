@@ -146,8 +146,17 @@ class ListItem {
   /// it current, with one tick.
   final SortChoice? choosesSort;
 
-  /// The detail text of the current choice among [choosesSort] rows.
+  /// The detail of the current choice among [choosesSort] rows. The list
+  /// screen draws it as a check mark rather than as text.
   static const String checkMark = '\u2713';
+
+  /// Whether the row is the current choice of a choice list, such as the
+  /// order a [choosesSort] row picks while it's the list's order. A choice
+  /// list opens with its current choice highlighted.
+  bool isCurrentChoice(RotorSettings? settings) {
+    final SortChoice? choice = choosesSort;
+    return choice != null && settings != null && settings.isChosen(choice);
+  }
 
   /// The detail text to show: On or Off for a row that [toggles] a setting,
   /// the order of the list a row [showsSortOf], a [checkMark] on the current
