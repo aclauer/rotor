@@ -6,6 +6,7 @@ import 'package:rotor/src/now_playing/now_playing_menu.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/search/search_screen.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/settings/speakers_menu.dart';
 import 'package:rotor/src/stats/stats_menu.dart';
 
 /// Rotor's menus, from the main menu down.
@@ -66,7 +67,7 @@ abstract final class MenuTree {
   );
 
   /// Settings: the toggles, which show On or Off and change with the center
-  /// button, Sorting, then the Spotify account.
+  /// button, Sorting, Speakers, then the Spotify account.
   static const ListSpec settings = ListSpec(
     title: 'Settings',
     items: <ListItem>[
@@ -74,6 +75,13 @@ abstract final class MenuTree {
       ListItem(title: 'Click Sound', toggles: BoolSetting.clickSound),
       ListItem(title: 'Large Text', toggles: BoolSetting.largeText),
       ListItem(title: 'Sorting', opens: sorting),
+      ListItem(
+        title: SpeakersMenu.title,
+        opens: ListSpec.source(
+          title: SpeakersMenu.title,
+          source: SpeakersMenu.speakers,
+        ),
+      ),
       ListItem(
         title: 'Spotify',
         opens: ListSpec.source(title: 'Spotify', source: SpotifyMenus.account),

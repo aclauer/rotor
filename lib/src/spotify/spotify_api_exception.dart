@@ -47,11 +47,23 @@ final class SpotifyApiUnauthorized extends SpotifyApiException {
 /// Spotify answered 403. For an app in development mode, this can mean the
 /// account isn't on the app's user list in the Spotify dashboard.
 final class SpotifyApiForbidden extends SpotifyApiException {
-  const SpotifyApiForbidden()
+  const SpotifyApiForbidden({this.reason})
     : super(
         'Spotify refused the request (HTTP 403). The account may not be '
         'allowed to use this app.',
       );
+
+  /// The `reason` in Spotify's error body, such as `PREMIUM_REQUIRED`, or
+  /// null when it gave none.
+  final String? reason;
+}
+
+/// Spotify answered 403 because the request needs Spotify Premium
+/// (`reason: "PREMIUM_REQUIRED"`). Thrown by the clients of endpoints that
+/// need Premium, such as moving playback; the Web API client itself throws
+/// [SpotifyApiForbidden].
+final class SpotifyPremiumRequired extends SpotifyApiException {
+  const SpotifyPremiumRequired() : super('This needs Spotify Premium.');
 }
 
 /// Spotify only shares the items of playlists the user owns or
