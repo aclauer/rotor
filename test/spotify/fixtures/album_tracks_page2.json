@@ -1,0 +1,22 @@
+{
+  "href": "https://api.spotify.com/v1/albums/alb040/tracks?offset=3&limit=3&market=from_token",
+  "limit": 3,
+  "next": null,
+  "offset": 3,
+  "previous": "https://api.spotify.com/v1/albums/alb040/tracks?offset=0&limit=3&market=from_token",
+  "total": 4,
+  "items": [
+    {
+      "type": "track",
+      "id": "trk043",
+      "uri": "spotify:track:trk043",
+      "name": "Fourth Requested",
+      "is_playable": true,
+      "duration_ms": 150000,
+      "track_number": 4,
+      "disc_number": 1,
+      "is_local": false,
+      "artists": [{"type": "artist", "id": "art040", "uri": "spotify:artist:art040", "name": "Example Band"}]
+    }
+  ]
+}

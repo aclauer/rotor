@@ -10,26 +10,45 @@ import 'package:rotor/src/spotify/spotify_library.dart';
 /// so going back to it doesn't load it again.
 ///
 /// [request] loads pages until the list has at least the rows asked for.
-/// Several screens can show the same list, such as Liked Songs and Songs.
+/// A list made with a `first` page Rotor already has, such as an album's
+/// tracks sent with the saved albums, starts with it and loads only the
+/// pages after it. Several screens can show the same list, such as Liked
+/// Songs and Songs.
 ///
 /// After a failure, it ignores requests for [retryGap], so a list that fails
 /// fast, such as on a phone that is offline, doesn't send Spotify a request
-/// for every wheel step past its end.
+/// for every wheel step past its end. After Spotify says the quota is used
+/// up ([SpotifyQuotaExceeded]), it waits [quotaRetryGap] instead.
 class CachedList<T> extends ChangeNotifier {
   CachedList(
     this._loadFirst, {
     this.onError,
     this.retryGap = defaultRetryGap,
+    this.quotaRetryGap = defaultQuotaRetryGap,
+    SpotifyPage<T>? first,
     DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now;
+  }) : _clock = clock ?? DateTime.now {
+    if (first != null) {
+      _items.addAll(first.items);
+      _last = first;
+    }
+  }
 
   /// How long requests are ignored after a failure, by default.
   static const Duration defaultRetryGap = Duration(seconds: 2);
+
+  /// How long requests are ignored after [SpotifyQuotaExceeded], by
+  /// default.
+  static const Duration defaultQuotaRetryGap = Duration(seconds: 60);
 
   final Future<SpotifyPage<T>> Function() _loadFirst;
 
   /// How long requests are ignored after a failure.
   final Duration retryGap;
+
+  /// How long requests are ignored after [SpotifyQuotaExceeded]: a quota
+  /// isn't back in a moment, so trying every few seconds only uses it up.
+  final Duration quotaRetryGap;
 
   final DateTime Function() _clock;
   DateTime? _failedAt;
@@ -98,16 +117,52 @@ class CachedList<T> extends ChangeNotifier {
         _clock().difference(failedAt) < retryGapAfter(error)) {
       return;
     }
-    _load();
+    _current = _load();
   }
 
-  /// How long requests are ignored after [error]: [retryGap], or longer
-  /// when Spotify asked to wait longer after a rate limit.
+  // The load running or last run, for [warm] to wait for.
+  Future<void>? _current;
+
+  /// Loads the first page ahead of time, so the list opens at once later,
+  /// unless it was already asked for or has items. Completes when the page
+  /// has loaded or failed, with whether it ended without a failure.
+  ///
+  /// It doesn't count as a request: [isStarted] stays false, and a failure
+  /// is dropped after [onError] hears about it, so a screen opened later
+  /// loads the list as usual instead of showing an error it didn't cause.
+  /// A [request] made while it loads takes over, as for any load.
+  ///
+  /// While another load runs, such as a screen's, it waits for that load
+  /// instead, so a caller warming several lists sends one request at a time.
+  Future<bool> warm() async {
+    if (_cancelled) {
+      return false;
+    }
+    if (_loading) {
+      await _current;
+      return !_cancelled && _error == null;
+    }
+    if (_started || _last != null) {
+      return true;
+    }
+    _wanted = 1;
+    await (_current = _load());
+    return !_cancelled && _last != null;
+  }
+
+  /// How long requests are ignored after [error]: [retryGap], or
+  /// [quotaRetryGap] after [SpotifyQuotaExceeded], or longer when Spotify
+  /// asked to wait longer.
   Duration retryGapAfter(Object error) {
-    final Duration? retryAfter = error is SpotifyRateLimited
-        ? error.retryAfter
-        : null;
-    return retryAfter != null && retryAfter > retryGap ? retryAfter : retryGap;
+    final (Duration gap, Duration? retryAfter) = switch (error) {
+      SpotifyQuotaExceeded(:final Duration? retryAfter) => (
+        quotaRetryGap,
+        retryAfter,
+      ),
+      SpotifyRateLimited(:final Duration? retryAfter) => (retryGap, retryAfter),
+      _ => (retryGap, null),
+    };
+    return retryAfter != null && retryAfter > gap ? retryAfter : gap;
   }
 
   /// Stops loading for good: a page on its way is dropped, and no more are
@@ -129,6 +184,9 @@ class CachedList<T> extends ChangeNotifier {
 
   /// Whether [cancel] was called.
   bool get isCancelled => _cancelled;
+
+  /// Whether anything listens to the list, such as a screen showing it.
+  bool get isShown => hasListeners;
 
   Future<void> _load() async {
     _loading = true;
@@ -159,8 +217,11 @@ class CachedList<T> extends ChangeNotifier {
       }
     } on Object catch (error) {
       if (!_cancelled) {
-        _error = error;
-        _failedAt = _clock();
+        // A failed [warm] that nobody asked for leaves no error behind.
+        if (_started) {
+          _error = error;
+          _failedAt = _clock();
+        }
         onError?.call(error);
       }
     } finally {
@@ -177,39 +238,94 @@ class CachedList<T> extends ChangeNotifier {
 /// The library lists loaded in this app session, by key.
 ///
 /// [clear] forgets them all, for when the login changes.
+///
+/// A key with a colon, such as `album:<id>`, names a detail list: the songs
+/// of one album or playlist, an artist's albums, and so on. Those add up in
+/// a long session, so the cache keeps only the [maxDetailLists] used most
+/// recently, and forgets older ones that no screen shows and that aren't
+/// loading. The main library lists, such as `playlists`, are always kept.
 class LibraryCache {
   LibraryCache({
     this.retryGap = CachedList.defaultRetryGap,
+    this.quotaRetryGap = CachedList.defaultQuotaRetryGap,
+    this.maxDetailLists = defaultMaxDetailLists,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
+
+  /// How many detail lists are kept, by default.
+  static const int defaultMaxDetailLists = 50;
 
   /// How long each list ignores requests after a failure.
   final Duration retryGap;
 
+  /// How long each list ignores requests after [SpotifyQuotaExceeded].
+  final Duration quotaRetryGap;
+
+  /// How many detail lists are kept, besides the ones a screen shows.
+  final int maxDetailLists;
+
   final DateTime Function() _clock;
 
+  // In order of use, least recent first.
   final Map<String, CachedList<Object?>> _lists =
       <String, CachedList<Object?>>{};
 
+  /// Whether [key] names a detail list, which may be forgotten.
+  static bool isDetailKey(String key) => key.contains(':');
+
   /// The list for [key], made with [load] the first time it's asked for.
+  /// A new list starts with [first], if given, and loads only the pages
+  /// after it; a kept list ignores it.
   CachedList<T> list<T>(
     String key,
     Future<SpotifyPage<T>> Function() load, {
     void Function(Object error)? onError,
+    SpotifyPage<T>? first,
   }) {
-    final CachedList<Object?>? cached = _lists[key];
+    final CachedList<Object?>? cached = _lists.remove(key);
     if (cached is CachedList<T>) {
+      // Now the most recently used.
+      _lists[key] = cached;
       return cached;
     }
     final CachedList<T> list = CachedList<T>(
       load,
       onError: onError,
       retryGap: retryGap,
+      quotaRetryGap: quotaRetryGap,
+      first: first,
       clock: _clock,
     );
     _lists[key] = list;
+    if (isDetailKey(key)) {
+      _forgetOldDetails();
+    }
     return list;
   }
+
+  /// Forgets the least recently used detail lists that no screen shows,
+  /// until at most [maxDetailLists] are kept. The newest is never forgotten,
+  /// as it's about to be shown. Nor is a list still loading: it stays, so
+  /// [clear] still cancels it and opening it again doesn't load it twice,
+  /// and it goes on a later call once its page is in.
+  void _forgetOldDetails() {
+    final List<String> details = _lists.keys.where(isDetailKey).toList();
+    int excess = details.length - maxDetailLists;
+    for (final String key in details.take(details.length - 1)) {
+      if (excess <= 0) {
+        break;
+      }
+      final CachedList<Object?> list = _lists[key]!;
+      if (!list.isShown && !list.isLoading) {
+        _lists.remove(key);
+        excess--;
+      }
+    }
+  }
+
+  /// Whether the list for [key] is kept, for tests.
+  @visibleForTesting
+  bool contains(String key) => _lists.containsKey(key);
 
   // Lists made by [uncached], so [clear] stops them too. Weak, so a list is
   // freed once its screen closes.
@@ -227,6 +343,7 @@ class LibraryCache {
       load,
       onError: onError,
       retryGap: retryGap,
+      quotaRetryGap: quotaRetryGap,
       clock: _clock,
     );
     _uncached
