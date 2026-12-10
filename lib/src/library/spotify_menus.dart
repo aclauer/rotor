@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/library/library_cache.dart';
+import 'package:rotor/src/library/library_sort.dart';
 import 'package:rotor/src/library/library_sources.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/now_playing/now_playing_menu.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/search/search_cache.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
@@ -182,12 +184,23 @@ abstract final class SpotifyMenus {
     );
   }
 
-  /// Podcasts: the saved shows, behind the login.
-  static ListSource podcasts(BuildContext context) => loginGate(
-    context,
-    (RotorSpotify spotify) =>
-        CachedListSource<SpotifyShow>(spotify.savedShows, _show(spotify)),
-  );
+  /// Podcasts: the saved shows, behind the login, in the order chosen in
+  /// Settings → Sorting.
+  static ListSource podcasts(BuildContext context) {
+    final RotorSettings? settings = RotorSettings.maybeRead(context);
+    return loginGate(
+      context,
+      (RotorSpotify spotify) => SettingSortedSource(
+        list: SortedList.podcasts,
+        settings: settings,
+        build: (LibrarySort sort) => CachedListSource<SpotifyShow>(
+          spotify.savedShows,
+          _show(spotify),
+          sort: LibrarySorting.podcasts(sort)?.sortedIndexes,
+        ),
+      ),
+    );
+  }
 
   /// Music → Playlists.
   static ListSource playlists(BuildContext context) => _library(
@@ -209,26 +222,43 @@ abstract final class SpotifyMenus {
     ),
   );
 
-  /// Music → Albums: saved albums.
-  static ListSource albums(BuildContext context) => _library(
-    context,
-    (RotorSpotify spotify) => CachedListSource<SpotifyAlbum>(
-      spotify.savedAlbums,
-      _album(spotify, detail: _artistNames),
-    ),
-  );
+  /// Music → Albums: saved albums, in the order chosen in Settings →
+  /// Sorting.
+  static ListSource albums(BuildContext context) {
+    final RotorSettings? settings = RotorSettings.maybeRead(context);
+    return _library(
+      context,
+      (RotorSpotify spotify) => SettingSortedSource(
+        list: SortedList.albums,
+        settings: settings,
+        build: (LibrarySort sort) => CachedListSource<SpotifyAlbum>(
+          spotify.savedAlbums,
+          _album(spotify, detail: _artistNames),
+          sort: LibrarySorting.albums(sort)?.sortedIndexes,
+        ),
+      ),
+    );
+  }
 
-  /// Music → Songs: the liked songs A–Z by title, once every page loaded.
-  /// A song plays in Liked Songs, like in [likedSongs], so Spotify goes on
-  /// in saved order, not A–Z.
-  static ListSource songs(BuildContext context) => _library(
-    context,
-    (RotorSpotify spotify) => CachedListSource<SpotifyTrack>(
-      spotify.savedTracks,
-      _likedSong(spotify),
-      sort: compareSongs,
-    ),
-  );
+  /// Music → Songs: the liked songs, in the order chosen in Settings →
+  /// Sorting. A sorted list shows once every page loaded. A song plays in
+  /// Liked Songs, like in [likedSongs], so Spotify goes on in saved order,
+  /// not in this list's order.
+  static ListSource songs(BuildContext context) {
+    final RotorSettings? settings = RotorSettings.maybeRead(context);
+    return _library(
+      context,
+      (RotorSpotify spotify) => SettingSortedSource(
+        list: SortedList.songs,
+        settings: settings,
+        build: (LibrarySort sort) => CachedListSource<SpotifyTrack>(
+          spotify.savedTracks,
+          _likedSong(spotify),
+          sort: LibrarySorting.songs(sort)?.sortedIndexes,
+        ),
+      ),
+    );
+  }
 
   /// Music → Liked Songs: most recently saved first. A song plays Liked
   /// Songs from that song.
@@ -276,15 +306,6 @@ abstract final class SpotifyMenus {
         ),
       },
     );
-  }
-
-  /// The order of Songs: by title, then by artist, ignoring case.
-  static int compareSongs(SpotifyTrack a, SpotifyTrack b) {
-    final int byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
-    if (byName != 0) {
-      return byName;
-    }
-    return a.artistNames.toLowerCase().compareTo(b.artistNames.toLowerCase());
   }
 
   /// The row of a song or episode: the artist, or an episode's length, on
