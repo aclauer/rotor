@@ -437,7 +437,9 @@ class ListScreenState extends State<ListScreen> {
                 ? rows.emptyMessage
                 : null;
             final Widget list;
-            if (items.isEmpty && status != null) {
+            // An error or an empty list's message is centered; loading
+            // shows in the first row's place, as it does below rows.
+            if (items.isEmpty && status != null && !rows.isLoading) {
               list = Center(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
