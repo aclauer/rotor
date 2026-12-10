@@ -16,6 +16,8 @@
         "is_playable": true,
         "explicit": true,
         "duration_ms": 201000,
+        "track_number": 4,
+        "disc_number": 2,
         "is_local": false,
         "artists": [
           {"type": "artist", "id": "art001", "uri": "spotify:artist:art001", "name": "The Test Pattern"},

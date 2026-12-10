@@ -48,6 +48,24 @@ void main() {
       }
     });
 
+    test('saves text and removes it', () async {
+      const Set<String> keys = <String>{'device'};
+      final SharedPreferencesSettingsStore store =
+          await SharedPreferencesSettingsStore.open(keys);
+      expect(store.getString('device'), isNull);
+      await store.setString('device', 'phone-1');
+
+      final SharedPreferencesSettingsStore reopened =
+          await SharedPreferencesSettingsStore.open(keys);
+      expect(reopened.getString('device'), 'phone-1');
+
+      await reopened.setString('device', null);
+      expect(
+        (await SharedPreferencesSettingsStore.open(keys)).getString('device'),
+        isNull,
+      );
+    });
+
     test('RotorSettings on it persist across a relaunch', () async {
       RotorSettings(await SharedPreferencesSettingsStore.open(BoolSetting.keys))
           .toggle(BoolSetting.clickSound);
@@ -60,6 +78,33 @@ void main() {
 
       expect(relaunched[BoolSetting.clickSound], isFalse);
       expect(relaunched[BoolSetting.haptics], isTrue);
+    });
+
+    test('sort orders persist across a relaunch', () async {
+      RotorSettings(
+        await SharedPreferencesSettingsStore.open(RotorSettings.keys),
+      ).setSort(SortedList.songs, LibrarySort.releaseDate);
+      // Let the save reach the platform.
+      await Future<void>.delayed(Duration.zero);
+
+      final RotorSettings relaunched = RotorSettings(
+        await SharedPreferencesSettingsStore.open(RotorSettings.keys),
+      );
+
+      expect(relaunched.sortOf(SortedList.songs), LibrarySort.releaseDate);
+      expect(relaunched.sortOf(SortedList.albums), LibrarySort.dateAdded);
+    });
+
+    test('a saved order that isn\'t text reads as the default', () async {
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.withData(<String, Object>{
+            'sort_songs': true,
+          });
+      final SharedPreferencesSettingsStore store =
+          await SharedPreferencesSettingsStore.open(RotorSettings.keys);
+
+      expect(store.getString('sort_songs'), isNull);
+      expect(RotorSettings(store).sortOf(SortedList.songs), LibrarySort.title);
     });
 
     test('only reads and writes the keys it was opened with', () async {
@@ -79,7 +124,7 @@ void main() {
 
   group('openSettingsStore', () {
     test('opens the device store', () async {
-      final SettingsStore store = await openSettingsStore(BoolSetting.keys);
+      final SettingsStore store = await openSettingsStore(RotorSettings.keys);
 
       expect(store, isA<SharedPreferencesSettingsStore>());
     });
@@ -93,7 +138,7 @@ void main() {
         FlutterError.onError = errors.add;
         addTearDown(() => FlutterError.onError = onError);
 
-        final SettingsStore store = await openSettingsStore(BoolSetting.keys);
+        final SettingsStore store = await openSettingsStore(RotorSettings.keys);
 
         expect(store, isA<MemorySettingsStore>());
         expect(errors, hasLength(1));

@@ -31,6 +31,14 @@ abstract interface class Playback {
   /// Goes to the previous track. Spotify restarts the current one instead
   /// once it has played for a few seconds.
   Future<void> skipPrevious();
+
+  /// Moves playback in the current track to [position].
+  Future<void> seek(Duration position);
+
+  /// The cover image Spotify identifies as [imageRef] ([PlayerState.imageRef]),
+  /// as encoded image bytes, or null when it can't be loaded now, such as
+  /// while not connected. Never throws, and reports no errors.
+  Future<Uint8List?> fetchImage(String imageRef);
 }
 
 /// Whether Rotor is connected to the Spotify app.
@@ -92,6 +100,9 @@ class PlayerState {
     this.isEpisode = false,
     this.contextUri,
     this.contextTitle,
+    this.playbackSpeed = 1,
+    this.canSeek = true,
+    this.reportedAt,
   });
 
   /// Reads the map the Spotify bridge sends, or returns null if it's not
@@ -123,8 +134,30 @@ class PlayerState {
       isEpisode: map['isEpisode'] == true,
       contextUri: optional('contextUri'),
       contextTitle: optional('contextTitle'),
+      playbackSpeed: map['playbackSpeed'] is num
+          ? (map['playbackSpeed']! as num).toDouble()
+          : 1,
+      canSeek: map['canSeek'] != false,
     );
   }
+
+  /// This state as received at [time].
+  PlayerState receivedAt(DateTime time) => PlayerState(
+    trackUri: trackUri,
+    trackName: trackName,
+    artistName: artistName,
+    albumName: albumName,
+    imageRef: imageRef,
+    position: position,
+    duration: duration,
+    isPaused: isPaused,
+    isEpisode: isEpisode,
+    contextUri: contextUri,
+    contextTitle: contextTitle,
+    playbackSpeed: playbackSpeed,
+    canSeek: canSeek,
+    reportedAt: time,
+  );
 
   /// The Spotify URI of the track or episode.
   final String trackUri;
@@ -148,6 +181,21 @@ class PlayerState {
   final String? contextUri;
   final String? contextTitle;
 
+  /// How fast playback moves, such as 1.5 for a podcast at 1.5x. Spotify
+  /// may report 0 while paused.
+  final double playbackSpeed;
+
+  /// Whether Spotify allows seeking in this track.
+  final bool canSeek;
+
+  /// When Rotor received this state, so the position can move on from
+  /// [position] until the next one. Null for a state not received yet.
+  final DateTime? reportedAt;
+
+  /// Whether a track or episode is loaded. Spotify reports an empty URI
+  /// when there is none.
+  bool get hasTrack => trackUri.isNotEmpty;
+
   @override
   bool operator ==(Object other) =>
       other is PlayerState &&
@@ -161,7 +209,10 @@ class PlayerState {
       other.isPaused == isPaused &&
       other.isEpisode == isEpisode &&
       other.contextUri == contextUri &&
-      other.contextTitle == contextTitle;
+      other.contextTitle == contextTitle &&
+      other.playbackSpeed == playbackSpeed &&
+      other.canSeek == canSeek &&
+      other.reportedAt == reportedAt;
 
   @override
   int get hashCode => Object.hash(
@@ -176,6 +227,9 @@ class PlayerState {
     isEpisode,
     contextUri,
     contextTitle,
+    playbackSpeed,
+    canSeek,
+    reportedAt,
   );
 }
 
@@ -192,13 +246,18 @@ sealed class PlayRequest {
   /// [index], its place in Spotify's list. If Spotify refuses the context,
   /// [alternativeContextUri] is tried, if given, and then the track plays on
   /// its own. [trackName] helps recognize the track when Spotify plays it
-  /// under another URI (a relinked track).
+  /// under another URI (a relinked track). [queueUris] lists the track
+  /// among the ones around it, at [queueIndex], for a player that can't
+  /// start the context by its URI.
   const factory PlayRequest.inContext({
     required String contextUri,
     required String trackUri,
     required int index,
     String? trackName,
     String? alternativeContextUri,
+    bool trackRepeats,
+    List<String> queueUris,
+    int queueIndex,
   }) = PlayInContext;
 
   /// A whole playlist or album from the start.
@@ -233,6 +292,9 @@ final class PlayInContext extends PlayRequest {
     required this.index,
     this.trackName,
     this.alternativeContextUri,
+    this.trackRepeats = false,
+    this.queueUris = const <String>[],
+    this.queueIndex = 0,
   });
 
   final String contextUri;
@@ -244,6 +306,17 @@ final class PlayInContext extends PlayRequest {
   /// [contextUri].
   final String? alternativeContextUri;
 
+  /// Whether the track is in the context more than once, so only [index]
+  /// tells which one starts.
+  final bool trackRepeats;
+
+  /// Part of the context around the track, in order, for a player that
+  /// can't start the context by its URI. May be empty.
+  final List<String> queueUris;
+
+  /// Where the track is in [queueUris].
+  final int queueIndex;
+
   @override
   String get startUri => trackUri;
 
@@ -254,7 +327,10 @@ final class PlayInContext extends PlayRequest {
       other.trackUri == trackUri &&
       other.index == index &&
       other.trackName == trackName &&
-      other.alternativeContextUri == alternativeContextUri;
+      other.alternativeContextUri == alternativeContextUri &&
+      other.trackRepeats == trackRepeats &&
+      listEquals(other.queueUris, queueUris) &&
+      other.queueIndex == queueIndex;
 
   @override
   int get hashCode => Object.hash(
@@ -263,6 +339,9 @@ final class PlayInContext extends PlayRequest {
     index,
     trackName,
     alternativeContextUri,
+    trackRepeats,
+    Object.hashAll(queueUris),
+    queueIndex,
   );
 
   @override

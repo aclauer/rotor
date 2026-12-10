@@ -6,8 +6,9 @@ import 'package:rotor/src/stats/charts/stats_charts.dart';
 
 /// What a screen shows. Selecting a [ListItem] opens one.
 ///
-/// Screens are data: [ListSpec] is a list screen, [ClockSpec] is the clock,
-/// [ChartSpec] is a Stats chart and [EmptySpec] is an empty placeholder. `screenFor` in
+/// Screens are data: [ListSpec] is a list screen, [ClockSpec] the clock,
+/// [NowPlayingSpec] the Now Playing screen, [ChartSpec] a Stats chart and
+/// [EmptySpec] an empty placeholder. `screenFor` in
 /// `lib/src/screens/screen_route.dart` turns a spec into a widget.
 @immutable
 sealed class ScreenSpec {
@@ -61,6 +62,16 @@ final class ClockSpec extends ScreenSpec {
   final DateTime Function() now;
 }
 
+/// The Now Playing screen: what Spotify plays, with its progress.
+final class NowPlayingSpec extends ScreenSpec {
+  const NowPlayingSpec({this.startingUri}) : super(title: 'Now Playing');
+
+  /// The track, episode or context just asked to play, if any. Until
+  /// Spotify reports it, for a short while, the screen shows nothing
+  /// rather than the track before.
+  final String? startingUri;
+}
+
 /// A full-screen Stats chart: [charts] in order, opened at [index]. The
 /// wheel moves between them, so the title bar follows the chart shown.
 final class ChartSpec extends ScreenSpec {
@@ -86,11 +97,26 @@ class ListItem {
     this._showsChevron,
     this.hidden = false,
     this.toggles,
+    this.showsSortOf,
+    this.choosesSort,
   }) : assert(
          toggles == null ||
              (opens == null && detail == null && onSelect == null),
          'A toggle row shows its setting as its detail, opens nothing and '
          'has no onSelect.',
+       ),
+       assert(
+         showsSortOf == null || detail == null,
+         'A row that shows a sort order has it as its detail.',
+       ),
+       assert(
+         choosesSort == null ||
+             (opens == null &&
+                 detail == null &&
+                 onSelect == null &&
+                 toggles == null),
+         'A sort choice row shows a check mark as its detail, opens nothing '
+         'and has no onSelect.',
        );
 
   /// The text on the left of the row.
@@ -116,9 +142,9 @@ class ListItem {
   /// with an [onSelect], have none.
   bool get showsChevron => _showsChevron ?? (opens != null && onSelect == null);
 
-  /// Whether the row is left out of the list. Used for Now Playing, which
-  /// isn't shown until playback exists. [StaticListSource] leaves hidden
-  /// rows out; a source made for [ListSpec.source] leaves out its own.
+  /// Whether the row is left out of the list. [StaticListSource] leaves
+  /// hidden rows out; a source made for [ListSpec.source] leaves out its
+  /// own.
   final bool hidden;
 
   /// The on/off setting the row changes, or null. The row shows the
@@ -126,17 +152,39 @@ class ListItem {
   /// the other way, with one tick.
   final BoolSetting? toggles;
 
-  /// The detail text to show: On or Off for a row that [toggles] a setting
-  /// (nothing without [settings]), and [detail] for any other row.
+  /// The list whose current order the row shows as its detail text, or
+  /// null.
+  final SortedList? showsSortOf;
+
+  /// The order the row picks for its list, or null. The row shows
+  /// [checkMark] while the choice is current, and the center button makes
+  /// it current, with one tick.
+  final SortChoice? choosesSort;
+
+  /// The detail text of the current choice among [choosesSort] rows.
+  static const String checkMark = '\u2713';
+
+  /// The detail text to show: On or Off for a row that [toggles] a setting,
+  /// the order of the list a row [showsSortOf], a [checkMark] on the current
+  /// [choosesSort] row, and [detail] for any other row. Rows that show a
+  /// setting show nothing without [settings].
   String? detailFor(RotorSettings? settings) {
     final BoolSetting? setting = toggles;
-    if (setting == null) {
+    final SortedList? sorted = showsSortOf;
+    final SortChoice? choice = choosesSort;
+    if (setting == null && sorted == null && choice == null) {
       return detail;
     }
     if (settings == null) {
       return null;
     }
-    return settings[setting] ? 'On' : 'Off';
+    if (setting != null) {
+      return settings[setting] ? 'On' : 'Off';
+    }
+    if (sorted != null) {
+      return settings.sortOf(sorted).label;
+    }
+    return settings.isChosen(choice!) ? checkMark : null;
   }
 }
 
@@ -156,6 +204,7 @@ class ListRows {
     this.isLoading = false,
     this.error,
     this.errorMessage,
+    this.order = 0,
   }) : assert(
          error == null || !isLoading,
          'An error stops loading: isLoading must be false.',
@@ -184,6 +233,22 @@ class ListRows {
   /// A short message for the user about [error], such as "This playlist
   /// can't be opened". Null shows [defaultErrorMessage].
   final String? errorMessage;
+
+  /// Which order the rows are in. A source that puts its rows in a new
+  /// order changes it, and the list screen then goes back to the first
+  /// row, so the highlight never lands on a different item.
+  final int order;
+
+  /// These rows, in the order numbered [order].
+  ListRows inOrder(int order) => order == this.order
+      ? this
+      : ListRows(
+          items: items,
+          isLoading: isLoading,
+          error: error,
+          errorMessage: errorMessage,
+          order: order,
+        );
 }
 
 /// Where a list screen's rows come from.

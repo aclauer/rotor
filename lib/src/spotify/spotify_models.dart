@@ -177,6 +177,8 @@ class SpotifyTrack {
     this.position,
     this.explicit = false,
     this.addedAt,
+    this.discNumber,
+    this.trackNumber,
   }) : artists = List<SpotifyArtist>.unmodifiable(artists),
        images = List<SpotifyImage>.unmodifiable(images);
 
@@ -208,6 +210,12 @@ class SpotifyTrack {
   /// songs. Null elsewhere.
   final DateTime? addedAt;
 
+  /// The disc of the album the song is on, from 1, when Spotify says.
+  final int? discNumber;
+
+  /// Where the song sits on its disc, from 1, when Spotify says.
+  final int? trackNumber;
+
   /// This track at [position] in its list.
   SpotifyTrack atPosition(int position) => _copy(position: position);
 
@@ -226,6 +234,8 @@ class SpotifyTrack {
     position: position ?? this.position,
     explicit: explicit,
     addedAt: addedAt ?? this.addedAt,
+    discNumber: discNumber,
+    trackNumber: trackNumber,
   );
 
   /// The credited artists, joined for a list row. For an episode, the
@@ -301,6 +311,8 @@ class SpotifyTrack {
       album: resolvedAlbum,
       images: resolvedAlbum?.images ?? const <SpotifyImage>[],
       explicit: json['explicit'] == true,
+      discNumber: _int(json['disc_number']),
+      trackNumber: _int(json['track_number']),
     );
   }
 }
@@ -377,11 +389,15 @@ class SpotifyShow {
     required this.name,
     List<SpotifyImage> images = const <SpotifyImage>[],
     this.totalEpisodes,
+    this.publisher,
   }) : images = List<SpotifyImage>.unmodifiable(images);
 
   final String id;
   final String uri;
   final String name;
+
+  /// Who makes the podcast, when Spotify says.
+  final String? publisher;
 
   /// The cover, widest first.
   final List<SpotifyImage> images;
@@ -403,6 +419,7 @@ class SpotifyShow {
       name: _string(json['name']) ?? '',
       images: _images(json['images']),
       totalEpisodes: _int(json['total_episodes']),
+      publisher: _string(json['publisher']),
     );
   }
 }

@@ -2,6 +2,8 @@ import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/now_playing/now_playing_menu.dart';
+import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/search/search_screen.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/stats/stats_menu.dart';
@@ -64,13 +66,14 @@ abstract final class MenuTree {
   );
 
   /// Settings: the toggles, which show On or Off and change with the center
-  /// button, then the Spotify account.
+  /// button, Sorting, then the Spotify account.
   static const ListSpec settings = ListSpec(
     title: 'Settings',
     items: <ListItem>[
       ListItem(title: 'Haptics', toggles: BoolSetting.haptics),
       ListItem(title: 'Click Sound', toggles: BoolSetting.clickSound),
       ListItem(title: 'Large Text', toggles: BoolSetting.largeText),
+      ListItem(title: 'Sorting', opens: sorting),
       ListItem(
         title: 'Spotify',
         opens: ListSpec.source(title: 'Spotify', source: SpotifyMenus.account),
@@ -78,27 +81,65 @@ abstract final class MenuTree {
     ],
   );
 
-  /// The main menu, the first screen.
-  static const ListSpec main = ListSpec(
-    title: 'Rotor',
+  /// Settings → Sorting: one row per list the user can sort, showing its
+  /// order. Each opens the list's orders, with a check mark on the current
+  /// one; the center button picks one.
+  static const ListSpec sorting = ListSpec(
+    title: 'Sorting',
     items: <ListItem>[
-      ListItem(title: 'Music', opens: music),
-      ListItem(title: 'Podcasts', opens: podcasts),
-      ListItem(title: 'Stats', opens: StatsMenu.stats),
-      ListItem(title: 'Extras', opens: extras),
-      ListItem(title: 'Settings', opens: settings),
-      // Starts playback, so no chevron.
       ListItem(
-        title: 'Shuffle Songs',
-        opens: EmptySpec(title: 'Shuffle Songs'),
-        showsChevron: false,
+        title: 'Songs',
+        showsSortOf: SortedList.songs,
+        opens: ListSpec.source(title: 'Songs', source: _songsSorts),
       ),
-      // Shown only while something is playing, which needs playback.
       ListItem(
-        title: 'Now Playing',
-        opens: EmptySpec(title: 'Now Playing'),
-        hidden: true,
+        title: 'Albums',
+        showsSortOf: SortedList.albums,
+        opens: ListSpec.source(title: 'Albums', source: _albumsSorts),
+      ),
+      ListItem(
+        title: 'Podcasts',
+        showsSortOf: SortedList.podcasts,
+        opens: ListSpec.source(title: 'Podcasts', source: _podcastsSorts),
       ),
     ],
   );
+
+  /// The rows that choose [list]'s order.
+  static List<ListItem> sortOptions(SortedList list) => <ListItem>[
+    for (final LibrarySort sort in list.options)
+      ListItem(title: sort.label, choosesSort: SortChoice(list, sort)),
+  ];
+
+  static ListSource _songsSorts(BuildContext context) =>
+      StaticListSource(sortOptions(SortedList.songs));
+
+  static ListSource _albumsSorts(BuildContext context) =>
+      StaticListSource(sortOptions(SortedList.albums));
+
+  static ListSource _podcastsSorts(BuildContext context) =>
+      StaticListSource(sortOptions(SortedList.podcasts));
+
+  /// The main menu, the first screen.
+  static const ListSpec main = ListSpec.source(title: 'Rotor', source: _main);
+
+  /// The rows of [main]. Now Playing shows only while a track is loaded.
+  static const List<ListItem> mainItems = <ListItem>[
+    ListItem(title: 'Music', opens: music),
+    ListItem(title: 'Podcasts', opens: podcasts),
+    ListItem(title: 'Stats', opens: StatsMenu.stats),
+    ListItem(title: 'Extras', opens: extras),
+    ListItem(title: 'Settings', opens: settings),
+    // Starts playback, so no chevron.
+    ListItem(
+      title: 'Shuffle Songs',
+      opens: EmptySpec(title: 'Shuffle Songs'),
+      showsChevron: false,
+    ),
+    // Shown only while a track is loaded.
+    ListItem(title: 'Now Playing', opens: NowPlayingSpec()),
+  ];
+
+  static ListSource _main(BuildContext context) =>
+      NowPlayingGateSource(mainItems, PlaybackScope.maybeOf(context));
 }
