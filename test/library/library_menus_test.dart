@@ -988,6 +988,7 @@ void main() {
         'Large Text',
         'Background Updates',
         'Sorting',
+        'Speakers',
         'Spotify',
       ]);
 
