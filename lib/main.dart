@@ -54,12 +54,15 @@ Future<void> main() async {
     ..forgetOnLoginChange(account);
   // Where there's no Spotify bridge (Android), every command fails
   // with "Spotify isn't available on this device."
+  late final NowPlayingActivityController activityController;
   final SpotifyPlayback playback = SpotifyPlayback(
     remote: MethodChannelSpotifyRemote(),
     auth: auth,
     clientId: SpotifyConfig.clientId,
     redirectUri: SpotifyConfig.redirectUri,
     appLifecycle: SpotifyPlayback.appLifecycleStates(),
+    // The bridge stays connected in the background while the keepalive runs.
+    staysConnectedInBackground: () => activityController.isKeepaliveRunning,
     webPlayer: SpotifyWebPlayer(
       // Its own client, so a slow answer or a rate limit fails fast and
       // playback falls back to the Spotify app instead of waiting.
@@ -82,7 +85,7 @@ Future<void> main() async {
     onStateChange: (AppLifecycleState state) =>
         inForeground.value = state == AppLifecycleState.resumed,
   );
-  NowPlayingActivityController(
+  activityController = NowPlayingActivityController(
     playback: playback,
     activity: const MethodChannelNowPlayingActivity(),
     keepalive: const MethodChannelBackgroundKeepalive(),

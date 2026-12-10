@@ -263,8 +263,8 @@ class NowPlayingActivityController {
   @visibleForTesting
   bool get isShowing => _shown != null;
 
-  /// Whether the keepalive runs.
-  @visibleForTesting
+  /// Whether the keepalive runs, which keeps the bridge connected in the
+  /// background.
   bool get isKeepaliveRunning => _keepaliveRunning;
 
   /// Whether Spotify plays, or paused less than [stopAfterPause] ago.
