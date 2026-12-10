@@ -80,6 +80,44 @@ void main() {
     expect(search.laterPages, <String, int>{'track': 2});
   });
 
+  test(
+    'topping up loads at most a few pages, then the list pages on',
+    () async {
+      // No song can be shown, out of many pages.
+      final FakeSpotifySearch search = FakeSpotifySearch(
+        tracks: <SpotifyTrack>[
+          for (int i = 1; i <= 200; i++) fakeTrack('Mock $i'),
+        ],
+        skips: (Object? item) => item is SpotifyTrack,
+      );
+      final SearchQueryResults results = SearchCache(search).results('mock');
+      results.songs.addListener(() {});
+
+      results.request();
+      await pumpEventQueue();
+
+      expect(search.laterPages, <String, int>{
+        'track': SearchQueryResults.topUpPages,
+      });
+      expect(results.songs.items, isEmpty);
+      expect(results.songs.isComplete, isFalse);
+      expect(results.songs.isLoading, isFalse);
+
+      // Asking again, as the search screen does, sends no more requests.
+      results.request();
+      await pumpEventQueue();
+      expect(search.laterPages, <String, int>{
+        'track': SearchQueryResults.topUpPages,
+      });
+
+      // The kind's own list pages on as usual.
+      results.songs.request(1);
+      await pumpEventQueue();
+      expect(results.songs.isComplete, isTrue);
+      expect(search.laterPages, <String, int>{'track': 19});
+    },
+  );
+
   test('a failed search is asked again once the retry gap passed', () async {
     DateTime now = DateTime(2026);
     final FakeSpotifySearch search = FakeSpotifySearch(tracks: catalog.tracks)

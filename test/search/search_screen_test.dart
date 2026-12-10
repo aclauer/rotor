@@ -433,6 +433,40 @@ void main() {
       expect(_details(tester), <String>['12', '2']);
     });
 
+    testWidgets('a kind being topped up shows no count until it is', (
+      WidgetTester tester,
+    ) async {
+      // Only every fifth song can play.
+      await openSearch(
+        tester,
+        catalog: FakeSpotifySearch(
+          tracks: <SpotifyTrack>[
+            for (int i = 1; i <= 60; i++) fakeTrack('Mock Song $i'),
+          ],
+          skips: (Object? item) =>
+              item is SpotifyTrack &&
+              int.parse(item.name.split(' ').last) % 5 != 0,
+        ),
+      );
+      search.laterGate = Completer<void>();
+
+      await type(tester, 'mock');
+
+      // The first page had 2 songs: no "2+", and the screen says it's
+      // loading.
+      expect(_titles(tester), <String>['Songs']);
+      expect(_details(tester), <String?>[null]);
+      expect(_status(tester), ListScreen.loadingMessage);
+
+      search.laterGate!.complete();
+      await tester.pumpAndSettle();
+
+      // Three more pages, at most, topped it up to 8, with more to come.
+      expect(search.laterPages, <String, int>{'track': 3});
+      expect(_details(tester), <String>['8+']);
+      expect(_status(tester), isNull);
+    });
+
     testWidgets('no results says so', (WidgetTester tester) async {
       await openSearch(tester);
 

@@ -34,6 +34,9 @@ class FakeSpotifySearch implements SpotifySearch {
   /// When set, every search and page waits for it to complete.
   Completer<void>? gate;
 
+  /// When set, every page after a search's first waits for it to complete.
+  Completer<void>? laterGate;
+
   /// Every query searched for, in order, including failed ones.
   final List<String> queries = <String>[];
 
@@ -75,6 +78,7 @@ class FakeSpotifySearch implements SpotifySearch {
       next: end < all.length
           ? () async {
               await gate?.future;
+              await laterGate?.future;
               final Exception? error = this.error;
               if (error != null) {
                 throw error;

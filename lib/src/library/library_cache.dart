@@ -34,6 +34,7 @@ class CachedList<T> extends ChangeNotifier {
     if (first != null) {
       _items.addAll(first.items);
       _last = first;
+      _pageCount = 1;
     }
   }
 
@@ -119,7 +120,12 @@ class CachedList<T> extends ChangeNotifier {
   /// Loading stops early, before the next page, when nobody listens any
   /// more, such as when the user leaves Songs while it loads every page, or
   /// after [cancel]. A later request picks up where it stopped.
-  void request(int count) {
+  ///
+  /// With [maxPages], the load this starts stops after that many pages,
+  /// even short of [count], so a caller that only wants a glimpse of a list
+  /// whose pages may be mostly skipped sends a bounded number of requests.
+  /// A request without it, made while such a load runs, lifts the limit.
+  void request(int count, {int? maxPages}) {
     _started = true;
     if (_cancelled) {
       return;
@@ -128,8 +134,12 @@ class CachedList<T> extends ChangeNotifier {
       if (count > _wanted) {
         _wanted = count;
       }
+      if (maxPages == null) {
+        _pageLimit = null;
+      }
       return;
     }
+    _pageLimit = maxPages;
     _wanted = _stale ? math.max(count, _refreshTarget) : count;
     if (!_stale && (isComplete || isErrorPermanent || _items.length >= count)) {
       return;
@@ -143,6 +153,14 @@ class CachedList<T> extends ChangeNotifier {
     }
     _current = _load();
   }
+
+  // How many pages the running load may still load, or null for no limit.
+  int? _pageLimit;
+
+  /// How many pages are loaded, counting a first page the list started
+  /// with.
+  int get pageCount => _pageCount;
+  int _pageCount = 0;
 
   // The load running or last run, for [warm] to wait for.
   Future<void>? _current;
@@ -170,6 +188,7 @@ class CachedList<T> extends ChangeNotifier {
       return true;
     }
     _wanted = 1;
+    _pageLimit = null;
     await (_current = _load());
     return !_cancelled && _last != null;
   }
@@ -225,6 +244,7 @@ class CachedList<T> extends ChangeNotifier {
     _failedAt = null;
     if (hasListeners) {
       _wanted = math.max(_wanted, _refreshTarget);
+      _pageLimit = null;
       _current = _load();
     }
   }
@@ -241,6 +261,7 @@ class CachedList<T> extends ChangeNotifier {
     // old items once it's done.
     final bool fresh = _stale;
     final List<T> loaded = fresh ? <T>[] : _items;
+    int pages = fresh ? 0 : _pageCount;
     SpotifyPage<T>? last = fresh ? null : _last;
     bool current() => !_cancelled && id == _loadId;
     _loading = true;
@@ -256,10 +277,18 @@ class CachedList<T> extends ChangeNotifier {
         }
         loaded.addAll(page.items);
         last = page;
+        pages++;
         if (!fresh) {
           _last = page;
+          _pageCount = pages;
         }
-        if (!page.hasNext || loaded.length >= _wanted) {
+        final int? limit = _pageLimit;
+        if (limit != null) {
+          _pageLimit = limit - 1;
+        }
+        if (!page.hasNext ||
+            loaded.length >= _wanted ||
+            (limit != null && limit <= 1)) {
           break;
         }
         if (!fresh) {
@@ -278,6 +307,7 @@ class CachedList<T> extends ChangeNotifier {
           ..clear()
           ..addAll(loaded);
         _last = last;
+        _pageCount = pages;
         _stale = false;
         _generation++;
       }
