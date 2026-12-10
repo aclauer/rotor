@@ -1,0 +1,358 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:rotor/src/device/title_bar.dart';
+import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/menu/menu_tree.dart';
+import 'package:rotor/src/rotor_app.dart';
+import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/settings/about_menu.dart';
+import 'package:rotor/src/settings/device_back.dart';
+import 'package:rotor/src/settings/engraving_screen.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/spotify/spotify_models.dart';
+
+import '../spotify/fakes.dart';
+import '../support/fake_haptics.dart';
+import '../support/fake_settings_store.dart';
+import '../support/golden_comparator.dart';
+import '../support/phones.dart';
+import '../support/spotify.dart';
+import '../support/wheel.dart';
+
+String _title(WidgetTester tester) =>
+    tester.widget<TitleBar>(find.byType(TitleBar)).title;
+
+List<ListRow> _rows(WidgetTester tester) =>
+    tester.widgetList<ListRow>(find.byType(ListRow)).toList();
+
+Map<String, String?> _details(WidgetTester tester) => <String, String?>{
+  for (final ListRow row in _rows(tester)) row.item.title: row.item.detail,
+};
+
+SpotifyArtist _artist(int i) =>
+    SpotifyArtist(id: 'a$i', uri: 'spotify:artist:a$i', name: 'Artist $i');
+
+SpotifyTrack _track(int i) => SpotifyTrack(
+  id: 't$i',
+  uri: 'spotify:track:t$i',
+  name: 'Song $i',
+  duration: const Duration(minutes: 3),
+  artists: <SpotifyArtist>[_artist(0)],
+);
+
+FakeSpotifyLibrary _library() => FakeSpotifyLibrary(
+  savedTrackList: <SpotifyTrack>[for (int i = 0; i < 1234; i++) _track(i)],
+  savedAlbumList: <SpotifyAlbum>[
+    for (int i = 0; i < 3; i++)
+      SpotifyAlbum(
+        id: 'al$i',
+        uri: 'spotify:album:al$i',
+        name: 'Album $i',
+        artists: <SpotifyArtist>[_artist(0)],
+      ),
+  ],
+  artistList: <SpotifyArtist>[for (int i = 0; i < 4; i++) _artist(i)],
+  playlistList: <SpotifyPlaylist>[
+    for (int i = 0; i < 2; i++)
+      SpotifyPlaylist(
+        id: 'p$i',
+        uri: 'spotify:playlist:p$i',
+        name: 'Playlist $i',
+        ownerId: 'me',
+      ),
+  ],
+  showList: <SpotifyShow>[
+    SpotifyShow(id: 's0', uri: 'spotify:show:s0', name: 'Show'),
+  ],
+);
+
+void main() {
+  late FakeSettingsStore store;
+  final Future<String> Function() platformVersion = AboutMenu.readVersion;
+
+  setUp(() {
+    store = FakeSettingsStore();
+    AboutMenu.readVersion = () async => '0.1.0 (1)';
+  });
+
+  tearDown(() => AboutMenu.readVersion = platformVersion);
+
+  group('serial number', () {
+    test('is made once in the iPod format, and kept', () {
+      final RotorSettings settings = RotorSettings(store);
+      final String serial = settings.serialNumber;
+      expect(RotorSettings.isSerialNumber(serial), isTrue);
+      expect(serial, hasLength(11));
+      expect(settings.serialNumber, serial);
+      expect(store.strings[RotorSettings.serialNumberKey], serial);
+      expect(RotorSettings(store).serialNumber, serial);
+    });
+
+    test('a saved value that is not a serial is made again', () {
+      store.strings[RotorSettings.serialNumberKey] = 'nope';
+      final String serial = RotorSettings(store).serialNumber;
+      expect(RotorSettings.isSerialNumber(serial), isTrue);
+      expect(store.strings[RotorSettings.serialNumberKey], serial);
+    });
+
+    test('uses capitals and digits without I and O', () {
+      final Random random = Random(7);
+      for (int i = 0; i < 200; i++) {
+        final String serial = RotorSettings.makeSerialNumber(random);
+        expect(RotorSettings.isSerialNumber(serial), isTrue, reason: serial);
+        expect(serial, isNot(matches(RegExp('[IO]'))));
+      }
+    });
+  });
+
+  group('engraving', () {
+    test('is empty until set, then saved and read after a relaunch', () {
+      final RotorSettings settings = RotorSettings(store);
+      expect(settings.engraving, <String>['', '']);
+      expect(settings.isEngraved, isFalse);
+      int changes = 0;
+      settings
+        ..addListener(() => changes++)
+        ..setEngraving(<String>['  Hello ', 'World']);
+      expect(settings.engraving, <String>['Hello', 'World']);
+      expect(changes, 1);
+      settings.setEngraving(<String>['Hello', 'World']);
+      expect(changes, 1, reason: 'Nothing changed.');
+      expect(RotorSettings(store).engraving, <String>['Hello', 'World']);
+    });
+
+    test('cuts long lines and extra lines', () {
+      final RotorSettings settings = RotorSettings(store)
+        ..setEngraving(<String>['x' * 40, 'two', 'three']);
+      expect(settings.engraving, <String>[
+        'x' * RotorSettings.engravingLineLength,
+        'two',
+      ]);
+    });
+
+    test('clearing it removes what was saved', () {
+      final RotorSettings settings = RotorSettings(store)
+        ..setEngraving(<String>['A', ''])
+        ..setEngraving(<String>['', ' ']);
+      expect(settings.isEngraved, isFalse);
+      expect(store.strings, isNot(contains(RotorSettings.engravingKey)));
+    });
+  });
+
+  group('About', () {
+    Future<void> openAbout(WidgetTester tester, {bool loggedIn = true}) async {
+      usePhone(tester, iPhone17Pro);
+      await tester.pumpWidget(
+        RotorApp(
+          root: MenuTree.settings,
+          haptics: FakeHaptics(),
+          settings: RotorSettings(store),
+          spotify: fakeSpotify(
+            auth: FakeSpotifyAuth(loggedIn: loggedIn),
+            library: _library(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(_rows(tester).first.item.title, 'About');
+      await pressCenter(tester);
+      expect(_title(tester), 'About');
+    }
+
+    testWidgets('shows the library counts, capacity, version and serial', (
+      WidgetTester tester,
+    ) async {
+      await openAbout(tester);
+      final String serial = RotorSettings(store).serialNumber;
+      expect(_details(tester), <String, String?>{
+        'Songs': '1,234',
+        'Albums': '3',
+        'Artists': '4',
+        'Playlists': '2',
+        'Podcasts': '1',
+        'Capacity': AboutMenu.capacity,
+        'Version': '0.1.0 (1)',
+        'Serial': serial,
+      });
+    });
+
+    testWidgets('logged out, the counts are unknown', (
+      WidgetTester tester,
+    ) async {
+      await openAbout(tester, loggedIn: false);
+      final Map<String, String?> details = _details(tester);
+      for (final String title in AboutMenu.titles.take(5)) {
+        expect(details[title], AboutMenu.unknown, reason: title);
+      }
+      expect(details['Version'], '0.1.0 (1)');
+    });
+
+    testWidgets('shows Loading until the version is read', (
+      WidgetTester tester,
+    ) async {
+      final Completer<String> version = Completer<String>();
+      AboutMenu.readVersion = () => version.future;
+      await openAbout(tester);
+      expect(_details(tester)['Version'], AboutMenu.loading);
+      version.complete('2.0.0 (9)');
+      await tester.pumpAndSettle();
+      expect(_details(tester)['Version'], '2.0.0 (9)');
+    });
+
+    testWidgets('a version that cannot be read is unknown', (
+      WidgetTester tester,
+    ) async {
+      AboutMenu.readVersion = () async => throw PlatformException(code: 'x');
+      await openAbout(tester);
+      expect(_details(tester)['Version'], AboutMenu.unknown);
+    });
+
+    testWidgets('the center on Serial shows the back, and center returns', (
+      WidgetTester tester,
+    ) async {
+      RotorSettings(store).setEngraving(<String>['Property of', 'Sam']);
+      await openAbout(tester);
+      await turnWheel(tester, AboutMenu.titles.indexOf('Serial'));
+      await pressCenter(tester);
+      expect(find.byKey(DeviceBackScreen.surfaceKey), findsOneWidget);
+      expect(find.text('Property of'), findsOneWidget);
+      expect(find.text('Sam'), findsOneWidget);
+      expect(
+        find.text('Serial No. ${RotorSettings(store).serialNumber}'),
+        findsOneWidget,
+      );
+      expect(
+        find.ancestor(
+          of: find.byKey(DeviceBackScreen.surfaceKey),
+          matching: find.byType(FadeTransition),
+        ),
+        findsWidgets,
+      );
+
+      await pressCenter(tester);
+      expect(find.byKey(DeviceBackScreen.surfaceKey), findsNothing);
+      expect(_title(tester), 'About');
+
+      await pressCenter(tester);
+      await pressMenu(tester);
+      expect(_title(tester), 'About');
+    });
+  });
+
+  group('Engraving', () {
+    Future<RotorSettings> openEngraving(WidgetTester tester) async {
+      usePhone(tester, iPhone17Pro);
+      final RotorSettings settings = RotorSettings(store);
+      await tester.pumpWidget(
+        RotorApp(
+          root: MenuTree.settings,
+          haptics: FakeHaptics(),
+          settings: settings,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final int row = MenuTree.settings.items!.indexWhere(
+        (ListItem item) => item.title == EngravingScreen.title,
+      );
+      await turnWheel(tester, row);
+      await pressCenter(tester);
+      expect(_title(tester), 'Engraving');
+      return settings;
+    }
+
+    testWidgets('types two lines and saves them', (WidgetTester tester) async {
+      final RotorSettings settings = await openEngraving(tester);
+      final EngravingScreenState screen = tester.state(
+        find.byType(EngravingScreen),
+      );
+      expect(screen.currentLine, 0);
+      expect(find.text('Line 1'), findsOneWidget);
+
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(EngravingScreen.fieldKey(0)),
+          matching: find.byType(EditableText),
+        ),
+        'Property of',
+      );
+      await pressCenter(tester);
+      expect(screen.currentLine, 1);
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(EngravingScreen.fieldKey(1)),
+          matching: find.byType(EditableText),
+        ),
+        'Sam',
+      );
+      await tester.pumpAndSettle();
+      expect(settings.engraving, <String>['Property of', 'Sam']);
+      expect(store.strings[RotorSettings.engravingKey], 'Property of\nSam');
+
+      // Back up the wheel, to the first line.
+      await turnWheel(tester, -1);
+      expect(screen.currentLine, 0);
+
+      await pressMenu(tester);
+      expect(_title(tester), 'Settings');
+    });
+
+    testWidgets('a line holds at most the line length', (
+      WidgetTester tester,
+    ) async {
+      final RotorSettings settings = await openEngraving(tester);
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(EngravingScreen.fieldKey(0)),
+          matching: find.byType(EditableText),
+        ),
+        'y' * 40,
+      );
+      await tester.pumpAndSettle();
+      expect(settings.engraving.first, 'y' * RotorSettings.engravingLineLength);
+    });
+
+    testWidgets('opens with the saved lines', (WidgetTester tester) async {
+      RotorSettings(store).setEngraving(<String>['Hi', '']);
+      await openEngraving(tester);
+      expect(find.text('Hi'), findsOneWidget);
+      expect(find.text('Line 2'), findsOneWidget);
+    });
+  });
+
+  group('golden', () {
+    useThresholdGoldenComparator();
+
+    testWidgets(
+      'the back of the device with an engraving',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        usePhone(tester, iPhone17Pro, devicePixelRatio: 2);
+        await tester.pumpWidget(
+          const Directionality(
+            textDirection: TextDirection.ltr,
+            child: Center(
+              child: SizedBox(
+                width: 300,
+                height: 225,
+                child: DeviceBack(
+                  engraving: <String>['Property of', 'Sam'],
+                  serialNumber: '8K6151EXV9M',
+                ),
+              ),
+            ),
+          ),
+        );
+        await expectLater(
+          find.byType(DeviceBack),
+          matchesGoldenFile('goldens/device_back_300x225.png'),
+        );
+      },
+    );
+  });
+}

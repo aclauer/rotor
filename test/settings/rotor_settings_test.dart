@@ -171,6 +171,8 @@ void main() {
         'backlight',
         PodcastSpeed.key,
         'chart_range',
+        'serial_number',
+        'engraving',
       });
     });
 

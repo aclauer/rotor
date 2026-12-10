@@ -105,6 +105,10 @@ class CachedList<T> extends ChangeNotifier {
   /// Whether every page is loaded.
   bool get isComplete => _last != null && !_last!.hasNext;
 
+  /// How many items the list has: the items loaded, once every page is,
+  /// else Spotify's count from the last page loaded, or null before one is.
+  int? get total => isComplete ? _items.length : _last?.total;
+
   /// Why loading stopped, or null.
   Object? get error => _error;
 
