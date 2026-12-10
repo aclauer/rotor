@@ -128,7 +128,7 @@ flutter run -t lib/main_spotify_login.dart --dart-define-from-file=dart_defines.
 - gets the access token from `SpotifyAuth`, and after a 401 refreshes it and retries once
 - waits for `Retry-After` (seconds or an HTTP date) after a 429 and retries, up to twice and only for waits of 30 seconds or less
 - doesn't retry a 429 whose body says the app's quota is used up (`"reason": "QUOTA_EXCEEDED"`, since July 2026), and throws `SpotifyQuotaExceeded` at once
-- throws `SpotifyPremiumRequired` for a 403 whose body says the account needs Premium (`"reason": "PREMIUM_REQUIRED"`)
+- throws `SpotifyApiForbidden` for a 403, with the `reason` from its body (such as `PREMIUM_REQUIRED`) if it has one
 - fails after 15 seconds, and reports failures as `SpotifyApiException`s (`lib/src/spotify/spotify_api_exception.dart`)
 - only sends the token to `https://api.spotify.com/v1/`
 

@@ -120,10 +120,26 @@ class SpotifyWebDevices implements SpotifyDevices {
 
   final SpotifyWebApi api;
 
+  /// The `reason` of a 403 sent when the account needs Spotify Premium.
+  static const String premiumRequiredReason = 'PREMIUM_REQUIRED';
+
+  /// Runs [request], turning a 403 that asks for Premium into
+  /// [SpotifyPremiumRequired].
+  static Future<T> _premium<T>(Future<T> Function() request) async {
+    try {
+      return await request();
+    } on SpotifyApiForbidden catch (error) {
+      if (error.reason == premiumRequiredReason) {
+        throw const SpotifyPremiumRequired();
+      }
+      rethrow;
+    }
+  }
+
   @override
   Future<List<SpotifyDevice>> devices() async {
-    final Map<String, Object?> body = await api.getJson(
-      api.endpoint('me/player/devices'),
+    final Map<String, Object?> body = await _premium(
+      () => api.getJson(api.endpoint('me/player/devices')),
     );
     final Object? devices = body['devices'];
     if (devices is! List<Object?>) {
@@ -137,19 +153,20 @@ class SpotifyWebDevices implements SpotifyDevices {
   @override
   Future<bool> isPlaying() async {
     // No Content means nothing is playing or paused anywhere.
-    final Map<String, Object?>? body = await api.send(
-      'GET',
-      api.endpoint('me/player'),
+    final Map<String, Object?>? body = await _premium(
+      () => api.send('GET', api.endpoint('me/player')),
     );
     return body?['is_playing'] == true;
   }
 
   @override
   Future<void> transfer(String deviceId, {required bool play}) async {
-    await api.send(
-      'PUT',
-      api.endpoint('me/player'),
-      body: transferBody(deviceId, play: play),
+    await _premium(
+      () => api.send(
+        'PUT',
+        api.endpoint('me/player'),
+        body: transferBody(deviceId, play: play),
+      ),
     );
   }
 

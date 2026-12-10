@@ -75,9 +75,12 @@ const SpotifyDevice _noId = SpotifyDevice(id: null, name: 'Den TV', type: 'TV');
 void main() {
   late FakeSpotifyDevices devices;
   late FakeSpotifyAuth auth;
+  // The fake time: the check after a move reads it.
+  late DateTime now;
 
   setUp(() {
     auth = FakeSpotifyAuth(loggedIn: true);
+    now = DateTime.utc(2026, 12, 10, 12);
     devices = FakeSpotifyDevices(
       devices: <SpotifyDevice>[_phone, _kitchen, _desk, _restricted, _noId],
     );
@@ -93,7 +96,7 @@ void main() {
     await tester.pumpWidget(
       RotorApp(
         haptics: FakeHaptics(),
-        spotify: fakeSpotify(auth: auth, devices: devices),
+        spotify: fakeSpotify(auth: auth, devices: devices, clock: () => now),
       ),
     );
     await tester.pumpAndSettle();
@@ -258,6 +261,42 @@ void main() {
     expect(_checked(tester), <String>['Kitchen']);
   });
 
+  testWidgets('right after a move, a reload keeps the check on that device', (
+    WidgetTester tester,
+  ) async {
+    devices.reportsLate = true;
+    await openSpeakers(tester);
+    await select(tester, 1);
+    expect(_checked(tester), <String>['Kitchen']);
+
+    // Spotify still says the phone is active.
+    now = now.add(const Duration(seconds: 9));
+    await pressMenu(tester);
+    await pressCenter(tester);
+    expect(devices.loads, 2);
+    expect(_checked(tester), <String>['Kitchen']);
+
+    // After the grace period, Spotify's answer wins.
+    now = now.add(const Duration(seconds: 2));
+    await pressMenu(tester);
+    await pressCenter(tester);
+    expect(devices.loads, 3);
+    expect(_checked(tester), <String>['Test Phone']);
+  });
+
+  testWidgets('a moved-to device that is no longer listed is ignored', (
+    WidgetTester tester,
+  ) async {
+    devices.reportsLate = true;
+    await openSpeakers(tester);
+    await select(tester, 1);
+    devices.list = <SpotifyDevice>[_phone, _desk];
+
+    await pressMenu(tester);
+    await pressCenter(tester);
+    expect(_checked(tester), <String>['Test Phone']);
+  });
+
   group('errors', () {
     final Map<String, (Exception, String)> cases =
         <String, (Exception, String)>{
@@ -342,6 +381,47 @@ void main() {
 
       expect(_titles(tester), <String>[SpotifyMenus.logInTitle]);
     });
+  });
+
+  testWidgets('a failure after the screen closed is still reported', (
+    WidgetTester tester,
+  ) async {
+    final List<Object> reported = <Object>[];
+    final Completer<void> gate = devices.gate = Completer<void>();
+    final SpeakersSource source = SpeakersSource(
+      devices,
+      onError: reported.add,
+    );
+    source.dispose();
+    devices.error = const SpotifySessionExpired();
+    gate.complete();
+    await tester.pump();
+
+    expect(reported, <Object>[const SpotifySessionExpired()]);
+  });
+
+  testWidgets('without the devices client, Speakers says so', (
+    WidgetTester tester,
+  ) async {
+    usePhone(tester, iPhone17Pro);
+    final RotorSpotify spotify = fakeSpotify(auth: auth);
+    await tester.pumpWidget(
+      RotorApp(
+        haptics: FakeHaptics(),
+        root: ListSpec.source(
+          title: SpeakersMenu.title,
+          source: SpeakersMenu.speakers,
+        ),
+        spotify: RotorSpotify(
+          account: spotify.account,
+          library: spotify.library,
+          stats: spotify.stats,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(_status(tester), SpeakersMenu.unavailableMessage);
   });
 
   testWidgets('logged out, Speakers offers the login', (

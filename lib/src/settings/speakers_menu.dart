@@ -25,15 +25,33 @@ abstract final class SpeakersMenu {
   static const String premiumMessage =
       'Choosing a speaker needs Spotify Premium.';
 
+  /// Shown where Spotify Connect devices aren't set up.
+  static const String unavailableMessage = "Speakers aren't available.";
+
   /// Shown when Spotify can't find the device.
   static const String notFoundMessage = "That speaker isn't available now.";
+
+  /// How long after a move the list keeps the check on the device playback
+  /// moved to, since Spotify reports the new active device late.
+  static const Duration transferGrace = Duration(seconds: 10);
+
+  static final Expando<RecentTransfer> _recent = Expando<RecentTransfer>();
 
   /// The Speakers list, behind the login like the Spotify menus. A new
   /// list loads each time the screen opens.
   static ListSource speakers(BuildContext context) => SpotifyMenus.loginGate(
     context,
-    (RotorSpotify spotify) =>
-        SpeakersSource(spotify.devices, onError: spotify.loadFailed),
+    (RotorSpotify spotify) => switch (spotify.devices) {
+      final SpotifyDevices devices => SpeakersSource(
+        devices,
+        onError: spotify.loadFailed,
+        recent: _recent[spotify] ??= RecentTransfer(clock: spotify.clock),
+      ),
+      null => MessageListSource(
+        StateError(unavailableMessage),
+        unavailableMessage,
+      ),
+    },
   );
 
   /// The message the list shows for [error].
@@ -44,6 +62,32 @@ abstract final class SpeakersMenu {
   };
 }
 
+/// The device playback last moved to, and when, shared by every Speakers
+/// list of one Spotify login.
+class RecentTransfer {
+  RecentTransfer({DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+
+  final DateTime Function() _clock;
+  String? _deviceId;
+  DateTime? _at;
+
+  /// Records a move to [deviceId] now.
+  void record(String deviceId) {
+    _deviceId = deviceId;
+    _at = _clock();
+  }
+
+  /// The device playback moved to within [SpeakersMenu.transferGrace], or
+  /// null.
+  String? get deviceId {
+    final DateTime? at = _at;
+    if (at == null || _clock().difference(at) >= SpeakersMenu.transferGrace) {
+      return null;
+    }
+    return _deviceId;
+  }
+}
+
 /// A [ListSource] of the user's Spotify Connect devices.
 ///
 /// It loads the devices when it's made. Selecting a device that can take
@@ -51,14 +95,22 @@ abstract final class SpeakersMenu {
 /// then moves the check to it. While a load or a move runs, the list shows
 /// "Loading…" and other selections are ignored.
 ///
+/// For a short while after a move, a load keeps the check on the device
+/// playback moved to, if it's listed, since Spotify reports the new active
+/// device late.
+///
 /// When loading or moving fails, the rows stay with the error below them,
 /// and the screen's retry loads the devices again.
 class SpeakersSource extends ChangeNotifier implements ListSource {
-  SpeakersSource(this.devices, {this.onError}) {
+  SpeakersSource(this.devices, {this.onError, RecentTransfer? recent})
+    : recent = recent ?? RecentTransfer() {
     unawaited(_load());
   }
 
   final SpotifyDevices devices;
+
+  /// The last move, shared with the lists opened after this one.
+  final RecentTransfer recent;
 
   /// Told about each failed request.
   final void Function(Object error)? onError;
@@ -85,9 +137,22 @@ class SpeakersSource extends ChangeNotifier implements ListSource {
   }
 
   Future<void> _load() => _run(() async {
-    _devices = List<SpotifyDevice>.unmodifiable(await devices.devices());
+    _devices = _withActive(await devices.devices(), recent.deviceId);
     _loaded = true;
   });
+
+  /// [list] with the check on [activeId], when that device is listed.
+  static List<SpotifyDevice> _withActive(
+    List<SpotifyDevice> list,
+    String? activeId,
+  ) {
+    if (activeId == null || !list.any((SpotifyDevice d) => d.id == activeId)) {
+      return List<SpotifyDevice>.unmodifiable(list);
+    }
+    return List<SpotifyDevice>.unmodifiable(
+      list.map((SpotifyDevice d) => d.copyWith(isActive: d.id == activeId)),
+    );
+  }
 
   Future<void> _select(SpotifyDevice device) async {
     final String? id = device.id;
@@ -97,9 +162,8 @@ class SpeakersSource extends ChangeNotifier implements ListSource {
     await _run(() async {
       final bool playing = await devices.isPlaying();
       await devices.transfer(id, play: playing);
-      _devices = List<SpotifyDevice>.unmodifiable(
-        _devices.map((SpotifyDevice d) => d.copyWith(isActive: d.id == id)),
-      );
+      recent.record(id);
+      _devices = _withActive(_devices, id);
     });
   }
 
@@ -111,11 +175,12 @@ class SpeakersSource extends ChangeNotifier implements ListSource {
     try {
       await task();
     } on Object catch (error) {
-      if (_disposed) {
-        return;
-      }
-      _error = error;
+      // Reported even after the screen closed, so a login that ended is
+      // still noticed.
       onError?.call(error);
+      if (!_disposed) {
+        _error = error;
+      }
     } finally {
       _busy = false;
       if (!_disposed) {

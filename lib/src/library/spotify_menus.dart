@@ -31,7 +31,7 @@ class RotorSpotify {
     required this.account,
     required this.library,
     required this.stats,
-    required this.devices,
+    this.devices,
     this.search,
     HistoryStore? historyStore,
     DateTime Function()? clock,
@@ -48,8 +48,9 @@ class RotorSpotify {
   /// The listening stats behind Main → Stats.
   final SpotifyStats stats;
 
-  /// The Spotify Connect devices behind Settings → Speakers.
-  final SpotifyDevices devices;
+  /// The Spotify Connect devices behind Settings → Speakers, or null where
+  /// they aren't set up.
+  final SpotifyDevices? devices;
 
   /// The current time, for Recently Played times.
   final DateTime Function() clock;

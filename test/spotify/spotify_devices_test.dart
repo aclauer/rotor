@@ -162,7 +162,7 @@ void main() {
           'error': <String, Object?>{
             'status': 403,
             'message': 'Player command failed: Premium required',
-            'reason': SpotifyWebApi.premiumRequiredReason,
+            'reason': SpotifyWebDevices.premiumRequiredReason,
           },
         }, 403),
       );

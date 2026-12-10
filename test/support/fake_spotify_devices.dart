@@ -22,6 +22,10 @@ class FakeSpotifyDevices implements SpotifyDevices {
   /// Thrown by [transfer] only, while set.
   Exception? transferError;
 
+  /// Whether Spotify still lists the old active device after a transfer,
+  /// as it can for a while.
+  bool reportsLate = false;
+
   /// When set, every call waits for it to complete.
   Completer<void>? gate;
 
@@ -60,6 +64,9 @@ class FakeSpotifyDevices implements SpotifyDevices {
       throw error;
     }
     transfers.add((deviceId, play));
+    if (reportsLate) {
+      return;
+    }
     list = <SpotifyDevice>[
       for (final SpotifyDevice d in list)
         d.copyWith(isActive: d.id == deviceId),
