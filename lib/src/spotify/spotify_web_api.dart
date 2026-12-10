@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -82,6 +83,15 @@ class SpotifyWebApi {
   Future<Map<String, Object?>> getJson(Uri url) async =>
       await send('GET', url) ?? (throw const SpotifyUnexpectedResponse());
 
+  /// GETs [url] and returns the JSON value it answers with, whatever its
+  /// type, for endpoints that answer with something other than an object.
+  Future<Object?> getJsonValue(Uri url) async {
+    final Uint8List? body = await _exchange('GET', url);
+    return body == null
+        ? (throw const SpotifyUnexpectedResponse())
+        : _decodeAny(body);
+  }
+
   /// Sends [method] to [url], with [body] encoded as JSON if given, and
   /// returns the JSON object of a successful answer, or null when the
   /// answer has no body. Only a GET fails on a body that isn't a JSON
@@ -91,6 +101,33 @@ class SpotifyWebApi {
   /// before each request goes out, retries included; it stops the request
   /// by throwing.
   Future<Map<String, Object?>?> send(
+    String method,
+    Uri url, {
+    Object? body,
+    void Function()? beforeSend,
+  }) async {
+    final Uint8List? answer = await _exchange(
+      method,
+      url,
+      body: body,
+      beforeSend: beforeSend,
+    );
+    if (answer == null) {
+      return null;
+    }
+    try {
+      return _decode(answer);
+    } on SpotifyUnexpectedResponse {
+      if (method == 'GET') {
+        rethrow;
+      }
+      return null;
+    }
+  }
+
+  /// Sends [method] to [url] as [send] describes, and returns the body of a
+  /// successful answer, or null when it has none.
+  Future<Uint8List?> _exchange(
     String method,
     Uri url, {
     Object? body,
@@ -109,17 +146,7 @@ class SpotifyWebApi {
       final http.Response response = await _send(method, url, token, body);
       switch (response.statusCode) {
         case >= 200 && < 300:
-          if (response.bodyBytes.isEmpty) {
-            return null;
-          }
-          try {
-            return _decode(response.bodyBytes);
-          } on SpotifyUnexpectedResponse {
-            if (method == 'GET') {
-              rethrow;
-            }
-            return null;
-          }
+          return response.bodyBytes.isEmpty ? null : response.bodyBytes;
         case 401 when !refreshed:
           refreshed = true;
           token = await auth.accessToken(forceRefresh: true);
@@ -249,13 +276,17 @@ class SpotifyWebApi {
   static String? _text(Object? value) => value is String ? value : null;
 
   /// Decodes as UTF-8 whatever the `Content-Type` says, as JSON requires.
-  static Map<String, Object?> _decode(List<int> body) {
-    final Object? json;
+  static Object? _decodeAny(List<int> body) {
     try {
-      json = jsonDecode(utf8.decode(body));
+      return jsonDecode(utf8.decode(body));
     } on FormatException {
       throw const SpotifyUnexpectedResponse();
     }
+  }
+
+  /// Decodes a JSON object, as [_decodeAny] does.
+  static Map<String, Object?> _decode(List<int> body) {
+    final Object? json = _decodeAny(body);
     if (json is! Map<String, Object?>) {
       throw const SpotifyUnexpectedResponse();
     }
