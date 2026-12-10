@@ -592,6 +592,8 @@ void main() {
 
       await pressCenter(tester);
       expect(_title(tester), 'The Mockers');
+      await turnWheel(tester, 1);
+      await pressCenter(tester);
       expect(_titles(tester), <String>['Mock Album']);
     });
 

@@ -43,6 +43,7 @@ class CachedListSource<T> extends ChangeNotifier implements ListSource {
     this.sort,
     this.letterOf,
     this.remapOn,
+    this.emptyMessage,
   }) {
     list.addListener(_changed);
     remapOn?.addListener(_remap);
@@ -51,6 +52,10 @@ class CachedListSource<T> extends ChangeNotifier implements ListSource {
 
   /// Makes every row again when it notifies.
   final Listenable? remapOn;
+
+  /// What the list says once it has loaded with no rows, or null to show
+  /// nothing.
+  final String? emptyMessage;
 
   /// Asks a [CachedList] for every page.
   static const int everything = 0x7fffffff;
@@ -131,6 +136,7 @@ class CachedListSource<T> extends ChangeNotifier implements ListSource {
       isLoading:
           (list.isLoading && (!list.isRefreshing || items.isEmpty)) ||
           !list.isComplete,
+      emptyMessage: emptyMessage,
       letters: _lettersFor(items),
     );
   }
