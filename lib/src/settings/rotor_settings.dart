@@ -12,6 +12,12 @@ enum BoolSetting {
   /// A click sound on each wheel step that moves.
   clickSound(key: 'click_sound', defaultValue: true),
 
+  /// Keeping Rotor running in the background while Spotify plays, so the
+  /// Live Activity stays current. Its play/pause and next buttons need it:
+  /// with it off they're hidden, and a tap on the activity opens Rotor. See
+  /// `BackgroundKeepalive`.
+  keepalive(key: 'background_keepalive', defaultValue: true),
+
   /// Bigger text on the screen: list rows and the title bar, and the
   /// theme's Now Playing text. See `RotorTheme.largeText`.
   largeText(key: 'large_text', defaultValue: false);

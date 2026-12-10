@@ -70,7 +70,9 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 /// to Spotify for this and shows no error if it fails: the next command
 /// connects as usual (after a timeout, straight to Spotify). It runs in the
 /// command queue, so a command pressed meanwhile waits for it, showing
-/// [PlaybackConnection.connecting].
+/// [PlaybackConnection.connecting]. While [staysConnectedInBackground]
+/// says the bridge stays connected in the background, the connection isn't
+/// marked as dropped there, and nothing reconnects on the return.
 ///
 /// **Resuming an episode** ([PlayRequest.resumeAt]). It isn't documented
 /// whether App Remote resumes an episode played by URI, so after the play,
@@ -92,6 +94,7 @@ class SpotifyPlayback implements Playback {
     required this.redirectUri,
     Stream<AppLifecycleState>? appLifecycle,
     this._webPlayer,
+    this.staysConnectedInBackground,
     this.connectTimeout = const Duration(seconds: 5),
     this.authorizationGrace = const Duration(seconds: 3),
     this.startCheckTimeout = const Duration(seconds: 3),
@@ -133,6 +136,10 @@ class SpotifyPlayback implements Playback {
   /// quietly. Going to the background again before then cancels it, so
   /// quick flips don't each connect.
   final Duration resumeSettle;
+
+  /// Whether the bridge stays connected while Rotor is in the background,
+  /// read as Rotor goes there. Without it, it never does.
+  final bool Function()? staysConnectedInBackground;
 
   /// How many cover images are kept.
   static const int imageCacheSize = 12;
@@ -716,9 +723,10 @@ class SpotifyPlayback implements Playback {
           _connectedWhenLeft = false;
         }
         // The bridge disconnects in the background unless it waits for
-        // Spotify's return. Following it here doesn't depend on when its
-        // disconnect event arrives.
+        // Spotify's return or stays connected there. Following it here
+        // doesn't depend on when its disconnect event arrives.
         if (!_authorizing &&
+            !(staysConnectedInBackground?.call() ?? false) &&
             _state.value.connection == PlaybackConnection.connected) {
           _setConnection(PlaybackConnection.disconnected);
         }

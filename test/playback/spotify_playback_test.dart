@@ -52,6 +52,7 @@ void main() {
     Duration startCheckTimeout = const Duration(milliseconds: 50),
     Duration episodeSettle = const Duration(milliseconds: 30),
     Duration authorizationGrace = const Duration(milliseconds: 20),
+    bool Function()? staysConnectedInBackground,
   }) {
     final SpotifyPlayback made = SpotifyPlayback(
       remote: remote,
@@ -64,6 +65,7 @@ void main() {
       startCheckTimeout: startCheckTimeout,
       episodeSettle: episodeSettle,
       resumeSettle: _settle,
+      staysConnectedInBackground: staysConnectedInBackground,
     );
     made.errors.listen(errors.add);
     return made;
@@ -494,6 +496,27 @@ void main() {
 
         expect(remote.calls, <String>['isSpotifyInstalled', 'connect']);
         expect(connection(), PlaybackConnection.connected);
+      });
+    });
+
+    test('stays connected through a background the bridge stays for', () {
+      inFakeTime((FakeAsync async) {
+        bool stays = true;
+        playback.dispose();
+        playback = make(staysConnectedInBackground: () => stays);
+        playThenLeave(async, drop: false);
+        expect(connection(), PlaybackConnection.connected);
+
+        comeBack();
+        settle(async);
+
+        expect(remote.calls, isEmpty);
+        expect(connection(), PlaybackConnection.connected);
+
+        // Once the bridge no longer stays, the background drops it again.
+        stays = false;
+        playThenLeave(async, drop: false);
+        expect(connection(), PlaybackConnection.disconnected);
       });
     });
 
