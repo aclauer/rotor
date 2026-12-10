@@ -275,10 +275,18 @@ class SpotifyWebPlayer {
       PlayInContext() =>
         itemUri == request.trackUri ||
             (request.trackName != null && itemName == request.trackName),
+      PlayShuffled() =>
+        contextUri == request.contextUri ||
+            contextUri == request.alternativeContextUri,
     };
   }
 
   Future<WebPlayPath?> _play(PlayRequest request, _Attempt attempt) async {
+    // Shuffling needs shuffle on and its own fallbacks, which only the App
+    // Remote path does.
+    if (request is PlayShuffled) {
+      return null;
+    }
     final String? cached = _devices.id;
     final String? name = _devices.name;
     if (cached != null) {
@@ -340,6 +348,8 @@ class SpotifyWebPlayer {
           await _playInContext(url, request, attempt);
         }
         attempt.shuffleRetryDevice = shuffleOff ? null : deviceId;
+      case PlayShuffled():
+        throw StateError('Shuffling never goes through the Web API');
     }
   }
 
