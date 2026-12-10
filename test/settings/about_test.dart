@@ -85,17 +85,21 @@ void main() {
   group('serial number', () {
     test('is made once in the iPod format, and kept', () {
       final RotorSettings settings = RotorSettings(store);
-      final String serial = settings.serialNumber;
+      expect(settings.serialNumber, isNull);
+      expect(store.strings, isNot(contains(RotorSettings.serialNumberKey)));
+      final String serial = settings.ensureSerialNumber();
       expect(RotorSettings.isSerialNumber(serial), isTrue);
       expect(serial, hasLength(11));
       expect(settings.serialNumber, serial);
+      expect(settings.ensureSerialNumber(), serial);
       expect(store.strings[RotorSettings.serialNumberKey], serial);
       expect(RotorSettings(store).serialNumber, serial);
     });
 
     test('a saved value that is not a serial is made again', () {
       store.strings[RotorSettings.serialNumberKey] = 'nope';
-      final String serial = RotorSettings(store).serialNumber;
+      expect(RotorSettings(store).serialNumber, isNull);
+      final String serial = RotorSettings(store).ensureSerialNumber();
       expect(RotorSettings.isSerialNumber(serial), isTrue);
       expect(store.strings[RotorSettings.serialNumberKey], serial);
     });
@@ -168,7 +172,8 @@ void main() {
       WidgetTester tester,
     ) async {
       await openAbout(tester);
-      final String serial = RotorSettings(store).serialNumber;
+      final String? serial = RotorSettings(store).serialNumber;
+      expect(serial, isNotNull);
       expect(_details(tester), <String, String?>{
         'Songs': '1,234',
         'Albums': '3',

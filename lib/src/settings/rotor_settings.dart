@@ -471,13 +471,25 @@ class RotorSettings extends ChangeNotifier {
     );
   }
 
-  /// This install's serial number, shown in Settings → About: made at
-  /// random the first time it's read, then saved, so it stays the same
-  /// until the app is deleted. It never leaves the phone.
-  String get serialNumber {
+  /// This install's serial number, shown in Settings → About, or null
+  /// until [ensureSerialNumber] makes one. A saved value that isn't a
+  /// serial number reads as none.
+  String? get serialNumber {
     final String? known = _serialNumber ?? _store.getString(serialNumberKey);
-    if (known != null && isSerialNumber(known)) {
-      return _serialNumber = known;
+    return known != null && isSerialNumber(known)
+        ? _serialNumber = known
+        : null;
+  }
+
+  /// The [serialNumber], made at random and saved the first time it's
+  /// needed. It stays with the app's saved settings, so it survives
+  /// relaunches and a backup restored to a phone, and changes only when
+  /// they're lost, such as when the app is deleted. It never leaves the
+  /// phone.
+  String ensureSerialNumber() {
+    final String? known = serialNumber;
+    if (known != null) {
+      return known;
     }
     final String made = makeSerialNumber(Random.secure());
     unawaited(
@@ -490,8 +502,8 @@ class RotorSettings extends ChangeNotifier {
   /// the ones easily mistaken for others (I, O).
   static const String serialAlphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ0123456789';
 
-  /// A new serial number from [random], in the iPod's format: 11 capital
-  /// letters and digits, such as "8K6151EXV9M". The first is a digit.
+  /// A new serial number from [random], in the iPod's format: 11
+  /// characters from [serialAlphabet], the first a digit.
   static String makeSerialNumber(Random random) {
     final StringBuffer serial = StringBuffer()..write(random.nextInt(10));
     for (int i = 1; i < 11; i++) {

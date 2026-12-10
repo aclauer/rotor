@@ -168,7 +168,7 @@ class AboutSource extends ChangeNotifier implements ListSource {
     }
     final String version =
         _version ?? (_versionFailed ? AboutMenu.unknown : AboutMenu.loading);
-    final String serial = _settings?.serialNumber ?? AboutMenu.unknown;
+    final String serial = _settings?.ensureSerialNumber() ?? AboutMenu.unknown;
     _value = ListRows(
       items: <ListItem>[
         for (int i = 0; i < 5; i++)

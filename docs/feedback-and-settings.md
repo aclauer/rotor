@@ -134,7 +134,7 @@ Settings → About (`AboutMenu`, `lib/src/settings/about_menu.dart`) is the firs
 
 - **Counts** come from the cached library lists (`RotorSpotify.savedTracks` and the others), the same ones the menus show. `CachedList.total` is the number of items once a list is whole, else Spotify's count from the last page loaded. Opening About warms the first page of each list not loaded yet, one at a time (`CachedList.warm`), so the counts fill in; the rows update as the lists load. A count shows "Loading…" until known, and "—" while logged out or after its list failed. Numbers use the phone's locale, such as "1,234".
 - **Version** shows "Loading…" until it's read, and "—" if it can't be.
-- **Serial number.** `RotorSettings.serialNumber` is made the first time it's read, from `Random.secure`, in the iPod's format: 11 capital letters and digits, the first a digit, without I and O (`makeSerialNumber`), such as "8K6151EXV9M". It's saved under `serial_number`, so it stays the same until the app is deleted; a saved value that isn't one is made again.
+- **Serial number.** `RotorSettings.ensureSerialNumber` makes it the first time About opens, from `Random.secure`, in the iPod's format: 11 capital letters and digits, the first a digit, without I and O (`makeSerialNumber`). It's saved under `serial_number` with the other settings (`NSUserDefaults` on iOS), so it survives relaunches and is restored with a backup of the phone; it changes only when the app's data is lost, such as when the app is deleted. A saved value that isn't a serial number reads as none (`serialNumber` is null) and a new one is made. The back of the device reads `serialNumber` and leaves the line out without one.
 
 ### The back of the device
 
