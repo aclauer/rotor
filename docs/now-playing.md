@@ -6,7 +6,8 @@ The Now Playing screen lives in `lib/src/now_playing/`. It shows what Spotify pl
 
 - The title bar says "Now Playing".
 - The cover on the left, `NowPlayingScreen.artFraction` (0.42) of the content's width, square, only when `DeviceLayout.showsArtPanel` is on. On a short screen it shrinks so the progress bar still fits.
-- The title (up to two lines), artist and album on the right, in `nowPlayingTitleStyle`, `nowPlayingArtistStyle` and `nowPlayingAlbumStyle`. Without the art panel they're centered across the screen. For an episode, the artist is the show.
+- The title (up to two lines), artist and album on the right, in `nowPlayingTitleStyle`, `nowPlayingArtistStyle` and `nowPlayingAlbumStyle`. Without the art panel they're centered across the screen. An empty line isn't shown.
+- **An episode** shows the show in place of the artist (`NowPlayingScreen.labelsOf`). App Remote names the show as the episode's artist; if it doesn't, the album's name stands in. The album line shows only what isn't the show, such as a publisher if App Remote names one; the Web API no longer has a show's publisher. The cover is the episode's image from App Remote, as for a song.
 - The progress bar below, in `progressBarHeight`, `progressBarRadius`, `progressTrackColor`, `progressTrackBorderColor` and `progressFillGradient`, with the elapsed time on the left (`1:24`) and the remaining time on the right (`-1:58`) in `progressTimeTextStyle`. Past an hour, times show hours (`1:02:03`).
 - The content is centered vertically in the screen, `NowPlayingScreen.margin` (14 pt) from the sides.
 - With no track loaded, "Nothing playing".
@@ -28,7 +29,7 @@ Spotify reports a player state only when something changes: a new track, a pause
 App Remote's iOS SDK has no volume control, and iOS has no public way to set the system volume, so on Now Playing **the wheel scrubs**. The phone's own volume buttons set the volume.
 
 - The wheel scrubs only while connected to Spotify; otherwise steps do nothing and don't tick, so a scrub never reconnects or switches to the Spotify app.
-- Each step moves `TrackProgress.scrubStep` through the track: 5 seconds, or more for tracks over 10 minutes, so 120 steps cover any track. A scrub stops `scrubEndMargin` (1 s) before the end, so it doesn't skip to the next track. Each step that moves ticks; a step past the start or that limit doesn't.
+- Each step moves `TrackProgress.scrubStep` through the track: 5 seconds, or more for tracks over 10 minutes, so 120 steps (five turns) cover any track. A 45-minute episode moves 23 s a step, an hour 30 s, three hours 90 s. A scrub stops `scrubEndMargin` (1 s) before the end, so it doesn't skip to the next track. Each step that moves ticks; a step past the start or that limit doesn't.
 - A diamond marks the position on the bar while scrubbing, and the times follow it.
 - The seek goes to Spotify (`Playback.seek`) once the wheel rests for `seekDelay` (300 ms), so a fast turn sends one seek, not one per step.
 - The marker goes `scrubIdle` (2 s) after the last step. The center button ends scrubbing at once and sends the seek.
@@ -59,7 +60,7 @@ The Web API's `GET /tracks/{id}` could also give a cover URL, but it needs Rotor
 ## Tests
 
 - `test/now_playing/track_progress_test.dart`: the position between states, speed, the ends, the scrub step and the times.
-- `test/now_playing/now_playing_screen_test.dart`, with a `FakePlayback`: the menu row showing and hiding, opening from the menu and MENU, the times, the bar moving and stopping, a new track, the empty screen, scrubbing (ticks, the seek delay, the ends, no seeking, the center button, the seek shown until Spotify reports, a new track, MENU right after a scrub), the screen reader value, the buttons, the cover (loaded, missing, retried, kept until the next, no art panel) and opening after a selection (and not after a failure or once the user moved on, and for a shuffle, on whichever of its URIs Spotify reports). It has golden images of the screen and of scrubbing (`test/now_playing/goldens/`).
+- `test/now_playing/now_playing_screen_test.dart`, with a `FakePlayback`: the menu row showing and hiding, opening from the menu and MENU, the times, the bar moving and stopping, a new track, the empty screen, scrubbing (ticks, the seek delay, the ends, no seeking, the center button, the seek shown until Spotify reports, a new track, MENU right after a scrub), the screen reader value, the buttons, the cover (loaded, missing, retried, kept until the next, no art panel) opening after a selection (and not after a failure or once the user moved on, and for a shuffle, on whichever of its URIs Spotify reports), and an episode (its labels, its times and its scrub step). It has golden images of the screen, of an episode and of scrubbing (`test/now_playing/goldens/`).
 - `test/playback/spotify_playback_test.dart` covers seeking, the receipt time and the cover cache; `test/playback/spotify_remote_test.dart` covers the new channel calls and fields.
 
 ## Live Activity
