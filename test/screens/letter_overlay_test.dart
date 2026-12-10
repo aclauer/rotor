@@ -273,7 +273,7 @@ void main() {
       await tester.pumpAndSettle();
       // Music, then Songs.
       await pressCenter(tester);
-      await turnWheel(tester, 3);
+      await turnWheel(tester, 4);
       await pressCenter(tester);
     }
 

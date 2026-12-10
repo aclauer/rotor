@@ -7,7 +7,9 @@ import 'package:rotor/src/art/art_cache.dart';
 import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/history/history_store.dart';
 import 'package:rotor/src/history/listening_history.dart';
+import 'package:rotor/src/library/album_of_the_day.dart';
 import 'package:rotor/src/library/artist_songs.dart';
+import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/library_sort.dart';
@@ -41,10 +43,12 @@ class RotorSpotify {
     this.search,
     this.art,
     HistoryStore? historyStore,
+    AlbumOfTheDayStore? albumOfTheDayStore,
     DateTime Function()? clock,
   }) : clock = clock ?? DateTime.now,
        cache = LibraryCache(clock: clock),
        _historyStore = historyStore ?? MemoryHistoryStore(),
+       _albumOfTheDayStore = albumOfTheDayStore ?? MemoryAlbumOfTheDayStore(),
        _session = account.session {
     account.addListener(_accountChanged);
   }
@@ -94,6 +98,47 @@ class RotorSpotify {
     onError: loadFailed,
     clock: clock,
   );
+
+  final AlbumOfTheDayStore _albumOfTheDayStore;
+
+  /// The logged-in user's ID, loading the profile first if it isn't
+  /// loaded, or null if it can't be loaded, such as while offline.
+  Future<String?> loadUserId() async {
+    if (account.profile == null) {
+      try {
+        await account.loadProfile();
+      } on Object {
+        // Seen below: the user is still unknown.
+      }
+    }
+    return account.profile?.id;
+  }
+
+  /// The saved Album of the Day state of user [userId], or a new one when
+  /// none was saved or it can't be read. Each user's state is kept apart.
+  Future<AlbumOfTheDayState> albumOfTheDayState(String userId) async {
+    String? document;
+    try {
+      document = await _albumOfTheDayStore.read(userId);
+    } on Object {
+      debugPrint("Album of the Day couldn't be read; starting again.");
+    }
+    return (document == null ? null : AlbumOfTheDayState.decode(document)) ??
+        AlbumOfTheDayState();
+  }
+
+  /// Saves [state] as user [userId]'s Album of the Day state. A failure
+  /// only logs: the screen still shows today's album.
+  Future<void> saveAlbumOfTheDayState(
+    String userId,
+    AlbumOfTheDayState state,
+  ) async {
+    try {
+      await _albumOfTheDayStore.write(userId, state.encode());
+    } on Object {
+      debugPrint("Album of the Day couldn't be saved.");
+    }
+  }
 
   int _session;
 
@@ -602,8 +647,8 @@ abstract final class SpotifyMenus {
 
   /// What holding the center button on [track]'s row does: opens its
   /// [LibraryOptions] for a Spotify song, with [images] (or the track's
-  /// own) in the art panel, as on its row, and nothing for an episode or
-  /// a local file, which can't be saved to the library.
+  /// own) in the art panel, as on its row, and its [GetInfo]; nothing for
+  /// an episode or a local file, which can't be saved to the library.
   static void Function(BuildContext context)? libraryOptions(
     SpotifyTrack track, {
     List<SpotifyImage>? images,
@@ -612,6 +657,7 @@ abstract final class SpotifyMenus {
           uri: track.uri,
           title: track.name,
           art: SpotifyArt(images ?? track.images),
+          info: SongInfo(track),
         )
       : null;
 
@@ -740,6 +786,20 @@ abstract final class SpotifyMenus {
       ],
       beforeCount,
     );
+  }
+
+  /// Plays [album] from its first song in track order, with shuffle off,
+  /// as selecting the first song of the album's screen does. [songs] are
+  /// the album's songs loaded so far, in track order.
+  static void playAlbum(
+    BuildContext context,
+    SpotifyAlbum album,
+    List<SpotifyTrack> songs,
+  ) {
+    if (songs.isEmpty) {
+      return;
+    }
+    _play(context, playFrom(album.uri, songs.first, loaded: songs));
   }
 
   /// The Spotify URI of the liked songs of user [userId]. Whether App
@@ -909,11 +969,23 @@ abstract final class SpotifyMenus {
       (SpotifyArtist artist) => ListItem(
         title: artist.name,
         art: SpotifyArt(artist.images),
+        onHold: artistOptions(artist),
         opens: ListSpec.source(
           title: artist.name,
           source: (_) => StaticListSource(artistMenu(spotify, artist)),
         ),
       );
+
+  /// What holding the center button on [artist]'s row does: opens its
+  /// options, which have only [GetInfo], as an artist can't be saved.
+  static void Function(BuildContext context) artistOptions(
+    SpotifyArtist artist,
+  ) => LibraryOptions.onHold(
+    uri: artist.uri,
+    title: artist.name,
+    art: SpotifyArt(artist.images),
+    info: ArtistInfo(artist),
+  );
 
   static const String albumsInLibraryTitle = 'Albums in Library';
   static const String allAlbumsTitle = 'All Albums';
@@ -1021,6 +1093,7 @@ abstract final class SpotifyMenus {
           uri: album.uri,
           title: album.name,
           art: SpotifyArt(album.images),
+          info: AlbumInfo(album),
         ),
         opens: ListSpec.source(
           title: album.name,

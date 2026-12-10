@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/art/list_art_panel.dart';
 import 'package:rotor/src/device/title_bar.dart';
+import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/rotor_app.dart';
@@ -118,10 +119,10 @@ void main() {
   }
 
   // Music's rows.
-  const int artists = 1;
-  const int albums = 2;
-  const int songs = 3;
-  const int likedSongs = 4;
+  const int artists = 2;
+  const int albums = 3;
+  const int songs = 4;
+  const int likedSongs = 5;
 
   /// Lets the confirmation show and the screen go back.
   Future<void> confirm(WidgetTester tester) async {
@@ -143,7 +144,10 @@ void main() {
     // The hold ticks once and opens the options, titled with the song.
     expect(haptics.ticks, ticks + 1);
     expect(_title(tester), 'apple');
-    expect(_titles(tester), <String>[LibraryOptions.removeTitle]);
+    expect(_titles(tester), <String>[
+      LibraryOptions.removeTitle,
+      GetInfo.title,
+    ]);
     // The hold didn't also play the song.
     expect(playback.requests, isEmpty);
 
@@ -179,7 +183,7 @@ void main() {
 
     await holdCenter(tester);
     expect(_title(tester), 'Unsaved');
-    expect(_titles(tester), <String>[LibraryOptions.addTitle]);
+    expect(_titles(tester), <String>[LibraryOptions.addTitle, GetInfo.title]);
 
     await pressCenter(tester);
     expect(_titles(tester), <String>[LibraryOptions.addedTitle]);
@@ -215,7 +219,7 @@ void main() {
     expect(_titles(tester), <String>['Mocked', 'apple']);
 
     await holdCenter(tester);
-    expect(_titles(tester), <String>[LibraryOptions.addTitle]);
+    expect(_titles(tester), <String>[LibraryOptions.addTitle, GetInfo.title]);
     await pressCenter(tester);
     await confirm(tester);
 
@@ -267,13 +271,16 @@ void main() {
     await highlight(tester, 1);
     await holdCenter(tester);
     expect(_title(tester), 'Mocks');
-    expect(_titles(tester), <String>[LibraryOptions.addTitle]);
+    expect(_titles(tester), <String>[LibraryOptions.addTitle, GetInfo.title]);
     await pressCenter(tester);
     await confirm(tester);
 
     await highlight(tester, 0);
     await holdCenter(tester);
-    expect(_titles(tester), <String>[LibraryOptions.removeTitle]);
+    expect(_titles(tester), <String>[
+      LibraryOptions.removeTitle,
+      GetInfo.title,
+    ]);
     await pressCenter(tester);
     await confirm(tester);
 
@@ -358,7 +365,10 @@ void main() {
     await open(tester, songs);
 
     await holdCenter(tester);
-    expect(_titles(tester), <String>[LibraryOptions.removeTitle]);
+    expect(_titles(tester), <String>[
+      LibraryOptions.removeTitle,
+      GetInfo.title,
+    ]);
     await pressMenu(tester);
 
     expect(_title(tester), 'Songs');
@@ -402,12 +412,16 @@ void main() {
     );
 
     await holdCenter(tester);
-    expect(_titles(tester), isEmpty);
+    // Get Info doesn't need the check, so it stays.
+    expect(_titles(tester), <String>[GetInfo.title]);
     expect(find.text('Could not reach Spotify.'), findsOneWidget);
 
     library.errors.remove('isInLibrary');
     await turnWheel(tester, 1);
-    expect(_titles(tester), <String>[LibraryOptions.removeTitle]);
+    expect(_titles(tester), <String>[
+      LibraryOptions.removeTitle,
+      GetInfo.title,
+    ]);
   });
 
   testWidgets('a failed change keeps the row, and selecting it retries', (
@@ -420,7 +434,10 @@ void main() {
     library.errors['removeFromLibrary'] = const SpotifyApiFailed(500);
 
     await pressCenter(tester);
-    expect(_titles(tester), <String>[LibraryOptions.removeTitle]);
+    expect(_titles(tester), <String>[
+      LibraryOptions.removeTitle,
+      GetInfo.title,
+    ]);
     expect(_status(tester), 'Spotify request failed (HTTP 500).');
 
     library.errors.remove('removeFromLibrary');
@@ -449,7 +466,10 @@ void main() {
     expect(auth.logInCalls, 1);
     expect(library.calls['isInLibrary'], checks + 1);
     expect(_title(tester), 'apple');
-    expect(_titles(tester), <String>[LibraryOptions.removeTitle]);
+    expect(_titles(tester), <String>[
+      LibraryOptions.removeTitle,
+      GetInfo.title,
+    ]);
 
     await pressCenter(tester);
     expect(library.libraryChanges, <String>['-spotify:track:apple']);
@@ -483,7 +503,10 @@ void main() {
 
     await pressCenter(tester);
     // The row stays to try again, with the usual message, not Log In Again.
-    expect(_titles(tester), <String>[LibraryOptions.removeTitle]);
+    expect(_titles(tester), <String>[
+      LibraryOptions.removeTitle,
+      GetInfo.title,
+    ]);
     expect(_status(tester), const SpotifyApiForbidden().message);
   });
 
@@ -508,7 +531,7 @@ void main() {
     expect(LibraryOptions.canSave('spotify:album:a'), isTrue);
   });
 
-  test('every song and album row has the options', () {
+  test('every song, album and artist row has the options', () {
     final RotorSpotify spotify = fakeSpotify();
     final SpotifyTrack song = fakeTrack('Song');
     expect(SpotifyMenus.trackRow(song).onHold, isNotNull);
@@ -524,7 +547,12 @@ void main() {
       ).onHold,
       isNotNull,
     );
-    // Artists and playlists have none.
-    expect(SpotifyMenus.artistRow(spotify)(_artist).onHold, isNull);
+    // An artist's options have only Get Info.
+    expect(SpotifyMenus.artistRow(spotify)(_artist).onHold, isNotNull);
+    expect(
+      StatsMenu.artistRow(spotify)(SpotifyRanked<SpotifyArtist>(1, _artist))
+          .onHold,
+      isNotNull,
+    );
   });
 }

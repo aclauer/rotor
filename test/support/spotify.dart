@@ -1,5 +1,6 @@
 import 'package:rotor/src/art/art_cache.dart';
 import 'package:rotor/src/history/history_store.dart';
+import 'package:rotor/src/library/album_of_the_day.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/spotify/spotify_devices.dart';
@@ -30,6 +31,7 @@ RotorSpotify fakeSpotify({
   Future<SpotifyProfile> Function()? loadProfile,
   DateTime Function()? clock,
   HistoryStore? historyStore,
+  AlbumOfTheDayStore? albumOfTheDayStore,
 }) {
   final SpotifyAccount account = SpotifyAccount(
     auth: auth ?? FakeSpotifyAuth(loggedIn: true),
@@ -44,6 +46,7 @@ RotorSpotify fakeSpotify({
     art: art,
     devices: devices ?? FakeSpotifyDevices(),
     historyStore: historyStore,
+    albumOfTheDayStore: albumOfTheDayStore,
     clock: clock,
   );
 }

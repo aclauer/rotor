@@ -339,7 +339,7 @@ void main() {
     ) async {
       await start(tester);
       await open(tester, 0);
-      await open(tester, 1);
+      await open(tester, 2);
       expect(_titles(tester), <String>['The Fakes']);
 
       await open(tester, 0);
@@ -359,7 +359,7 @@ void main() {
     ) async {
       await start(tester);
       await open(tester, 0);
-      await open(tester, 2);
+      await open(tester, 3);
       expect(_titles(tester), <String>['Stubs']);
       expect(_details(tester), <String?>['The Fakes']);
 
@@ -411,7 +411,7 @@ void main() {
       );
       await start(tester, withLibrary: compilation);
       await open(tester, 0);
-      await open(tester, 2);
+      await open(tester, 3);
       await open(tester, 0);
 
       expect(_titles(tester), <String>[
@@ -462,7 +462,7 @@ void main() {
       );
       await start(tester, withLibrary: withEmbedded);
       await open(tester, 0);
-      await open(tester, 2);
+      await open(tester, 3);
       await open(tester, 0);
       expect(_title(tester), 'Stubs');
       // The first page came with the album; only the rest is asked for.
@@ -498,7 +498,7 @@ void main() {
         withLibrary: FakeSpotifyLibrary(savedAlbumList: <SpotifyAlbum>[saved]),
       );
       await open(tester, 0);
-      await open(tester, 2);
+      await open(tester, 3);
       await open(tester, 0);
       expect(_titles(tester), <String>['Only']);
       expect(_status(tester), isNull);
@@ -510,14 +510,14 @@ void main() {
     ) async {
       await start(tester, withLibrary: _library(pageSize: 1));
       await open(tester, 0);
-      await open(tester, 3);
+      await open(tester, 4);
       expect(_title(tester), 'Songs');
       expect(_titles(tester), <String>['apple', 'Mango', 'Zebra']);
       expect(_details(tester), <String?>['Ann', 'Max', 'Zed']);
       expect(library.pagesLoaded['savedTracks'], 3);
 
       await pressMenu(tester);
-      await open(tester, 4);
+      await open(tester, 5);
       expect(_title(tester), 'Liked Songs');
       expect(_titles(tester), <String>['Zebra', 'apple', 'Mango']);
       // The same list, already loaded.
@@ -534,7 +534,7 @@ void main() {
         settings: settings,
       );
       await open(tester, 0);
-      await open(tester, 3);
+      await open(tester, 4);
       expect(_titles(tester), <String>['apple', 'Mango', 'Zebra']);
 
       settings.setSort(SortedList.songs, LibrarySort.dateAdded);
@@ -566,7 +566,7 @@ void main() {
         ),
       );
       await open(tester, 0);
-      await open(tester, 3);
+      await open(tester, 4);
       expect(_titles(tester).first, 'Song 00');
       await turnWheel(tester, 30);
       final int selected = _selected(tester);
@@ -622,7 +622,7 @@ void main() {
         ),
       );
       await open(tester, 0);
-      await open(tester, 2);
+      await open(tester, 3);
       // Date Added: Spotify's order.
       expect(_titles(tester), <String>['Kid A', 'Abbey Road', 'Undated']);
 
@@ -719,7 +719,7 @@ void main() {
     ) async {
       await start(tester);
       await open(tester, 0);
-      await open(tester, 2);
+      await open(tester, 3);
       await open(tester, 0);
 
       await pressCenter(tester);
@@ -739,13 +739,13 @@ void main() {
     ) async {
       await start(tester);
       await open(tester, 0);
-      await open(tester, 4);
+      await open(tester, 5);
       await open(tester, 2);
       // Back from Now Playing, then to Music.
       await pressMenu(tester);
       await pressMenu(tester);
       // Songs is A–Z, so 'Mango' is its second row, but third in Liked Songs.
-      await open(tester, 3);
+      await open(tester, 4);
       await open(tester, 1);
 
       const PlayRequest mango = PlayRequest.inContext(
@@ -770,7 +770,7 @@ void main() {
     ) async {
       await start(tester);
       await open(tester, 0);
-      await open(tester, 4);
+      await open(tester, 5);
       await open(tester, 1);
 
       expect(playback.requests, <PlayRequest>[
@@ -795,7 +795,7 @@ void main() {
     ) async {
       await start(tester, loadProfile: () async => throw Exception('offline'));
       await open(tester, 0);
-      await open(tester, 4);
+      await open(tester, 5);
 
       await pressCenter(tester);
 
@@ -891,7 +891,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       await open(tester, 0);
-      await open(tester, 4);
+      await open(tester, 5);
 
       await pressCenter(tester);
 
@@ -912,7 +912,7 @@ void main() {
         ),
       );
       await open(tester, 0);
-      await open(tester, 4);
+      await open(tester, 5);
       final int first = library.pagesLoaded['savedTracks']!;
       expect(first, lessThan(4));
 
@@ -928,7 +928,7 @@ void main() {
         'Could not reach Spotify.',
       );
       await open(tester, 0);
-      await open(tester, 2);
+      await open(tester, 3);
 
       expect(_status(tester), 'Could not reach Spotify.');
     });
@@ -974,7 +974,7 @@ void main() {
       );
       await start(tester, withLibrary: big);
       await open(tester, 0);
-      await turnWheel(tester, 3);
+      await turnWheel(tester, 4);
       big.gate = Completer<void>();
       await pressCenter(tester);
       expect(_title(tester), 'Songs');
@@ -1006,7 +1006,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       await open(tester, 0);
-      await open(tester, 4);
+      await open(tester, 5);
       expect(_status(tester), 'Could not reach Spotify.');
       expect(library.calls['savedTracks'], 1);
 
@@ -1030,7 +1030,7 @@ void main() {
       library.errors['followedArtists'] = const SpotifySessionExpired();
       await open(tester, 0);
       auth.loggedIn = false;
-      await open(tester, 1);
+      await open(tester, 2);
 
       expect(_status(tester), const SpotifySessionExpired().message);
       await pressMenu(tester);
@@ -1096,7 +1096,7 @@ void main() {
     await tester.pumpWidget(RotorApp(haptics: FakeHaptics(), spotify: spotify));
     await tester.pump();
     await pressCenter(tester);
-    await turnWheel(tester, 2);
+    await turnWheel(tester, 3);
     await pressCenter(tester);
     expect(_title(tester), 'Albums');
     final CachedList<SpotifyAlbum> old = spotify.savedAlbums;
@@ -1392,7 +1392,7 @@ void main() {
           ),
         );
         await pressCenter(tester);
-        await turnWheel(tester, 4);
+        await turnWheel(tester, 5);
         await pressCenter(tester);
         await turnWheel(tester, 1);
 

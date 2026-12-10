@@ -163,7 +163,8 @@ abstract final class StatsMenu {
   );
 
   /// A Top Artists row: "1. Name". Selecting it opens the artist's albums,
-  /// as [SpotifyMenus.artistRow] does.
+  /// as [SpotifyMenus.artistRow] does, and holding the center button opens
+  /// the artist's options.
   static ListItem Function(SpotifyRanked<SpotifyArtist> ranked) artistRow(
     RotorSpotify spotify,
   ) {
@@ -173,6 +174,7 @@ abstract final class StatsMenu {
     return (SpotifyRanked<SpotifyArtist> ranked) => ListItem(
       title: ranked.title(ranked.item.name),
       opens: row(ranked.item).opens,
+      onHold: SpotifyMenus.artistOptions(ranked.item),
       art: SpotifyArt(ranked.item.images),
     );
   }

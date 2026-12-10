@@ -8,6 +8,7 @@ import 'package:rotor/src/battery/plugin_battery_source.dart';
 import 'package:rotor/src/feedback/click_sound.dart';
 import 'package:rotor/src/history/history_store.dart';
 import 'package:rotor/src/history/listening_history.dart';
+import 'package:rotor/src/library/album_of_the_day.dart';
 import 'package:rotor/src/library/library_warmer.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
@@ -56,6 +57,7 @@ Future<void> main() async {
     art: ArtCache.http(httpClient),
     devices: SpotifyWebDevices(api),
     historyStore: SharedPreferencesHistoryStore(),
+    albumOfTheDayStore: SharedPreferencesAlbumOfTheDayStore(),
   );
   final PhoneDeviceCache phoneDevice = PhoneDeviceCache(store)
     ..forgetOnLoginChange(account);
