@@ -7,6 +7,7 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_stats.dart';
 import 'package:rotor/src/stats/charts/stats_charts.dart';
+import 'package:rotor/src/stats/history_menu.dart';
 
 /// The Stats menus, from Main → Stats down.
 ///
@@ -14,13 +15,13 @@ import 'package:rotor/src/stats/charts/stats_charts.dart';
 /// Spotify" row, like Music ([SpotifyMenus.loginGate]). Its lists load from
 /// the [RotorSpotify] in the [SpotifyScope] above the screens. Top lists
 /// are kept for the app session; Recently Played loads again each time it
-/// opens.
+/// opens. History is the [HistoryMenu].
 ///
 /// Rows reuse the library's: a song plays on its own, like a song from
 /// Search ([SpotifyMenus.trackRow]), and an artist opens their albums, like
 /// Music → Artists ([SpotifyMenus.artistRow]).
 abstract final class StatsMenu {
-  /// Stats: Top Tracks, Top Artists and Recently Played.
+  /// Stats: Top Tracks, Top Artists, Recently Played and History.
   static const ListSpec stats = ListSpec.source(
     title: 'Stats',
     source: _statsSource,
@@ -31,6 +32,7 @@ abstract final class StatsMenu {
     ListItem(title: 'Top Tracks', opens: topTracks),
     ListItem(title: 'Top Artists', opens: topArtists),
     const ListItem(title: 'Recently Played', opens: recentlyPlayed),
+    const ListItem(title: 'History', opens: HistoryMenu.history),
     ListItem(title: 'Charts', opens: StatsCharts.menu),
   ]);
 

@@ -152,15 +152,14 @@ void main() {
     expect(item.opens, same(StatsMenu.stats));
   });
 
-  testWidgets('logged in, Stats lists its three menus', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('logged in, Stats lists its menus', (WidgetTester tester) async {
     await openStats(tester);
 
     expect(_titles(tester), <String>[
       'Top Tracks',
       'Top Artists',
       'Recently Played',
+      'History',
       'Charts',
     ]);
     expect(
@@ -468,6 +467,7 @@ void main() {
         'Top Tracks',
         'Top Artists',
         'Recently Played',
+        'History',
         'Charts',
       ]);
       expect(_selected(tester), 0);

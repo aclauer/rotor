@@ -163,10 +163,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    // Stats is the third item of the main menu, and Charts its fourth row.
+    // Stats is the third item of the main menu; Charts is its last row.
     await turnWheel(tester, 2);
     await pressCenter(tester);
-    await turnWheel(tester, 3);
+    await turnWheel(tester, StatsMenu.items.length - 1);
     await pressCenter(tester);
     expect(_title(tester), 'Charts');
   }

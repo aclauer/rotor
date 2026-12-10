@@ -37,12 +37,20 @@ class SpotifyRanked<T> {
 
 /// A song the user played, and when the play ended.
 class SpotifyPlay {
-  const SpotifyPlay({required this.track, required this.playedAt});
+  const SpotifyPlay({
+    required this.track,
+    required this.playedAt,
+    this.contextUri,
+  });
 
   final SpotifyTrack track;
 
   /// When Spotify recorded the play, in UTC.
   final DateTime playedAt;
+
+  /// The playlist, album or other list the song played from, if Spotify
+  /// says.
+  final String? contextUri;
 }
 
 /// The user's listening stats. The real implementation is
@@ -62,8 +70,9 @@ abstract interface class SpotifyStats {
   );
 
   /// The last songs the user played, newest first. Spotify keeps only the
-  /// last 50 and doesn't include podcast episodes.
-  Future<List<SpotifyPlay>> recentlyPlayed();
+  /// last 50 and doesn't include podcast episodes, nor plays shorter than
+  /// 30 seconds. With [after], only plays recorded after it.
+  Future<List<SpotifyPlay>> recentlyPlayed({DateTime? after});
 }
 
 /// [SpotifyStats] backed by the Web API.
@@ -100,12 +109,13 @@ class SpotifyWebStats implements SpotifyStats {
       json == null ? SpotifySkipReason.nullItem : SpotifySkipReason.missingId;
 
   @override
-  Future<List<SpotifyPlay>> recentlyPlayed() async {
+  Future<List<SpotifyPlay>> recentlyPlayed({DateTime? after}) async {
     // Spotify keeps only the last 50 plays, so one request covers them all;
     // the `before` cursor in `next` finds nothing older.
     final Map<String, Object?> body = await api.getJson(
       api.endpoint('me/player/recently-played', <String, String>{
         'limit': '$maxPageSize',
+        if (after != null) 'after': '${after.millisecondsSinceEpoch}',
       }),
     );
     final Object? entries = body['items'];
@@ -127,7 +137,17 @@ class SpotifyWebStats implements SpotifyStats {
     if (track == null || time == null) {
       return null;
     }
-    return SpotifyPlay(track: track, playedAt: time);
+    final Object? context = entry['context'];
+    final Object? contextUri = context is Map<String, Object?>
+        ? context['uri']
+        : null;
+    return SpotifyPlay(
+      track: track,
+      playedAt: time,
+      contextUri: contextUri is String && contextUri.isNotEmpty
+          ? contextUri
+          : null,
+    );
   }
 
   Future<SpotifyPage<SpotifyRanked<T>>> _top<T>(
