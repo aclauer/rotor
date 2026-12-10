@@ -168,6 +168,7 @@ void main() {
       expect(RotorSettings.keys, <String>{
         ...BoolSetting.keys,
         ...SortedList.keys,
+        'backlight',
       });
     });
 
@@ -249,6 +250,68 @@ void main() {
       await store.setString('sort_songs', 'artist');
 
       expect(store.getString('sort_songs'), 'artist');
+    });
+  });
+
+  group('backlight', () {
+    test('is Always On by default', () {
+      final RotorSettings settings = RotorSettings.inMemory();
+      expect(settings.backlight, BacklightTimer.alwaysOn);
+      expect(settings.backlight.timeout, isNull);
+      expect(BacklightTimer.setting.labelIn(settings), 'Always On');
+    });
+
+    test('keeps its saved values and timeouts', () {
+      expect(
+        <(String, Duration?)>[
+          for (final BacklightTimer timer in BacklightTimer.values)
+            (timer.value, timer.timeout),
+        ],
+        <(String, Duration?)>[
+          ('always_on', null),
+          ('10_seconds', const Duration(seconds: 10)),
+          ('30_seconds', const Duration(seconds: 30)),
+          ('1_minute', const Duration(minutes: 1)),
+        ],
+      );
+    });
+
+    test('setBacklight changes it, notifies and saves it', () {
+      final FakeSettingsStore store = FakeSettingsStore();
+      final RotorSettings settings = RotorSettings(store);
+      int notified = 0;
+      settings.addListener(() => notified++);
+
+      BacklightTimer.thirtySeconds.chooseIn(settings);
+
+      expect(settings.backlight, BacklightTimer.thirtySeconds);
+      expect(BacklightTimer.thirtySeconds.isChosenIn(settings), isTrue);
+      expect(BacklightTimer.alwaysOn.isChosenIn(settings), isFalse);
+      expect(BacklightTimer.setting.labelIn(settings), '30 Seconds');
+      expect(notified, 1);
+      expect(store.textWrites, <(String, String)>[('backlight', '30_seconds')]);
+
+      settings.setBacklight(BacklightTimer.thirtySeconds);
+
+      expect(notified, 1);
+      expect(store.textWrites, hasLength(1));
+    });
+
+    test('persists to the next launch', () {
+      final FakeSettingsStore store = FakeSettingsStore();
+      RotorSettings(store).setBacklight(BacklightTimer.oneMinute);
+
+      expect(RotorSettings(store).backlight, BacklightTimer.oneMinute);
+    });
+
+    test('an unknown saved value reads as the default', () {
+      final RotorSettings settings = RotorSettings(
+        FakeSettingsStore(const <String, bool>{}, <String, String>{
+          'backlight': 'forever',
+        }),
+      );
+
+      expect(settings.backlight, BacklightTimer.alwaysOn);
     });
   });
 }

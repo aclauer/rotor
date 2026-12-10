@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/click_wheel/click_wheel.dart';
+import 'package:rotor/src/device/backlight.dart';
 import 'package:rotor/src/device/device_frame.dart';
 import 'package:rotor/src/device/device_layout.dart';
 import 'package:rotor/src/device/wheel_face.dart';
@@ -11,6 +12,7 @@ import 'package:rotor/src/navigation/wheel_router.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/playback/playback_buttons.dart';
 import 'package:rotor/src/playback/playback_message.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
 
 /// The device around the app's screens: one [DeviceFrame] with [screen],
 /// usually the app's [Navigator], and one [ClickWheel].
@@ -23,6 +25,10 @@ import 'package:rotor/src/playback/playback_message.dart';
 /// ⏯ ⏮ ⏭ control the [Playback] from the [PlaybackScope] above, through
 /// [PlaybackButtons], on every screen. Playback errors show along the bottom
 /// of the screen ([PlaybackMessage]).
+///
+/// The screen dims after the time chosen in Settings → Backlight without
+/// input ([Backlight]), and any touch on the wheel lights it again. A touch
+/// that lands while it's dim only wakes it: no step, tick or button.
 class DeviceShell extends StatefulWidget {
   const DeviceShell({
     required this.navigatorKey,
@@ -44,14 +50,51 @@ class DeviceShell extends StatefulWidget {
   State<DeviceShell> createState() => _DeviceShellState();
 }
 
-class _DeviceShellState extends State<DeviceShell> {
+class _DeviceShellState extends State<DeviceShell> with WidgetsBindingObserver {
   final WheelRouter _router = WheelRouter();
+  final Backlight _backlight = Backlight();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Coming back to the app is input too.
+    if (state == AppLifecycleState.resumed) {
+      _backlight.wake();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _backlight.timeout = RotorSettings.maybeOf(context)?.backlight.timeout;
+  }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _backlight.dispose();
     _router.dispose();
     super.dispose();
   }
+
+  /// [action], unless the input only wakes the screen.
+  VoidCallback _gate(VoidCallback? action) => () {
+    if (_backlight.accepts()) {
+      action?.call();
+    }
+  };
+
+  bool _step(int direction) => _backlight.accepts() && _router.step(direction);
+
+  bool _adjust(int direction) =>
+      _backlight.accepts() && _router.adjust(direction);
+
+  bool _hold() => _backlight.accepts() && _router.hold();
 
   void _menu() {
     final Future<bool>? popped = widget.navigatorKey.currentState?.maybePop();
@@ -69,24 +112,35 @@ class _DeviceShellState extends State<DeviceShell> {
     return WheelRouterScope(
       router: _router,
       child: DeviceFrame(
-        screen: PlaybackMessage(child: widget.screen),
-        wheel: ListenableBuilder(
-          listenable: _router,
-          builder: (BuildContext context, Widget? face) => ClickWheel(
-            haptics: widget.haptics,
-            centerButtonFraction: layout.centerButtonFraction,
-            semanticsValue: _router.semanticsValue,
-            onStep: _router.step,
-            onAdjust: _router.adjust,
-            onCenter: _router.select,
-            onCenterHold: _router.hold,
-            onMenu: _menu,
-            onPlayPause: buttons.playPause,
-            onPrevious: buttons.previous,
-            onNext: buttons.next,
-            child: face,
+        screen: BacklightShade(
+          backlight: _backlight,
+          child: PlaybackMessage(child: widget.screen),
+        ),
+        wheel: Listener(
+          onPointerDown: (PointerDownEvent event) =>
+              _backlight.pointerDown(event.pointer),
+          onPointerUp: (PointerUpEvent event) =>
+              _backlight.pointerUp(event.pointer),
+          onPointerCancel: (PointerCancelEvent event) =>
+              _backlight.pointerUp(event.pointer),
+          child: ListenableBuilder(
+            listenable: _router,
+            builder: (BuildContext context, Widget? face) => ClickWheel(
+              haptics: widget.haptics,
+              centerButtonFraction: layout.centerButtonFraction,
+              semanticsValue: _router.semanticsValue,
+              onStep: _step,
+              onAdjust: _adjust,
+              onCenter: _gate(_router.select),
+              onCenterHold: _hold,
+              onMenu: _gate(_menu),
+              onPlayPause: _gate(buttons.playPause),
+              onPrevious: _gate(buttons.previous),
+              onNext: _gate(buttons.next),
+              child: face,
+            ),
+            child: const WheelFace(),
           ),
-          child: const WheelFace(),
         ),
       ),
     );
