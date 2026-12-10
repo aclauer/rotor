@@ -158,6 +158,40 @@ void main() {
     expect(calls[1].arguments, <String, Object?>{'enabled': false});
   });
 
+  test('sets the podcast speed', () async {
+    answer((MethodCall call) async => null);
+
+    await remote.setPodcastPlaybackSpeed(1.5);
+    await remote.setPodcastPlaybackSpeed(1);
+
+    expect(calls.map((MethodCall call) => call.method), <String>[
+      'setPodcastPlaybackSpeed',
+      'setPodcastPlaybackSpeed',
+    ]);
+    expect(calls[0].arguments, <String, Object?>{'speed': 1.5});
+    expect(calls[1].arguments, <String, Object?>{'speed': 1.0});
+  });
+
+  test('a refused podcast speed fails as requestFailed', () async {
+    answer(
+      (MethodCall call) async => throw PlatformException(
+        code: 'requestFailed',
+        message: 'Spotify offers no podcast speeds.',
+      ),
+    );
+
+    await expectLater(
+      remote.setPodcastPlaybackSpeed(1.5),
+      throwsA(
+        isA<SpotifyRemoteException>().having(
+          (SpotifyRemoteException e) => e.error,
+          'error',
+          SpotifyRemoteError.requestFailed,
+        ),
+      ),
+    );
+  });
+
   test('fetches an image as bytes', () async {
     final Uint8List png = Uint8List.fromList(<int>[1, 2, 3]);
     answer((MethodCall call) async => png);
