@@ -165,6 +165,8 @@ class SpotifyTrack {
     this.isEpisode = false,
     this.position,
     this.resumePoint,
+    this.discNumber,
+    this.trackNumber,
   }) : artists = List<SpotifyArtist>.unmodifiable(artists),
        images = List<SpotifyImage>.unmodifiable(images);
 
@@ -193,6 +195,12 @@ class SpotifyTrack {
   /// Spotify didn't say (it needs the `user-read-playback-position` scope).
   final SpotifyResumePoint? resumePoint;
 
+  /// The disc of the album the song is on, from 1, when Spotify says.
+  final int? discNumber;
+
+  /// Where the song sits on its disc, from 1, when Spotify says.
+  final int? trackNumber;
+
   /// This track at [position] in its list.
   SpotifyTrack atPosition(int position) => SpotifyTrack(
     id: id,
@@ -205,6 +213,8 @@ class SpotifyTrack {
     isEpisode: isEpisode,
     position: position,
     resumePoint: resumePoint,
+    discNumber: discNumber,
+    trackNumber: trackNumber,
   );
 
   /// The credited artists, joined for a list row. For an episode, the
@@ -280,6 +290,8 @@ class SpotifyTrack {
       artists: _artists(json['artists']),
       album: resolvedAlbum,
       images: resolvedAlbum?.images ?? const <SpotifyImage>[],
+      discNumber: _int(json['disc_number']),
+      trackNumber: _int(json['track_number']),
     );
   }
 }
@@ -383,11 +395,15 @@ class SpotifyShow {
     required this.name,
     List<SpotifyImage> images = const <SpotifyImage>[],
     this.totalEpisodes,
+    this.publisher,
   }) : images = List<SpotifyImage>.unmodifiable(images);
 
   final String id;
   final String uri;
   final String name;
+
+  /// Who makes the podcast, when Spotify says.
+  final String? publisher;
 
   /// The cover, widest first.
   final List<SpotifyImage> images;
@@ -409,6 +425,7 @@ class SpotifyShow {
       name: _string(json['name']) ?? '',
       images: _images(json['images']),
       totalEpisodes: _int(json['total_episodes']),
+      publisher: _string(json['publisher']),
     );
   }
 }

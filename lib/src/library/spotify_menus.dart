@@ -4,6 +4,8 @@ import 'dart:math';
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/library/library_cache.dart';
+import 'package:rotor/src/library/library_options.dart';
+import 'package:rotor/src/library/library_sort.dart';
 import 'package:rotor/src/library/library_sources.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/menu/list_item.dart';
@@ -11,6 +13,7 @@ import 'package:rotor/src/now_playing/now_playing_menu.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/search/search_cache.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
@@ -123,6 +126,39 @@ class RotorSpotify {
         onError: _loadFailed,
       );
 
+  /// Whether the song or album with Spotify URI [uri] is in the library.
+  Future<bool> isInLibrary(String uri) =>
+      _reportingErrors(() => library.isInLibrary(uri));
+
+  /// Adds the song or album with Spotify URI [uri] to the library, or
+  /// removes it, unless [saved] is true. Then Songs and Liked Songs, or
+  /// Albums, load again, so they show the change.
+  Future<void> setInLibrary(String uri, {required bool saved}) async {
+    await _reportingErrors(
+      () => saved ? library.addToLibrary(uri) : library.removeFromLibrary(uri),
+    );
+    // Spotify URIs are `spotify:<type>:<id>`.
+    final String? key = switch (uri.split(':')) {
+      [_, 'track', _] => 'savedTracks',
+      [_, 'album', _] => 'savedAlbums',
+      _ => null,
+    };
+    if (key != null) {
+      cache.refresh(key);
+    }
+  }
+
+  /// Runs [request], passing a failure to [_loadFailed] too, so a login
+  /// that ended shows the menus as logged out.
+  Future<T> _reportingErrors<T>(Future<T> Function() request) async {
+    try {
+      return await request();
+    } on Object catch (error) {
+      _loadFailed(error);
+      rethrow;
+    }
+  }
+
   /// Top tracks over [range], kept for the session like the library.
   CachedList<SpotifyRanked<SpotifyTrack>> topTracks(SpotifyTimeRange range) =>
       _list('topTracks:${range.apiValue}', () => stats.topTracks(range));
@@ -190,12 +226,23 @@ abstract final class SpotifyMenus {
     );
   }
 
-  /// Podcasts: the saved shows, behind the login.
-  static ListSource podcasts(BuildContext context) => loginGate(
-    context,
-    (RotorSpotify spotify) =>
-        CachedListSource<SpotifyShow>(spotify.savedShows, _show(spotify)),
-  );
+  /// Podcasts: the saved shows, behind the login, in the order chosen in
+  /// Settings → Sorting.
+  static ListSource podcasts(BuildContext context) {
+    final RotorSettings? settings = RotorSettings.maybeRead(context);
+    return loginGate(
+      context,
+      (RotorSpotify spotify) => SettingSortedSource(
+        list: SortedList.podcasts,
+        settings: settings,
+        build: (LibrarySort sort) => CachedListSource<SpotifyShow>(
+          spotify.savedShows,
+          _show(spotify),
+          sort: LibrarySorting.podcasts(sort)?.sortedIndexes,
+        ),
+      ),
+    );
+  }
 
   /// Music → Playlists.
   static ListSource playlists(BuildContext context) => _library(
@@ -217,26 +264,43 @@ abstract final class SpotifyMenus {
     ),
   );
 
-  /// Music → Albums: saved albums.
-  static ListSource albums(BuildContext context) => _library(
-    context,
-    (RotorSpotify spotify) => CachedListSource<SpotifyAlbum>(
-      spotify.savedAlbums,
-      _album(spotify, detail: _artistNames),
-    ),
-  );
+  /// Music → Albums: saved albums, in the order chosen in Settings →
+  /// Sorting.
+  static ListSource albums(BuildContext context) {
+    final RotorSettings? settings = RotorSettings.maybeRead(context);
+    return _library(
+      context,
+      (RotorSpotify spotify) => SettingSortedSource(
+        list: SortedList.albums,
+        settings: settings,
+        build: (LibrarySort sort) => CachedListSource<SpotifyAlbum>(
+          spotify.savedAlbums,
+          _album(spotify, detail: _artistNames),
+          sort: LibrarySorting.albums(sort)?.sortedIndexes,
+        ),
+      ),
+    );
+  }
 
-  /// Music → Songs: the liked songs A–Z by title, once every page loaded.
-  /// A song plays in Liked Songs, like in [likedSongs], so Spotify goes on
-  /// in saved order, not A–Z.
-  static ListSource songs(BuildContext context) => _library(
-    context,
-    (RotorSpotify spotify) => CachedListSource<SpotifyTrack>(
-      spotify.savedTracks,
-      _likedSong(spotify),
-      sort: compareSongs,
-    ),
-  );
+  /// Music → Songs: the liked songs, in the order chosen in Settings →
+  /// Sorting. A sorted list shows once every page loaded. A song plays in
+  /// Liked Songs, like in [likedSongs], so Spotify goes on in saved order,
+  /// not in this list's order.
+  static ListSource songs(BuildContext context) {
+    final RotorSettings? settings = RotorSettings.maybeRead(context);
+    return _library(
+      context,
+      (RotorSpotify spotify) => SettingSortedSource(
+        list: SortedList.songs,
+        settings: settings,
+        build: (LibrarySort sort) => CachedListSource<SpotifyTrack>(
+          spotify.savedTracks,
+          _likedSong(spotify),
+          sort: LibrarySorting.songs(sort)?.sortedIndexes,
+        ),
+      ),
+    );
+  }
 
   /// Music → Liked Songs: most recently saved first. A song plays Liked
   /// Songs from that song.
@@ -354,19 +418,10 @@ abstract final class SpotifyMenus {
     );
   }
 
-  /// The order of Songs: by title, then by artist, ignoring case.
-  static int compareSongs(SpotifyTrack a, SpotifyTrack b) {
-    final int byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
-    if (byName != 0) {
-      return byName;
-    }
-    return a.artistNames.toLowerCase().compareTo(b.artistNames.toLowerCase());
-  }
-
   /// The row of a song or episode: the artist, or an episode's
   /// [episodeDetail], on the right. Selecting it plays what [play] returns,
   /// by default the track on its own, an episode from where the user left
-  /// off.
+  /// off. Holding the center button on a song opens its [LibraryOptions].
   static ListItem trackRow(
     SpotifyTrack track, {
     PlayRequest Function()? play,
@@ -380,6 +435,7 @@ abstract final class SpotifyMenus {
       play?.call() ??
           PlayRequest.track(track.uri, resumeAt: track.resumePoint?.resumeAt),
     ),
+    onHold: libraryOptions(track),
   );
 
   /// How far the user got in an episode, for its row: "Played" once played
@@ -411,13 +467,28 @@ abstract final class SpotifyMenus {
     return rest == 0 ? '$hours hr left' : '$hours hr $rest min left';
   }
 
+  /// What holding the center button on [track]'s row does: opens its
+  /// [LibraryOptions] for a song, and nothing for an episode.
+  static void Function(BuildContext context)? libraryOptions(
+    SpotifyTrack track,
+  ) => track.isEpisode
+      ? null
+      : LibraryOptions.onHold(uri: track.uri, title: track.name);
+
   /// Plays [contextUri] (or, if Spotify refuses it, [alternativeContextUri])
   /// from [track], or the track on its own when there's no context or Rotor
   /// doesn't know where the track sits in it.
+  ///
+  /// [loaded] is the list loaded so far, in the context's order, to tell
+  /// whether the track is in it more than once. With [withQueue], the
+  /// request also lists up to [maxQueue] songs from [loaded] around the
+  /// track, for a player that can't start the context by its URI.
   static PlayRequest playFrom(
     String? contextUri,
     SpotifyTrack track, {
     String? alternativeContextUri,
+    Iterable<SpotifyTrack> loaded = const <SpotifyTrack>[],
+    bool withQueue = false,
   }) {
     final int? position = track.position;
     if (contextUri == null || position == null) {
@@ -426,6 +497,9 @@ abstract final class SpotifyMenus {
         resumeAt: track.resumePoint?.resumeAt,
       );
     }
+    final (List<String> queue, int queueIndex) = withQueue
+        ? _queueAround(track, loaded)
+        : (const <String>[], 0);
     return PlayRequest.inContext(
       contextUri: contextUri,
       trackUri: track.uri,
@@ -433,6 +507,62 @@ abstract final class SpotifyMenus {
       trackName: track.name,
       alternativeContextUri: alternativeContextUri,
       resumeAt: track.resumePoint?.resumeAt,
+      trackRepeats:
+          loaded.where((SpotifyTrack other) => other.uri == track.uri).length >
+          1,
+      queueUris: queue,
+      queueIndex: queueIndex,
+    );
+  }
+
+  /// The most songs [playFrom] lists for a queue.
+  static const int maxQueue = 50;
+
+  /// The most songs a queue lists before the track, when enough follow it.
+  static const int maxQueueBefore = 10;
+
+  /// Up to [maxQueue] songs of [loaded] around [track], and where [track] is
+  /// among them. Up to [maxQueueBefore] come before it, more when too few
+  /// follow it. Besides [track], only songs with a Spotify track URI are
+  /// listed, as others can't be queued by URI. Without [track] in [loaded],
+  /// the queue is the track alone.
+  static (List<String>, int) _queueAround(
+    SpotifyTrack track,
+    Iterable<SpotifyTrack> loaded,
+  ) {
+    final List<SpotifyTrack> all = loaded.toList();
+    int at = all.indexWhere((SpotifyTrack other) => identical(other, track));
+    if (at < 0) {
+      at = all.indexWhere(
+        (SpotifyTrack other) =>
+            other.uri == track.uri && other.position == track.position,
+      );
+    }
+    if (at < 0) {
+      return (<String>[track.uri], 0);
+    }
+    bool queueable(SpotifyTrack other) =>
+        other.uri.startsWith('spotify:track:');
+    final List<String> before = <String>[
+      for (int i = at - 1; i >= 0; i--)
+        if (queueable(all[i])) all[i].uri,
+    ];
+    final List<String> after = <String>[
+      for (int i = at + 1; i < all.length; i++)
+        if (queueable(all[i])) all[i].uri,
+    ];
+    final int afterCount = after.length.clamp(
+      0,
+      maxQueue - 1 - before.length.clamp(0, maxQueueBefore),
+    );
+    final int beforeCount = before.length.clamp(0, maxQueue - 1 - afterCount);
+    return (
+      <String>[
+        ...before.take(beforeCount).toList().reversed,
+        track.uri,
+        ...after.take(afterCount),
+      ],
+      beforeCount,
     );
   }
 
@@ -450,13 +580,21 @@ abstract final class SpotifyMenus {
   static void _play(BuildContext context, PlayRequest request) =>
       unawaited(playAndOpenNowPlaying(context, request));
 
-  /// A row of a list of tracks played as [contextUri].
-  static ListItem Function(SpotifyTrack track) _inContext(String contextUri) =>
-      (SpotifyTrack track) =>
-          trackRow(track, play: () => playFrom(contextUri, track));
+  /// A row of [list], played as [contextUri].
+  static CachedListSource<SpotifyTrack> _inContext(
+    String contextUri,
+    CachedList<SpotifyTrack> list,
+  ) => CachedListSource<SpotifyTrack>(
+    list,
+    (SpotifyTrack track) => trackRow(
+      track,
+      play: () => playFrom(contextUri, track, loaded: list.items),
+    ),
+  );
 
   /// A liked song's row: it plays Liked Songs from that song. Without the
-  /// profile, Rotor doesn't know the user's ID, so the song plays alone.
+  /// profile, Rotor doesn't know the user's ID, so it uses the collection
+  /// URI that needs none.
   static ListItem Function(SpotifyTrack track) _likedSong(
     RotorSpotify spotify,
   ) =>
@@ -465,9 +603,13 @@ abstract final class SpotifyMenus {
         play: () {
           final String? userId = spotify.account.profile?.id;
           return playFrom(
-            userId == null ? null : likedSongsUri(userId),
+            userId == null ? likedSongsAlternativeUri : likedSongsUri(userId),
             track,
-            alternativeContextUri: likedSongsAlternativeUri,
+            alternativeContextUri: userId == null
+                ? null
+                : likedSongsAlternativeUri,
+            loaded: spotify.savedTracks.items,
+            withQueue: true,
           );
         },
       );
@@ -515,10 +657,8 @@ abstract final class SpotifyMenus {
         detail: count?.toString(),
         opens: ListSpec.source(
           title: playlist.name,
-          source: (_) => CachedListSource<SpotifyTrack>(
-            spotify.playlistTracks(playlist),
-            _inContext(playlist.uri),
-          ),
+          source: (_) =>
+              _inContext(playlist.uri, spotify.playlistTracks(playlist)),
         ),
       );
     };
@@ -571,12 +711,10 @@ abstract final class SpotifyMenus {
       (SpotifyAlbum album) => ListItem(
         title: album.name,
         detail: detail(album),
+        onHold: LibraryOptions.onHold(uri: album.uri, title: album.name),
         opens: ListSpec.source(
           title: album.name,
-          source: (_) => CachedListSource<SpotifyTrack>(
-            spotify.albumTracks(album),
-            _inContext(album.uri),
-          ),
+          source: (_) => _inContext(album.uri, spotify.albumTracks(album)),
         ),
       );
 

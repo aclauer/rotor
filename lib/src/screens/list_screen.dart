@@ -23,7 +23,9 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// shows only whole rows, however tall the screen is. The center button
 /// opens the highlighted item's [ListItem.opens], or, on a row that
 /// [ListItem.toggles] a setting, turns the setting the other way and plays
-/// one tick.
+/// one tick. On a row that [ListItem.choosesSort], it makes that order
+/// current and plays one tick. Holding the center button runs the
+/// highlighted row's [ListItem.onHold], if it has one.
 ///
 /// On a list longer than [WheelAccelerationConfig.minListScreens] screenfuls,
 /// a fast spin moves several rows per step (see [WheelAcceleration]), still
@@ -109,6 +111,9 @@ class ListScreenState extends State<ListScreen> {
   // retried at most once.
   ListRows? _retried;
 
+  // The order of the rows shown, from [ListRows.order].
+  int _order = 0;
+
   List<ListItem> get _items => _source.value.items;
 
   // Whether a "Loading…" or error line follows the last row.
@@ -120,6 +125,7 @@ class ListScreenState extends State<ListScreen> {
   @override
   void initState() {
     super.initState();
+    _order = _source.value.order;
     _source.addListener(_rowsChanged);
     _requestRows();
   }
@@ -138,6 +144,7 @@ class ListScreenState extends State<ListScreen> {
         ..removeListener(_rowsChanged)
         ..dispose();
       _source = widget.spec.createSource(context)..addListener(_rowsChanged);
+      _order = _source.value.order;
       _selected = 0;
       _retried = null;
       if (_scroll.hasClients) {
@@ -157,6 +164,18 @@ class ListScreenState extends State<ListScreen> {
   }
 
   void _rowsChanged() {
+    final int order = _source.value.order;
+    if (order != _order) {
+      // The rows were put in a new order: start over at the first row, so
+      // the highlight doesn't land on a different item.
+      _order = order;
+      _selected = 0;
+      _retried = null;
+      _acceleration.reset();
+      if (_scroll.hasClients) {
+        _scroll.jumpTo(0);
+      }
+    }
     setState(() {
       _selected = math.max(0, math.min(_selected, _items.length - 1));
     });
@@ -242,6 +261,11 @@ class ListScreenState extends State<ListScreen> {
       _toggle(setting);
       return;
     }
+    final SortChoice? choice = item.choosesSort;
+    if (choice != null) {
+      _choose(choice);
+      return;
+    }
     final void Function(BuildContext context)? onSelect = item.onSelect;
     if (onSelect != null) {
       onSelect(context);
@@ -254,6 +278,21 @@ class ListScreenState extends State<ListScreen> {
     unawaited(Navigator.of(context).push(ScreenRoute<void>(spec)));
   }
 
+  /// Runs the highlighted row's [ListItem.onHold], and returns whether it
+  /// has one.
+  bool _hold() {
+    if (_selected >= _items.length) {
+      return false;
+    }
+    final void Function(BuildContext context)? onHold =
+        _items[_selected].onHold;
+    if (onHold == null) {
+      return false;
+    }
+    onHold(context);
+    return true;
+  }
+
   /// Turns [setting] the other way, then plays one tick, which follows the
   /// new value: turning the click sound on plays a click.
   void _toggle(BoolSetting setting) {
@@ -262,6 +301,19 @@ class ListScreenState extends State<ListScreen> {
       return;
     }
     settings.toggle(setting);
+    final WheelFeedback? feedback = WheelFeedback.maybeOf(context);
+    if (feedback != null) {
+      unawaited(feedback.tick());
+    }
+  }
+
+  /// Makes [choice] its list's order, then plays one tick.
+  void _choose(SortChoice choice) {
+    final RotorSettings? settings = RotorSettings.maybeRead(context);
+    if (settings == null) {
+      return;
+    }
+    settings.setSort(choice.list, choice.sort);
     final WheelFeedback? feedback = WheelFeedback.maybeOf(context);
     if (feedback != null) {
       unawaited(feedback.tick());
@@ -321,7 +373,13 @@ class ListScreenState extends State<ListScreen> {
     final RotorSettings? settings = RotorSettings.maybeOf(context);
     String spoken(ListItem item) {
       final String? detail = item.detailFor(settings);
-      return item.toggles != null && detail != null
+      if (detail == null) {
+        return item.title;
+      }
+      if (item.choosesSort != null) {
+        return '${item.title}, Selected';
+      }
+      return item.toggles != null || item.showsSortOf != null
           ? '${item.title}, $detail'
           : item.title;
     }
@@ -330,6 +388,7 @@ class ListScreenState extends State<ListScreen> {
       onStep: _step,
       onAdjust: _adjust,
       onSelect: _open,
+      onHold: _hold,
       semanticsValue: _selected < items.length
           ? WheelSemanticsValue(
               spoken(items[_selected]),

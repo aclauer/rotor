@@ -64,9 +64,25 @@ final class SpotifyPlaylistNotReadable extends SpotifyApiException {
       );
 }
 
+/// Spotify answered 403 to a request the login may not have permission
+/// for, such as a login made before Rotor asked for that permission.
+/// Logging in again asks for every permission Rotor needs.
+final class SpotifyPermissionMissing extends SpotifyApiException {
+  const SpotifyPermissionMissing()
+    : super('Rotor needs a new permission. Please log in again.');
+}
+
 /// Spotify answered 404.
 final class SpotifyApiNotFound extends SpotifyApiException {
-  const SpotifyApiNotFound() : super('Spotify could not find this.');
+  const SpotifyApiNotFound({this.detail, this.reason})
+    : super('Spotify could not find this.');
+
+  /// The error message in Spotify's answer, if it gave one. Not for the
+  /// user.
+  final String? detail;
+
+  /// The error reason code in Spotify's answer, if it gave one.
+  final String? reason;
 }
 
 /// Spotify answered with another error status.

@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/library/library_cache.dart';
+import 'package:rotor/src/library/library_sort.dart';
 import 'package:rotor/src/library/library_sources.dart';
 import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
@@ -644,8 +646,10 @@ void main() {
               seen.add(track);
               return ListItem(title: track.name, detail: track.artistNames);
             },
-            sort: (SpotifyTrack a, SpotifyTrack b) =>
-                a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+            sort: sortedBy(
+              (SpotifyTrack a, SpotifyTrack b) =>
+                  a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+            ),
           );
 
       source.request(1);
@@ -710,5 +714,172 @@ void main() {
     cache.clear();
     expect(first.isCancelled, isTrue);
     expect(second.isCancelled, isTrue);
+  });
+
+  group('refresh', () {
+    test(
+      'keeps the items until the new ones are in, then swaps them',
+      () async {
+        final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+          savedTrackList: _tracks(25),
+          pageSize: 10,
+        );
+        final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+          library.savedTracks,
+        );
+        final CachedListSource<SpotifyTrack> source =
+            CachedListSource<SpotifyTrack>(list, _row);
+        source.request(15);
+        await pumpEventQueue();
+        expect(list.items, hasLength(20));
+
+        library.savedTrackList.removeAt(0);
+        final Completer<void> gate = library.gate = Completer<void>();
+        list.refresh();
+        expect(list.isLoading, isTrue);
+        // The old rows stay while the new ones load.
+        expect(_titles(source).first, 'Song 1');
+        expect(source.value.items, hasLength(20));
+
+        gate.complete();
+        await pumpEventQueue();
+        // As many rows as before, loaded again from the start.
+        expect(list.generation, 1);
+        expect(_titles(source), <String>[
+          for (int i = 2; i <= 21; i++) 'Song $i',
+        ]);
+        expect(list.isLoading, isFalse);
+        source.dispose();
+      },
+    );
+
+    test('drops a load that was running', () async {
+      final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+        savedTrackList: _tracks(3),
+      );
+      final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+        library.savedTracks,
+      )..addListener(() {});
+      final Completer<void> gate = library.gate = Completer<void>();
+      list.request(1);
+      list.refresh();
+      library.savedTrackList.removeAt(0);
+      gate.complete();
+      await pumpEventQueue();
+
+      expect(list.items.map((SpotifyTrack t) => t.name), <String>[
+        'Song 2',
+        'Song 3',
+      ]);
+    });
+
+    test('a list no screen shows loads again when next asked', () async {
+      final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+        savedTrackList: _tracks(3),
+      );
+      final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+        library.savedTracks,
+      );
+      list.request(10);
+      await pumpEventQueue();
+      expect(library.pagesLoaded['savedTracks'], 1);
+
+      library.savedTrackList.add(fakeTrack('Song 4'));
+      list.refresh();
+      await pumpEventQueue();
+      expect(library.pagesLoaded['savedTracks'], 1);
+
+      list.request(1);
+      await pumpEventQueue();
+      expect(library.pagesLoaded['savedTracks'], 2);
+      expect(list.items, hasLength(4));
+    });
+
+    test('a failed refresh keeps the items and tries again later', () async {
+      DateTime now = DateTime.utc(2026);
+      final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+        savedTrackList: _tracks(3),
+      );
+      final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+        library.savedTracks,
+        clock: () => now,
+      )..addListener(() {});
+      list.request(10);
+      await pumpEventQueue();
+
+      library.errors['savedTracks'] = const SpotifyApiFailed(500);
+      list.refresh();
+      await pumpEventQueue();
+      expect(list.items, hasLength(3));
+      expect(list.error, isA<SpotifyApiFailed>());
+
+      library.errors.remove('savedTracks');
+      library.savedTrackList.removeAt(0);
+      now = now.add(CachedList.defaultRetryGap);
+      list.request(1);
+      await pumpEventQueue();
+      expect(list.items, hasLength(2));
+      expect(list.error, isNull);
+    });
+
+    test('a list that never loaded has nothing to refresh', () async {
+      final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+        savedTrackList: _tracks(3),
+      );
+      final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+        library.savedTracks,
+      )..addListener(() {});
+      list.refresh();
+      await pumpEventQueue();
+      expect(library.calls['savedTracks'], isNull);
+      expect(list.generation, 0);
+    });
+
+    test('LibraryCache.refresh refreshes only a kept list', () async {
+      final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+        savedTrackList: _tracks(3),
+      );
+      final LibraryCache cache = LibraryCache();
+      cache.refresh('savedTracks');
+      expect(cache.contains('savedTracks'), isFalse);
+
+      final CachedList<SpotifyTrack> list = cache.list<SpotifyTrack>(
+        'savedTracks',
+        library.savedTracks,
+      )..addListener(() {});
+      list.request(1);
+      await pumpEventQueue();
+      cache.refresh('savedTracks');
+      await pumpEventQueue();
+      expect(library.pagesLoaded['savedTracks'], 2);
+      expect(list.generation, 1);
+    });
+
+    test('a sorted source shows the new items in order', () async {
+      final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+        savedTrackList: <SpotifyTrack>[fakeTrack('Bravo'), fakeTrack('Delta')],
+        pageSize: 1,
+      );
+      final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+        library.savedTracks,
+      );
+      final CachedListSource<SpotifyTrack> source =
+          CachedListSource<SpotifyTrack>(
+            list,
+            _row,
+            sort: LibrarySorting.songs(LibrarySort.title)?.sortedIndexes,
+          );
+      source.request(1);
+      await pumpEventQueue();
+      expect(_titles(source), <String>['Bravo', 'Delta']);
+
+      library.savedTrackList
+        ..insert(0, fakeTrack('Charlie'))
+        ..insert(0, fakeTrack('Alpha'));
+      list.refresh();
+      await pumpEventQueue();
+      expect(_titles(source), <String>['Alpha', 'Bravo', 'Charlie', 'Delta']);
+      source.dispose();
+    });
   });
 }
