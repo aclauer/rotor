@@ -653,6 +653,29 @@ void main() {
       );
     }
 
+    test('a user load from an older login sets no error', () async {
+      final Completer<void> oldLoad = Completer<void>();
+      final ListeningHistory h = ListeningHistory(
+        fetch: stats.recentlyPlayed,
+        store: store,
+        userId: () => user,
+        loadUser: () => oldLoad.future,
+        clock: () => now,
+      );
+      user = null;
+      final Future<void> waiting = h.refresh();
+      await pumpEventQueue();
+      expect(h.isRefreshing, isTrue);
+
+      h.loginChanged();
+      expect(h.isRefreshing, isFalse);
+      oldLoad.complete();
+      await waiting;
+
+      expect(h.error, isNull);
+      expect(h.isRefreshing, isFalse);
+    });
+
     test('asks for the user, and reports when it fails to load', () async {
       int loads = 0;
       final ListeningHistory h = ListeningHistory(

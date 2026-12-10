@@ -473,6 +473,7 @@ class ListeningHistory extends ChangeNotifier {
   }
 
   Future<void> _loadUser() async {
+    final int generation = _generation;
     notifyListeners();
     try {
       await load();
@@ -481,12 +482,15 @@ class ListeningHistory extends ChangeNotifier {
       } on Object {
         // Seen below: the user is still unknown.
       }
-      if (!hasUser && loadUser != null) {
+      // A load for an older login says nothing about this one.
+      if (generation == _generation && !hasUser && loadUser != null) {
         _error = const HistoryUserUnavailable();
         _failedAt = clock();
       }
     } finally {
-      _loadingUser = null;
+      if (generation == _generation) {
+        _loadingUser = null;
+      }
     }
     userChanged();
   }
@@ -542,11 +546,13 @@ class ListeningHistory extends ChangeNotifier {
     _generation++;
   }
 
-  /// For when the login changes: drops a refresh that is running and the
-  /// last error. The kept plays stay, hidden unless they belong to the next
+  /// For when the login changes: drops a refresh or user load that is
+  /// running, and the last error. The kept plays stay, hidden unless they belong to the next
   /// user; a refresh still wanted runs once that user is known.
   void loginChanged() {
     cancel();
+    // The next refresh loads the new login's user.
+    _loadingUser = null;
     _error = null;
     _failedAt = null;
     notifyListeners();
