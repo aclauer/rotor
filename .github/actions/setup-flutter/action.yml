@@ -1,0 +1,62 @@
+name: Set up Flutter
+description: >-
+  Installs the Flutter version in pubspec.yaml and the pub packages. The Flutter
+  SDK and pub caches are only restored unless `save-cache` is true, so they are
+  saved once on main, where every pull request can read them, instead of once
+  per pull request, which fills the repository's cache storage.
+
+inputs:
+  save-cache:
+    description: Save the Flutter SDK and pub caches after the job when they weren't restored exactly.
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Find the Flutter version and cache keys
+      id: flutter
+      uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+      with:
+        channel: stable
+        flutter-version-file: pubspec.yaml
+        dry-run: true
+
+    - name: Restore the Flutter SDK
+      if: inputs.save-cache != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.flutter.outputs.CACHE-PATH }}
+        key: ${{ steps.flutter.outputs.CACHE-KEY }}
+    - name: Cache the Flutter SDK
+      if: inputs.save-cache == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.flutter.outputs.CACHE-PATH }}
+        key: ${{ steps.flutter.outputs.CACHE-KEY }}
+
+    - name: Restore the pub cache
+      if: inputs.save-cache != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.flutter.outputs.PUB-CACHE-PATH }}
+        key: ${{ steps.flutter.outputs.PUB-CACHE-KEY }}-${{ hashFiles('pubspec.lock') }}
+        restore-keys: ${{ steps.flutter.outputs.PUB-CACHE-KEY }}-
+    - name: Cache the pub cache
+      if: inputs.save-cache == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.flutter.outputs.PUB-CACHE-PATH }}
+        key: ${{ steps.flutter.outputs.PUB-CACHE-KEY }}-${{ hashFiles('pubspec.lock') }}
+        restore-keys: ${{ steps.flutter.outputs.PUB-CACHE-KEY }}-
+
+    # Downloads Flutter only when the SDK cache wasn't restored.
+    - name: Install Flutter
+      uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+      with:
+        channel: stable
+        flutter-version-file: pubspec.yaml
+
+    - name: Get pub packages
+      shell: bash
+      run: flutter pub get --enforce-lockfile

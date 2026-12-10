@@ -31,6 +31,7 @@ class SpotifyAccount extends ChangeNotifier {
   String? _error;
   int _session = 0;
   int? _profileSession;
+  Future<void>? _profileLoad;
   bool _disposed = false;
 
   /// Whether the app is logged in.
@@ -134,12 +135,21 @@ class SpotifyAccount extends ChangeNotifier {
 
   /// Loads [profile] if it's missing, for example after it failed to load
   /// at startup. Failing leaves it null; the login itself still counts.
-  Future<void> loadProfile() async {
+  /// While a load for this login runs, returns that one, so a caller can
+  /// wait for the profile.
+  Future<void> loadProfile() {
     final int session = _session;
-    // A load still running for an older login doesn't block this one's.
-    if (!isLoggedIn || _profile != null || _profileSession == session) {
-      return;
+    if (_profileSession == session && _profileLoad != null) {
+      return _profileLoad!;
     }
+    // A load still running for an older login doesn't block this one's.
+    if (!isLoggedIn || _profile != null) {
+      return Future<void>.value();
+    }
+    return _profileLoad = _loadProfileFor(session);
+  }
+
+  Future<void> _loadProfileFor(int session) async {
     _profileSession = session;
     try {
       final SpotifyProfile profile = await _loadProfile();
@@ -155,6 +165,7 @@ class SpotifyAccount extends ChangeNotifier {
     } finally {
       if (_profileSession == session) {
         _profileSession = null;
+        _profileLoad = null;
       }
     }
   }

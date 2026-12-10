@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import 'package:rotor/src/history/history_store.dart';
+import 'package:rotor/src/history/listening_history.dart';
 import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/library_sort.dart';
@@ -29,9 +31,11 @@ class RotorSpotify {
     required this.library,
     required this.stats,
     this.search,
+    HistoryStore? historyStore,
     DateTime Function()? clock,
   }) : clock = clock ?? DateTime.now,
        cache = LibraryCache(clock: clock),
+       _historyStore = historyStore ?? MemoryHistoryStore(),
        _session = account.session {
     account.addListener(_accountChanged);
   }
@@ -61,6 +65,19 @@ class RotorSpotify {
     null => null,
   };
 
+  final HistoryStore _historyStore;
+
+  /// The songs played over the last week, kept on the device, behind
+  /// Stats → History.
+  late final ListeningHistory history = ListeningHistory(
+    fetch: stats.recentlyPlayed,
+    store: _historyStore,
+    userId: () => account.profile?.id,
+    loadUser: account.loadProfile,
+    onError: _loadFailed,
+    clock: clock,
+  );
+
   int _session;
 
   void _accountChanged() {
@@ -68,7 +85,10 @@ class RotorSpotify {
       _session = account.session;
       cache.clear();
       searches?.clear();
+      history.loginChanged();
     }
+    // The profile, and so the user the history belongs to, may have loaded.
+    history.userChanged();
   }
 
   CachedList<T> _list<T>(String key, Future<SpotifyPage<T>> Function() load) =>
