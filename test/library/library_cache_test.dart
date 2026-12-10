@@ -909,6 +909,31 @@ void main() {
       source.dispose();
     });
 
+    test('an empty list says it\'s loading meanwhile', () async {
+      final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+        savedTrackList: <SpotifyTrack>[],
+      );
+      final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+        library.savedTracks,
+      );
+      final CachedListSource<SpotifyTrack> source =
+          CachedListSource<SpotifyTrack>(list, _row);
+      source.request(10);
+      await pumpEventQueue();
+      expect(source.value.isLoading, isFalse);
+
+      library.savedTrackList.add(fakeTrack('New'));
+      final Completer<void> gate = library.gate = Completer<void>();
+      list.refresh();
+      expect(source.value.isLoading, isTrue);
+
+      gate.complete();
+      await pumpEventQueue();
+      expect(_titles(source), <String>['New']);
+      expect(source.value.isLoading, isFalse);
+      source.dispose();
+    });
+
     test('a list with more pages still says it\'s loading meanwhile', () async {
       final FakeSpotifyLibrary library = FakeSpotifyLibrary(
         savedTrackList: _tracks(25),

@@ -108,10 +108,13 @@ class CachedListSource<T> extends ChangeNotifier implements ListSource {
       );
     }
     // A refresh loads in the background: the rows loaded before stay, and
-    // only a list with more pages to come says it's loading.
+    // only a list with more pages to come, or with no rows to show, says
+    // it's loading.
     return ListRows(
       items: items,
-      isLoading: (list.isLoading && !list.isRefreshing) || !list.isComplete,
+      isLoading:
+          (list.isLoading && (!list.isRefreshing || items.isEmpty)) ||
+          !list.isComplete,
     );
   }
 

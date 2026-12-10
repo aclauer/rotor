@@ -361,7 +361,8 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
 
   /// Opens the [LibraryOptions] of the song playing, and returns whether
   /// it did: not for an episode or a local file, which can't be saved,
-  /// nor with nothing shown or without a login.
+  /// nor with nothing shown or while logged out, as Spotify may still play
+  /// after a logout.
   bool _hold() {
     final PlayerState? player = _player;
     if (_starting ||
@@ -369,7 +370,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
         !player.hasTrack ||
         player.isEpisode ||
         !LibraryOptions.canSave(player.trackUri) ||
-        SpotifyScope.maybeOf(context) == null) {
+        !(SpotifyScope.maybeOf(context)?.account.isLoggedIn ?? false)) {
       return false;
     }
     _endScrub();

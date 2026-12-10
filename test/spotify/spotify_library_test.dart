@@ -856,6 +856,33 @@ void main() {
       }
     });
 
+    test('a 403 is a missing permission when the stored grant lacks the '
+        'library scope, whatever Spotify says', () async {
+      final SpotifyWebLibrary lib = libraryAnswering(
+        () => http.Response(
+          '{"error":{"status":403,"message":"Forbidden"}}',
+          403,
+        ),
+      );
+      auth.scopes = <String>{'user-library-read', 'user-top-read'};
+      await expectLater(
+        lib.addToLibrary(track),
+        throwsA(isA<SpotifyPermissionMissing>()),
+      );
+      // Reading needs only the read scope, which was granted.
+      await expectLater(
+        lib.isInLibrary(track),
+        throwsA(isA<SpotifyApiForbidden>()),
+      );
+
+      auth.scopes = <String>{'user-library-read', 'user-library-modify'};
+      await expectLater(
+        lib.addToLibrary(track),
+        throwsA(isA<SpotifyApiForbidden>()),
+      );
+      auth.scopes = null;
+    });
+
     test('a 401 refreshes the token and retries the change', () async {
       int calls = 0;
       final SpotifyWebLibrary lib = libraryAnswering(

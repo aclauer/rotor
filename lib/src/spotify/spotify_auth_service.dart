@@ -150,6 +150,15 @@ class SpotifyAuthService implements SpotifyAuth {
   }
 
   @override
+  Future<Set<String>?> grantedScopes() async {
+    final String? scope = (await _currentTokens())?.scope.trim();
+    if (scope == null || scope.isEmpty) {
+      return null;
+    }
+    return scope.split(RegExp(r'\s+')).toSet();
+  }
+
+  @override
   Future<void> logOut() async {
     _startSession();
     _tokens = null;

@@ -46,6 +46,7 @@ void main() {
     WidgetTester tester,
     PlayerState player, {
     bool withSpotify = true,
+    bool loggedIn = true,
   }) async {
     usePhone(tester, iPhone17Pro);
     haptics = FakeHaptics();
@@ -56,7 +57,10 @@ void main() {
           ? RotorApp(
               haptics: haptics,
               playback: playback,
-              spotify: fakeSpotify(library: library),
+              spotify: fakeSpotify(
+                auth: FakeSpotifyAuth(loggedIn: loggedIn),
+                library: library,
+              ),
             )
           : RotorApp(haptics: haptics, playback: playback),
     );
@@ -116,7 +120,22 @@ void main() {
     });
   }
 
-  testWidgets('holding without a login is a press', (
+  testWidgets('holding while logged out is a press', (
+    WidgetTester tester,
+  ) async {
+    await openNowPlaying(
+      tester,
+      _playing('spotify:track:drive'),
+      loggedIn: false,
+    );
+
+    await holdCenter(tester);
+
+    expect(_title(tester), NowPlayingScreen.title);
+    expect(library.calls['isInLibrary'], isNull);
+  });
+
+  testWidgets('holding without Spotify is a press', (
     WidgetTester tester,
   ) async {
     await openNowPlaying(
