@@ -317,6 +317,7 @@ abstract final class SpotifyMenus {
           spotify.savedShows,
           _show(spotify),
           sort: LibrarySorting.podcasts(sort)?.sortedIndexes,
+          letterOf: LibrarySorting.podcasts(sort)?.letterOf,
         ),
       ),
     );
@@ -336,12 +337,14 @@ abstract final class SpotifyMenus {
     ),
   );
 
-  /// Music → Artists: followed artists.
+  /// Music → Artists: followed artists, A to Z.
   static ListSource artists(BuildContext context) => _library(
     context,
     (RotorSpotify spotify) => CachedListSource<SpotifyArtist>(
       spotify.followedArtists,
       _artist(spotify),
+      sort: LibrarySorting.artistNames.sortedIndexes,
+      letterOf: LibrarySorting.artistNames.letterOf,
     ),
   );
 
@@ -358,6 +361,7 @@ abstract final class SpotifyMenus {
           spotify.savedAlbums,
           _album(spotify, detail: _artistNames),
           sort: LibrarySorting.albums(sort)?.sortedIndexes,
+          letterOf: LibrarySorting.albums(sort)?.letterOf,
         ),
       ),
     );
@@ -378,6 +382,7 @@ abstract final class SpotifyMenus {
           spotify.savedTracks,
           _likedSong(spotify),
           sort: LibrarySorting.songs(sort)?.sortedIndexes,
+          letterOf: LibrarySorting.songs(sort)?.letterOf,
         ),
       ),
     );
