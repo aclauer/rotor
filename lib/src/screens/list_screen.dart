@@ -603,9 +603,13 @@ class ListScreenState extends State<ListScreen> {
               visible: _showsLetter,
             );
             if (art == null) {
-              return Stack(children: <Widget>[list, letter]);
+              return Stack(
+                fit: StackFit.expand,
+                children: <Widget>[list, letter],
+              );
             }
             return Stack(
+              fit: StackFit.expand,
               children: <Widget>[
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
