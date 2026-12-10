@@ -24,6 +24,20 @@ final class SpotifyRateLimited extends SpotifyApiException {
   final Duration? retryAfter;
 }
 
+/// Spotify answered 429 because the app's quota is used up (`reason:
+/// "QUOTA_EXCEEDED"`), not because of a short burst. Waiting a moment
+/// won't help, so it isn't retried.
+final class SpotifyQuotaExceeded extends SpotifyApiException {
+  const SpotifyQuotaExceeded({this.retryAfter})
+    : super(
+        'Rotor has used up its Spotify requests for now. Please try again '
+        'later.',
+      );
+
+  /// How long Spotify asked to wait, if it said.
+  final Duration? retryAfter;
+}
+
 /// Spotify still answered 401 after the access token was refreshed.
 final class SpotifyApiUnauthorized extends SpotifyApiException {
   const SpotifyApiUnauthorized()
@@ -52,7 +66,15 @@ final class SpotifyPlaylistNotReadable extends SpotifyApiException {
 
 /// Spotify answered 404.
 final class SpotifyApiNotFound extends SpotifyApiException {
-  const SpotifyApiNotFound() : super('Spotify could not find this.');
+  const SpotifyApiNotFound({this.detail, this.reason})
+    : super('Spotify could not find this.');
+
+  /// The error message in Spotify's answer, if it gave one. Not for the
+  /// user.
+  final String? detail;
+
+  /// The error reason code in Spotify's answer, if it gave one.
+  final String? reason;
 }
 
 /// Spotify answered with another error status.

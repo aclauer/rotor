@@ -82,8 +82,14 @@ void main() {
       expect(track.album?.name, 'Fixture Sessions');
       expect(track.album?.releaseDate, '2021-05');
       expect(track.album?.totalTracks, 10);
+      expect(track.discNumber, 2);
+      expect(track.trackNumber, 4);
       expect(track.images, hasLength(3));
       expect(track.isEpisode, isFalse);
+      // Kept when the track gets its position in the list.
+      expect(track.atPosition(7).trackNumber, 4);
+      expect(track.atPosition(7).discNumber, 2);
+      expect(first.items[1].trackNumber, isNull);
 
       final SpotifyPage<SpotifyTrack> second = await first.next();
       expect(requested, hasLength(2));
@@ -202,7 +208,8 @@ void main() {
         'me/tracks?market=from_token&limit=3': () =>
             fixture('saved_tracks_page1'),
         'me/tracks?offset=3&limit=3&market=from_token': () =>
-            ++secondPageCalls == 1
+            // A server error that outlasts the API's one retry.
+            ++secondPageCalls <= 2
             ? http.Response('', 500)
             : fixture('saved_tracks_page2'),
       }, pageSize: 3);
@@ -211,12 +218,12 @@ void main() {
       final Future<SpotifyPage<SpotifyTrack>> b = first.next();
       expect(identical(a, b), isTrue);
       await expectLater(a, throwsA(isA<SpotifyApiFailed>()));
-      expect(secondPageCalls, 1);
+      expect(secondPageCalls, 2);
 
       final SpotifyPage<SpotifyTrack> second = await first.next();
       expect(second.items.single.name, 'Last Real Song');
       expect(await first.next(), same(second));
-      expect(secondPageCalls, 2);
+      expect(secondPageCalls, 3);
     });
 
     test('a next link off the API root is never followed', () async {
@@ -430,6 +437,83 @@ void main() {
     );
   });
 
+  test('saved albums keep the tracks Spotify sent with them', () async {
+    final SpotifyLibrary lib = library(<String, http.Response Function()>{
+      'me/albums?market=from_token&limit=50': () =>
+          fixture('saved_albums_with_tracks'),
+      'albums/alb040/tracks?offset=3&limit=3&market=from_token': () =>
+          fixture('album_tracks_page2'),
+      'albums/alb041/tracks?market=from_token&limit=50': () => fixture('empty'),
+    });
+    final SpotifyPage<SpotifyAlbum> albums = await lib.savedAlbums();
+    expect(requested, hasLength(1));
+
+    final SpotifyAlbum long = albums.items.first;
+    expect(long, isA<SpotifySavedAlbum>());
+    expect(long.name, 'Long Fixture');
+    expect(long.totalTracks, 4);
+    expect(long.images.single.url, 'https://i.example.test/alb040');
+    final SpotifyPage<SpotifyTrack> first =
+        (long as SpotifySavedAlbum).firstTracks;
+    expect(first.items.map((SpotifyTrack t) => t.name), <String>[
+      'First Embedded',
+      'Third Embedded',
+    ]);
+    expect(first.items.map((SpotifyTrack t) => t.position), <int>[0, 2]);
+    expect(first.skippedByReason, <SpotifySkipReason, int>{
+      SpotifySkipReason.notPlayable: 1,
+    });
+    expect(first.total, 4);
+    expect(first.items.first.album?.uri, 'spotify:album:alb040');
+    expect(
+      first.items.first.images.single.url,
+      'https://i.example.test/alb040',
+    );
+    expect(requested, hasLength(1));
+
+    // The next page asks for the market the link left out.
+    expect(first.hasNext, isTrue);
+    final SpotifyPage<SpotifyTrack> second = await first.next();
+    expect(requested, hasLength(2));
+    expect(second.items.single.name, 'Fourth Requested');
+    expect(second.items.single.position, 3);
+    expect(second.items.single.album?.id, 'alb040');
+    expect(second.hasNext, isFalse);
+
+    // An album sent without tracks loads them as any other album.
+    final SpotifyAlbum single = albums.items.last;
+    expect(single, isNot(isA<SpotifySavedAlbum>()));
+    expect((await lib.albumTracks(single)).items, isEmpty);
+    expect(requested, hasLength(3));
+  });
+
+  test('embedded tracks that may not say if they can play are '
+      'requested instead', () async {
+    // Spotify doesn't relink tracks in GET /me/albums for certain, so a
+    // track without `is_playable` or `restrictions` can't be trusted.
+    final SpotifyLibrary lib = library(<String, http.Response Function()>{
+      'me/albums?market=from_token&limit=50': () =>
+          fixture('saved_albums_not_relinked'),
+      'albums/alb050/tracks?market=from_token&limit=50': () => fixture('empty'),
+    });
+    final SpotifyPage<SpotifyAlbum> albums = await lib.savedAlbums();
+    final SpotifyAlbum album = albums.items.single;
+    expect(album, isNot(isA<SpotifySavedAlbum>()));
+    expect(album.name, 'Unrelinked Fixture');
+    await lib.albumTracks(album);
+    expect(requested.last.queryParameters['market'], 'from_token');
+    expect(requested, hasLength(2));
+  });
+
+  test('saved albums with no tracks sent load them on request', () async {
+    // The fixture's album sends an empty track list.
+    final SpotifyLibrary lib = library(<String, http.Response Function()>{
+      'me/albums?market=from_token&limit=50': () => fixture('saved_albums'),
+    });
+    final SpotifyPage<SpotifyAlbum> albums = await lib.savedAlbums();
+    expect(albums.items.single, isNot(isA<SpotifySavedAlbum>()));
+  });
+
   test('followed artists page by cursor', () async {
     final SpotifyLibrary lib = library(<String, http.Response Function()>{
       'me/following?type=artist&limit=1': () =>
@@ -454,6 +538,7 @@ void main() {
     expect(show.name, 'The Fixture Hour');
     expect(show.uri, 'spotify:show:show001');
     expect(show.totalEpisodes, 120);
+    expect(show.publisher, 'Fixture Media');
   });
 
   test('an artist\'s albums, at most 10 per page', () async {

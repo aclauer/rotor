@@ -13,7 +13,11 @@ import 'package:rotor/src/spotify/spotify_stats.dart';
 /// Spotify" row, like Music ([SpotifyMenus.loginGate]). Its lists load from
 /// the [RotorSpotify] in the [SpotifyScope] above the screens. Top lists
 /// are kept for the app session; Recently Played loads again each time it
-/// opens. Selecting a song or an artist does nothing yet.
+/// opens.
+///
+/// Rows reuse the library's: a song plays on its own, like a song from
+/// Search ([SpotifyMenus.trackRow]), and an artist opens their albums, like
+/// Music → Artists ([SpotifyMenus.artistRow]).
 abstract final class StatsMenu {
   /// Stats: Top Tracks, Top Artists and Recently Played.
   static const ListSpec stats = ListSpec.source(
@@ -80,7 +84,7 @@ abstract final class StatsMenu {
         (RotorSpotify spotify) =>
             CachedListSource<SpotifyRanked<SpotifyArtist>>(
               spotify.topArtists(range),
-              artistRow,
+              artistRow(spotify),
             ),
       );
 
@@ -110,21 +114,37 @@ abstract final class StatsMenu {
     return source(spotify);
   }
 
-  /// A Top Tracks row: "1. Title", with the artists on the right. Selecting
-  /// it does nothing yet.
+  /// A Top Tracks row: "1. Title", with the artists on the right.
+  /// Selecting it plays the song on its own, as [SpotifyMenus.trackRow]
+  /// does: a top list has no Spotify context to play it in.
   static ListItem trackRow(SpotifyRanked<SpotifyTrack> ranked) => ListItem(
     title: '${ranked.rank}. ${ranked.item.name}',
     detail: _orNull(ranked.item.artistNames),
+    onSelect: SpotifyMenus.trackRow(ranked.item).onSelect,
   );
 
-  /// A Top Artists row: "1. Name". Selecting it does nothing yet.
-  static ListItem artistRow(SpotifyRanked<SpotifyArtist> ranked) =>
-      ListItem(title: '${ranked.rank}. ${ranked.item.name}');
+  /// A Top Artists row: "1. Name". Selecting it opens the artist's albums,
+  /// as [SpotifyMenus.artistRow] does.
+  static ListItem Function(SpotifyRanked<SpotifyArtist> ranked) artistRow(
+    RotorSpotify spotify,
+  ) {
+    final ListItem Function(SpotifyArtist artist) row = SpotifyMenus.artistRow(
+      spotify,
+    );
+    return (SpotifyRanked<SpotifyArtist> ranked) => ListItem(
+      title: '${ranked.rank}. ${ranked.item.name}',
+      opens: row(ranked.item).opens,
+    );
+  }
 
-  /// A Recently Played row: the song, with how long ago it played. Selecting
-  /// it does nothing yet.
-  static ListItem playRow(SpotifyPlay play, DateTime now) =>
-      ListItem(title: play.track.name, detail: timeAgo(play.playedAt, now));
+  /// A Recently Played row: the song, with how long ago it played.
+  /// Selecting it plays the song on its own, as [SpotifyMenus.trackRow]
+  /// does.
+  static ListItem playRow(SpotifyPlay play, DateTime now) => ListItem(
+    title: play.track.name,
+    detail: timeAgo(play.playedAt, now),
+    onSelect: SpotifyMenus.trackRow(play.track).onSelect,
+  );
 
   /// A short time since [time] for a list row: "Now" under a minute, then
   /// "5m ago", "2h ago", "3d ago" and "2w ago".

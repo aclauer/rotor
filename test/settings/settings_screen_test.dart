@@ -8,6 +8,7 @@ import 'package:rotor/src/menu/menu_tree.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/theme/rotor_theme.dart';
 
 import '../support/fake_click_sound.dart';
 import '../support/fake_haptics.dart';
@@ -51,9 +52,11 @@ void main() {
   /// Launches the app on [store], as the phone does.
   Future<void> launch(
     WidgetTester tester, {
+    Phone phone = iPhone17Pro,
     double devicePixelRatio = 3,
+    bool settle = true,
   }) async {
-    usePhone(tester, iPhone17Pro, devicePixelRatio: devicePixelRatio);
+    usePhone(tester, phone, devicePixelRatio: devicePixelRatio);
     haptics = FakeHaptics();
     sound = FakeClickSound();
     await tester.pumpWidget(
@@ -63,7 +66,9 @@ void main() {
         settings: RotorSettings(store),
       ),
     );
-    await tester.pumpAndSettle();
+    if (settle) {
+      await tester.pumpAndSettle();
+    }
   }
 
   /// Opens Settings from the main menu.
@@ -177,6 +182,77 @@ void main() {
     expect(sound.plays, 0);
   });
 
+  group('Large Text', () {
+    /// The height of the highlighted row on the screen on top.
+    double rowHeight(WidgetTester tester) => tester
+        .getSize(
+          find.byWidgetPredicate((Widget w) => w is ListRow && w.selected),
+        )
+        .height;
+
+    testWidgets('is Off at first, with the Classic sizes', (
+      WidgetTester tester,
+    ) async {
+      await launch(tester);
+      await openSettings(tester);
+
+      expect(_detail(tester, 'Large Text'), 'Off');
+      expect(rowHeight(tester), RotorTheme.classic.listRowHeight);
+    });
+
+    testWidgets('the center button turns it on at once, with one tick', (
+      WidgetTester tester,
+    ) async {
+      await launch(tester);
+      await openSettings(tester);
+      await highlight(tester, 'Large Text');
+      final int ticks = haptics.ticks;
+
+      await pressCenter(tester);
+
+      expect(_title(tester), 'Settings');
+      expect(_detail(tester, 'Large Text'), 'On');
+      expect(store.values['large_text'], isTrue);
+      expect(haptics.ticks, ticks + 1);
+      // The screen on top grows at once, and the highlight stays.
+      final RotorTheme large = RotorTheme.classic.largeText();
+      expect(rowHeight(tester), large.listRowHeight);
+      expect(
+        tester.getSize(find.byType(TitleBar)).height,
+        large.titleBarHeight,
+      );
+      expect(_selected(tester), 2);
+
+      await pressCenter(tester);
+
+      expect(_detail(tester, 'Large Text'), 'Off');
+      expect(store.values['large_text'], isFalse);
+      expect(rowHeight(tester), RotorTheme.classic.listRowHeight);
+    });
+
+    testWidgets('persists after a relaunch', (WidgetTester tester) async {
+      await launch(tester);
+      await openSettings(tester);
+      await highlight(tester, 'Large Text');
+      await pressCenter(tester);
+
+      // A new app on the same store, as after a relaunch.
+      await tester.pumpWidget(const SizedBox());
+      await launch(tester, settle: false);
+
+      // The main menu is large from the very first frame, not a frame later.
+      final RotorTheme large = RotorTheme.classic.largeText();
+      expect(rowHeight(tester), large.listRowHeight);
+      expect(
+        tester.getSize(find.byType(TitleBar)).height,
+        large.titleBarHeight,
+      );
+      await tester.pumpAndSettle();
+      await openSettings(tester);
+      expect(_detail(tester, 'Large Text'), 'On');
+    });
+  });
+
   group('the click sound', () {
     testWidgets('plays exactly once per step that moves', (
       WidgetTester tester,
@@ -259,6 +335,136 @@ void main() {
     );
   });
 
+  group('Sorting', () {
+    /// Highlights the row titled [title] on the screen on top and presses
+    /// the center button.
+    Future<void> choose(WidgetTester tester, String title) async {
+      final List<String> titles = tester
+          .widgetList<ListRow>(find.byType(ListRow))
+          .map((ListRow row) => row.item.title)
+          .toList();
+      await turnWheel(tester, titles.indexOf(title) - _selected(tester));
+      await pressCenter(tester);
+    }
+
+    /// Opens Settings → Sorting.
+    Future<void> openSorting(WidgetTester tester) async {
+      await openSettings(tester);
+      await choose(tester, 'Sorting');
+      expect(_title(tester), 'Sorting');
+    }
+
+    testWidgets('lists Songs, Albums and Podcasts with their orders', (
+      WidgetTester tester,
+    ) async {
+      await launch(tester);
+      await openSorting(tester);
+
+      expect(
+        tester
+            .widgetList<ListRow>(find.byType(ListRow))
+            .map((ListRow row) => row.item.title),
+        <String>['Songs', 'Albums', 'Podcasts'],
+      );
+      expect(_detail(tester, 'Songs'), 'Title');
+      expect(_detail(tester, 'Albums'), 'Date Added');
+      expect(_detail(tester, 'Podcasts'), 'Date Added');
+      for (final ListRow row in tester.widgetList<ListRow>(
+        find.byType(ListRow),
+      )) {
+        expect(row.item.showsChevron, isTrue);
+      }
+    });
+
+    testWidgets('each list offers its orders with the current one checked', (
+      WidgetTester tester,
+    ) async {
+      await launch(tester);
+      await openSorting(tester);
+
+      await choose(tester, 'Songs');
+      expect(_title(tester), 'Songs');
+      expect(_detail(tester, 'Title'), ListItem.checkMark);
+      expect(_detail(tester, 'Date Added'), isNull);
+      expect(_detail(tester, 'Release Date'), isNull);
+      expect(_detail(tester, 'Artist'), isNull);
+      for (final ListRow row in tester.widgetList<ListRow>(
+        find.byType(ListRow),
+      )) {
+        expect(row.item.showsChevron, isFalse);
+      }
+
+      await pressMenu(tester);
+      await choose(tester, 'Podcasts');
+      expect(
+        tester
+            .widgetList<ListRow>(find.byType(ListRow))
+            .map((ListRow row) => row.item.title),
+        <String>['Title', 'Date Added', 'Publisher'],
+      );
+      expect(_detail(tester, 'Date Added'), ListItem.checkMark);
+    });
+
+    testWidgets('the center button picks an order at once, with one tick', (
+      WidgetTester tester,
+    ) async {
+      await launch(tester);
+      await openSorting(tester);
+      await choose(tester, 'Albums');
+      await turnWheel(tester, 3 - _selected(tester));
+      final int ticks = haptics.ticks;
+
+      await pressCenter(tester);
+
+      expect(_title(tester), 'Albums');
+      expect(_detail(tester, 'Artist'), ListItem.checkMark);
+      expect(_detail(tester, 'Date Added'), isNull);
+      expect(haptics.ticks, ticks + 1);
+      expect(store.strings['sort_albums'], 'artist');
+
+      await pressMenu(tester);
+      expect(_detail(tester, 'Albums'), 'Artist');
+    });
+
+    testWidgets('a screen reader hears which order is chosen', (
+      WidgetTester tester,
+    ) async {
+      await launch(tester);
+      await openSorting(tester);
+
+      expect(
+        tester.widget<ClickWheel>(find.byType(ClickWheel)).semanticsValue,
+        const WheelSemanticsValue(
+          'Songs, Title',
+          increased: 'Albums, Date Added',
+        ),
+      );
+
+      await choose(tester, 'Songs');
+
+      expect(
+        tester.widget<ClickWheel>(find.byType(ClickWheel)).semanticsValue,
+        const WheelSemanticsValue('Title, Selected', increased: 'Date Added'),
+      );
+    });
+
+    testWidgets('orders persist after a relaunch', (WidgetTester tester) async {
+      await launch(tester);
+      await openSorting(tester);
+      await choose(tester, 'Songs');
+      await choose(tester, 'Release Date');
+
+      await tester.pumpWidget(const SizedBox());
+      await launch(tester);
+      await openSorting(tester);
+
+      expect(_detail(tester, 'Songs'), 'Release Date');
+      await choose(tester, 'Songs');
+      expect(_detail(tester, 'Release Date'), ListItem.checkMark);
+      expect(_detail(tester, 'Title'), isNull);
+    });
+  });
+
   group('golden', () {
     useThresholdGoldenComparator();
 
@@ -274,6 +480,43 @@ void main() {
         await expectLater(
           find.byType(RotorApp),
           matchesGoldenFile('goldens/settings_iphone_17_pro_402x874.png'),
+        );
+      },
+    );
+
+    testWidgets(
+      'Classic Settings menu with Large Text on a narrow phone',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        store.values['large_text'] = true;
+        await launch(tester, phone: narrowPhone, devicePixelRatio: 2);
+        await openSettings(tester);
+        await highlight(tester, 'Large Text');
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile('goldens/settings_large_text_narrow_320x568.png'),
+        );
+      },
+    );
+
+    testWidgets(
+      'Classic Sorting choices for Songs on an iPhone 17 Pro',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        store.strings['sort_songs'] = 'artist';
+        await launch(tester, devicePixelRatio: 2);
+        await openSettings(tester);
+        await highlight(tester, 'Sorting');
+        await pressCenter(tester);
+        await pressCenter(tester);
+        expect(_title(tester), 'Songs');
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile('goldens/sort_songs_iphone_17_pro_402x874.png'),
         );
       },
     );

@@ -18,15 +18,24 @@ void main() {
     expect(BoolSetting.keepalive.defaultValue, isTrue);
   });
 
+  test('large text is off by default', () {
+    final RotorSettings settings = RotorSettings(FakeSettingsStore());
+
+    expect(settings[BoolSetting.largeText], isFalse);
+    expect(BoolSetting.largeText.defaultValue, isFalse);
+  });
+
   test('the keys are stable', () {
     // Renaming a key would lose what users saved under the old one.
     expect(BoolSetting.haptics.key, 'haptics');
     expect(BoolSetting.clickSound.key, 'click_sound');
     expect(BoolSetting.keepalive.key, 'background_keepalive');
+    expect(BoolSetting.largeText.key, 'large_text');
     expect(BoolSetting.keys, <String>{
       'haptics',
       'click_sound',
       'background_keepalive',
+      'large_text',
     });
   });
 
@@ -113,5 +122,133 @@ void main() {
     for (final BoolSetting setting in BoolSetting.values) {
       expect(settings[setting], setting.defaultValue);
     }
+  });
+
+  group('sorting', () {
+    test('the lists start in their default orders', () {
+      final RotorSettings settings = RotorSettings(FakeSettingsStore());
+
+      expect(settings.sortOf(SortedList.songs), LibrarySort.title);
+      expect(settings.sortOf(SortedList.albums), LibrarySort.dateAdded);
+      expect(settings.sortOf(SortedList.podcasts), LibrarySort.dateAdded);
+    });
+
+    test('the lists offer their orders', () {
+      expect(SortedList.songs.options, <LibrarySort>[
+        LibrarySort.title,
+        LibrarySort.dateAdded,
+        LibrarySort.releaseDate,
+        LibrarySort.artist,
+      ]);
+      expect(SortedList.albums.options, SortedList.songs.options);
+      expect(SortedList.podcasts.options, <LibrarySort>[
+        LibrarySort.title,
+        LibrarySort.dateAdded,
+        LibrarySort.publisher,
+      ]);
+      for (final SortedList list in SortedList.values) {
+        expect(list.options, contains(list.defaultSort));
+      }
+    });
+
+    test('the keys and saved values are stable', () {
+      // Renaming either would lose what users saved.
+      expect(SortedList.keys, <String>{
+        'sort_songs',
+        'sort_albums',
+        'sort_podcasts',
+      });
+      expect(LibrarySort.values.map((LibrarySort sort) => sort.value), <String>[
+        'title',
+        'date_added',
+        'release_date',
+        'artist',
+        'publisher',
+      ]);
+      expect(RotorSettings.keys, <String>{
+        ...BoolSetting.keys,
+        ...SortedList.keys,
+      });
+    });
+
+    test('setSort changes the order, notifies and saves it', () {
+      final FakeSettingsStore store = FakeSettingsStore();
+      final RotorSettings settings = RotorSettings(store);
+      int notified = 0;
+      settings.addListener(() => notified++);
+
+      settings.setSort(SortedList.songs, LibrarySort.artist);
+
+      expect(settings.sortOf(SortedList.songs), LibrarySort.artist);
+      expect(settings.sortOf(SortedList.albums), LibrarySort.dateAdded);
+      expect(
+        settings.isChosen(
+          const SortChoice(SortedList.songs, LibrarySort.artist),
+        ),
+        isTrue,
+      );
+      expect(
+        settings.isChosen(
+          const SortChoice(SortedList.songs, LibrarySort.title),
+        ),
+        isFalse,
+      );
+      expect(notified, 1);
+      expect(store.textWrites, <(String, String)>[('sort_songs', 'artist')]);
+
+      settings.setSort(SortedList.songs, LibrarySort.artist);
+
+      expect(notified, 1);
+      expect(store.textWrites, hasLength(1));
+    });
+
+    test('orders persist to the next launch', () {
+      final FakeSettingsStore store = FakeSettingsStore();
+      RotorSettings(store)
+        ..setSort(SortedList.albums, LibrarySort.releaseDate)
+        ..setSort(SortedList.podcasts, LibrarySort.publisher);
+
+      final RotorSettings relaunched = RotorSettings(store);
+
+      expect(relaunched.sortOf(SortedList.albums), LibrarySort.releaseDate);
+      expect(relaunched.sortOf(SortedList.podcasts), LibrarySort.publisher);
+      expect(relaunched.sortOf(SortedList.songs), LibrarySort.title);
+    });
+
+    test('an unknown or unoffered saved order reads as the default', () {
+      final RotorSettings settings = RotorSettings(
+        FakeSettingsStore(const <String, bool>{}, <String, String>{
+          'sort_songs': 'shuffled',
+          'sort_podcasts': 'release_date',
+        }),
+      );
+
+      expect(settings.sortOf(SortedList.songs), LibrarySort.title);
+      expect(settings.sortOf(SortedList.podcasts), LibrarySort.dateAdded);
+    });
+
+    test('a failed save reports the error and keeps the order', () async {
+      final FakeSettingsStore store = FakeSettingsStore()..failWrites = true;
+      final RotorSettings settings = RotorSettings(store);
+      final List<FlutterErrorDetails> errors = <FlutterErrorDetails>[];
+      final FlutterExceptionHandler? onError = FlutterError.onError;
+      FlutterError.onError = errors.add;
+      addTearDown(() => FlutterError.onError = onError);
+
+      settings.setSort(SortedList.songs, LibrarySort.releaseDate);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(settings.sortOf(SortedList.songs), LibrarySort.releaseDate);
+      expect(errors, hasLength(1));
+    });
+
+    test('MemorySettingsStore keeps text values', () async {
+      final MemorySettingsStore store = MemorySettingsStore();
+      expect(store.getString('sort_songs'), isNull);
+
+      await store.setString('sort_songs', 'artist');
+
+      expect(store.getString('sort_songs'), 'artist');
+    });
   });
 }

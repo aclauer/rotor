@@ -23,7 +23,8 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// shows only whole rows, however tall the screen is. The center button
 /// opens the highlighted item's [ListItem.opens], or, on a row that
 /// [ListItem.toggles] a setting, turns the setting the other way and plays
-/// one tick.
+/// one tick. On a row that [ListItem.choosesSort], it makes that order
+/// current and plays one tick.
 ///
 /// On a list longer than [WheelAccelerationConfig.minListScreens] screenfuls,
 /// a fast spin moves several rows per step (see [WheelAcceleration]), still
@@ -79,6 +80,10 @@ class ListScreen extends StatefulWidget {
   /// The key of the art panel's box, for tests.
   static const Key artPanelKey = Key('list-art-panel');
 
+  /// How many rows the screen assumes fit until its first layout.
+  @visibleForTesting
+  static const int guessedVisibleRows = 20;
+
   @override
   State<ListScreen> createState() => ListScreenState();
 }
@@ -93,7 +98,10 @@ class ListScreenState extends State<ListScreen> {
   );
 
   // Rows that fit on the screen, from the last layout. Until then, a guess.
-  int _visibleRows = 20;
+  int _visibleRows = ListScreen.guessedVisibleRows;
+
+  // The row height of the last layout, or null before the first.
+  double? _rowHeight;
 
   /// The index of the highlighted row.
   int get selectedIndex => _selected;
@@ -101,6 +109,9 @@ class ListScreenState extends State<ListScreen> {
   // The failed rows a turn past the end last retried, so each error is
   // retried at most once.
   ListRows? _retried;
+
+  // The order of the rows shown, from [ListRows.order].
+  int _order = 0;
 
   List<ListItem> get _items => _source.value.items;
 
@@ -113,6 +124,7 @@ class ListScreenState extends State<ListScreen> {
   @override
   void initState() {
     super.initState();
+    _order = _source.value.order;
     _source.addListener(_rowsChanged);
     _requestRows();
   }
@@ -131,6 +143,7 @@ class ListScreenState extends State<ListScreen> {
         ..removeListener(_rowsChanged)
         ..dispose();
       _source = widget.spec.createSource(context)..addListener(_rowsChanged);
+      _order = _source.value.order;
       _selected = 0;
       _retried = null;
       if (_scroll.hasClients) {
@@ -150,6 +163,18 @@ class ListScreenState extends State<ListScreen> {
   }
 
   void _rowsChanged() {
+    final int order = _source.value.order;
+    if (order != _order) {
+      // The rows were put in a new order: start over at the first row, so
+      // the highlight doesn't land on a different item.
+      _order = order;
+      _selected = 0;
+      _retried = null;
+      _acceleration.reset();
+      if (_scroll.hasClients) {
+        _scroll.jumpTo(0);
+      }
+    }
     setState(() {
       _selected = math.max(0, math.min(_selected, _items.length - 1));
     });
@@ -235,6 +260,11 @@ class ListScreenState extends State<ListScreen> {
       _toggle(setting);
       return;
     }
+    final SortChoice? choice = item.choosesSort;
+    if (choice != null) {
+      _choose(choice);
+      return;
+    }
     final void Function(BuildContext context)? onSelect = item.onSelect;
     if (onSelect != null) {
       onSelect(context);
@@ -258,6 +288,38 @@ class ListScreenState extends State<ListScreen> {
     final WheelFeedback? feedback = WheelFeedback.maybeOf(context);
     if (feedback != null) {
       unawaited(feedback.tick());
+    }
+  }
+
+  /// Makes [choice] its list's order, then plays one tick.
+  void _choose(SortChoice choice) {
+    final RotorSettings? settings = RotorSettings.maybeRead(context);
+    if (settings == null) {
+      return;
+    }
+    settings.setSort(choice.list, choice.sort);
+    final WheelFeedback? feedback = WheelFeedback.maybeOf(context);
+    if (feedback != null) {
+      unawaited(feedback.tick());
+    }
+  }
+
+  /// After the row height changed from [previousRowHeight], scrolls so the
+  /// row that was at the top is at the top again, whole, so no row is cut
+  /// off at the top of the screen.
+  void _keepTopRow(double previousRowHeight) {
+    if (!_scroll.hasClients) {
+      return;
+    }
+    final ScrollPosition position = _scroll.position;
+    final double rowHeight = RotorTheme.of(context).listRowHeight;
+    final int top = (position.pixels / previousRowHeight).round();
+    final double offset = (top * rowHeight).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    if (offset != position.pixels) {
+      _scroll.jumpTo(offset);
     }
   }
 
@@ -295,7 +357,13 @@ class ListScreenState extends State<ListScreen> {
     final RotorSettings? settings = RotorSettings.maybeOf(context);
     String spoken(ListItem item) {
       final String? detail = item.detailFor(settings);
-      return item.toggles != null && detail != null
+      if (detail == null) {
+        return item.title;
+      }
+      if (item.choosesSort != null) {
+        return '${item.title}, Selected';
+      }
+      return item.toggles != null || item.showsSortOf != null
           ? '${item.title}, $detail'
           : item.title;
     }
@@ -324,12 +392,18 @@ class ListScreenState extends State<ListScreen> {
             );
             // Only read outside build, by the wheel and post-frame callbacks,
             // so changing it here doesn't need a rebuild.
-            if (fit != _visibleRows) {
+            // Recorded on every layout: the first may fit exactly the
+            // guessed number of rows.
+            final double previousRowHeight = _rowHeight ?? rowHeight;
+            _rowHeight = rowHeight;
+            if (fit != _visibleRows || previousRowHeight != rowHeight) {
               _visibleRows = fit;
-              // The screen changed size: keep the highlight in view, and
-              // make sure a screenful is loaded.
+              // The screen or the rows changed size, such as with Large
+              // Text: keep the same row at the top, now whole, keep the
+              // highlight in view, and make sure a screenful is loaded.
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 if (mounted) {
+                  _keepTopRow(previousRowHeight);
                   _reveal();
                   _requestRows();
                 }
