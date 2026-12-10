@@ -7,6 +7,7 @@ import 'package:rotor/src/art/art_cache.dart';
 import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/history/history_store.dart';
 import 'package:rotor/src/history/listening_history.dart';
+import 'package:rotor/src/library/artist_songs.dart';
 import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/library_sort.dart';
@@ -147,8 +148,25 @@ class RotorSpotify {
   CachedList<SpotifyArtist> get followedArtists =>
       _list('followedArtists', library.followedArtists);
 
-  CachedList<SpotifyAlbum> artistAlbums(SpotifyArtist artist) =>
-      _list('artistAlbums:${artist.id}', () => library.artistAlbums(artist));
+  /// The releases of [artist] in [group], in Spotify's order.
+  CachedList<SpotifyAlbum> artistAlbums(
+    SpotifyArtist artist,
+    SpotifyAlbumGroup group,
+  ) => _list(
+    'artistAlbums:${group.apiValue}:${artist.id}',
+    () => library.artistAlbums(artist, group),
+  );
+
+  /// Every song of [artist]'s albums and singles, album by album, newest
+  /// first, loaded one album at a time as far as it's asked for.
+  CachedList<ArtistSong> artistSongs(SpotifyArtist artist) => _list(
+    'artistSongs:${artist.id}',
+    () => ArtistSongs.firstPage(
+      albums: artistAlbums(artist, SpotifyAlbumGroup.album),
+      singles: artistAlbums(artist, SpotifyAlbumGroup.single),
+      tracks: albumTracks,
+    ),
+  );
 
   CachedList<SpotifyShow> get savedShows =>
       _list('savedShows', library.savedShows);
@@ -490,12 +508,14 @@ abstract final class SpotifyMenus {
   /// [episodeDetail], on the right. Selecting it plays what [play] returns,
   /// by default the track on its own, an episode from where the user left
   /// off. Holding the center button on a song opens its [LibraryOptions].
+  /// The art is [images], by default the track's own.
   static ListItem trackRow(
     SpotifyTrack track, {
     PlayRequest Function()? play,
+    List<SpotifyImage>? images,
   }) => ListItem(
     title: track.name,
-    art: SpotifyArt(track.images),
+    art: SpotifyArt(images ?? track.images),
     detail: track.isEpisode
         ? episodeDetail(track)
         : _nonEmpty(track.artistNames),
@@ -783,7 +803,8 @@ abstract final class SpotifyMenus {
     RotorSpotify spotify,
   ) => _likedSong(spotify);
 
-  /// The row of an artist, as in Artists: it opens their albums.
+  /// The row of an artist, as in Artists: it opens their discography
+  /// ([artistMenu]).
   static ListItem Function(SpotifyArtist artist) artistRow(
     RotorSpotify spotify,
   ) => _artist(spotify);
@@ -812,12 +833,103 @@ abstract final class SpotifyMenus {
         art: SpotifyArt(artist.images),
         opens: ListSpec.source(
           title: artist.name,
-          source: (_) => CachedListSource<SpotifyAlbum>(
-            spotify.artistAlbums(artist),
-            _album(spotify, detail: _year),
-          ),
+          source: (_) => StaticListSource(artistMenu(spotify, artist)),
         ),
       );
+
+  static const String albumsInLibraryTitle = 'Albums in Library';
+  static const String allAlbumsTitle = 'All Albums';
+  static const String singlesTitle = 'Singles & EPs';
+  static const String appearsOnTitle = 'Appears On';
+  static const String allSongsTitle = 'All Songs';
+
+  /// What a list of albums with none in it says.
+  static const String noAlbumsMessage = 'No albums';
+
+  /// What a list of songs with none in it says.
+  static const String noSongsMessage = 'No songs';
+
+  /// The rows of an artist's screen: the saved albums by them, their
+  /// albums, singles and EPs, the releases they appear on, and all of
+  /// their songs.
+  static List<ListItem> artistMenu(RotorSpotify spotify, SpotifyArtist artist) {
+    ListItem row(String title, ListSource Function() source) => ListItem(
+      title: title,
+      opens: ListSpec.source(title: title, source: (_) => source()),
+    );
+    // Each group shows in Spotify's order, a page at a time, so a long list
+    // never has to load in full before it shows.
+    ListSource group(SpotifyAlbumGroup group) => CachedListSource<SpotifyAlbum>(
+      spotify.artistAlbums(artist, group),
+      _album(spotify, detail: _year),
+      emptyMessage: noAlbumsMessage,
+    );
+    return <ListItem>[
+      row(albumsInLibraryTitle, () => _albumsInLibrary(spotify, artist)),
+      row(allAlbumsTitle, () => group(SpotifyAlbumGroup.album)),
+      row(singlesTitle, () => group(SpotifyAlbumGroup.single)),
+      row(appearsOnTitle, () => group(SpotifyAlbumGroup.appearsOn)),
+      row(allSongsTitle, () => _allSongs(spotify, artist)),
+    ];
+  }
+
+  /// The saved albums by [artist], newest first, shown once every saved
+  /// album has loaded. They share the saved albums list with Albums.
+  static ListSource _albumsInLibrary(
+    RotorSpotify spotify,
+    SpotifyArtist artist,
+  ) {
+    final CachedList<SpotifyAlbum> saved = spotify.savedAlbums;
+    return DerivedListSource<SpotifyAlbum>(
+      saved,
+      select: (List<SpotifyAlbum> loaded) => saved.isComplete
+          ? newestFirst(<SpotifyAlbum>[
+              for (final SpotifyAlbum album in loaded)
+                if (album.artists.any(
+                  (SpotifyArtist other) => other.id == artist.id,
+                ))
+                  album,
+            ])
+          : const <SpotifyAlbum>[],
+      row: _album(spotify, detail: _year),
+      emptyMessage: noAlbumsMessage,
+    );
+  }
+
+  /// [albums] by release date, newest first. Albums from the same date keep
+  /// their order.
+  static List<SpotifyAlbum> newestFirst(List<SpotifyAlbum> albums) =>
+      <SpotifyAlbum>[for (final int i in _newestFirstOrder(albums)) albums[i]];
+
+  static final List<int> Function(List<SpotifyAlbum> albums) _newestFirstOrder =
+      sortedBy<SpotifyAlbum>(
+        (SpotifyAlbum a, SpotifyAlbum b) => ArtistSongs.isNewer(a, b)
+            ? -1
+            : ArtistSongs.isNewer(b, a)
+            ? 1
+            : 0,
+      );
+
+  /// All Songs: a song plays its album from that song, as in the album.
+  static ListSource _allSongs(RotorSpotify spotify, SpotifyArtist artist) {
+    final CachedList<ArtistSong> list = spotify.artistSongs(artist);
+    return CachedListSource<ArtistSong>(
+      list,
+      (ArtistSong song) => trackRow(
+        song.track,
+        images: song.album.images,
+        play: () => playFrom(
+          song.album.uri,
+          song.track,
+          loaded: <SpotifyTrack>[
+            for (final ArtistSong other in list.items)
+              if (other.album.uri == song.album.uri) other.track,
+          ],
+        ),
+      ),
+      emptyMessage: noSongsMessage,
+    );
+  }
 
   static ListItem Function(SpotifyAlbum album) _album(
     RotorSpotify spotify, {

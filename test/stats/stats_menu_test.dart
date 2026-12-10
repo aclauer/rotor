@@ -309,6 +309,7 @@ void main() {
     await open(tester, 1);
 
     expect(_title(tester), 'Runner Up');
+    await open(tester, 1);
     expect(_titles(tester), <String>['Mock Sessions']);
     expect(_details(tester), <String>['2024']);
     expect(playback.requests, isEmpty);

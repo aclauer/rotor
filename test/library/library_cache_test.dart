@@ -32,6 +32,74 @@ final SpotifyAlbum fakeAlbum = SpotifyAlbum(
 
 void main() {
   group('CachedList', () {
+    test('loadAtLeast loads only the pages needed, once', () async {
+      final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+        savedTrackList: _tracks(25),
+        pageSize: 10,
+      );
+      // Nobody shows the list: it still loads as far as asked.
+      final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+        library.savedTracks,
+      );
+
+      await list.loadAtLeast(12);
+      expect(list.items, hasLength(20));
+      expect(library.pagesLoaded['savedTracks'], 2);
+
+      await list.loadAtLeast(20);
+      expect(library.pagesLoaded['savedTracks'], 2);
+
+      await list.loadAtLeast(100);
+      expect(list.items, hasLength(25));
+      expect(list.isComplete, isTrue);
+    });
+
+    test('loadAtLeast waits for a load already running', () async {
+      final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+        savedTrackList: _tracks(5),
+      );
+      final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+        library.savedTracks,
+      )..request(1);
+
+      await list.loadAtLeast(1);
+      expect(list.items, hasLength(5));
+      expect(library.calls['savedTracks'], 1);
+    });
+
+    test('loadAtLeast throws the error, also within the retry gap', () async {
+      DateTime now = DateTime(2026);
+      final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+        savedTrackList: _tracks(5),
+      );
+      library.errors['savedTracks'] = const SpotifyApiFailed(500);
+      final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+        library.savedTracks,
+        clock: () => now,
+      );
+
+      await expectLater(list.loadAtLeast(1), throwsA(isA<SpotifyApiFailed>()));
+      library.errors.remove('savedTracks');
+      // Too soon to try again: no request.
+      await expectLater(list.loadAtLeast(1), throwsA(isA<SpotifyApiFailed>()));
+      expect(library.calls['savedTracks'], 1);
+
+      now = now.add(CachedList.defaultRetryGap);
+      await list.loadAtLeast(1);
+      expect(list.items, hasLength(5));
+    });
+
+    test('loadAtLeast on a cancelled list fails', () async {
+      final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+        FakeSpotifyLibrary(savedTrackList: _tracks(5)).savedTracks,
+      )..cancel();
+
+      await expectLater(
+        list.loadAtLeast(1),
+        throwsA(isA<SpotifyNotLoggedIn>()),
+      );
+    });
+
     test('loads pages only as far as requested', () async {
       final FakeSpotifyLibrary library = FakeSpotifyLibrary(
         savedTrackList: _tracks(25),
