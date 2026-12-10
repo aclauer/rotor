@@ -96,6 +96,12 @@ final class SpotifyRemoteBridge: NSObject {
       withPlayer(result) { player, done in player.play(uri, callback: done) }
     case "playInContext":
       playInContext(args, result: result)
+    case "setShuffle":
+      guard let enabled = args["enabled"] as? Bool else {
+        result(argumentError("enabled"))
+        return
+      }
+      withPlayer(result) { player, done in player.setShuffle(enabled, callback: done) }
     case "pause":
       withPlayer(result) { player, done in player.pause(done) }
     case "resume":

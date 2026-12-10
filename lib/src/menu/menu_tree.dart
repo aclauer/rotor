@@ -143,8 +143,8 @@ abstract final class MenuTree {
     ListItem(title: 'Settings', opens: settings),
     // Starts playback, so no chevron.
     ListItem(
-      title: 'Shuffle Songs',
-      opens: EmptySpec(title: 'Shuffle Songs'),
+      title: SpotifyMenus.shuffleSongsTitle,
+      onSelect: SpotifyMenus.shuffleSongs,
       showsChevron: false,
     ),
     // Shown only while a track is loaded.
