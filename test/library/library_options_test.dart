@@ -6,6 +6,7 @@ import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
@@ -86,7 +87,7 @@ void main() {
   late FakeSpotifyLibrary library;
   late FakePlayback playback;
 
-  Future<void> start(WidgetTester tester) async {
+  Future<void> start(WidgetTester tester, {RotorSettings? settings}) async {
     usePhone(tester, iPhone17Pro);
     haptics = FakeHaptics();
     auth = FakeSpotifyAuth(loggedIn: true);
@@ -96,6 +97,7 @@ void main() {
       RotorApp(
         haptics: haptics,
         playback: playback,
+        settings: settings,
         spotify: fakeSpotify(auth: auth, library: library),
       ),
     );
@@ -186,6 +188,58 @@ void main() {
     await pressMenu(tester);
     await open(tester, likedSongs);
     expect(_titles(tester), <String>['Unsaved', 'Zebra', 'apple']);
+  });
+
+  testWidgets('a song added while Songs sorts by title shows in its place', (
+    WidgetTester tester,
+  ) async {
+    await start(
+      tester,
+      settings: RotorSettings.inMemory()
+        ..setSort(SortedList.songs, LibrarySort.title),
+    );
+    await open(tester, 0);
+    await open(tester, songs);
+    expect(_titles(tester), <String>['apple', 'Zebra']);
+    await pressMenu(tester);
+    await open(tester, artists);
+    await open(tester, 0);
+    await open(tester, 0);
+    expect(_titles(tester), <String>['Mocked', 'apple']);
+
+    await holdCenter(tester);
+    expect(_titles(tester), <String>[LibraryOptions.addTitle]);
+    await pressCenter(tester);
+    await confirm(tester);
+
+    await pressMenu(tester);
+    await pressMenu(tester);
+    await pressMenu(tester);
+    await open(tester, songs);
+    expect(_titles(tester), <String>['apple', 'Mocked', 'Zebra']);
+  });
+
+  testWidgets('a song removed from sorted Songs leaves it at once', (
+    WidgetTester tester,
+  ) async {
+    await start(
+      tester,
+      settings: RotorSettings.inMemory()
+        ..setSort(SortedList.songs, LibrarySort.artist),
+    );
+    await open(tester, 0);
+    await open(tester, songs);
+    // By artist: Ann, Zed.
+    expect(_titles(tester), <String>['apple', 'Zebra']);
+
+    await highlight(tester, 1);
+    await holdCenter(tester);
+    await pressCenter(tester);
+    await confirm(tester);
+
+    // The open list shows the new rows in its order without reopening.
+    expect(_title(tester), 'Songs');
+    expect(_titles(tester), <String>['apple']);
   });
 
   testWidgets('albums can be added and removed from their rows', (

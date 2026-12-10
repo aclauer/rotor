@@ -312,11 +312,11 @@ class SpotifyWebLibrary implements SpotifyLibrary {
 
   @override
   Future<void> addToLibrary(String uri) =>
-      _library(() => api.put(_libraryUrl('me/library', uri)));
+      _library(() => api.send('PUT', _libraryUrl('me/library', uri)));
 
   @override
   Future<void> removeFromLibrary(String uri) =>
-      _library(() => api.delete(_libraryUrl('me/library', uri)));
+      _library(() => api.send('DELETE', _libraryUrl('me/library', uri)));
 
   Uri _libraryUrl(String path, String uri) =>
       api.endpoint(path, <String, String>{'uris': uri});

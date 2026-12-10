@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/library/library_cache.dart';
+import 'package:rotor/src/library/library_sort.dart';
 import 'package:rotor/src/library/library_sources.dart';
 import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
@@ -644,8 +646,10 @@ void main() {
               seen.add(track);
               return ListItem(title: track.name, detail: track.artistNames);
             },
-            sort: (SpotifyTrack a, SpotifyTrack b) =>
-                a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+            sort: sortedBy(
+              (SpotifyTrack a, SpotifyTrack b) =>
+                  a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+            ),
           );
 
       source.request(1);
@@ -849,6 +853,33 @@ void main() {
       await pumpEventQueue();
       expect(library.pagesLoaded['savedTracks'], 2);
       expect(list.generation, 1);
+    });
+
+    test('a sorted source shows the new items in order', () async {
+      final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+        savedTrackList: <SpotifyTrack>[fakeTrack('Bravo'), fakeTrack('Delta')],
+        pageSize: 1,
+      );
+      final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+        library.savedTracks,
+      );
+      final CachedListSource<SpotifyTrack> source =
+          CachedListSource<SpotifyTrack>(
+            list,
+            _row,
+            sort: LibrarySorting.songs(LibrarySort.title)?.sortedIndexes,
+          );
+      source.request(1);
+      await pumpEventQueue();
+      expect(_titles(source), <String>['Bravo', 'Delta']);
+
+      library.savedTrackList
+        ..insert(0, fakeTrack('Charlie'))
+        ..insert(0, fakeTrack('Alpha'));
+      list.refresh();
+      await pumpEventQueue();
+      expect(_titles(source), <String>['Alpha', 'Bravo', 'Charlie', 'Delta']);
+      source.dispose();
     });
   });
 }

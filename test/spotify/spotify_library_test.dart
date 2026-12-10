@@ -82,8 +82,14 @@ void main() {
       expect(track.album?.name, 'Fixture Sessions');
       expect(track.album?.releaseDate, '2021-05');
       expect(track.album?.totalTracks, 10);
+      expect(track.discNumber, 2);
+      expect(track.trackNumber, 4);
       expect(track.images, hasLength(3));
       expect(track.isEpisode, isFalse);
+      // Kept when the track gets its position in the list.
+      expect(track.atPosition(7).trackNumber, 4);
+      expect(track.atPosition(7).discNumber, 2);
+      expect(first.items[1].trackNumber, isNull);
 
       final SpotifyPage<SpotifyTrack> second = await first.next();
       expect(requested, hasLength(2));
@@ -202,7 +208,8 @@ void main() {
         'me/tracks?market=from_token&limit=3': () =>
             fixture('saved_tracks_page1'),
         'me/tracks?offset=3&limit=3&market=from_token': () =>
-            ++secondPageCalls == 1
+            // A server error that outlasts the API's one retry.
+            ++secondPageCalls <= 2
             ? http.Response('', 500)
             : fixture('saved_tracks_page2'),
       }, pageSize: 3);
@@ -211,12 +218,12 @@ void main() {
       final Future<SpotifyPage<SpotifyTrack>> b = first.next();
       expect(identical(a, b), isTrue);
       await expectLater(a, throwsA(isA<SpotifyApiFailed>()));
-      expect(secondPageCalls, 1);
+      expect(secondPageCalls, 2);
 
       final SpotifyPage<SpotifyTrack> second = await first.next();
       expect(second.items.single.name, 'Last Real Song');
       expect(await first.next(), same(second));
-      expect(secondPageCalls, 2);
+      expect(secondPageCalls, 3);
     });
 
     test('a next link off the API root is never followed', () async {
@@ -531,6 +538,7 @@ void main() {
     expect(show.name, 'The Fixture Hour');
     expect(show.uri, 'spotify:show:show001');
     expect(show.totalEpisodes, 120);
+    expect(show.publisher, 'Fixture Media');
   });
 
   test('an artist\'s albums, at most 10 per page', () async {
