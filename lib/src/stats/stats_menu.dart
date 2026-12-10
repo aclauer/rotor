@@ -6,6 +6,7 @@ import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_stats.dart';
+import 'package:rotor/src/stats/charts/stats_charts.dart';
 
 /// The Stats menus, from Main → Stats down.
 ///
@@ -30,6 +31,7 @@ abstract final class StatsMenu {
     ListItem(title: 'Top Tracks', opens: topTracks),
     ListItem(title: 'Top Artists', opens: topArtists),
     const ListItem(title: 'Recently Played', opens: recentlyPlayed),
+    ListItem(title: 'Charts', opens: StatsCharts.menu),
   ]);
 
   /// Top Tracks: one list per time range.

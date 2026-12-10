@@ -225,6 +225,9 @@ void main() {
         <String>['1 The Placeholders', '2 Mock Orchestra'],
       );
       expect(page.items.first.item.images, hasLength(2));
+      // Genres as sent, without empty names; none when they're missing.
+      expect(page.items.first.item.genres, <String>['indie pop', 'r&b']);
+      expect(page.items.last.item.genres, isEmpty);
       expect(page.hasNext, isFalse);
     });
 

@@ -78,7 +78,9 @@ class SpotifyArtist {
     required this.uri,
     required this.name,
     List<SpotifyImage> images = const <SpotifyImage>[],
-  }) : images = List<SpotifyImage>.unmodifiable(images);
+    List<String> genres = const <String>[],
+  }) : images = List<SpotifyImage>.unmodifiable(images),
+       genres = List<String>.unmodifiable(genres);
 
   final String id;
   final String uri;
@@ -86,6 +88,11 @@ class SpotifyArtist {
 
   /// Widest first, as Spotify sends them.
   final List<SpotifyImage> images;
+
+  /// Spotify's genre names for a full artist object, such as a top artist,
+  /// lowercase as sent. Empty for the artists credited on a track or album,
+  /// and for artists Spotify has no genres for.
+  final List<String> genres;
 
   static SpotifyArtist? tryParse(Object? json) {
     if (json is! Map<String, Object?>) {
@@ -101,6 +108,10 @@ class SpotifyArtist {
       uri: uri,
       name: _string(json['name']) ?? '',
       images: _images(json['images']),
+      genres: <String>[
+        if (json['genres'] case final List<Object?> genres)
+          for (final Object? genre in genres) ?_string(genre),
+      ],
     );
   }
 }
@@ -164,6 +175,8 @@ class SpotifyTrack {
     List<SpotifyImage> images = const <SpotifyImage>[],
     this.isEpisode = false,
     this.position,
+    this.explicit = false,
+    this.addedAt,
   }) : artists = List<SpotifyArtist>.unmodifiable(artists),
        images = List<SpotifyImage>.unmodifiable(images);
 
@@ -188,8 +201,20 @@ class SpotifyTrack {
   /// track uses it. Null when unknown.
   final int? position;
 
+  /// Whether Spotify marks the track as explicit.
+  final bool explicit;
+
+  /// When the user saved the track, in UTC, for a track from the liked
+  /// songs. Null elsewhere.
+  final DateTime? addedAt;
+
   /// This track at [position] in its list.
-  SpotifyTrack atPosition(int position) => SpotifyTrack(
+  SpotifyTrack atPosition(int position) => _copy(position: position);
+
+  /// This track, saved by the user at [addedAt].
+  SpotifyTrack savedAt(DateTime addedAt) => _copy(addedAt: addedAt);
+
+  SpotifyTrack _copy({int? position, DateTime? addedAt}) => SpotifyTrack(
     id: id,
     uri: uri,
     name: name,
@@ -198,7 +223,9 @@ class SpotifyTrack {
     album: album,
     images: images,
     isEpisode: isEpisode,
-    position: position,
+    position: position ?? this.position,
+    explicit: explicit,
+    addedAt: addedAt ?? this.addedAt,
   );
 
   /// The credited artists, joined for a list row. For an episode, the
@@ -273,6 +300,7 @@ class SpotifyTrack {
       artists: _artists(json['artists']),
       album: resolvedAlbum,
       images: resolvedAlbum?.images ?? const <SpotifyImage>[],
+      explicit: json['explicit'] == true,
     );
   }
 }

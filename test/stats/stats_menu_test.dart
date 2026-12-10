@@ -161,6 +161,7 @@ void main() {
       'Top Tracks',
       'Top Artists',
       'Recently Played',
+      'Charts',
     ]);
     expect(
       _rows(tester).map((ListRow row) => row.item.showsChevron),
@@ -466,6 +467,7 @@ void main() {
         'Top Tracks',
         'Top Artists',
         'Recently Played',
+        'Charts',
       ]);
       expect(_selected(tester), 0);
     });

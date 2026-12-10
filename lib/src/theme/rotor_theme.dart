@@ -49,6 +49,7 @@ class RotorTheme with Diagnosticable {
     required this.progressTrackBorderColor,
     required this.progressFillGradient,
     required this.progressTimeTextStyle,
+    required this.chartBarGradient,
     required this.clockTimeTextStyle,
     required this.clockDateTextStyle,
     required this.wheelGradient,
@@ -153,6 +154,11 @@ class RotorTheme with Diagnosticable {
       fontSize: 10 * textScale,
       fontWeight: FontWeight.w400,
       color: Color(0xFF6B6B6B),
+    ),
+    chartBarGradient: LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: <Color>[Color(0xFFB4B7BE), Color(0xFF8A8E97)],
     ),
     clockTimeTextStyle: TextStyle(
       fontFamily: RotorFonts.sourceSans3,
@@ -355,6 +361,12 @@ class RotorTheme with Diagnosticable {
   /// Elapsed and remaining time under the progress bar.
   final TextStyle progressTimeTextStyle;
 
+  // Charts
+
+  /// Fill of a chart bar that isn't highlighted. The highlighted bar uses
+  /// [progressFillGradient], and every bar sits on the progress bar's track.
+  final Gradient chartBarGradient;
+
   // Clock
 
   /// The time on the Clock screen. Its digits are all the same width, so
@@ -425,6 +437,7 @@ class RotorTheme with Diagnosticable {
     Color? progressTrackBorderColor,
     Gradient? progressFillGradient,
     TextStyle? progressTimeTextStyle,
+    Gradient? chartBarGradient,
     TextStyle? clockTimeTextStyle,
     TextStyle? clockDateTextStyle,
     Gradient? wheelGradient,
@@ -475,6 +488,7 @@ class RotorTheme with Diagnosticable {
       progressFillGradient: progressFillGradient ?? this.progressFillGradient,
       progressTimeTextStyle:
           progressTimeTextStyle ?? this.progressTimeTextStyle,
+      chartBarGradient: chartBarGradient ?? this.chartBarGradient,
       clockTimeTextStyle: clockTimeTextStyle ?? this.clockTimeTextStyle,
       clockDateTextStyle: clockDateTextStyle ?? this.clockDateTextStyle,
       wheelGradient: wheelGradient ?? this.wheelGradient,
@@ -523,6 +537,7 @@ class RotorTheme with Diagnosticable {
     'progressTrackBorderColor': progressTrackBorderColor,
     'progressFillGradient': progressFillGradient,
     'progressTimeTextStyle': progressTimeTextStyle,
+    'chartBarGradient': chartBarGradient,
     'clockTimeTextStyle': clockTimeTextStyle,
     'clockDateTextStyle': clockDateTextStyle,
     'wheelGradient': wheelGradient,

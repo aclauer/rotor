@@ -1,0 +1,239 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+
+import 'package:rotor/src/click_wheel/click_wheel.dart';
+import 'package:rotor/src/feedback/wheel_feedback.dart';
+import 'package:rotor/src/library/spotify_menus.dart';
+import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/navigation/wheel_router.dart';
+import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/screens/screen_page.dart';
+import 'package:rotor/src/spotify/spotify_stats.dart';
+import 'package:rotor/src/stats/charts/chart_data.dart';
+import 'package:rotor/src/stats/charts/chart_source.dart';
+import 'package:rotor/src/stats/charts/chart_views.dart';
+import 'package:rotor/src/stats/charts/stats_charts.dart';
+import 'package:rotor/src/theme/rotor_theme.dart';
+
+/// A Stats chart, full screen: the title bar with the chart's name, a line
+/// with the period it covers and its place among the charts, the chart,
+/// and a caption with the highlighted bar's exact value.
+///
+/// The wheel moves to the previous or next chart, with a tick; a step past
+/// the first or last does nothing and doesn't tick. On a chart that
+/// [StatsChart.usesRange], the center button moves to the next time range,
+/// from 1 Year back to 4 Weeks, with a tick; the range stays as the wheel
+/// moves between charts. MENU goes back.
+///
+/// The data loads from the [RotorSpotify] above the screen. Each chart and
+/// range gets a new [ChartSource], and the old one is disposed; the lists
+/// behind them stay cached. While loading it shows "Loading…", and a
+/// failure or an empty chart shows its message in place of the chart.
+class ChartScreen extends StatefulWidget {
+  const ChartScreen({required this.spec, super.key});
+
+  final ChartSpec spec;
+
+  /// The key of the line with the period and the chart's place, for tests.
+  static const Key spanKey = Key('chart-span');
+
+  /// The key of the caption under the chart, for tests.
+  static const Key captionKey = Key('chart-caption');
+
+  /// The key of the message shown in place of the chart, for tests.
+  static const Key messageKey = Key('chart-message');
+
+  /// The time range after [range]: 4 Weeks, 6 Months, 1 Year, then 4
+  /// Weeks again.
+  static SpotifyTimeRange nextRange(SpotifyTimeRange range) =>
+      SpotifyTimeRange.values[(range.index + 1) %
+          SpotifyTimeRange.values.length];
+
+  @override
+  State<ChartScreen> createState() => ChartScreenState();
+}
+
+/// The state of a [ChartScreen]. Public so tests can read the chart and
+/// range shown.
+class ChartScreenState extends State<ChartScreen> {
+  late int _index = widget.spec.index;
+  SpotifyTimeRange _range = SpotifyTimeRange.shortTerm;
+  ChartSource? _source;
+
+  /// The index of the chart shown, in [ChartSpec.charts].
+  int get index => _index;
+
+  /// The time range shown on charts that use one.
+  SpotifyTimeRange get range => _range;
+
+  StatsChart get _chart => widget.spec.charts[_index];
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _source ??= _makeSource();
+  }
+
+  @override
+  void didUpdateWidget(ChartScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.spec != widget.spec) {
+      _index = widget.spec.index;
+      _replaceSource();
+    }
+  }
+
+  @override
+  void dispose() {
+    _source?.dispose();
+    super.dispose();
+  }
+
+  ChartSource _makeSource() {
+    final RotorSpotify? spotify = SpotifyScope.maybeOf(context);
+    if (spotify == null) {
+      return ChartSource.failed(SpotifyMenus.noSpotifyMessage);
+    }
+    return _chart.source(spotify, _range);
+  }
+
+  void _replaceSource() {
+    _source?.dispose();
+    _source = _makeSource();
+  }
+
+  bool _step(int direction) {
+    final int next = _index + direction;
+    if (next < 0 || next >= widget.spec.charts.length) {
+      return false;
+    }
+    setState(() {
+      _index = next;
+      _replaceSource();
+    });
+    return true;
+  }
+
+  bool _adjust(int direction) => _step(direction.sign);
+
+  void _select() {
+    if (!_chart.usesRange) {
+      return;
+    }
+    setState(() {
+      _range = ChartScreen.nextRange(_range);
+      _replaceSource();
+    });
+    final WheelFeedback? feedback = WheelFeedback.maybeOf(context);
+    if (feedback != null) {
+      unawaited(feedback.tick());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final RotorTheme theme = RotorTheme.of(context);
+    final List<StatsChart> charts = widget.spec.charts;
+    final StatsChart chart = _chart;
+    final String span = chart.spanFor(_range);
+    return WheelInput(
+      onStep: _step,
+      onAdjust: _adjust,
+      onSelect: _select,
+      semanticsValue: WheelSemanticsValue(
+        chart.title,
+        increased: _index + 1 < charts.length ? charts[_index + 1].title : null,
+        decreased: _index > 0 ? charts[_index - 1].title : null,
+      ),
+      child: ScreenPage(
+        title: chart.title,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: ValueListenableBuilder<ChartState>(
+            valueListenable: _source!,
+            builder: (BuildContext context, ChartState state, Widget? _) {
+              final ChartData? data = state.data;
+              final String? message =
+                  state.error ??
+                  (state.isLoading
+                      ? ListScreen.loadingMessage
+                      : data!.isEmpty
+                      ? data.caption
+                      : null);
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  SizedBox(
+                    key: ChartScreen.spanKey,
+                    height: theme.listRowHeight,
+                    child: Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Text(
+                            span,
+                            style: theme.listDetailTextStyle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        Text(
+                          '${_index + 1} of ${charts.length}',
+                          style: theme.listDetailTextStyle,
+                          maxLines: 1,
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: Semantics(
+                      container: true,
+                      label: message == null
+                          ? '${chart.title}, $span. ${data!.semanticsLabel}'
+                          : '${chart.title}, $span. $message',
+                      child: ExcludeSemantics(
+                        child: message != null
+                            ? Center(
+                                child: Text(
+                                  message,
+                                  key: ChartScreen.messageKey,
+                                  textAlign: TextAlign.center,
+                                  style: theme.listDetailTextStyle,
+                                ),
+                              )
+                            : Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 4,
+                                ),
+                                child: ChartView(data: data!),
+                              ),
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    height: theme.listRowHeight,
+                    child: message != null
+                        ? null
+                        : Center(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                data!.caption,
+                                key: ChartScreen.captionKey,
+                                style: theme.listTextStyle.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                maxLines: 1,
+                              ),
+                            ),
+                          ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
