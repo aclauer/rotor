@@ -76,12 +76,14 @@ class SearchResultsSource extends ChangeNotifier implements ListSource {
     notifyListeners();
   }
 
-  // Loading the first page: later pages load only on the kind's own list.
+  // Loading the first page or topping a kind up to a page: later pages
+  // load only on the kind's own list.
   static bool _anyLoading(SearchQueryResults results) => results.all.any(
     (CachedList<Object?> list) =>
-        list.items.isEmpty &&
-        !list.isComplete &&
-        (list.isLoading || (!list.isStarted && list.error == null)),
+        SearchQueryResults.isToppingUp(list) ||
+        (list.items.isEmpty &&
+            !list.isComplete &&
+            (list.isLoading || (!list.isStarted && list.error == null))),
   );
 
   ListRows _rows() {
@@ -116,8 +118,13 @@ class SearchResultsSource extends ChangeNotifier implements ListSource {
     return ListItem(
       title: kind.title,
       // Spotify's totals for a search are estimates, so the row counts what
-      // loaded, with a + while there are more pages.
-      detail: list.isComplete ? '$count' : '$count+',
+      // loaded, with a + while there are more pages. A kind still being
+      // topped up to a page has no count yet, so it never shows a short one.
+      detail: SearchQueryResults.isToppingUp(list)
+          ? null
+          : list.isComplete
+          ? '$count'
+          : '$count+',
       opens: ListSpec.source(
         title: kind.title,
         source: (_) => resultsSource(spotify, results, kind),
