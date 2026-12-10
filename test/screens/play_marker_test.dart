@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/menu/menu_tree.dart';
@@ -74,11 +75,65 @@ void main() {
     expect(drawn.width, 6);
     expect(drawn.height, 8);
     expect(drawn.center.dy, box.height / 2);
+    // The tip is where the chevrons' tips are.
+    expect(drawn.right, box.width - ChevronPainter.tipInset);
     expect(
       tester.getRect(marker).right,
-      lessThanOrEqualTo(
-        tester.getRect(_row(SpotifyMenus.shuffleSongsTitle)).right,
+      tester.getRect(_row(SpotifyMenus.shuffleSongsTitle)).right,
+    );
+  });
+
+  testWidgets('a screen reader hears that the row plays', (
+    WidgetTester tester,
+  ) async {
+    final SemanticsHandle semantics = tester.ensureSemantics();
+    await launch(tester);
+    await turnWheel(tester, _shuffleRow - 1);
+    final String before = MenuTree.mainItems[_shuffleRow - 1].title;
+
+    expect(
+      tester.widget<ClickWheel>(find.byType(ClickWheel)).semanticsValue,
+      WheelSemanticsValue(
+        before,
+        increased: '${SpotifyMenus.shuffleSongsTitle}, ${ListItem.playsHint}',
+        decreased: MenuTree.mainItems[_shuffleRow - 2].title,
       ),
+    );
+
+    await turnWheel(tester, 1);
+    expect(
+      tester.widget<ClickWheel>(find.byType(ClickWheel)).semanticsValue!.value,
+      '${SpotifyMenus.shuffleSongsTitle}, ${ListItem.playsHint}',
+    );
+    // The row itself carries the hint too.
+    expect(
+      tester.getSemantics(_row(SpotifyMenus.shuffleSongsTitle)),
+      matchesSemantics(
+        hint: ListItem.playsHint,
+        isSelected: true,
+        hasSelectedState: true,
+        label: SpotifyMenus.shuffleSongsTitle,
+      ),
+    );
+    semantics.dispose();
+  });
+
+  test('a row that plays has no chevron or check mark as well', () {
+    expect(
+      () => ListItem(title: 'Play', startsPlayback: true, showsChevron: true),
+      throwsAssertionError,
+    );
+    expect(
+      () => ListItem(title: 'Play', startsPlayback: true, checked: true),
+      throwsAssertionError,
+    );
+    expect(
+      () => ListItem(
+        title: 'Play',
+        startsPlayback: true,
+        opens: const EmptySpec(title: 'Play'),
+      ),
+      throwsAssertionError,
     );
   });
 
@@ -93,6 +148,7 @@ void main() {
     final Rect drawn = PlayMarkerPainter.pathFor(box, scale).getBounds();
     expect((Offset.zero & box).intersect(drawn), drawn);
     expect(drawn.width, closeTo(6 * scale, 1e-9));
+    expect(drawn.right, box.width - ChevronPainter.tipInset);
   });
 
   test('repaints only when the color or scale changes', () {

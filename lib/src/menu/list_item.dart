@@ -107,8 +107,10 @@ class ListItem {
     this.checked = false,
     this.startsPlayback = false,
   }) : assert(
-         !startsPlayback || opens == null,
-         'A row that starts playback opens no list.',
+         !startsPlayback ||
+             (opens == null && _showsChevron != true && !checked),
+         'A row that starts playback opens no list and ends with its play '
+         'marker, not a chevron or a check mark.',
        ),
        assert(
          toggles == null ||
@@ -183,6 +185,10 @@ class ListItem {
   /// Song and episode rows leave it off: every row of a song list plays, so
   /// a marker on each would say nothing.
   final bool startsPlayback;
+
+  /// What a screen reader hears after the title of a row that
+  /// [startsPlayback].
+  static const String playsHint = 'Plays';
 
   /// The setting whose current value the row shows as its detail text, such
   /// as a list's order, or null.
