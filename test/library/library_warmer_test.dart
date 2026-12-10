@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart' hide test;
 
 import 'package:rotor/src/library/library_warmer.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
@@ -11,6 +11,7 @@ import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 
 import '../spotify/fakes.dart';
+import '../support/fake_time.dart';
 import '../support/spotify.dart';
 
 /// A [FakeSpotifyLibrary] that records the order of the warmed lists'
@@ -80,6 +81,8 @@ class _RecordingLibrary extends FakeSpotifyLibrary {
       _record('followedArtists', super.followedArtists);
 }
 
+/// Every test runs in fake time ([test] from `fake_time.dart`), so no
+/// outcome depends on how fast the machine runs it.
 void main() {
   late FakeSpotifyAuth auth;
   late _RecordingLibrary library;
@@ -143,7 +146,10 @@ void main() {
     )..start();
     await pumpEventQueue();
     expect(library.started, isEmpty);
-    await Future<void>.delayed(const Duration(milliseconds: 60));
+    // Fake time: just before the delay ends, nothing has started yet.
+    await Future<void>.delayed(const Duration(milliseconds: 49));
+    expect(library.started, isEmpty);
+    await Future<void>.delayed(const Duration(milliseconds: 1));
     await pumpEventQueue();
     expect(library.started, all);
   });
