@@ -4,13 +4,14 @@ All changes reach `main` through a pull request, which is squash-merged. CI chec
 
 ## No AI co-authors
 
-Commits must never credit an AI tool: no `Co-authored-by` trailers, no "Generated with" lines, and no AI tool as the author or committer.
+Commits must never credit an AI tool: no `Co-authored-by` trailer naming an AI tool, no "Generated with" lines, and no AI tool as the author or committer. Human and bot co-authors are fine. The same applies to pull request titles and descriptions, and every commit that reaches `main` is checked again.
 
 ## Commits on branches
 
 - One sentence, starting with a capital letter, describing the change at a high level.
 - No trailing period.
-- No commit body.
+- No commit body. `Co-authored-by` trailers are allowed.
+- A commit GitHub makes when it squash-merges a pull request into the branch keeps its PR title format.
 
 ```
 Add angle-to-step conversion for the click wheel
