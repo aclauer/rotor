@@ -302,9 +302,10 @@ void main() {
 
     await holdCenter(tester, duration: const Duration(milliseconds: 300));
 
-    expect(_title(tester), 'Songs');
+    // It plays, which opens Now Playing, and the options never open.
     expect(playback.requests, hasLength(1));
     expect(library.calls['isInLibrary'], isNull);
+    expect(find.text(LibraryOptions.removeTitle), findsNothing);
   });
 
   testWidgets('holding a menu row is an ordinary press', (

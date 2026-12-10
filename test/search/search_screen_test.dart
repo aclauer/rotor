@@ -418,10 +418,10 @@ void main() {
       // No new search.
       expect(search.queries, <String>['mock']);
 
-      // Selecting a song plays it on its own.
+      // Selecting a song plays it on its own and opens Now Playing.
       await pressCenter(tester);
       await pressCenter(tester);
-      expect(_title(tester), 'Songs');
+      expect(_title(tester), 'Now Playing');
       expect(playback.requests, <PlayRequest>[
         const PlayRequest.track('spotify:track:Mock Song 1'),
       ]);
@@ -468,11 +468,12 @@ void main() {
       await pressCenter(tester);
       expect(_titles(tester), <String>['Mix Track']);
 
-      // A playlist Spotify won't share plays as a whole.
+      // A playlist Spotify won't share plays as a whole and opens Now
+      // Playing.
       await pressMenu(tester);
       await turnWheel(tester, 1);
       await pressCenter(tester);
-      expect(_title(tester), 'Playlists');
+      expect(_title(tester), 'Now Playing');
       expect(playback.requests, <PlayRequest>[
         const PlayRequest.context('spotify:playlist:followed'),
       ]);
