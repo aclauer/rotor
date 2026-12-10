@@ -236,6 +236,53 @@ class _BacklightSetting implements ChoiceSetting {
   String labelIn(RotorSettings settings) => settings.backlight.label;
 }
 
+/// How fast podcast episodes play, chosen in Settings → Podcasts → Speed.
+/// It applies to episodes only: songs always play at their own speed.
+/// [spotify], the default, leaves the speed to Spotify.
+enum PodcastSpeed implements SettingChoice {
+  spotify(null, 'Spotify'),
+  half(0.5, '0.5×'),
+  slow(0.8, '0.8×'),
+  normal(1, '1×'),
+  brisk(1.2, '1.2×'),
+  fast(1.5, '1.5×'),
+  twice(2, '2×');
+
+  const PodcastSpeed(this.value, this.label);
+
+  /// The playback rate, where 1 is normal speed, or null to leave Spotify's
+  /// own speed.
+  final double? value;
+
+  /// The name shown in the menu.
+  final String label;
+
+  /// The key the speed is saved under.
+  static const String key = 'podcast_speed';
+
+  /// What's saved for this speed: its rate, such as `1.5`, or `spotify`.
+  String get saved => value?.toString() ?? 'spotify';
+
+  /// The speed until the user changes it.
+  static const PodcastSpeed defaultSpeed = spotify;
+
+  /// The setting itself, for a row that shows the current speed.
+  static const ChoiceSetting setting = _PodcastSpeedSetting();
+
+  @override
+  bool isChosenIn(RotorSettings settings) => settings.podcastSpeed == this;
+
+  @override
+  void chooseIn(RotorSettings settings) => settings.setPodcastSpeed(this);
+}
+
+class _PodcastSpeedSetting implements ChoiceSetting {
+  const _PodcastSpeedSetting();
+
+  @override
+  String labelIn(RotorSettings settings) => settings.podcastSpeed.label;
+}
+
 /// The user's settings.
 ///
 /// Reads come from the [SettingsStore], or a setting's default when nothing
@@ -253,6 +300,7 @@ class RotorSettings extends ChangeNotifier {
     ...BoolSetting.keys,
     ...SortedList.keys,
     BacklightTimer.key,
+    PodcastSpeed.key,
   };
 
   // Values changed this launch, so a read never waits on a save.
@@ -260,6 +308,7 @@ class RotorSettings extends ChangeNotifier {
   final Map<SortedList, LibrarySort> _changedSorts =
       <SortedList, LibrarySort>{};
   BacklightTimer? _changedBacklight;
+  PodcastSpeed? _changedSpeed;
 
   /// The settings from the closest [RotorSettingsScope] above [context], or
   /// null. Rebuilds [context] when a setting changes.
@@ -313,6 +362,37 @@ class RotorSettings extends ChangeNotifier {
     }
     _changedSorts[list] = sort;
     unawaited(_save(list.key, () => _store.setString(list.key, sort.value)));
+    notifyListeners();
+  }
+
+  /// How fast podcast episodes play. A saved speed that isn't offered
+  /// reads as the default.
+  PodcastSpeed get podcastSpeed {
+    final PodcastSpeed? changed = _changedSpeed;
+    if (changed != null) {
+      return changed;
+    }
+    final String? saved = _store.getString(PodcastSpeed.key);
+    for (final PodcastSpeed speed in PodcastSpeed.values) {
+      if (speed.saved == saved) {
+        return speed;
+      }
+    }
+    return PodcastSpeed.defaultSpeed;
+  }
+
+  /// Plays podcast episodes at [speed].
+  void setPodcastSpeed(PodcastSpeed speed) {
+    if (podcastSpeed == speed) {
+      return;
+    }
+    _changedSpeed = speed;
+    unawaited(
+      _save(
+        PodcastSpeed.key,
+        () => _store.setString(PodcastSpeed.key, speed.saved),
+      ),
+    );
     notifyListeners();
   }
 

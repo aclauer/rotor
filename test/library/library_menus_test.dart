@@ -1193,6 +1193,7 @@ void main() {
         'Backlight',
         'Background Updates',
         'Sorting',
+        'Podcasts',
         'Speakers',
         'Spotify',
       ]);
