@@ -29,14 +29,23 @@ sealed class ScreenSpec {
 /// when it closes.
 final class ListSpec extends ScreenSpec {
   /// A list of fixed [items].
-  const ListSpec({required super.title, required List<ListItem> this.items})
-    : _source = null;
+  const ListSpec({
+    required super.title,
+    required List<ListItem> this.items,
+    this.art,
+  }) : _source = null;
 
   /// A list whose rows come from the source [source] makes.
   const ListSpec.source({
     required super.title,
     required ListSource Function(BuildContext context) this._source,
+    this.art,
   }) : items = null;
+
+  /// The image the art panel shows for the whole list, whatever row is
+  /// highlighted and while it has no rows, such as the song an options
+  /// screen is for, or null to show each row's own.
+  final ItemArt? art;
 
   /// The fixed items, including hidden ones, or null for a [ListSpec.source].
   final List<ListItem>? items;

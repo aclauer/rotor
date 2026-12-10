@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import 'package:rotor/src/art/item_art.dart';
+
 import 'package:rotor/src/library/library_sources.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
@@ -12,6 +14,7 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 
 /// The options screen for a song or an album, opened by holding the center
 /// button on its row: one row that adds it to the library or removes it.
+/// The art panel shows the item's art, as on its row.
 ///
 /// The screen first asks Spotify whether the item is saved, then shows
 /// [addTitle] or [removeTitle]. The center button makes the change; once
@@ -39,19 +42,22 @@ abstract final class LibraryOptions {
   static const Duration confirmationDuration = Duration(seconds: 1);
 
   /// Opens the options for the item with Spotify URI [uri], titled [title],
-  /// over the screen at [context]. Does nothing without a [SpotifyScope].
+  /// with [art] in the art panel, over the screen at [context]. Does
+  /// nothing without a [SpotifyScope].
   static void open(
     BuildContext context, {
     required String uri,
     required String title,
+    ItemArt? art,
   }) {
     final RotorSpotify? spotify = SpotifyScope.maybeOf(context);
     if (spotify == null) {
       return;
     }
     unawaited(
-      Navigator.of(context)
-          .push(ScreenRoute<void>(spec(spotify, uri: uri, title: title))),
+      Navigator.of(context).push(
+        ScreenRoute<void>(spec(spotify, uri: uri, title: title, art: art)),
+      ),
     );
   }
 
@@ -60,18 +66,21 @@ abstract final class LibraryOptions {
     RotorSpotify spotify, {
     required String uri,
     required String title,
+    ItemArt? art,
   }) => ListSpec.source(
     title: title,
     source: (_) => LibraryOptionsSource(spotify, uri),
+    art: art,
   );
 
   /// What a row's [ListItem.onHold] does for the item with Spotify URI
-  /// [uri]: opens its options.
+  /// [uri]: opens its options, with the row's [art].
   static void Function(BuildContext context) onHold({
     required String uri,
     required String title,
+    ItemArt? art,
   }) =>
-      (BuildContext context) => open(context, uri: uri, title: title);
+      (BuildContext context) => open(context, uri: uri, title: title, art: art);
 }
 
 enum _Stage { checking, ready, changing, done, failed }

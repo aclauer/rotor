@@ -5,6 +5,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:rotor/src/art/list_art_panel.dart';
 import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/device_layout.dart';
 import 'package:rotor/src/library/library_options.dart';
@@ -374,7 +375,12 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
       return false;
     }
     _endScrub();
-    LibraryOptions.open(context, uri: player.trackUri, title: player.trackName);
+    LibraryOptions.open(
+      context,
+      uri: player.trackUri,
+      title: player.trackName,
+      art: const NowPlayingArt(),
+    );
     return true;
   }
 

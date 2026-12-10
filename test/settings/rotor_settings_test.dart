@@ -169,6 +169,7 @@ void main() {
         ...BoolSetting.keys,
         ...SortedList.keys,
         'backlight',
+        'chart_range',
       });
     });
 

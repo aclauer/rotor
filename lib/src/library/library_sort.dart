@@ -5,9 +5,10 @@ import 'package:rotor/src/spotify/spotify_models.dart';
 ///
 /// Every comparison:
 /// - ignores case and accents ("É" sorts as "e");
-/// - ignores a leading "The " in titles and names, as the iPod does;
-/// - puts names that don't start with a letter, and missing names, first,
-///   where their letter is "#";
+/// - ignores a leading article ("The ", "A " or "An ") in titles and
+///   names, as the iPod does;
+/// - puts names that don't start with a letter, and missing names, last,
+///   after Z, where their letter is "#", as the iPod does;
 /// - puts items without another value it sorts by, such as a release
 ///   date, last;
 /// - breaks ties by title, then by artist (or publisher).
@@ -81,16 +82,22 @@ abstract final class LibrarySorting {
   static const LibraryOrder<SpotifyArtist> artistNames =
       LibraryOrder<SpotifyArtist>(_artistKey, nameOf: _artistName);
 
-  /// [name] as it sorts: lowercase, without accents on Latin letters, and
-  /// without a leading "the ".
+  /// [name] as it sorts: lowercase, without one leading [articles] word,
+  /// and without accents on Latin letters. The article is matched before
+  /// accents fold, so an accented word such as "À" stays.
   static String sortKey(String name) {
-    final String lower = _foldAccents(name.trim().toLowerCase());
-    const String article = 'the ';
-    if (lower.startsWith(article) && lower.length > article.length) {
-      return lower.substring(article.length).trimLeft();
+    final String lower = name.trim().toLowerCase();
+    for (final String article in articles) {
+      if (lower.startsWith(article) && lower.length > article.length) {
+        return _foldAccents(lower.substring(article.length).trimLeft());
+      }
     }
-    return lower;
+    return _foldAccents(lower);
   }
+
+  /// The leading words a [sortKey] leaves out, lowercase, each with the
+  /// space after it.
+  static const List<String> articles = <String>['the ', 'a ', 'an '];
 
   /// The letter [name] is filed under in an alphabetical order: the first
   /// character of its [sortKey], in capitals, or "#" when that isn't a
@@ -260,11 +267,11 @@ abstract final class LibrarySorting {
       artists.isEmpty ? null : artists.first.name;
 
   /// A name's part of a key: its [sortKey]. Names filed under "#" (missing,
-  /// empty, or not starting with a letter) sort before every letter, so
-  /// "#" is only ever at the start of a list.
+  /// empty, or not starting with a letter) sort after every letter, so "#"
+  /// is only ever at the end of a list.
   static _Raw _name(String? name) {
     final String key = name == null ? '' : sortKey(name);
-    return indexLetter(name) == otherLetter ? _Raw('\u0000$key') : _Raw(key);
+    return indexLetter(name) == otherLetter ? _Raw('\uFFFF$key') : _Raw(key);
   }
 
   /// A Spotify release date (`2004`, `2004-10` or `2004-10-04`), or null

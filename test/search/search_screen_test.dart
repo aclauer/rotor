@@ -382,6 +382,47 @@ void main() {
       expect(_rows(tester), isNotEmpty);
     });
 
+    testWidgets('shows Loading… while typing waits to search', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      search.gate = Completer<void>();
+
+      // Too short to search: nothing shows.
+      await tester.enterText(find.byType(EditableText), 'm');
+      await tester.pump();
+      expect(_status(tester), isNull);
+
+      // Long enough: Loading… from the first keystroke, through the
+      // debounce and the search.
+      await tester.enterText(find.byType(EditableText), 'mo');
+      await tester.pump();
+      expect(_status(tester), ListScreen.loadingMessage);
+      await tester.pump(SearchScreen.debounce);
+      expect(search.queries, <String>['mo']);
+      expect(_status(tester), ListScreen.loadingMessage);
+
+      search.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(_status(tester), isNull);
+      expect(_rows(tester), isNotEmpty);
+
+      // A new query keeps the rows, with Loading… below, until it's
+      // searched.
+      search.gate = Completer<void>();
+      await tester.enterText(find.byType(EditableText), 'mix');
+      await tester.pump();
+      expect(_rows(tester), isNotEmpty);
+      expect(_status(tester), ListScreen.loadingMessage);
+
+      // Shortening it below the minimum clears it.
+      await tester.enterText(find.byType(EditableText), 'm');
+      await tester.pump();
+      expect(_status(tester), isNull);
+      search.gate!.complete();
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('a query searched before shows at once from the cache', (
       WidgetTester tester,
     ) async {

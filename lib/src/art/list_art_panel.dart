@@ -15,11 +15,17 @@ import 'package:rotor/src/playback/playback.dart';
 ///   has loaded, from the [Playback] above, or the placeholder when
 ///   nothing is loaded;
 /// - no row, while a list loads: the placeholder.
+///
+/// A list with its own art ([listArt], from [ListSpec.art]) shows that
+/// instead, for every row and while it has none.
 class ListArtPanel extends StatelessWidget {
-  const ListArtPanel({required this.item, super.key});
+  const ListArtPanel({required this.item, this.listArt, super.key});
 
   /// The highlighted row, or null when the list has none.
   final ListItem? item;
+
+  /// The image for the whole list, shown in place of any row's, or null.
+  final ItemArt? listArt;
 
   @override
   Widget build(BuildContext context) {
@@ -48,6 +54,9 @@ class ListArtPanel extends StatelessWidget {
 
   ArtSource? _source(BuildContext context, int pixels, Playback? playback) {
     final ListItem? item = this.item;
+    if (listArt != null) {
+      return listArt!.sourceFor(context, pixels);
+    }
     if (item == null) {
       return null;
     }
@@ -92,3 +101,13 @@ class ListArtPanel extends StatelessWidget {
 }
 
 typedef _LastCover = ({String ref, Uint8List bytes});
+
+/// The cover of what Spotify has loaded, from the [Playback] above, as a
+/// row's or a list's art, such as for a screen about the song playing.
+class NowPlayingArt implements ItemArt {
+  const NowPlayingArt();
+
+  @override
+  ArtSource? sourceFor(BuildContext context, int pixels) =>
+      ListArtPanel.nowPlayingCover(PlaybackScope.maybeOf(context));
+}

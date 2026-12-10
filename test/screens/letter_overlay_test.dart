@@ -20,10 +20,10 @@ import '../support/wheel.dart';
 /// start with digits.
 List<String> _names(int count) => <String>[
   for (int i = 0; i < count; i++)
-    i < 10
-        ? '${i}0 Song'
-        : '${String.fromCharCode(65 + (i - 10) * 26 ~/ (count - 10))} '
-              'Song ${i.toString().padLeft(3, '0')}',
+    i < count - 10
+        ? '${String.fromCharCode(65 + i * 26 ~/ (count - 10))}x '
+              'Song ${i.toString().padLeft(3, '0')}'
+        : '${i - count + 10}0 Song',
 ];
 
 /// Fixed rows, with [letters] if given.

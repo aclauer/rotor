@@ -252,6 +252,44 @@ void main() {
     expect(devices.transfers, isEmpty);
   });
 
+  testWidgets('with no active device, the list opens on a None row', (
+    WidgetTester tester,
+  ) async {
+    devices.playing = true;
+    devices.list = <SpotifyDevice>[_kitchen, _desk];
+    await openSpeakers(tester);
+
+    expect(_titles(tester), <String>[
+      SpeakersMenu.noneTitle,
+      'Kitchen',
+      'Desk',
+    ]);
+    expect(_checked(tester), <String>[SpeakersMenu.noneTitle]);
+    expect(_selected(tester), 0);
+
+    // A press right away moves nothing.
+    await pressCenter(tester);
+    expect(devices.transfers, isEmpty);
+    expect(_title(tester), SpeakersMenu.title);
+
+    // Choosing a device moves the check; the None row stays, so the rows
+    // don't shift under the highlight.
+    await select(tester, 2);
+    expect(devices.transfers, <(String, bool)>[('desk', true)]);
+    expect(_titles(tester), <String>[
+      SpeakersMenu.noneTitle,
+      'Kitchen',
+      'Desk',
+    ]);
+    expect(_checked(tester), <String>['Desk']);
+    expect(_selected(tester), 2);
+
+    // None does nothing once a device plays.
+    await select(tester, 0);
+    expect(devices.transfers, hasLength(1));
+    expect(_checked(tester), <String>['Desk']);
+  });
+
   testWidgets('no devices shows why', (WidgetTester tester) async {
     devices.list = <SpotifyDevice>[];
     await openSpeakers(tester);

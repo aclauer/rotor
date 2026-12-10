@@ -423,7 +423,8 @@ void main() {
       expect(_title(tester), 'Top 25');
       await turnWheel(tester, 40);
       expect(_selected(tester), 24);
-      expect(_titles(tester).last, 'Hit 25');
+      // Numbered by rank, as in Stats → Top Tracks.
+      expect(_titles(tester).last, '25. Hit 25');
       expect(_status(tester), isNull);
       expect(stats.loads, <String>['topTracks short_term 0']);
 
@@ -441,7 +442,7 @@ void main() {
     ) async {
       await start(tester, top: <SpotifyTrack>[fakeTrack('Hit')]);
       await openPlaylist(tester, 1);
-      expect(_titles(tester), <String>['Hit']);
+      expect(_titles(tester), <String>['1. Hit']);
 
       await pressMenu(tester);
       await pressMenu(tester);

@@ -68,15 +68,31 @@ abstract final class SmartPlaylists {
       select: topTracks,
       isEnough: (List<SpotifyRanked<SpotifyTrack>> loaded) =>
           loaded.isNotEmpty && loaded.last.rank >= topCount,
-      row: (SpotifyRanked<SpotifyTrack> ranked) => SpotifyMenus.trackRow(
-        ranked.item,
-        play: () => SpotifyMenus.playInList(ranked.item, <SpotifyTrack>[
-          for (final SpotifyRanked<SpotifyTrack> shown in topTracks(list.items))
-            shown.item,
-        ]),
+      row: (SpotifyRanked<SpotifyTrack> ranked) => rankedRow(
+        ranked,
+        SpotifyMenus.trackRow(
+          ranked.item,
+          play: () => SpotifyMenus.playInList(ranked.item, <SpotifyTrack>[
+            for (final SpotifyRanked<SpotifyTrack> shown in topTracks(
+              list.items,
+            ))
+              shown.item,
+          ]),
+        ),
       ),
     );
   }
+
+  /// [row] with its title numbered by [ranked]'s rank, "1. Title", as in
+  /// Stats → Top Tracks.
+  static ListItem rankedRow(SpotifyRanked<SpotifyTrack> ranked, ListItem row) =>
+      ListItem(
+        title: '${ranked.rank}. ${row.title}',
+        detail: row.detail,
+        onSelect: row.onSelect,
+        onHold: row.onHold,
+        art: row.art,
+      );
 
   /// The recently played songs, newest first, each once. A song plays the
   /// list in order from it.

@@ -10,9 +10,17 @@ import 'package:rotor/src/spotify/spotify_devices.dart';
 
 /// Settings → Speakers: the Spotify Connect devices, with a check on the
 /// one playing now. Selecting another moves playback there.
+///
+/// With no device playing, a [noneTitle] row comes first, checked, so the
+/// list opens with the highlight on it, as a choice list opens on its
+/// choice, and a press right away moves nothing.
 abstract final class SpeakersMenu {
   /// The screen's title, and its row in Settings.
   static const String title = 'Speakers';
+
+  /// The first row while no device plays: checked then, and selecting it
+  /// does nothing.
+  static const String noneTitle = 'None';
 
   /// Shown when Spotify lists no devices.
   static const String noSpeakersMessage =
@@ -99,6 +107,12 @@ class RecentTransfer {
 /// playback moved to, if it's listed, since Spotify reports the new active
 /// device late.
 ///
+/// When a load finds devices but none active, the list starts with a
+/// checked [SpeakersMenu.noneTitle] row, so the highlight opens on a row
+/// that moves nothing. Once shown, the row stays for the life of the list,
+/// unchecked after a move, so the rows below it don't shift under the
+/// highlight.
+///
 /// When loading or moving fails, the rows stay with the error below them,
 /// and the screen's retry loads the devices again.
 class SpeakersSource extends ChangeNotifier implements ListSource {
@@ -116,6 +130,7 @@ class SpeakersSource extends ChangeNotifier implements ListSource {
   final void Function(Object error)? onError;
 
   List<SpotifyDevice> _devices = const <SpotifyDevice>[];
+  bool _offersNone = false;
   bool _loaded = false;
   bool _busy = false;
   Object? _error;
@@ -138,6 +153,9 @@ class SpeakersSource extends ChangeNotifier implements ListSource {
 
   Future<void> _load() => _run(() async {
     _devices = _withActive(await devices.devices(), recent.deviceId);
+    _offersNone =
+        _offersNone ||
+        (_devices.isNotEmpty && !_devices.any((SpotifyDevice d) => d.isActive));
     _loaded = true;
   });
 
@@ -192,6 +210,11 @@ class SpeakersSource extends ChangeNotifier implements ListSource {
   void _update() {
     final Object? error = _error;
     final List<ListItem> items = <ListItem>[
+      if (_offersNone)
+        ListItem(
+          title: SpeakersMenu.noneTitle,
+          checked: !_devices.any((SpotifyDevice d) => d.isActive),
+        ),
       for (final SpotifyDevice device in _devices) _row(device),
     ];
     _value = ListRows(

@@ -524,7 +524,7 @@ abstract final class SpotifyMenus {
       play?.call() ??
           PlayRequest.track(track.uri, resumeAt: track.resumePoint?.resumeAt),
     ),
-    onHold: libraryOptions(track),
+    onHold: libraryOptions(track, images: images),
   );
 
   /// How far the user got in an episode, for its row: "Played" once played
@@ -557,12 +557,18 @@ abstract final class SpotifyMenus {
   }
 
   /// What holding the center button on [track]'s row does: opens its
-  /// [LibraryOptions] for a Spotify song, and nothing for an episode or a
-  /// local file, which can't be saved to the library.
+  /// [LibraryOptions] for a Spotify song, with [images] (or the track's
+  /// own) in the art panel, as on its row, and nothing for an episode or
+  /// a local file, which can't be saved to the library.
   static void Function(BuildContext context)? libraryOptions(
-    SpotifyTrack track,
-  ) => LibraryOptions.canSave(track.uri) && !track.isEpisode
-      ? LibraryOptions.onHold(uri: track.uri, title: track.name)
+    SpotifyTrack track, {
+    List<SpotifyImage>? images,
+  }) => LibraryOptions.canSave(track.uri) && !track.isEpisode
+      ? LibraryOptions.onHold(
+          uri: track.uri,
+          title: track.name,
+          art: SpotifyArt(images ?? track.images),
+        )
       : null;
 
   /// Plays [contextUri] (or, if Spotify refuses it, [alternativeContextUri])
@@ -939,7 +945,11 @@ abstract final class SpotifyMenus {
         title: album.name,
         art: SpotifyArt(album.images),
         detail: detail(album),
-        onHold: LibraryOptions.onHold(uri: album.uri, title: album.name),
+        onHold: LibraryOptions.onHold(
+          uri: album.uri,
+          title: album.name,
+          art: SpotifyArt(album.images),
+        ),
         opens: ListSpec.source(
           title: album.name,
           source: (_) => _inContext(album.uri, spotify.albumTracks(album)),
