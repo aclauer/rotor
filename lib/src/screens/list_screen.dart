@@ -110,6 +110,9 @@ class ListScreenState extends State<ListScreen> {
   // retried at most once.
   ListRows? _retried;
 
+  // The order of the rows shown, from [ListRows.order].
+  int _order = 0;
+
   List<ListItem> get _items => _source.value.items;
 
   // Whether a "Loading…" or error line follows the last row.
@@ -121,6 +124,7 @@ class ListScreenState extends State<ListScreen> {
   @override
   void initState() {
     super.initState();
+    _order = _source.value.order;
     _source.addListener(_rowsChanged);
     _requestRows();
   }
@@ -139,6 +143,7 @@ class ListScreenState extends State<ListScreen> {
         ..removeListener(_rowsChanged)
         ..dispose();
       _source = widget.spec.createSource(context)..addListener(_rowsChanged);
+      _order = _source.value.order;
       _selected = 0;
       _retried = null;
       if (_scroll.hasClients) {
@@ -158,6 +163,18 @@ class ListScreenState extends State<ListScreen> {
   }
 
   void _rowsChanged() {
+    final int order = _source.value.order;
+    if (order != _order) {
+      // The rows were put in a new order: start over at the first row, so
+      // the highlight doesn't land on a different item.
+      _order = order;
+      _selected = 0;
+      _retried = null;
+      _acceleration.reset();
+      if (_scroll.hasClients) {
+        _scroll.jumpTo(0);
+      }
+    }
     setState(() {
       _selected = math.max(0, math.min(_selected, _items.length - 1));
     });

@@ -44,11 +44,23 @@ SpotifyShow _show(String name, {String? publisher}) => SpotifyShow(
   publisher: publisher,
 );
 
+/// [items] in [order], as labels. Checks that comparing items one pair at
+/// a time gives the same order as sorting by precomputed keys.
 List<String> _sorted<T>(
   List<T> items,
-  int Function(T a, T b) compare,
+  LibraryOrder<T> order,
   String Function(T item) label,
-) => (List<T>.of(items)..sort(compare)).map(label).toList();
+) {
+  final List<String> byKeys = order
+      .sortedIndexes(items)
+      .map((int i) => label(items[i]))
+      .toList();
+  final List<String> byPairs = (List<T>.of(
+    items,
+  )..sort(order.compare)).map(label).toList();
+  expect(byPairs, byKeys);
+  return byKeys;
+}
 
 List<String> _songs(List<SpotifyTrack> songs, LibrarySort sort) =>
     _sorted(songs, LibrarySorting.songs(sort)!, (SpotifyTrack s) => s.name);
@@ -204,6 +216,33 @@ void main() {
         ], LibrarySort.releaseDate),
         <String>['New', 'Mid', 'Old', 'Undated'],
       );
+    });
+
+    test('a zero release date counts as missing', () {
+      expect(
+        _albums(<SpotifyAlbum>[
+          _album('Zero', releaseDate: '0000'),
+          _album('Old', releaseDate: '1970'),
+          _album('Zero Day', releaseDate: '0000-00-00'),
+        ], LibrarySort.releaseDate),
+        <String>['Old', 'Zero', 'Zero Day'],
+      );
+      expect(
+        _albums(<SpotifyAlbum>[
+          _album('Zero', releaseDate: '0000'),
+          _album('Old', releaseDate: '1970'),
+        ], LibrarySort.artist),
+        <String>['Old', 'Zero'],
+      );
+    });
+
+    test('equal albums keep their order', () {
+      final List<SpotifyAlbum> albums = <SpotifyAlbum>[
+        _album('Same', id: 'b'),
+        _album('Same', id: 'a'),
+        _album('Same', id: 'c'),
+      ];
+      expect(LibrarySorting.albumTitles.sortedIndexes(albums), <int>[0, 1, 2]);
     });
 
     test('by artist: A–Z ignoring "The ", each oldest first', () {

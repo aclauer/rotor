@@ -61,15 +61,15 @@ The defaults are the orders the lists had before they could be changed.
 
 - **Title**: A to Z, then by artist (or publisher).
 - **Date Added**: most recently saved first. That is Spotify's order for saved items, so the list keeps it and shows rows as pages load.
-- **Release Date**: the album's release date, newest first. Spotify sends a year, a month or a day; a date sorts as the start of its year or month.
+- **Release Date**: the album's release date, newest first. Spotify sends a year, a month or a day; a date sorts as the start of its year or month. A zero year (`0000`) counts as missing.
 - **Artist**: the first credited artist, A to Z. Within an artist, songs go album by album (by album title, then disc and track number) and albums go oldest first.
 - **Publisher**: the podcast's publisher, A to Z, then by title.
 
-Every order ignores case and a leading "The ", puts items without the value it sorts by last, and breaks ties by title, then artist. Items that are still equal keep Spotify's order. The comparisons are in `LibrarySorting` (`lib/src/library/library_sort.dart`), and use what the library lists already load: the album's release date, the artists, a track's `disc_number` and `track_number`, and a show's `publisher`.
+Every order ignores case and a leading "The ", puts items without the value it sorts by last, and breaks ties by title, then artist. Items that are still equal keep Spotify's order. The orders are `LibraryOrder`s in `LibrarySorting` (`lib/src/library/library_sort.dart`): each item's sort key (its normalized names, dates and numbers) is made once, and then the keys are sorted. They use what the library lists already load: the album's release date, the artists, a track's `disc_number` and `track_number`, and a show's `publisher`.
 
-- `SortedList` names each list, its `options`, its `defaultSort` and the key its order is saved under (`sort_songs`, `sort_albums`, `sort_podcasts`). The order is saved as `LibrarySort.value` text, through `SettingsStore.setString`. A saved order a list doesn't offer reads as its default.
+- `SortedList` names each list, its `options`, its `defaultSort` and the key its order is saved under (`sort_songs`, `sort_albums`, `sort_podcasts`). The order is saved as `LibrarySort.value` text, through `SettingsStore.setString`. A saved order a list doesn't offer, or a saved value that isn't text, reads as its default.
 - A `ListItem` with `showsSortOf` shows a list's order as its detail; one with `choosesSort` is an order to pick.
-- The lists' sources are `SettingSortedSource`s: they listen to the settings and, when their list's order changes, make the list's `CachedListSource` again in the new order, so an open list reorders without reopening. The list itself is cached, so it isn't loaded again.
+- The lists' sources are `SettingSortedSource`s: they listen to the settings and, when their list's order changes, make the list's `CachedListSource` again in the new order, so an open list reorders without reopening. The list itself is cached, so it isn't loaded again. The new rows carry a new `ListRows.order`, and the list screen then goes back to the first row, so the highlight never lands on a different item.
 
 ## Large Text
 

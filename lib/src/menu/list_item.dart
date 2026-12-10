@@ -178,6 +178,7 @@ class ListRows {
     this.isLoading = false,
     this.error,
     this.errorMessage,
+    this.order = 0,
   }) : assert(
          error == null || !isLoading,
          'An error stops loading: isLoading must be false.',
@@ -206,6 +207,22 @@ class ListRows {
   /// A short message for the user about [error], such as "This playlist
   /// can't be opened". Null shows [defaultErrorMessage].
   final String? errorMessage;
+
+  /// Which order the rows are in. A source that puts its rows in a new
+  /// order changes it, and the list screen then goes back to the first
+  /// row, so the highlight never lands on a different item.
+  final int order;
+
+  /// These rows, in the order numbered [order].
+  ListRows inOrder(int order) => order == this.order
+      ? this
+      : ListRows(
+          items: items,
+          isLoading: isLoading,
+          error: error,
+          errorMessage: errorMessage,
+          order: order,
+        );
 }
 
 /// Where a list screen's rows come from.

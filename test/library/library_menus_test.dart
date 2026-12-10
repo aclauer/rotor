@@ -426,6 +426,47 @@ void main() {
       expect(library.pagesLoaded['savedTracks'], 3);
     });
 
+    testWidgets('a new order starts the open list at its first row', (
+      WidgetTester tester,
+    ) async {
+      final RotorSettings settings = RotorSettings.inMemory();
+      await start(
+        tester,
+        settings: settings,
+        withLibrary: FakeSpotifyLibrary(
+          savedTrackList: <SpotifyTrack>[
+            for (int i = 39; i >= 0; i--)
+              fakeTrack('Song ${i.toString().padLeft(2, '0')}'),
+          ],
+        ),
+      );
+      await open(tester, 0);
+      await open(tester, 3);
+      expect(_titles(tester).first, 'Song 00');
+      await turnWheel(tester, 30);
+      final int selected = _selected(tester);
+      expect(selected, greaterThan(20));
+      double offset() => tester
+          .widget<ListView>(find.byKey(ListScreen.rowsKey))
+          .controller!
+          .offset;
+      expect(offset(), greaterThan(0));
+
+      settings.setSort(SortedList.songs, LibrarySort.dateAdded);
+      await tester.pumpAndSettle();
+
+      expect(_titles(tester).first, 'Song 39');
+      expect(_selected(tester), 0);
+      expect(offset(), 0);
+
+      // Another list's order leaves this one where it is.
+      await turnWheel(tester, 1);
+      expect(_selected(tester), 1);
+      settings.setSort(SortedList.albums, LibrarySort.title);
+      await tester.pumpAndSettle();
+      expect(_selected(tester), 1);
+    });
+
     testWidgets('Albums follow the order chosen in Settings', (
       WidgetTester tester,
     ) async {

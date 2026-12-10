@@ -77,6 +77,18 @@ void main() {
       expect(relaunched.sortOf(SortedList.albums), LibrarySort.dateAdded);
     });
 
+    test('a saved order that isn\'t text reads as the default', () async {
+      SharedPreferencesAsyncPlatform.instance =
+          InMemorySharedPreferencesAsync.withData(<String, Object>{
+            'sort_songs': true,
+          });
+      final SharedPreferencesSettingsStore store =
+          await SharedPreferencesSettingsStore.open(RotorSettings.keys);
+
+      expect(store.getString('sort_songs'), isNull);
+      expect(RotorSettings(store).sortOf(SortedList.songs), LibrarySort.title);
+    });
+
     test('only reads and writes the keys it was opened with', () async {
       SharedPreferencesAsyncPlatform.instance =
           InMemorySharedPreferencesAsync.withData(<String, Object>{
@@ -94,7 +106,7 @@ void main() {
 
   group('openSettingsStore', () {
     test('opens the device store', () async {
-      final SettingsStore store = await openSettingsStore(BoolSetting.keys);
+      final SettingsStore store = await openSettingsStore(RotorSettings.keys);
 
       expect(store, isA<SharedPreferencesSettingsStore>());
     });
@@ -108,7 +120,7 @@ void main() {
         FlutterError.onError = errors.add;
         addTearDown(() => FlutterError.onError = onError);
 
-        final SettingsStore store = await openSettingsStore(BoolSetting.keys);
+        final SettingsStore store = await openSettingsStore(RotorSettings.keys);
 
         expect(store, isA<MemorySettingsStore>());
         expect(errors, hasLength(1));

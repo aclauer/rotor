@@ -75,8 +75,16 @@ class SharedPreferencesSettingsStore implements SettingsStore {
   Future<void> setBool(String key, bool value) =>
       _preferences.setBool(key, value);
 
+  /// The saved text for [key], or null if none was saved or the saved
+  /// value isn't text, so the setting reads as its default.
   @override
-  String? getString(String key) => _preferences.getString(key);
+  String? getString(String key) {
+    try {
+      return _preferences.getString(key);
+    } on TypeError {
+      return null;
+    }
+  }
 
   @override
   Future<void> setString(String key, String value) =>

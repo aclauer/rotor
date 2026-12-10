@@ -28,7 +28,8 @@ String? libraryErrorMessage(Object error) => switch (error) {
 ///
 /// Without [sort], rows show as pages load, and the screen's requests load
 /// more pages. With [sort], the source loads every page first and then
-/// shows them all in that order; until then, the list is loading.
+/// shows them all in the order [sort] gives; until then, the list is
+/// loading.
 ///
 /// When [remapOn] notifies, every row is made again, for rows that depend
 /// on something else, such as the user's ID.
@@ -50,8 +51,9 @@ class CachedListSource<T> extends ChangeNotifier implements ListSource {
   /// Makes the row for one item.
   final ListItem Function(T item) row;
 
-  /// The order to show the rows in, or null for Spotify's.
-  final int Function(T a, T b)? sort;
+  /// The indexes of the items in the order to show them, or null for
+  /// Spotify's order. See [sortedBy].
+  final List<int> Function(List<T> items)? sort;
 
   final List<ListItem> _mapped = <ListItem>[];
   List<ListItem> _view = const <ListItem>[];
@@ -120,13 +122,7 @@ class CachedListSource<T> extends ChangeNotifier implements ListSource {
     }
     if (_view.isEmpty && list.items.isNotEmpty) {
       final List<T> items = list.items;
-      final int Function(T a, T b) compare = sort!;
-      // Sorted by index on ties, so equal items keep Spotify's order.
-      final List<int> order = List<int>.generate(items.length, (int i) => i)
-        ..sort((int a, int b) {
-          final int byItem = compare(items[a], items[b]);
-          return byItem != 0 ? byItem : a.compareTo(b);
-        });
+      final List<int> order = sort!(items);
       _view = List<ListItem>.unmodifiable(order.map((int i) => row(items[i])));
     }
     return _view;
@@ -140,17 +136,28 @@ class CachedListSource<T> extends ChangeNotifier implements ListSource {
   }
 }
 
+/// A [CachedListSource.sort] that orders items by [compare]. Items that
+/// compare equal keep Spotify's order.
+List<int> Function(List<T> items) sortedBy<T>(int Function(T a, T b) compare) =>
+    (List<T> items) =>
+        List<int>.generate(items.length, (int i) => i)..sort((int a, int b) {
+          final int byItem = compare(items[a], items[b]);
+          return byItem != 0 ? byItem : a.compareTo(b);
+        });
+
 /// A [ListSource] for a list the user sorts in Settings → Sorting: the
 /// source [build] makes for the list's current order.
 ///
 /// When the order changes, the source is made again for the new order and
 /// asked for as many rows as the old one, so an open list shows the new
-/// order without reopening. Without [settings], the list keeps its default
+/// order without reopening, from its first row ([ListRows.order]
+/// changes). Without [settings], the list keeps its default
 /// order.
 class SettingSortedSource extends ChangeNotifier implements ListSource {
   SettingSortedSource({required this.list, required this.build, this.settings})
     : _sort = settings?.sortOf(list) ?? list.defaultSort {
     _inner = build(_sort)..addListener(_innerChanged);
+    _value = _inner.value;
     settings?.addListener(_settingsChanged);
   }
 
@@ -165,13 +172,15 @@ class SettingSortedSource extends ChangeNotifier implements ListSource {
 
   LibrarySort _sort;
   late ListSource _inner;
+  late ListRows _value;
   int _requested = 0;
+  int _order = 0;
 
   /// The order the rows are in.
   LibrarySort get sort => _sort;
 
   @override
-  ListRows get value => _inner.value;
+  ListRows get value => _value;
 
   @override
   void request(int count) {
@@ -179,7 +188,10 @@ class SettingSortedSource extends ChangeNotifier implements ListSource {
     _inner.request(count);
   }
 
-  void _innerChanged() => notifyListeners();
+  void _innerChanged() {
+    _value = _inner.value.inOrder(_order);
+    notifyListeners();
+  }
 
   void _settingsChanged() {
     final LibrarySort sort = settings!.sortOf(list);
@@ -187,10 +199,12 @@ class SettingSortedSource extends ChangeNotifier implements ListSource {
       return;
     }
     _sort = sort;
+    _order++;
     _inner
       ..removeListener(_innerChanged)
       ..dispose();
     _inner = build(sort)..addListener(_innerChanged);
+    _value = _inner.value.inOrder(_order);
     if (_requested > 0) {
       _inner.request(_requested);
     }

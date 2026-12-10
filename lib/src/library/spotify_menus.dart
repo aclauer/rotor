@@ -195,7 +195,7 @@ abstract final class SpotifyMenus {
         build: (LibrarySort sort) => CachedListSource<SpotifyShow>(
           spotify.savedShows,
           _show(spotify),
-          sort: LibrarySorting.podcasts(sort),
+          sort: LibrarySorting.podcasts(sort)?.sortedIndexes,
         ),
       ),
     );
@@ -233,7 +233,7 @@ abstract final class SpotifyMenus {
         build: (LibrarySort sort) => CachedListSource<SpotifyAlbum>(
           spotify.savedAlbums,
           _album(spotify, detail: _artistNames),
-          sort: LibrarySorting.albums(sort),
+          sort: LibrarySorting.albums(sort)?.sortedIndexes,
         ),
       ),
     );
@@ -253,7 +253,7 @@ abstract final class SpotifyMenus {
         build: (LibrarySort sort) => CachedListSource<SpotifyTrack>(
           spotify.savedTracks,
           _likedSong(spotify),
-          sort: LibrarySorting.songs(sort),
+          sort: LibrarySorting.songs(sort)?.sortedIndexes,
         ),
       ),
     );

@@ -14,99 +14,66 @@ import 'package:rotor/src/spotify/spotify_models.dart';
 /// most recently saved first, so the lists keep Spotify's order and show
 /// rows as pages load.
 abstract final class LibrarySorting {
-  /// How Songs compare in [sort] order, or null for Spotify's order.
-  static int Function(SpotifyTrack a, SpotifyTrack b)? songs(
-    LibrarySort sort,
-  ) => switch (sort) {
-    LibrarySort.title => compareSongTitles,
-    LibrarySort.releaseDate => compareSongReleaseDates,
-    LibrarySort.artist => compareSongArtists,
+  /// How Songs sort in [sort] order, or null for Spotify's order.
+  static LibraryOrder<SpotifyTrack>? songs(LibrarySort sort) => switch (sort) {
+    LibrarySort.title => songTitles,
+    LibrarySort.releaseDate => songReleaseDates,
+    LibrarySort.artist => songArtists,
     LibrarySort.dateAdded || LibrarySort.publisher => null,
   };
 
-  /// How Albums compare in [sort] order, or null for Spotify's order.
-  static int Function(SpotifyAlbum a, SpotifyAlbum b)? albums(
-    LibrarySort sort,
-  ) => switch (sort) {
-    LibrarySort.title => compareAlbumTitles,
-    LibrarySort.releaseDate => compareAlbumReleaseDates,
-    LibrarySort.artist => compareAlbumArtists,
+  /// How Albums sort in [sort] order, or null for Spotify's order.
+  static LibraryOrder<SpotifyAlbum>? albums(LibrarySort sort) => switch (sort) {
+    LibrarySort.title => albumTitles,
+    LibrarySort.releaseDate => albumReleaseDates,
+    LibrarySort.artist => albumArtists,
     LibrarySort.dateAdded || LibrarySort.publisher => null,
   };
 
-  /// How Podcasts compare in [sort] order, or null for Spotify's order.
-  static int Function(SpotifyShow a, SpotifyShow b)? podcasts(
-    LibrarySort sort,
-  ) => switch (sort) {
-    LibrarySort.title => comparePodcastTitles,
-    LibrarySort.publisher => comparePodcastPublishers,
-    LibrarySort.dateAdded ||
-    LibrarySort.releaseDate ||
-    LibrarySort.artist => null,
-  };
+  /// How Podcasts sort in [sort] order, or null for Spotify's order.
+  static LibraryOrder<SpotifyShow>? podcasts(LibrarySort sort) =>
+      switch (sort) {
+        LibrarySort.title => podcastTitles,
+        LibrarySort.publisher => podcastPublishers,
+        LibrarySort.dateAdded ||
+        LibrarySort.releaseDate ||
+        LibrarySort.artist => null,
+      };
 
   /// Songs by title, then artist.
-  static int compareSongTitles(SpotifyTrack a, SpotifyTrack b) =>
-      _songTieBreak(a, b);
+  static const LibraryOrder<SpotifyTrack> songTitles =
+      LibraryOrder<SpotifyTrack>(_songTitleKey);
 
   /// Songs by album release date, newest first.
-  static int compareSongReleaseDates(SpotifyTrack a, SpotifyTrack b) => _then(
-    _newestFirst(a.album?.releaseDate, b.album?.releaseDate),
-    () => _songTieBreak(a, b),
-  );
+  static const LibraryOrder<SpotifyTrack> songReleaseDates =
+      LibraryOrder<SpotifyTrack>(_songReleaseDateKey);
 
   /// Songs by their first artist, then album by album in album order: by
   /// album title, disc and track number. Songs without album or track
   /// numbers fall back to their title.
-  static int compareSongArtists(SpotifyTrack a, SpotifyTrack b) => _then(
-    _compareNames(_firstArtist(a.artists), _firstArtist(b.artists)),
-    () => _then(
-      _compareNames(a.album?.name, b.album?.name),
-      () => _then(
-        // Albums can share a title: keep each one's songs together.
-        _compareMissingLast(a.album?.id, b.album?.id, _compareRaw),
-        () => _then(
-          _compareMissingLast(a.discNumber, b.discNumber, _compareInts),
-          () => _then(
-            _compareMissingLast(a.trackNumber, b.trackNumber, _compareInts),
-            () => _songTieBreak(a, b),
-          ),
-        ),
-      ),
-    ),
-  );
+  static const LibraryOrder<SpotifyTrack> songArtists =
+      LibraryOrder<SpotifyTrack>(_songArtistKey);
 
   /// Albums by title, then artist.
-  static int compareAlbumTitles(SpotifyAlbum a, SpotifyAlbum b) =>
-      _albumTieBreak(a, b);
+  static const LibraryOrder<SpotifyAlbum> albumTitles =
+      LibraryOrder<SpotifyAlbum>(_albumTitleKey);
 
   /// Albums by release date, newest first.
-  static int compareAlbumReleaseDates(SpotifyAlbum a, SpotifyAlbum b) => _then(
-    _newestFirst(a.releaseDate, b.releaseDate),
-    () => _albumTieBreak(a, b),
-  );
+  static const LibraryOrder<SpotifyAlbum> albumReleaseDates =
+      LibraryOrder<SpotifyAlbum>(_albumReleaseDateKey);
 
   /// Albums by their first artist, then each artist's albums by release
   /// date, oldest first.
-  static int compareAlbumArtists(SpotifyAlbum a, SpotifyAlbum b) => _then(
-    _compareNames(_firstArtist(a.artists), _firstArtist(b.artists)),
-    () => _then(
-      _compareMissingLast(a.releaseDate, b.releaseDate, _compareRaw),
-      () => _albumTieBreak(a, b),
-    ),
-  );
+  static const LibraryOrder<SpotifyAlbum> albumArtists =
+      LibraryOrder<SpotifyAlbum>(_albumArtistKey);
 
   /// Podcasts by title, then publisher.
-  static int comparePodcastTitles(SpotifyShow a, SpotifyShow b) => _then(
-    _compareNames(a.name, b.name),
-    () => _compareNames(a.publisher, b.publisher),
-  );
+  static const LibraryOrder<SpotifyShow> podcastTitles =
+      LibraryOrder<SpotifyShow>(_podcastTitleKey);
 
   /// Podcasts by publisher, then title.
-  static int comparePodcastPublishers(SpotifyShow a, SpotifyShow b) => _then(
-    _compareNames(a.publisher, b.publisher),
-    () => _compareNames(a.name, b.name),
-  );
+  static const LibraryOrder<SpotifyShow> podcastPublishers =
+      LibraryOrder<SpotifyShow>(_podcastPublisherKey);
 
   /// [name] as it sorts: lowercase, without a leading "the ".
   static String sortKey(String name) {
@@ -118,50 +85,138 @@ abstract final class LibrarySorting {
     return lower;
   }
 
-  static int _songTieBreak(SpotifyTrack a, SpotifyTrack b) => _then(
-    _compareNames(a.name, b.name),
-    () => _compareNames(a.artistNames, b.artistNames),
-  );
+  static List<Comparable<Object?>?> _songTitleKey(SpotifyTrack song) =>
+      <Comparable<Object?>?>[_name(song.name), _name(song.artistNames)];
 
-  static int _albumTieBreak(SpotifyAlbum a, SpotifyAlbum b) => _then(
-    _compareNames(a.name, b.name),
-    () => _compareNames(_artistNames(a), _artistNames(b)),
-  );
+  static List<Comparable<Object?>?> _songReleaseDateKey(SpotifyTrack song) =>
+      <Comparable<Object?>?>[
+        _Descending.of(_date(song.album?.releaseDate)),
+        ..._songTitleKey(song),
+      ];
+
+  static List<Comparable<Object?>?> _songArtistKey(SpotifyTrack song) =>
+      <Comparable<Object?>?>[
+        _name(_firstArtist(song.artists)),
+        _name(song.album?.name),
+        // Albums can share a title: keep each one's songs together.
+        _Raw.of(song.album?.id),
+        _Raw.of(song.discNumber),
+        _Raw.of(song.trackNumber),
+        ..._songTitleKey(song),
+      ];
+
+  static List<Comparable<Object?>?> _albumTitleKey(
+    SpotifyAlbum album,
+  ) => <Comparable<Object?>?>[
+    _name(album.name),
+    _name(album.artists.map((SpotifyArtist artist) => artist.name).join(', ')),
+  ];
+
+  static List<Comparable<Object?>?> _albumReleaseDateKey(SpotifyAlbum album) =>
+      <Comparable<Object?>?>[
+        _Descending.of(_date(album.releaseDate)),
+        ..._albumTitleKey(album),
+      ];
+
+  static List<Comparable<Object?>?> _albumArtistKey(SpotifyAlbum album) =>
+      <Comparable<Object?>?>[
+        _name(_firstArtist(album.artists)),
+        _Raw.of(_date(album.releaseDate)),
+        ..._albumTitleKey(album),
+      ];
+
+  static List<Comparable<Object?>?> _podcastTitleKey(SpotifyShow show) =>
+      <Comparable<Object?>?>[_name(show.name), _name(show.publisher)];
+
+  static List<Comparable<Object?>?> _podcastPublisherKey(SpotifyShow show) =>
+      <Comparable<Object?>?>[_name(show.publisher), _name(show.name)];
 
   static String? _firstArtist(List<SpotifyArtist> artists) =>
       artists.isEmpty ? null : artists.first.name;
 
-  static String _artistNames(SpotifyAlbum album) =>
-      album.artists.map((SpotifyArtist artist) => artist.name).join(', ');
+  /// A name's part of a key: its [sortKey], or null when it's missing or
+  /// empty.
+  static _Raw? _name(String? name) =>
+      name == null || name.trim().isEmpty ? null : _Raw(sortKey(name));
 
-  static int _then(int first, int Function() next) =>
-      first != 0 ? first : next();
+  /// A Spotify release date (`2004`, `2004-10` or `2004-10-04`), or null
+  /// when it's missing or a placeholder year of zero. A date sorts as the
+  /// start of its year or month.
+  static String? _date(String? date) =>
+      date == null || date.isEmpty || date.startsWith('0000') ? null : date;
+}
 
-  /// Names by [sortKey], missing or empty ones last.
-  static int _compareNames(String? a, String? b) => _compareMissingLast(
-    a == null || a.trim().isEmpty ? null : sortKey(a),
-    b == null || b.trim().isEmpty ? null : sortKey(b),
-    _compareRaw,
-  );
+/// One order of a library list. Each item's sort key is made once, then
+/// the keys are compared part by part. A missing (null) part sorts after
+/// any value, whatever the direction.
+class LibraryOrder<T> {
+  const LibraryOrder(this.keyOf);
 
-  /// Spotify release dates (`2004`, `2004-10` or `2004-10-04`), newest
-  /// first, missing ones last. A date sorts as the start of its year or
-  /// month.
-  static int _newestFirst(String? a, String? b) =>
-      _compareMissingLast(a, b, (String a, String b) => _compareRaw(b, a));
+  /// The parts of [T]'s sort key, most significant first.
+  final List<Comparable<Object?>?> Function(T item) keyOf;
 
-  static int _compareMissingLast<T extends Object>(
-    T? a,
-    T? b,
-    int Function(T a, T b) compare,
-  ) {
-    if (a == null || b == null) {
-      return a == null ? (b == null ? 0 : 1) : -1;
-    }
-    return compare(a, b);
+  /// How [a] and [b] compare in this order.
+  int compare(T a, T b) => _compareKeys(keyOf(a), keyOf(b));
+
+  /// The indexes of [items] in this order. Items that compare equal keep
+  /// their order in [items].
+  List<int> sortedIndexes(List<T> items) {
+    final List<List<Comparable<Object?>?>> keys = <List<Comparable<Object?>?>>[
+      for (final T item in items) keyOf(item),
+    ];
+    return List<int>.generate(items.length, (int i) => i)..sort((int a, int b) {
+      final int byKey = _compareKeys(keys[a], keys[b]);
+      return byKey != 0 ? byKey : a.compareTo(b);
+    });
   }
 
-  static int _compareRaw(String a, String b) => a.compareTo(b);
+  static int _compareKeys(
+    List<Comparable<Object?>?> a,
+    List<Comparable<Object?>?> b,
+  ) {
+    for (int i = 0; i < a.length && i < b.length; i++) {
+      final Comparable<Object?>? x = a[i];
+      final Comparable<Object?>? y = b[i];
+      if (x == null || y == null) {
+        if (x != y) {
+          return x == null ? 1 : -1;
+        }
+        continue;
+      }
+      final int byPart = x.compareTo(y);
+      if (byPart != 0) {
+        return byPart;
+      }
+    }
+    return a.length.compareTo(b.length);
+  }
+}
 
-  static int _compareInts(int a, int b) => a.compareTo(b);
+/// A key part that compares as its value does.
+final class _Raw implements Comparable<Object?> {
+  const _Raw(this.value);
+
+  /// [value] as a key part, or null when it's missing.
+  static _Raw? of(Comparable<Object?>? value) =>
+      value == null ? null : _Raw(value);
+
+  final Comparable<Object?> value;
+
+  @override
+  int compareTo(Object? other) => value.compareTo((other! as _Raw).value);
+}
+
+/// A key part that sorts the other way.
+final class _Descending implements Comparable<Object?> {
+  const _Descending(this.value);
+
+  /// [value] as a descending key part, or null when it's missing.
+  static _Descending? of(Comparable<Object?>? value) =>
+      value == null ? null : _Descending(value);
+
+  final Comparable<Object?> value;
+
+  @override
+  int compareTo(Object? other) =>
+      (other! as _Descending).value.compareTo(value);
 }
