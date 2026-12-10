@@ -512,10 +512,17 @@ abstract final class SpotifyMenus {
             ListItem(title: account.profile?.name ?? 'Spotify account'),
             ListItem(
               title: logOutTitle,
-              onSelect: (BuildContext context) => unawaited(
-                Navigator.of(context)
-                    .push(ScreenRoute<void>(confirmLogOut(account))),
-              ),
+              onSelect: (BuildContext context) {
+                // While a logout runs, the row stays until it ends: asking
+                // again would only offer the same logout twice.
+                if (account.isBusy || !account.isLoggedIn) {
+                  return;
+                }
+                unawaited(
+                  Navigator.of(context)
+                      .push(ScreenRoute<void>(confirmLogOut(account))),
+                );
+              },
               showsChevron: true,
             ),
           ],

@@ -1199,6 +1199,30 @@ void main() {
       expect(auth.logOutCalls, 0);
     });
 
+    testWidgets('Log Out does nothing while a logout runs', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      auth.logOutGate = Completer<void>();
+      await open(tester, 4);
+      await open(tester, spotifyRow);
+      await open(tester, 1);
+      await open(tester, 1);
+      expect(_title(tester), 'Spotify');
+      expect(auth.logOutCalls, 1);
+
+      // Pressing Log Out again while it runs doesn't ask again.
+      expect(_titles(tester), <String>['Test Listener', 'Log Out']);
+      await pressCenter(tester);
+      expect(_title(tester), 'Spotify');
+      expect(auth.logOutCalls, 1);
+
+      auth.logOutGate!.complete();
+      await tester.pumpAndSettle();
+      expect(_titles(tester), <String>['Log In']);
+      expect(auth.logOutCalls, 1);
+    });
+
     testWidgets('logging out empties the cache', (WidgetTester tester) async {
       await start(tester);
       await open(tester, 0);
