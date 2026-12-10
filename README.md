@@ -149,8 +149,9 @@ Once logged in, the login debug entry point (`lib/main_spotify_login.dart`) show
 - The menus call the long-term range "1 Year", since Spotify describes it as about the last year of data, including new data as it comes in.
 - Top lists load 50 at a time with Spotify's `next` link. Each item is a `SpotifyRanked`, which keeps its place in Spotify's ranking (from the page's `offset`), so a skipped entry or a short page doesn't shift the ranks after it.
 - Recently Played is one request: Spotify keeps only the last 50 plays, and no podcast episodes. Each `SpotifyPlay` has the track, when it was played, and the context it played from, if any. With `after`, only the plays after that time are returned, which the listening history uses to add new plays.
+- The charts read fields the menus don't show: a track's `explicit`, and when a liked song was saved (`added_at`, as `SpotifyTrack.addedAt`).
 
-The app shows them under Main → Stats; see [Stats](docs/menus/stats.md).
+The app shows them under Main → Stats, with charts under Stats → Charts; see [Stats](docs/menus/stats.md).
 
 ## Spotify playback
 

@@ -2,13 +2,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/stats/charts/stats_charts.dart';
 
 /// What a screen shows. Selecting a [ListItem] opens one.
 ///
 /// Screens are data: [ListSpec] is a list screen, [ClockSpec] the clock,
-/// [NowPlayingSpec] the Now Playing screen and [EmptySpec] an empty
-/// placeholder. `screenFor` in `lib/src/screens/screen_route.dart` turns a
-/// spec into a widget.
+/// [NowPlayingSpec] the Now Playing screen, [ChartSpec] a Stats chart and
+/// [EmptySpec] an empty placeholder. `screenFor` in
+/// `lib/src/screens/screen_route.dart` turns a spec into a widget.
 @immutable
 sealed class ScreenSpec {
   const ScreenSpec({required this.title});
@@ -69,6 +70,20 @@ final class NowPlayingSpec extends ScreenSpec {
   /// Spotify reports it, for a short while, the screen shows nothing
   /// rather than the track before.
   final String? startingUri;
+}
+
+/// A full-screen Stats chart: [charts] in order, opened at [index]. The
+/// wheel moves between them, so the title bar follows the chart shown.
+final class ChartSpec extends ScreenSpec {
+  ChartSpec({required this.charts, this.index = 0})
+    : assert(index >= 0 && index < charts.length, 'No chart at $index.'),
+      super(title: charts[index].title);
+
+  /// Every chart the wheel can move to.
+  final List<StatsChart> charts;
+
+  /// The chart shown first.
+  final int index;
 }
 
 /// One row of a list screen.
