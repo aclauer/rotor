@@ -224,7 +224,8 @@ abstract final class ChartMath {
   }
 
   /// How many of [recent], the short-term top songs, aren't among
-  /// [familiar], the long-term ones, compared by ID.
+  /// [familiar], the long-term ones, compared by ID: the songs new to the
+  /// tops this month.
   static ChartData freshVsFamiliar(
     List<SpotifyTrack> recent,
     List<SpotifyTrack> familiar,
@@ -243,7 +244,7 @@ abstract final class ChartMath {
       fresh,
       'Familiar',
       recent.length - fresh,
-      '$fresh of ${recent.length} aren’t in your 1 Year tops',
+      '$fresh of ${recent.length} are new this month',
     );
   }
 

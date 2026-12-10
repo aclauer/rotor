@@ -37,6 +37,14 @@ class ScreenRoute<T> extends PageRouteBuilder<T> {
   /// What the route shows.
   final ScreenSpec spec;
 
+  /// What the route returns when it closes without a result of its own,
+  /// such as on MENU, or null. A screen that changes what it shows sets it
+  /// to tell the screen below what it ended on.
+  T? result;
+
+  @override
+  T? get currentResult => result;
+
   /// How long the slide takes.
   static const Duration duration = Duration(milliseconds: 200);
 

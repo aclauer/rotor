@@ -207,7 +207,11 @@ abstract final class HistoryChartMath {
         HistoryRules.dateOf(longest.start, localTime).isBefore(date)
         ? date
         : started;
-    final String day = _dayName(date, today, short: true);
+    // "Today" and "Yesterday" as History names the days; an older day is
+    // short, to keep the caption on one line.
+    final String day = today.difference(date).inDays <= 1
+        ? _dayName(date, today)
+        : _dayName(date, today, short: true);
     final String time = DateFormat('h:mm a', 'en_US').format(start);
     final String at = '$day $time';
     // Read aloud, the day is in full: "Tuesday", not "Tue".

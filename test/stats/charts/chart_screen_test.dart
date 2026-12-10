@@ -260,6 +260,29 @@ void main() {
     expect(_text(tester, ChartScreen.spanKey), 'Last 7 Days 12 of 12');
   });
 
+  testWidgets('MENU goes back to Charts with the chart shown last '
+      'highlighted', (WidgetTester tester) async {
+    await openCharts(tester);
+    await openChart(tester, indexOf('Musical Age'));
+    await turnWheel(tester, 3);
+    expect(_title(tester), 'Explicit');
+
+    await pressMenu(tester);
+    expect(_title(tester), 'Charts');
+    expect(
+      tester.state<ListScreenState>(find.byType(ListScreen)).selectedIndex,
+      indexOf('Explicit'),
+    );
+
+    // A chart left as it opened keeps its own row.
+    await openChart(tester, indexOf('Sessions'));
+    await pressMenu(tester);
+    expect(
+      tester.state<ListScreenState>(find.byType(ListScreen)).selectedIndex,
+      indexOf('Sessions'),
+    );
+  });
+
   testWidgets('the center button cycles the time range and keeps it across '
       'charts', (WidgetTester tester) async {
     await openCharts(tester);
@@ -364,7 +387,7 @@ void main() {
       'Top 5 artists: 90% of top songs',
       'Mostly 2–3 min: 6 · Longest 6:49',
       '7 of 20 top songs are explicit',
-      '15 of 20 aren’t in your 1 Year tops',
+      '15 of 20 are new this month',
       'Most in November: 3 of 33 songs',
     ]);
   });
