@@ -94,6 +94,24 @@ class SpotifySavedAlbum extends SpotifyAlbum {
   final SpotifyPage<SpotifyTrack> firstTracks;
 }
 
+/// Which of an artist's releases to list, as `GET /artists/{id}/albums`
+/// groups them.
+enum SpotifyAlbumGroup {
+  /// The artist's albums.
+  album('album'),
+
+  /// The artist's singles and EPs.
+  single('single'),
+
+  /// Other artists' releases the artist appears on.
+  appearsOn('appears_on');
+
+  const SpotifyAlbumGroup(this.apiValue);
+
+  /// The value of the `include_groups` parameter.
+  final String apiValue;
+}
+
 /// The user's Spotify library. Every method returns the first page of a
 /// list; later pages load through [SpotifyPage.next].
 ///
@@ -123,9 +141,12 @@ abstract interface class SpotifyLibrary {
   /// Saved podcasts.
   Future<SpotifyPage<SpotifyShow>> savedShows();
 
-  /// The albums, singles and compilations of [artist], without the ones it
-  /// only appears on.
-  Future<SpotifyPage<SpotifyAlbum>> artistAlbums(SpotifyArtist artist);
+  /// The releases of [artist] in [group], in Spotify's order, which is
+  /// newest first.
+  Future<SpotifyPage<SpotifyAlbum>> artistAlbums(
+    SpotifyArtist artist,
+    SpotifyAlbumGroup group,
+  );
 
   /// The episodes of [show], newest first. Each episode carries the show's
   /// name as its artist.
@@ -278,16 +299,18 @@ class SpotifyWebLibrary implements SpotifyLibrary {
   );
 
   @override
-  Future<SpotifyPage<SpotifyAlbum>> artistAlbums(SpotifyArtist artist) =>
-      _first(
-        'artists/${Uri.encodeComponent(artist.id)}/albums',
-        SpotifyAlbum.tryParse,
-        query: <String, String>{
-          'include_groups': 'album,single,compilation',
-          'market': _fromToken,
-        },
-        maxLimit: maxArtistAlbumsPageSize,
-      );
+  Future<SpotifyPage<SpotifyAlbum>> artistAlbums(
+    SpotifyArtist artist,
+    SpotifyAlbumGroup group,
+  ) => _first(
+    'artists/${Uri.encodeComponent(artist.id)}/albums',
+    SpotifyAlbum.tryParse,
+    query: <String, String>{
+      'include_groups': group.apiValue,
+      'market': _fromToken,
+    },
+    maxLimit: maxArtistAlbumsPageSize,
+  );
 
   @override
   Future<SpotifyPage<SpotifyTrack>> showEpisodes(SpotifyShow show) => _first(

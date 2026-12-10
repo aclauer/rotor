@@ -557,7 +557,7 @@ void main() {
 
   test('an artist\'s albums, at most 10 per page', () async {
     final SpotifyLibrary lib = library(<String, http.Response Function()>{
-      'artists/art030/albums?include_groups=album%2Csingle%2Ccompilation'
+      'artists/art030/albums?include_groups=album'
           '&market=from_token&limit=10': () =>
           fixture('artist_albums'),
     });
@@ -566,13 +566,40 @@ void main() {
       uri: 'spotify:artist:art030',
       name: 'First Follow',
     );
-    final SpotifyPage<SpotifyAlbum> albums = await lib.artistAlbums(artist);
+    final SpotifyPage<SpotifyAlbum> albums = await lib.artistAlbums(
+      artist,
+      SpotifyAlbumGroup.album,
+    );
     expect(albums.items.map((SpotifyAlbum a) => a.name), <String>[
       'Mocked Long Player',
       'Stubbed Single',
     ]);
     expect(albums.items.first.releaseDate, '2021-04-02');
     expect(albums.hasNext, isFalse);
+  });
+
+  test('an artist\'s singles and the releases they appear on', () async {
+    final SpotifyLibrary lib = library(<String, http.Response Function()>{
+      'artists/art030/albums?include_groups=single'
+          '&market=from_token&limit=10': () =>
+          fixture('artist_albums'),
+      'artists/art030/albums?include_groups=appears_on'
+          '&market=from_token&limit=10': () =>
+          fixture('empty'),
+    });
+    final SpotifyArtist artist = SpotifyArtist(
+      id: 'art030',
+      uri: 'spotify:artist:art030',
+      name: 'First Follow',
+    );
+    expect(
+      (await lib.artistAlbums(artist, SpotifyAlbumGroup.single)).items,
+      hasLength(2),
+    );
+    expect(
+      (await lib.artistAlbums(artist, SpotifyAlbumGroup.appearsOn)).items,
+      isEmpty,
+    );
   });
 
   test('a show\'s episodes carry the show', () async {

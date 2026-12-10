@@ -131,6 +131,8 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
     this.artistList = const <SpotifyArtist>[],
     this.showList = const <SpotifyShow>[],
     this.artistAlbumLists = const <String, List<SpotifyAlbum>>{},
+    this.artistSingleLists = const <String, List<SpotifyAlbum>>{},
+    this.artistAppearsOnLists = const <String, List<SpotifyAlbum>>{},
     this.showEpisodeLists = const <String, List<SpotifyTrack>>{},
     this.pageSize = 50,
   }) : savedTrackList = List<SpotifyTrack>.of(savedTrackList),
@@ -149,7 +151,12 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
   final Map<String, List<SpotifyTrack>> albumTrackLists;
   final List<SpotifyArtist> artistList;
   final List<SpotifyShow> showList;
+
+  /// An artist's albums, singles and EPs, and the releases they appear
+  /// on, by artist ID, newest first.
   final Map<String, List<SpotifyAlbum>> artistAlbumLists;
+  final Map<String, List<SpotifyAlbum>> artistSingleLists;
+  final Map<String, List<SpotifyAlbum>> artistAppearsOnLists;
   final Map<String, List<SpotifyTrack>> showEpisodeLists;
   final int pageSize;
 
@@ -224,9 +231,23 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
   Future<SpotifyPage<SpotifyShow>> savedShows() =>
       _page('savedShows', showList);
 
+  /// Counted by method name: `artistAlbums`, `artistSingles` and
+  /// `artistAppearsOn`, one for each group.
   @override
-  Future<SpotifyPage<SpotifyAlbum>> artistAlbums(SpotifyArtist artist) =>
-      _page('artistAlbums', artistAlbumLists[artist.id] ?? <SpotifyAlbum>[]);
+  Future<SpotifyPage<SpotifyAlbum>> artistAlbums(
+    SpotifyArtist artist,
+    SpotifyAlbumGroup group,
+  ) {
+    final (
+      String method,
+      Map<String, List<SpotifyAlbum>> lists,
+    ) = switch (group) {
+      SpotifyAlbumGroup.album => ('artistAlbums', artistAlbumLists),
+      SpotifyAlbumGroup.single => ('artistSingles', artistSingleLists),
+      SpotifyAlbumGroup.appearsOn => ('artistAppearsOn', artistAppearsOnLists),
+    };
+    return _page(method, lists[artist.id] ?? <SpotifyAlbum>[]);
+  }
 
   @override
   Future<SpotifyPage<SpotifyTrack>> showEpisodes(SpotifyShow show) =>
@@ -270,7 +291,12 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
       savedTrackList.insert(0, tracks.first);
     }
     final Iterable<SpotifyAlbum> albums = <SpotifyAlbum>[
-      for (final List<SpotifyAlbum> list in artistAlbumLists.values) ...list,
+      for (final List<SpotifyAlbum> list in <List<SpotifyAlbum>>[
+        ...artistAlbumLists.values,
+        ...artistSingleLists.values,
+        ...artistAppearsOnLists.values,
+      ])
+        ...list,
     ].where((SpotifyAlbum album) => album.uri == uri);
     if (albums.isNotEmpty) {
       savedAlbumList.insert(0, albums.first);

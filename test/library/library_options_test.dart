@@ -170,6 +170,8 @@ void main() {
     await pressMenu(tester);
     await open(tester, artists);
     await open(tester, 0);
+    // All Albums.
+    await open(tester, 1);
     await open(tester, 1);
     expect(_title(tester), 'Mocks');
 
@@ -183,6 +185,7 @@ void main() {
     expect(_title(tester), 'Mocks');
     expect(library.libraryChanges, <String>['+spotify:track:Unsaved']);
 
+    await pressMenu(tester);
     await pressMenu(tester);
     await pressMenu(tester);
     await pressMenu(tester);
@@ -204,6 +207,8 @@ void main() {
     await pressMenu(tester);
     await open(tester, artists);
     await open(tester, 0);
+    // All Albums.
+    await open(tester, 1);
     await open(tester, 0);
     expect(_titles(tester), <String>['Mocked', 'apple']);
 
@@ -212,6 +217,7 @@ void main() {
     await pressCenter(tester);
     await confirm(tester);
 
+    await pressMenu(tester);
     await pressMenu(tester);
     await pressMenu(tester);
     await pressMenu(tester);
@@ -252,6 +258,8 @@ void main() {
     await pressMenu(tester);
     await open(tester, artists);
     await open(tester, 0);
+    // All Albums.
+    await open(tester, 1);
     expect(_titles(tester), <String>['Stubs', 'Mocks']);
 
     await highlight(tester, 1);
@@ -271,6 +279,7 @@ void main() {
       '+spotify:album:alb2',
       '-spotify:album:alb1',
     ]);
+    await pressMenu(tester);
     await pressMenu(tester);
     await pressMenu(tester);
     await open(tester, albums);

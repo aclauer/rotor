@@ -34,7 +34,13 @@ String? libraryErrorMessage(Object error) => switch (error) {
 /// When [remapOn] notifies, every row is made again, for rows that depend
 /// on something else, such as the user's ID.
 class CachedListSource<T> extends ChangeNotifier implements ListSource {
-  CachedListSource(this.list, this.row, {this.sort, this.remapOn}) {
+  CachedListSource(
+    this.list,
+    this.row, {
+    this.sort,
+    this.remapOn,
+    this.emptyMessage,
+  }) {
     list.addListener(_changed);
     remapOn?.addListener(_remap);
     _value = _rows();
@@ -42,6 +48,10 @@ class CachedListSource<T> extends ChangeNotifier implements ListSource {
 
   /// Makes every row again when it notifies.
   final Listenable? remapOn;
+
+  /// What the list says once it has loaded with no rows, or null to show
+  /// nothing.
+  final String? emptyMessage;
 
   /// Asks a [CachedList] for every page.
   static const int everything = 0x7fffffff;
@@ -110,6 +120,7 @@ class CachedListSource<T> extends ChangeNotifier implements ListSource {
     return ListRows(
       items: items,
       isLoading: list.isLoading || !list.isComplete,
+      emptyMessage: emptyMessage,
     );
   }
 
