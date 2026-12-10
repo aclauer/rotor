@@ -238,7 +238,9 @@ class _BacklightSetting implements ChoiceSetting {
 
 /// How fast podcast episodes play, chosen in Settings → Podcasts → Speed.
 /// It applies to episodes only: songs always play at their own speed.
+/// [spotify], the default, leaves the speed to Spotify.
 enum PodcastSpeed implements SettingChoice {
+  spotify(null, 'Spotify'),
   half(0.5, '0.5×'),
   slow(0.8, '0.8×'),
   normal(1, '1×'),
@@ -248,8 +250,9 @@ enum PodcastSpeed implements SettingChoice {
 
   const PodcastSpeed(this.value, this.label);
 
-  /// The playback rate, where 1 is normal speed.
-  final double value;
+  /// The playback rate, where 1 is normal speed, or null to leave Spotify's
+  /// own speed.
+  final double? value;
 
   /// The name shown in the menu.
   final String label;
@@ -257,11 +260,11 @@ enum PodcastSpeed implements SettingChoice {
   /// The key the speed is saved under.
   static const String key = 'podcast_speed';
 
-  /// What's saved for this speed: its rate, such as `1.5`.
-  String get saved => value.toString();
+  /// What's saved for this speed: its rate, such as `1.5`, or `spotify`.
+  String get saved => value?.toString() ?? 'spotify';
 
   /// The speed until the user changes it.
-  static const PodcastSpeed defaultSpeed = normal;
+  static const PodcastSpeed defaultSpeed = spotify;
 
   /// The setting itself, for a row that shows the current speed.
   static const ChoiceSetting setting = _PodcastSpeedSetting();

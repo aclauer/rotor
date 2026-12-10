@@ -96,8 +96,9 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 /// **Podcast speed** ([podcastSpeed]) is sent to Spotify only while
 /// connected, outside the command queue, so it never connects or switches
 /// to Spotify itself: once a connection is made, whenever a new episode
-/// plays, and when it changes. A failure is only logged, and the episode
-/// plays at the speed Spotify has.
+/// plays, and when it changes. A failure is only logged and tried once more
+/// with the episode's next state; otherwise the episode plays at the speed
+/// Spotify has. Null leaves Spotify's speed alone: nothing is sent.
 class SpotifyPlayback implements Playback {
   SpotifyPlayback({
     required this._remote,
@@ -202,6 +203,10 @@ class SpotifyPlayback implements Playback {
   /// when sent with no episode playing, or null when it wasn't sent since
   /// it changed or the connection was made.
   String? _speedSentFor;
+
+  /// The episode a failed [podcastSpeed] was already sent again for, so
+  /// each episode gets one retry at most.
+  String? _speedRetriedFor;
 
   /// The app's last lifecycle state. Rotor starts in the foreground.
   AppLifecycleState _lifecycle = AppLifecycleState.resumed;
@@ -576,6 +581,7 @@ class SpotifyPlayback implements Playback {
     }
     _podcastSpeed = speed;
     _speedSentFor = null;
+    _speedRetriedFor = null;
     _sendPodcastSpeed();
   }
 
@@ -597,12 +603,14 @@ class SpotifyPlayback implements Playback {
     }
     _speedSentFor = episode;
     unawaited(
-      _remote
-          .setPodcastPlaybackSpeed(speed)
-          .catchError(
-            (Object error) =>
-                debugPrint("Playback: the podcast speed wasn't set: $error"),
-          ),
+      _remote.setPodcastPlaybackSpeed(speed).catchError((Object error) {
+        debugPrint("Playback: the podcast speed wasn't set: $error");
+        // The next state of the same episode tries once more.
+        if (_speedSentFor == episode && _speedRetriedFor != episode) {
+          _speedRetriedFor = episode;
+          _speedSentFor = null;
+        }
+      }),
     );
   }
 
@@ -760,7 +768,7 @@ class SpotifyPlayback implements Playback {
     } on SpotifyRemoteException {
       // The subscription reports it soon.
     }
-    // Spotify keeps the speed for the next episode, even with none playing.
+    // Sent on each connection, whether or not an episode is playing.
     _sendPodcastSpeed();
   }
 

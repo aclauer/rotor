@@ -142,6 +142,8 @@ class _DeviceShellState extends State<DeviceShell> with WidgetsBindingObserver {
               haptics: widget.haptics,
               centerButtonFraction: layout.centerButtonFraction,
               semanticsValue: _router.semanticsValue,
+              previousLabel: _router.previousLabel ?? 'Previous',
+              nextLabel: _router.nextLabel ?? 'Next',
               onStep: _step,
               onAdjust: _adjust,
               onCenter: _gate(_router.select),

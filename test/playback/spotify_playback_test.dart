@@ -1769,7 +1769,7 @@ void main() {
         .where((String call) => call.startsWith('setPodcastPlaybackSpeed'))
         .toList();
 
-    test('without a speed, Spotify keeps its own', () async {
+    test('by default nothing is sent', () async {
       await playback.play(const PlayRequest.track('spotify:episode:e'));
       remote.report(episode('spotify:episode:e'));
       await pumpEventQueue();
@@ -1867,7 +1867,29 @@ void main() {
       expect(speeds().skip(sent), <String>['setPodcastPlaybackSpeed 1.5']);
     });
 
-    test('a refused speed shows no error, and is not retried for the same '
+    test('switching to a speed and back to Spotify\'s stops sending', () async {
+      await playback.play(const PlayRequest.track('spotify:track:a'));
+      await pumpEventQueue();
+      expect(speeds(), isEmpty);
+
+      playback.podcastSpeed = 1.5;
+      await pumpEventQueue();
+      expect(speeds(), <String>['setPodcastPlaybackSpeed 1.5']);
+
+      // Nothing is restored, and later episodes send nothing.
+      playback.podcastSpeed = null;
+      remote.report(episode('spotify:episode:one'));
+      await pumpEventQueue();
+      remote.dropConnection();
+      await pumpEventQueue();
+      await playback.skipNext();
+      await pumpEventQueue();
+
+      expect(speeds(), hasLength(1));
+      expect(playback.podcastSpeed, isNull);
+    });
+
+    test('a refused speed shows no error, and is retried once per '
         'episode', () async {
       remote.alwaysFail['setPodcastPlaybackSpeed'] =
           SpotifyRemoteError.requestFailed;
@@ -1876,15 +1898,21 @@ void main() {
       await playback.play(const PlayRequest.track('spotify:episode:e'));
       remote.report(episode('spotify:episode:e'));
       await pumpEventQueue();
+      expect(speeds(), hasLength(2));
+
+      // The episode's next state tries once more, and then no more.
       remote.report(episode('spotify:episode:e', paused: true));
+      await pumpEventQueue();
+      expect(speeds(), hasLength(3));
+      remote.report(episode('spotify:episode:e'));
       await pumpEventQueue();
       await playback.togglePlayPause();
       await pumpEventQueue();
 
-      expect(speeds(), hasLength(2));
+      expect(speeds(), hasLength(3));
       expect(errors, isEmpty);
       expect(playback.state.value.connection, PlaybackConnection.connected);
-      expect(remote.calls.last, 'resume');
+      expect(remote.calls.last, 'pause');
     });
 
     test('without a bridge it fails quietly', () async {

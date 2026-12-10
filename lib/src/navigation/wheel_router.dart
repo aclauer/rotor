@@ -66,6 +66,14 @@ class WheelRouter extends ChangeNotifier {
   /// track as usual.
   bool next() => _current?.widget.onNext?.call() ?? false;
 
+  /// What a screen reader calls ⏮ on the current screen, or null for the
+  /// wheel's own label.
+  String? get previousLabel => _current?.widget.previousLabel;
+
+  /// What a screen reader calls ⏭ on the current screen, or null for the
+  /// wheel's own label.
+  String? get nextLabel => _current?.widget.nextLabel;
+
   /// The current screen's [WheelInput.semanticsValue].
   WheelSemanticsValue? get semanticsValue => _current?.widget.semanticsValue;
 
@@ -132,6 +140,8 @@ class WheelInput extends StatefulWidget {
     this.onHold,
     this.onPrevious,
     this.onNext,
+    this.previousLabel,
+    this.nextLabel,
     this.semanticsValue,
     super.key,
   });
@@ -160,6 +170,16 @@ class WheelInput extends StatefulWidget {
   /// Called when ⏭ is pressed. Returns whether it did something; if not,
   /// ⏭ goes to the next track, as on every screen.
   final bool Function()? onNext;
+
+  /// What a screen reader calls ⏮ while this screen is current, when it
+  /// does something else than going to the previous track. Null keeps the
+  /// wheel's own label.
+  final String? previousLabel;
+
+  /// What a screen reader calls ⏭ while this screen is current, when it
+  /// does something else than going to the next track. Null keeps the
+  /// wheel's own label.
+  final String? nextLabel;
 
   /// What a screen reader reads as the wheel's value, such as the
   /// highlighted row.
@@ -197,7 +217,9 @@ class _WheelInputState extends State<WheelInput> {
   @override
   void didUpdateWidget(WheelInput oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.semanticsValue != widget.semanticsValue) {
+    if (oldWidget.semanticsValue != widget.semanticsValue ||
+        oldWidget.previousLabel != widget.previousLabel ||
+        oldWidget.nextLabel != widget.nextLabel) {
       _router?._changed();
     }
   }

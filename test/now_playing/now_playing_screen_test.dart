@@ -720,6 +720,40 @@ void main() {
       await tester.pump(NowPlayingScreen.seekSettle);
     });
 
+    testWidgets('without the connection, ⏮ ⏭ do nothing for an episode', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester, _episode);
+      playback.setConnection(PlaybackConnection.disconnected);
+      await tester.pump();
+
+      await _press(tester, 0);
+      await _press(tester, 180);
+
+      expect(playback.seeks, isEmpty);
+      expect(playback.commands, isEmpty);
+      expect(_elapsed(tester), '25:30');
+    });
+
+    testWidgets('a screen reader names ⏮ ⏭ by the skip for an episode', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      ClickWheel wheel() => tester.widget<ClickWheel>(find.byType(ClickWheel));
+      await open(tester);
+      await tester.pump();
+      expect(wheel().previousLabel, 'Previous');
+      expect(wheel().nextLabel, 'Next');
+
+      playback.report(_episode);
+      await tester.pump();
+      await tester.pump();
+
+      expect(wheel().previousLabel, 'Back 15 seconds');
+      expect(wheel().nextLabel, 'Forward 30 seconds');
+    });
+
     testWidgets('an episode Spotify won\'t seek in skips tracks', (
       WidgetTester tester,
     ) async {

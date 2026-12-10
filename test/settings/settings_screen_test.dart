@@ -595,14 +595,14 @@ void main() {
             .map((ListRow row) => row.item.title),
         <String>['Speed'],
       );
-      expect(_detail(tester, 'Speed'), '1×');
+      expect(_detail(tester, 'Speed'), 'Spotify');
       expect(
         tester.widget<ListRow>(find.byType(ListRow)).item.showsChevron,
         isTrue,
       );
     });
 
-    testWidgets('lists the speeds with 1× checked and highlighted', (
+    testWidgets('lists the speeds with Spotify checked and highlighted', (
       WidgetTester tester,
     ) async {
       await launch(tester);
@@ -612,12 +612,12 @@ void main() {
         tester
             .widgetList<ListRow>(find.byType(ListRow))
             .map((ListRow row) => row.item.title),
-        <String>['0.5×', '0.8×', '1×', '1.2×', '1.5×', '2×'],
+        <String>['Spotify', '0.5×', '0.8×', '1×', '1.2×', '1.5×', '2×'],
       );
-      expect(_detail(tester, '1×'), ListItem.checkMark);
-      expect(_detail(tester, '0.5×'), isNull);
+      expect(_detail(tester, 'Spotify'), ListItem.checkMark);
+      expect(_detail(tester, '1×'), isNull);
       expect(_detail(tester, '2×'), isNull);
-      expect(_selected(tester), 2);
+      expect(_selected(tester), 0);
       for (final ListRow row in tester.widgetList<ListRow>(
         find.byType(ListRow),
       )) {
@@ -630,19 +630,25 @@ void main() {
     ) async {
       await launch(tester);
       await openSpeed(tester);
-      await turnWheel(tester, 4 - _selected(tester));
+      await turnWheel(tester, 5 - _selected(tester));
       final int ticks = haptics.ticks;
 
       await pressCenter(tester);
 
       expect(_title(tester), 'Speed');
       expect(_detail(tester, '1.5×'), ListItem.checkMark);
-      expect(_detail(tester, '1×'), isNull);
+      expect(_detail(tester, 'Spotify'), isNull);
       expect(haptics.ticks, ticks + 1);
       expect(store.strings['podcast_speed'], '1.5');
 
       await pressMenu(tester);
       expect(_detail(tester, 'Speed'), '1.5×');
+
+      // Spotify again leaves the speed to Spotify.
+      await choose(tester, 'Speed');
+      await choose(tester, 'Spotify');
+      expect(_detail(tester, 'Spotify'), ListItem.checkMark);
+      expect(store.strings['podcast_speed'], 'spotify');
     });
 
     testWidgets('the speed persists and the list opens on it', (
@@ -659,9 +665,9 @@ void main() {
       expect(_detail(tester, 'Speed'), '2×');
       await choose(tester, 'Speed');
 
-      expect(_selected(tester), 5);
+      expect(_selected(tester), 6);
       expect(_detail(tester, '2×'), ListItem.checkMark);
-      expect(_detail(tester, '1×'), isNull);
+      expect(_detail(tester, 'Spotify'), isNull);
     });
 
     testWidgets('a screen reader hears which speed is chosen', (
@@ -672,11 +678,7 @@ void main() {
 
       expect(
         tester.widget<ClickWheel>(find.byType(ClickWheel)).semanticsValue,
-        const WheelSemanticsValue(
-          '1×, Selected',
-          increased: '1.2×',
-          decreased: '0.8×',
-        ),
+        const WheelSemanticsValue('Spotify, Selected', increased: '0.5×'),
       );
     });
   });
