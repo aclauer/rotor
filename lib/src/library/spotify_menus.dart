@@ -8,6 +8,7 @@ import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/history/history_store.dart';
 import 'package:rotor/src/history/listening_history.dart';
 import 'package:rotor/src/library/artist_songs.dart';
+import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/library_sort.dart';
@@ -602,8 +603,8 @@ abstract final class SpotifyMenus {
 
   /// What holding the center button on [track]'s row does: opens its
   /// [LibraryOptions] for a Spotify song, with [images] (or the track's
-  /// own) in the art panel, as on its row, and nothing for an episode or
-  /// a local file, which can't be saved to the library.
+  /// own) in the art panel, as on its row, and its [GetInfo]; nothing for
+  /// an episode or a local file, which can't be saved to the library.
   static void Function(BuildContext context)? libraryOptions(
     SpotifyTrack track, {
     List<SpotifyImage>? images,
@@ -612,6 +613,7 @@ abstract final class SpotifyMenus {
           uri: track.uri,
           title: track.name,
           art: SpotifyArt(images ?? track.images),
+          info: SongInfo(track),
         )
       : null;
 
@@ -909,11 +911,23 @@ abstract final class SpotifyMenus {
       (SpotifyArtist artist) => ListItem(
         title: artist.name,
         art: SpotifyArt(artist.images),
+        onHold: artistOptions(artist),
         opens: ListSpec.source(
           title: artist.name,
           source: (_) => StaticListSource(artistMenu(spotify, artist)),
         ),
       );
+
+  /// What holding the center button on [artist]'s row does: opens its
+  /// options, which have only [GetInfo], as an artist can't be saved.
+  static void Function(BuildContext context) artistOptions(
+    SpotifyArtist artist,
+  ) => LibraryOptions.onHold(
+    uri: artist.uri,
+    title: artist.name,
+    art: SpotifyArt(artist.images),
+    info: ArtistInfo(artist),
+  );
 
   static const String albumsInLibraryTitle = 'Albums in Library';
   static const String allAlbumsTitle = 'All Albums';
@@ -1021,6 +1035,7 @@ abstract final class SpotifyMenus {
           uri: album.uri,
           title: album.name,
           art: SpotifyArt(album.images),
+          info: AlbumInfo(album),
         ),
         opens: ListSpec.source(
           title: album.name,

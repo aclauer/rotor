@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:rotor/src/art/list_art_panel.dart';
 import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/device_layout.dart';
+import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/navigation/wheel_router.dart';
@@ -429,6 +430,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
       uri: player.trackUri,
       title: player.trackName,
       art: PlayerCoverArt.of(player),
+      info: SongInfo(GetInfo.songOf(player)),
     );
     return true;
   }

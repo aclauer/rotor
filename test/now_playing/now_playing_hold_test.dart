@@ -4,6 +4,7 @@ import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/art/list_art_panel.dart';
 
 import 'package:rotor/src/device/title_bar.dart';
+import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/now_playing/now_playing_screen.dart';
 import 'package:rotor/src/playback/playback.dart';
@@ -88,7 +89,7 @@ void main() {
 
     expect(haptics.ticks, ticks + 1);
     expect(_title(tester), 'Midnight Drive');
-    expect(_titles(tester), <String>[LibraryOptions.addTitle]);
+    expect(_titles(tester), <String>[LibraryOptions.addTitle, GetInfo.title]);
 
     await pressCenter(tester);
     expect(library.libraryChanges, <String>['+spotify:track:drive']);

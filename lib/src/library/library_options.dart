@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/art/item_art.dart';
-
+import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_sources.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
@@ -12,12 +12,14 @@ import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
 
-/// The options screen for a song or an album, opened by holding the center
-/// button on its row: one row that adds it to the library or removes it.
-/// The art panel shows the item's art, as on its row.
+/// The options screen for a song, an album or an artist, opened by holding
+/// the center button on its row: for a song or an album, a row that adds
+/// it to the library or removes it, then [GetInfo]; for an artist, only
+/// [GetInfo]. The art panel shows the item's art, as on its row.
 ///
-/// The screen first asks Spotify whether the item is saved, then shows
-/// [addTitle] or [removeTitle]. The center button makes the change; once
+/// For a song or an album, the screen first asks Spotify whether the item
+/// is saved, then shows [addTitle] or [removeTitle] and, given an info
+/// subject, [GetInfo.title]. The center button makes the change; once
 /// Spotify confirms it, the row says [addedTitle] or [removedTitle] for
 /// [confirmationDuration], and the screen goes back to the list. MENU goes
 /// back at any time without changing anything.
@@ -42,13 +44,14 @@ abstract final class LibraryOptions {
   static const Duration confirmationDuration = Duration(seconds: 1);
 
   /// Opens the options for the item with Spotify URI [uri], titled [title],
-  /// with [art] in the art panel, over the screen at [context]. Does
-  /// nothing without a [SpotifyScope].
+  /// with [art] in the art panel, over the screen at [context], and a
+  /// [GetInfo] row for [info]. Does nothing without a [SpotifyScope].
   static void open(
     BuildContext context, {
     required String uri,
     required String title,
     ItemArt? art,
+    InfoSubject? info,
   }) {
     final RotorSpotify? spotify = SpotifyScope.maybeOf(context);
     if (spotify == null) {
@@ -56,7 +59,9 @@ abstract final class LibraryOptions {
     }
     unawaited(
       Navigator.of(context).push(
-        ScreenRoute<void>(spec(spotify, uri: uri, title: title, art: art)),
+        ScreenRoute<void>(
+          spec(spotify, uri: uri, title: title, art: art, info: info),
+        ),
       ),
     );
   }
@@ -67,38 +72,56 @@ abstract final class LibraryOptions {
     required String uri,
     required String title,
     ItemArt? art,
+    InfoSubject? info,
   }) => ListSpec.source(
     title: title,
-    source: (_) => LibraryOptionsSource(spotify, uri),
+    source: (_) => LibraryOptionsSource(spotify, uri, info: info, art: art),
     art: art,
   );
 
   /// What a row's [ListItem.onHold] does for the item with Spotify URI
-  /// [uri]: opens its options, with the row's [art].
+  /// [uri]: opens its options, with the row's [art] and a [GetInfo] row
+  /// for [info].
   static void Function(BuildContext context) onHold({
     required String uri,
     required String title,
     ItemArt? art,
+    InfoSubject? info,
   }) =>
-      (BuildContext context) => open(context, uri: uri, title: title, art: art);
+      (BuildContext context) =>
+          open(context, uri: uri, title: title, art: art, info: info);
 }
 
-enum _Stage { checking, ready, changing, done, failed }
+enum _Stage { checking, ready, changing, done, failed, infoOnly }
 
 /// The rows of the [LibraryOptions] screen for the item with Spotify URI
 /// [uri].
+///
+/// An item that can't be saved, such as an artist, has only the
+/// [GetInfo] row, and Spotify isn't asked about it.
 class LibraryOptionsSource extends ChangeNotifier implements ListSource {
-  LibraryOptionsSource(this.spotify, this.uri) {
+  LibraryOptionsSource(this.spotify, this.uri, {this.info, this.art}) {
     _session = spotify.account.session;
     spotify.account.addListener(_accountChanged);
+    if (!LibraryOptions.canSave(uri)) {
+      _stage = _Stage.infoOnly;
+    }
     _value = _rows();
-    unawaited(_check());
+    if (_stage == _Stage.checking) {
+      unawaited(_check());
+    }
   }
 
   final RotorSpotify spotify;
 
-  /// The Spotify URI of the song or album.
+  /// The Spotify URI of the item.
   final String uri;
+
+  /// What the [GetInfo] row describes, or null for no such row.
+  final InfoSubject? info;
+
+  /// The item's art, for the [GetInfo] screen's art panel.
+  final ItemArt? art;
 
   late ListRows _value;
   _Stage _stage = _Stage.checking;
@@ -171,7 +194,7 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
 
   void _accountChanged() {
     final SpotifyAccount account = spotify.account;
-    if (account.session != _session) {
+    if (account.session != _session && _stage != _Stage.infoOnly) {
       _session = account.session;
       _confirmation?.cancel();
       if (account.isLoggedIn) {
@@ -201,15 +224,25 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     onSelect: (BuildContext context) => unawaited(_change(context)),
   );
 
+  /// The [GetInfo] row, if there is one.
+  List<ListItem> get _infoRow => <ListItem>[
+    if (info case final InfoSubject info) GetInfo.row(info, art: art),
+  ];
+
   ListRows _rows() {
     final SpotifyAccount account = spotify.account;
     switch (_stage) {
+      case _Stage.infoOnly:
+        return ListRows(items: _infoRow);
       case _Stage.checking:
         return ListRows.loading;
       case _Stage.ready:
-        return ListRows(items: <ListItem>[_action]);
+        return ListRows(items: <ListItem>[_action, ..._infoRow]);
       case _Stage.changing:
-        return ListRows(items: <ListItem>[_action], isLoading: true);
+        return ListRows(
+          items: <ListItem>[_action, ..._infoRow],
+          isLoading: true,
+        );
       case _Stage.done:
         return ListRows(
           items: <ListItem>[
@@ -240,7 +273,8 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
         }
         return ListRows(
           // A failed change keeps its row, so selecting it tries again.
-          items: _checkFailed ? const <ListItem>[] : <ListItem>[_action],
+          // Get Info doesn't depend on the check, so it stays.
+          items: <ListItem>[if (!_checkFailed) _action, ..._infoRow],
           error: error,
           errorMessage: libraryErrorMessage(error),
         );
