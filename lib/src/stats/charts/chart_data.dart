@@ -20,10 +20,23 @@ class ChartBar {
     required this.label,
     required this.value,
     required this.valueLabel,
+    this.shortLabel,
+    this.spokenValue,
   });
 
-  /// The name under or beside the bar.
+  /// The name under or beside the bar, as read aloud.
   final String label;
+
+  /// A shorter name drawn under a column in place of [label], such as
+  /// "Mon" for "Monday, Dec 7", or null to draw [label].
+  final String? shortLabel;
+
+  /// The value as read aloud, when [valueLabel] is abbreviated, such as
+  /// "2 hours 5 minutes" for "2h 5m", or null to read [valueLabel].
+  final String? spokenValue;
+
+  /// The name drawn for the bar: [shortLabel], or [label] without one.
+  String get drawnLabel => shortLabel ?? label;
 
   /// The bar's size, compared with the chart's other bars. Never negative.
   final double value;
@@ -35,11 +48,14 @@ class ChartBar {
   bool operator ==(Object other) =>
       other is ChartBar &&
       other.label == label &&
+      other.shortLabel == shortLabel &&
+      other.spokenValue == spokenValue &&
       other.value == value &&
       other.valueLabel == valueLabel;
 
   @override
-  int get hashCode => Object.hash(label, value, valueLabel);
+  int get hashCode =>
+      Object.hash(label, shortLabel, spokenValue, value, valueLabel);
 
   @override
   String toString() => 'ChartBar($label, $valueLabel)';
@@ -59,7 +75,9 @@ class ChartData {
     this.highlight,
     this.scale,
     this.captionName,
+    this.labelEvery = 1,
   }) : bars = List<ChartBar>.unmodifiable(bars),
+       assert(labelEvery >= 1, 'Every bar or fewer is labeled.'),
        assert(
          captionName == null || caption.startsWith(captionName),
          'The caption must start with its name.',
@@ -93,6 +111,13 @@ class ChartData {
   /// the value after it always shows in full.
   final String? captionName;
 
+  /// In a [ChartStyle.columns] chart, how often a column is labeled: 1
+  /// labels every column; a larger number labels the first column and
+  /// every [labelEvery]th after it, and shows only the highlighted
+  /// column's value, for columns too narrow for their own text. Screen
+  /// readers read every bar either way.
+  final int labelEvery;
+
   /// The [caption] after its [captionName], or all of it without one.
   String get captionValue => caption.substring(captionName?.length ?? 0);
 
@@ -109,13 +134,16 @@ class ChartData {
       );
 
   /// What a screen reader reads for the chart: every bar's label and
-  /// value, then the caption.
+  /// spoken value, then the caption.
   String get semanticsLabel {
     if (isEmpty) {
       return caption;
     }
     final String values = bars
-        .map((ChartBar bar) => '${bar.label}: ${bar.valueLabel}')
+        .map(
+          (ChartBar bar) =>
+              '${bar.label}: ${bar.spokenValue ?? bar.valueLabel}',
+        )
         .join(', ');
     return '$values. $caption';
   }

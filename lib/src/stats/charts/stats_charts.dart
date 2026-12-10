@@ -6,6 +6,7 @@ import 'package:rotor/src/spotify/spotify_stats.dart';
 import 'package:rotor/src/stats/charts/chart_data.dart';
 import 'package:rotor/src/stats/charts/chart_math.dart';
 import 'package:rotor/src/stats/charts/chart_source.dart';
+import 'package:rotor/src/stats/charts/history_chart_math.dart';
 
 /// One chart on Stats → Charts: its name, the period it covers, and where
 /// its data comes from.
@@ -15,7 +16,7 @@ import 'package:rotor/src/stats/charts/chart_source.dart';
 ///
 /// To add a chart, add a [StatsChart] to [StatsCharts.all] with a [source]
 /// that builds its data with a pure function, such as those in
-/// [ChartMath].
+/// [ChartMath] and [HistoryChartMath].
 class StatsChart {
   const StatsChart({required this.title, required this.source, this.span});
 
@@ -57,6 +58,31 @@ abstract final class StatsCharts {
         title: 'Library Growth',
         span: 'Last 12 Months',
         source: _libraryGrowth,
+      ),
+      const StatsChart(
+        title: 'Time of Day',
+        span: HistoryChartMath.span,
+        source: _timeOfDay,
+      ),
+      const StatsChart(
+        title: 'By Day',
+        span: HistoryChartMath.span,
+        source: _byDay,
+      ),
+      const StatsChart(
+        title: 'Listening Time',
+        span: HistoryChartMath.span,
+        source: _listeningTime,
+      ),
+      const StatsChart(
+        title: 'Sessions',
+        span: HistoryChartMath.span,
+        source: _sessions,
+      ),
+      const StatsChart(
+        title: 'On Repeat',
+        span: HistoryChartMath.span,
+        source: _onRepeat,
       ),
     ],
   );
@@ -167,4 +193,21 @@ abstract final class StatsCharts {
       ChartInput.until(saved, needsMore: needsMore),
     ], () => ChartMath.libraryGrowth(saved.items, spotify.clock()));
   }
+
+  static ChartSource _timeOfDay(RotorSpotify spotify, SpotifyTimeRange range) =>
+      ChartSource.history(spotify.history, HistoryChartMath.timeOfDay);
+
+  static ChartSource _byDay(RotorSpotify spotify, SpotifyTimeRange range) =>
+      ChartSource.history(spotify.history, HistoryChartMath.byDay);
+
+  static ChartSource _listeningTime(
+    RotorSpotify spotify,
+    SpotifyTimeRange range,
+  ) => ChartSource.history(spotify.history, HistoryChartMath.listeningTime);
+
+  static ChartSource _sessions(RotorSpotify spotify, SpotifyTimeRange range) =>
+      ChartSource.history(spotify.history, HistoryChartMath.sessions);
+
+  static ChartSource _onRepeat(RotorSpotify spotify, SpotifyTimeRange range) =>
+      ChartSource.history(spotify.history, HistoryChartMath.onRepeat);
 }
