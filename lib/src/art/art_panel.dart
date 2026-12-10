@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -11,9 +12,8 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 ///
 /// The image is a square as wide as the panel, centered. The panel is
 /// usually taller than wide, so above and below it the same image fills the
-/// panel, soft and a little darker: a copy decoded only [backgroundWidth]
-/// pixels wide and stretched, which looks like a heavy blur without one,
-/// under a [backgroundShade].
+/// panel, soft and a little darker: the same decoded image blurred by
+/// [backgroundBlur], under a [backgroundShade].
 ///
 /// - **Loading.** The first source loads at once. A new source waits for
 ///   [debounce] without another change, so spinning past rows doesn't load
@@ -59,8 +59,8 @@ class ArtPanel extends StatefulWidget {
   /// The fade between images.
   static const Duration defaultFade = Duration(milliseconds: 200);
 
-  /// How many pixels wide the copy behind the square is decoded.
-  static const int backgroundWidth = 24;
+  /// The blur of the copy behind the square, in logical pixels.
+  static const double backgroundBlur = 24;
 
   /// The shade over the copy behind the square.
   static const Color backgroundShade = Color(0x33000000);
@@ -111,8 +111,12 @@ class _ArtPanelState extends State<ArtPanel> {
     }
     _debounce?.cancel();
     _debounce = null;
-    // Back to what's showing or loading before the wait ended: nothing to do.
+    // Back to what's showing or loading before the wait ended: nothing to
+    // do, unless it failed, which counts as showing it again.
     if (widget.source == _target) {
+      if (_failed != null && _failed == _target) {
+        _show(_failed);
+      }
       return;
     }
     // The first image, already in memory: no reason to wait.
@@ -220,21 +224,25 @@ class _Cover extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: <Widget>[
-        // Smooth scaling of the tiny copy is what softens it, and a plain
-        // fill over it darkens it. Both draw the same with every renderer,
-        // unlike a color blended into the image itself.
-        Image(
+        // The copy reuses the square's decoded image and blurs it as it
+        // draws. Decoding a second, much smaller copy can stall on some
+        // renderers, and a color blended into an image draws differently
+        // across them; a blur and a plain fill draw alike everywhere.
+        ImageFiltered(
           key: ArtPanel.backgroundKey,
-          image: ResizeImage(
-            image,
-            width: ArtPanel.backgroundWidth,
-            policy: ResizeImagePolicy.fit,
+          imageFilter: ui.ImageFilter.blur(
+            sigmaX: ArtPanel.backgroundBlur,
+            sigmaY: ArtPanel.backgroundBlur,
+            tileMode: TileMode.clamp,
           ),
-          fit: BoxFit.cover,
-          gaplessPlayback: true,
-          filterQuality: FilterQuality.low,
-          excludeFromSemantics: true,
-          errorBuilder: _placeholder,
+          child: Image(
+            image: image,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            filterQuality: FilterQuality.low,
+            excludeFromSemantics: true,
+            errorBuilder: _placeholder,
+          ),
         ),
         // A little darker, so the square stands out.
         const ColoredBox(color: ArtPanel.backgroundShade),

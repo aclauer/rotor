@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -151,7 +152,7 @@ void main() {
     expect(panel.height, greaterThan(panel.width));
   });
 
-  testWidgets('behind the square, a small copy fills the panel, shaded', (
+  testWidgets('behind the square, a blurred copy fills the panel, shaded', (
     WidgetTester tester,
   ) async {
     await loadAll(tester, <String>['one']);
@@ -160,9 +161,21 @@ void main() {
     final Rect panel = tester.getRect(find.byKey(ListScreen.artPanelKey));
     final Finder background = find.byKey(ArtPanel.backgroundKey);
     expect(tester.getRect(background), panel);
-    final Image copy = tester.widget<Image>(background);
-    expect(copy.image, isA<ResizeImage>());
-    expect((copy.image as ResizeImage).width, ArtPanel.backgroundWidth);
+    final ImageFiltered blur = tester.widget<ImageFiltered>(background);
+    expect(
+      blur.imageFilter,
+      ui.ImageFilter.blur(
+        sigmaX: ArtPanel.backgroundBlur,
+        sigmaY: ArtPanel.backgroundBlur,
+        tileMode: TileMode.clamp,
+      ),
+    );
+    // The square's image, not a second, smaller decode.
+    final Image copy = tester.widget<Image>(
+      find.descendant(of: background, matching: find.byType(Image)),
+    );
+    final Image square = tester.widget<Image>(find.byKey(ArtPanel.imageKey));
+    expect(copy.image, square.image);
     expect(copy.fit, BoxFit.cover);
     // Drawn as is, since a color blended into an image draws differently
     // across renderers; a separate fill darkens it.
@@ -306,6 +319,27 @@ void main() {
     expect(images.requests.last, _url('broken', 300));
     expect(find.byKey(ArtPanel.placeholderKey), findsOneWidget);
     expect(find.byKey(ArtPanel.imageKey), findsNothing);
+  });
+
+  testWidgets('going back to a failed row before the wait ends tries again', (
+    WidgetTester tester,
+  ) async {
+    await loadAll(tester, <String>['one', 'two']);
+    // 'flaky' fails until it has an image to answer with.
+    await start(tester, <ListItem>[_row('one'), _row('flaky'), _row('two')]);
+    await turn(tester, 1);
+    await rest(tester);
+    expect(find.byKey(ArtPanel.placeholderKey), findsOneWidget);
+
+    images.images[_url('flaky', 300)] = await fakeArt(tester);
+    await turn(tester, 1);
+    await tester.pump(const Duration(milliseconds: 50));
+    await turn(tester, -1);
+    await rest(tester);
+
+    expect(images.requests.last, _url('flaky', 300));
+    expect(_image(_url('flaky', 300)), findsOneWidget);
+    expect(find.byKey(ArtPanel.placeholderKey), findsNothing);
   });
 
   testWidgets('bytes that are not an image show the placeholder', (
@@ -544,18 +578,7 @@ void main() {
     Future<void> decode(WidgetTester tester, Uint8List bytes) async {
       final BuildContext context = tester.element(find.byType(ArtPanel));
       final MemoryImage image = MemoryImage(bytes);
-      // The square, and the small copy behind it, as the panel decodes it.
-      await tester.runAsync(() async {
-        await precacheImage(image, context);
-        await precacheImage(
-          ResizeImage(
-            image,
-            width: ArtPanel.backgroundWidth,
-            policy: ResizeImagePolicy.fit,
-          ),
-          context,
-        );
-      });
+      await tester.runAsync(() => precacheImage(image, context));
       await tester.pump();
     }
 
