@@ -710,6 +710,21 @@ void main() {
       expect(spotify.calls, hasLength(1));
     });
 
+    test('leaves a shuffle to the Spotify app', () async {
+      await devices.remember('phone-1', 'Phone');
+
+      expect(
+        await player.play(
+          const PlayRequest.shuffle(
+            'spotify:collection:tracks',
+            fallbackTrackUri: 'spotify:track:a',
+          ),
+        ),
+        isNull,
+      );
+      expect(spotify.calls, isEmpty);
+    });
+
     test('plays nothing when logged out', () async {
       await devices.remember('phone-1', 'Phone');
       auth.loggedIn = false;

@@ -91,13 +91,22 @@ Future<void> playAndOpenNowPlaying(
   if (failed || !navigator.mounted || !(route?.isCurrent ?? true)) {
     return;
   }
-  // A track or context Spotify may not have reported yet. A track in a
-  // context was already checked to start.
-  final String? startingUri = switch (request) {
-    PlayTrack(:final String uri) || PlayContext(:final String uri) => uri,
-    PlayInContext() => null,
+  // What Spotify may not have reported yet, as the track or the context:
+  // for a shuffle, any of its URIs, since a fallback may have played. A
+  // track in a context was already checked to start.
+  final Set<String> startingUris = switch (request) {
+    PlayTrack(:final String uri) ||
+    PlayContext(:final String uri) => <String>{uri},
+    PlayShuffled() => <String>{
+      request.contextUri,
+      ?request.alternativeContextUri,
+      ?request.fallbackTrackUri,
+    },
+    PlayInContext() => const <String>{},
   };
   unawaited(
-    navigator.push(ScreenRoute<void>(NowPlayingSpec(startingUri: startingUri))),
+    navigator.push(
+      ScreenRoute<void>(NowPlayingSpec(startingUris: startingUris)),
+    ),
   );
 }
