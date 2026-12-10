@@ -31,7 +31,10 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// On a list longer than [WheelAccelerationConfig.minListScreens] screenfuls,
 /// a fast spin moves several rows per step (see [WheelAcceleration]), still
 /// with one tick per step. A step that would pass the first or last row
-/// stops on it.
+/// stops on it. On a list in alphabetical order ([ListRows.letters]), the
+/// highlighted row's letter shows large in the middle of the screen while
+/// the spin moves several rows per step, and fades out shortly after it
+/// slows or stops ([LetterOverlay]).
 ///
 /// The rows come from the spec's [ListSource], which the screen makes when
 /// it opens and disposes when it closes. As the highlight moves, the screen
@@ -96,6 +99,13 @@ class ListScreen extends StatefulWidget {
     double bottomInset = 0,
   }) => math.max(0, ((height - bottomInset) / rowHeight).floor());
 
+  /// How long the letter stays after the last step that moved several
+  /// rows, before it fades out.
+  static const Duration letterHold = Duration(milliseconds: 600);
+
+  /// How long the letter takes to fade out.
+  static const Duration letterFade = Duration(milliseconds: 250);
+
   /// How many rows the screen assumes fit until its first layout.
   @visibleForTesting
   static const int guessedVisibleRows = 20;
@@ -128,6 +138,17 @@ class ListScreenState extends State<ListScreen> {
 
   // The order of the rows shown, from [ListRows.order].
   int _order = 0;
+
+  // The letter of the highlighted row while a fast spin moves through an
+  // alphabetical list, and whether it shows. It keeps following the
+  // highlight while it fades.
+  String? _letter;
+  bool _showsLetter = false;
+  Timer? _letterTimer;
+
+  /// The letter showing in the middle of the screen, or null.
+  @visibleForTesting
+  String? get shownLetter => _showsLetter ? _letter : null;
 
   List<ListItem> get _items => _source.value.items;
 
@@ -206,6 +227,7 @@ class ListScreenState extends State<ListScreen> {
 
   @override
   void dispose() {
+    _letterTimer?.cancel();
     _source
       ..removeListener(_rowsChanged)
       ..dispose();
@@ -222,6 +244,7 @@ class ListScreenState extends State<ListScreen> {
       _selected = 0;
       _retried = null;
       _acceleration.reset();
+      _hideLetter();
       if (_scroll.hasClients) {
         _scroll.jumpTo(0);
       }
@@ -229,6 +252,10 @@ class ListScreenState extends State<ListScreen> {
     _startOnCurrentChoice();
     setState(() {
       _selected = math.max(0, math.min(_selected, _items.length - 1));
+      // Rows that lost their letters have no letter to show.
+      if (_source.value.letters == null) {
+        _hideLetter();
+      }
     });
     _requestRows();
     // A status line may have appeared below the highlighted last row: bring
@@ -266,13 +293,54 @@ class ListScreenState extends State<ListScreen> {
   bool _step(int direction) {
     // Every step counts towards the wheel's speed, but only a long list
     // moves more than one row.
-    return _move(direction, _acceleration.step(direction, enabled: _isLong));
+    final int rows = _acceleration.step(direction, enabled: _isLong);
+    final bool moved = _move(direction, rows);
+    _followLetter(fast: rows > 1);
+    return moved;
+  }
+
+  /// Shows the highlighted row's letter while a step moves several rows
+  /// through an alphabetical list, and keeps it on the highlighted row
+  /// until it has faded.
+  void _followLetter({required bool fast}) {
+    final List<String>? letters = _source.value.letters;
+    if (letters == null || _selected >= letters.length) {
+      if (_showsLetter) {
+        setState(_hideLetter);
+      }
+      return;
+    }
+    if (!fast && !_showsLetter) {
+      return;
+    }
+    setState(() {
+      _letter = letters[_selected];
+      if (fast) {
+        _showsLetter = true;
+      }
+    });
+    if (fast) {
+      _letterTimer?.cancel();
+      _letterTimer = Timer(ListScreen.letterHold, () {
+        _letterTimer = null;
+        if (mounted) {
+          setState(() => _showsLetter = false);
+        }
+      });
+    }
+  }
+
+  void _hideLetter() {
+    _letterTimer?.cancel();
+    _letterTimer = null;
+    _showsLetter = false;
   }
 
   // A screen reader's adjustment moves exactly one row, so the value it
   // announced next is right, and it never counts towards the wheel's speed.
   bool _adjust(int direction) {
     _acceleration.reset();
+    setState(_hideLetter);
     return _move(direction, 1);
   }
 
@@ -536,13 +604,26 @@ class ListScreenState extends State<ListScreen> {
                 ),
               );
             }
+            final Widget letter = LetterOverlay(
+              letter: _letter,
+              visible: _showsLetter,
+            );
             if (art == null) {
-              return list;
+              return Stack(
+                fit: StackFit.expand,
+                children: <Widget>[list, letter],
+              );
             }
+            // The letter sits over the rows, not the art panel.
             return Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                Expanded(child: list),
+                Expanded(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: <Widget>[list, letter],
+                  ),
+                ),
                 SizedBox(
                   key: ListScreen.artPanelKey,
                   width: constraints.maxWidth * ListScreen.artPanelFraction,
@@ -551,6 +632,74 @@ class ListScreenState extends State<ListScreen> {
               ],
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+/// The letter of an alphabetical list, large in the middle of the rows,
+/// while the wheel spins fast through it. It shows at once and fades out
+/// over [ListScreen.letterFade]. Screen readers and touches ignore it.
+class LetterOverlay extends StatelessWidget {
+  const LetterOverlay({required this.letter, required this.visible, super.key});
+
+  /// The letter, or null before the first one.
+  final String? letter;
+
+  /// Whether it shows. It fades out when this turns false.
+  final bool visible;
+
+  /// The key of the overlay's box, for tests.
+  static const Key boxKey = Key('list-letter');
+
+  /// The box's side, in list rows.
+  static const double sizeInRows = 2.75;
+
+  /// The box's color: dark and see-through, so the rows show behind it.
+  static const Color boxColor = Color(0xC0202020);
+
+  /// The letter's color.
+  static const Color letterColor = Color(0xFFFFFFFF);
+
+  @override
+  Widget build(BuildContext context) {
+    final String? letter = this.letter;
+    if (letter == null) {
+      return const SizedBox.shrink();
+    }
+    final RotorTheme theme = RotorTheme.of(context);
+    final double side = theme.listRowHeight * sizeInRows;
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: ExcludeSemantics(
+          child: Center(
+            child: AnimatedOpacity(
+              opacity: visible ? 1 : 0,
+              duration: visible ? Duration.zero : ListScreen.letterFade,
+              child: Container(
+                key: boxKey,
+                width: side,
+                height: side,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: boxColor,
+                  borderRadius: BorderRadius.circular(side * 0.18),
+                ),
+                child: Text(
+                  letter,
+                  maxLines: 1,
+                  textScaler: TextScaler.noScaling,
+                  style: theme.listSelectedTextStyle.copyWith(
+                    color: letterColor,
+                    fontSize: side * 0.62,
+                    fontWeight: FontWeight.w700,
+                    height: 1,
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

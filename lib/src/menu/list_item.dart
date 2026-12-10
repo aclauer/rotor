@@ -241,7 +241,12 @@ class ListRows {
     this.errorMessage,
     this.emptyMessage,
     this.order = 0,
+    this.letters,
   }) : assert(
+         letters == null || letters.length == items.length,
+         'letters has one letter per row.',
+       ),
+       assert(
          error == null || !isLoading,
          'An error stops loading: isLoading must be false.',
        ),
@@ -279,6 +284,11 @@ class ListRows {
   /// row, so the highlight never lands on a different item.
   final int order;
 
+  /// The letter each row is filed under, one per item, for a list in
+  /// alphabetical order, or null for a list in any other order. While the
+  /// wheel spins fast, the list screen shows the highlighted row's letter.
+  final List<String>? letters;
+
   /// These rows, in the order numbered [order].
   ListRows inOrder(int order) => order == this.order
       ? this
@@ -289,6 +299,7 @@ class ListRows {
           errorMessage: errorMessage,
           emptyMessage: emptyMessage,
           order: order,
+          letters: letters,
         );
 }
 

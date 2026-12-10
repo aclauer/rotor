@@ -4,10 +4,12 @@ import 'package:rotor/src/spotify/spotify_models.dart';
 /// The orders of the library lists the user can sort in Settings → Sorting.
 ///
 /// Every comparison:
-/// - ignores case;
+/// - ignores case and accents ("É" sorts as "e");
 /// - ignores a leading "The " in titles and names, as the iPod does;
-/// - puts items without the value it sorts by, such as a release date,
-///   last;
+/// - puts names that don't start with a letter, and missing names, first,
+///   where their letter is "#";
+/// - puts items without another value it sorts by, such as a release
+///   date, last;
 /// - breaks ties by title, then by artist (or publisher).
 ///
 /// [LibrarySort.dateAdded] has no comparison: Spotify sends saved items
@@ -42,7 +44,7 @@ abstract final class LibrarySorting {
 
   /// Songs by title, then artist.
   static const LibraryOrder<SpotifyTrack> songTitles =
-      LibraryOrder<SpotifyTrack>(_songTitleKey);
+      LibraryOrder<SpotifyTrack>(_songTitleKey, nameOf: _songTitle);
 
   /// Songs by album release date, newest first.
   static const LibraryOrder<SpotifyTrack> songReleaseDates =
@@ -52,11 +54,11 @@ abstract final class LibrarySorting {
   /// album title, disc and track number. Songs without album or track
   /// numbers fall back to their title.
   static const LibraryOrder<SpotifyTrack> songArtists =
-      LibraryOrder<SpotifyTrack>(_songArtistKey);
+      LibraryOrder<SpotifyTrack>(_songArtistKey, nameOf: _songArtist);
 
   /// Albums by title, then artist.
   static const LibraryOrder<SpotifyAlbum> albumTitles =
-      LibraryOrder<SpotifyAlbum>(_albumTitleKey);
+      LibraryOrder<SpotifyAlbum>(_albumTitleKey, nameOf: _albumTitle);
 
   /// Albums by release date, newest first.
   static const LibraryOrder<SpotifyAlbum> albumReleaseDates =
@@ -65,25 +67,148 @@ abstract final class LibrarySorting {
   /// Albums by their first artist, then each artist's albums by release
   /// date, oldest first.
   static const LibraryOrder<SpotifyAlbum> albumArtists =
-      LibraryOrder<SpotifyAlbum>(_albumArtistKey);
+      LibraryOrder<SpotifyAlbum>(_albumArtistKey, nameOf: _albumArtist);
 
   /// Podcasts by title, then publisher.
   static const LibraryOrder<SpotifyShow> podcastTitles =
-      LibraryOrder<SpotifyShow>(_podcastTitleKey);
+      LibraryOrder<SpotifyShow>(_podcastTitleKey, nameOf: _podcastTitle);
 
   /// Podcasts by publisher, then title.
   static const LibraryOrder<SpotifyShow> podcastPublishers =
-      LibraryOrder<SpotifyShow>(_podcastPublisherKey);
+      LibraryOrder<SpotifyShow>(_podcastPublisherKey, nameOf: _publisher);
 
-  /// [name] as it sorts: lowercase, without a leading "the ".
+  /// Artists by name.
+  static const LibraryOrder<SpotifyArtist> artistNames =
+      LibraryOrder<SpotifyArtist>(_artistKey, nameOf: _artistName);
+
+  /// [name] as it sorts: lowercase, without accents on Latin letters, and
+  /// without a leading "the ".
   static String sortKey(String name) {
-    final String lower = name.trim().toLowerCase();
+    final String lower = _foldAccents(name.trim().toLowerCase());
     const String article = 'the ';
     if (lower.startsWith(article) && lower.length > article.length) {
       return lower.substring(article.length).trimLeft();
     }
     return lower;
   }
+
+  /// The letter [name] is filed under in an alphabetical order: the first
+  /// character of its [sortKey], in capitals, or "#" when that isn't a
+  /// letter, or [name] is missing or empty.
+  static String indexLetter(String? name) {
+    final String key = name == null ? '' : sortKey(name);
+    if (key.isEmpty) {
+      return otherLetter;
+    }
+    final String first = String.fromCharCode(key.runes.first);
+    final String upper = first.toUpperCase();
+    // A letter has a case; digits, symbols and marks don't.
+    return upper == first.toLowerCase() ? otherLetter : upper;
+  }
+
+  /// The letter of names that don't start with a letter.
+  static const String otherLetter = '#';
+
+  /// [lower] with accented Latin letters replaced by their base letters.
+  static String _foldAccents(String lower) {
+    if (!lower.runes.any((int rune) => rune >= 0xC0)) {
+      return lower;
+    }
+    final StringBuffer folded = StringBuffer();
+    for (final int rune in lower.runes) {
+      final String char = String.fromCharCode(rune);
+      folded.write(_baseLetters[char] ?? char);
+    }
+    return folded.toString();
+  }
+
+  // Lowercase accented Latin letters and their base letters.
+  static const Map<String, String> _baseLetters = <String, String>{
+    'à': 'a',
+    'á': 'a',
+    'â': 'a',
+    'ã': 'a',
+    'ä': 'a',
+    'å': 'a',
+    'ā': 'a',
+    'ă': 'a',
+    'ą': 'a',
+    'æ': 'ae',
+    'ç': 'c',
+    'ć': 'c',
+    'č': 'c',
+    'ď': 'd',
+    'đ': 'd',
+    'ð': 'd',
+    'è': 'e',
+    'é': 'e',
+    'ê': 'e',
+    'ë': 'e',
+    'ē': 'e',
+    'ė': 'e',
+    'ę': 'e',
+    'ě': 'e',
+    'ğ': 'g',
+    'ì': 'i',
+    'í': 'i',
+    'î': 'i',
+    'ï': 'i',
+    'ī': 'i',
+    'į': 'i',
+    'ı': 'i',
+    'ł': 'l',
+    'ľ': 'l',
+    'ñ': 'n',
+    'ń': 'n',
+    'ň': 'n',
+    'ò': 'o',
+    'ó': 'o',
+    'ô': 'o',
+    'õ': 'o',
+    'ö': 'o',
+    'ø': 'o',
+    'ō': 'o',
+    'ő': 'o',
+    'œ': 'oe',
+    'ř': 'r',
+    'ś': 's',
+    'š': 's',
+    'ş': 's',
+    'ß': 'ss',
+    'ť': 't',
+    'ţ': 't',
+    'þ': 'th',
+    'ù': 'u',
+    'ú': 'u',
+    'û': 'u',
+    'ü': 'u',
+    'ū': 'u',
+    'ů': 'u',
+    'ű': 'u',
+    'ý': 'y',
+    'ÿ': 'y',
+    'ź': 'z',
+    'ż': 'z',
+    'ž': 'z',
+  };
+
+  static String? _songTitle(SpotifyTrack song) => song.name;
+
+  static String? _songArtist(SpotifyTrack song) => _firstArtist(song.artists);
+
+  static String? _albumTitle(SpotifyAlbum album) => album.name;
+
+  static String? _albumArtist(SpotifyAlbum album) =>
+      _firstArtist(album.artists);
+
+  static String? _podcastTitle(SpotifyShow show) => show.name;
+
+  static String? _publisher(SpotifyShow show) => show.publisher;
+
+  static String? _artistName(SpotifyArtist artist) => artist.name;
+
+  static List<Comparable<Object?>?> _artistKey(SpotifyArtist artist) =>
+      <Comparable<Object?>?>[_name(artist.name)];
 
   static List<Comparable<Object?>?> _songTitleKey(SpotifyTrack song) =>
       <Comparable<Object?>?>[_name(song.name), _name(song.artistNames)];
@@ -134,10 +259,13 @@ abstract final class LibrarySorting {
   static String? _firstArtist(List<SpotifyArtist> artists) =>
       artists.isEmpty ? null : artists.first.name;
 
-  /// A name's part of a key: its [sortKey], or null when it's missing or
-  /// empty.
-  static _Raw? _name(String? name) =>
-      name == null || name.trim().isEmpty ? null : _Raw(sortKey(name));
+  /// A name's part of a key: its [sortKey]. Names filed under "#" (missing,
+  /// empty, or not starting with a letter) sort before every letter, so
+  /// "#" is only ever at the start of a list.
+  static _Raw _name(String? name) {
+    final String key = name == null ? '' : sortKey(name);
+    return indexLetter(name) == otherLetter ? _Raw('\u0000$key') : _Raw(key);
+  }
 
   /// A Spotify release date (`2004`, `2004-10` or `2004-10-04`), or null
   /// when it's missing or a placeholder year of zero. A date sorts as the
@@ -150,10 +278,23 @@ abstract final class LibrarySorting {
 /// the keys are compared part by part. A missing (null) part sorts after
 /// any value, whatever the direction.
 class LibraryOrder<T> {
-  const LibraryOrder(this.keyOf);
+  const LibraryOrder(this.keyOf, {this.nameOf});
 
   /// The parts of [T]'s sort key, most significant first.
   final List<Comparable<Object?>?> Function(T item) keyOf;
+
+  /// The name an item is filed under, for an alphabetical order: the name
+  /// its key starts with. Null for other orders, such as by date.
+  final String? Function(T item)? nameOf;
+
+  /// The letter each item is filed under in an alphabetical order, or null
+  /// for other orders. See [LibrarySorting.indexLetter].
+  String Function(T item)? get letterOf {
+    final String? Function(T item)? name = nameOf;
+    return name == null
+        ? null
+        : (T item) => LibrarySorting.indexLetter(name(item));
+  }
 
   /// How [a] and [b] compare in this order.
   int compare(T a, T b) => _compareKeys(keyOf(a), keyOf(b));
