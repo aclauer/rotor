@@ -38,7 +38,7 @@ class SpotifyWebSearch implements SpotifySearch {
   /// The largest page Spotify returns for a search (since 2026).
   static const int maxPageSize = 10;
 
-  /// The largest offset Spotify accepts for a search.
+  /// The largest offset plus limit Spotify accepts for a search.
   static const int maxOffset = 1000;
 
   final SpotifyWebApi api;
@@ -115,13 +115,14 @@ class SpotifyWebSearch implements SpotifySearch {
       }
     }
     final int nextOffset = _nextOffset(paging, offset, entries.length);
-    // Entries Rotor skips still count: a page whose entries were all
-    // skipped isn't the end. More pages follow while Spotify links one or
-    // counts more, until an empty page or the largest offset it allows.
+    // Spotify's `next` and `total` can end a kind too early: for some
+    // queries, such as ones with field filters, a page says it's the last
+    // while later offsets still have results. So a kind ends only on an
+    // empty page, or where the next page would pass the largest offset
+    // Spotify accepts. Entries Rotor skips still count, so a page whose
+    // entries were all skipped isn't the end.
     final bool hasNext =
-        entries.isNotEmpty &&
-        nextOffset <= maxOffset &&
-        (paging['next'] is String || nextOffset < total);
+        entries.isNotEmpty && nextOffset + pageSize <= maxOffset;
     return SpotifyPage<T>(
       items: items,
       total: total,
