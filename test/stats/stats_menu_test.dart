@@ -146,7 +146,7 @@ void main() {
   }
 
   test('Stats is in the main menu', () {
-    final ListItem item = MenuTree.main.items!.firstWhere(
+    final ListItem item = MenuTree.mainItems.firstWhere(
       (ListItem item) => item.title == 'Stats',
     );
     expect(item.opens, same(StatsMenu.stats));
@@ -241,7 +241,8 @@ void main() {
     expect(playback.requests, <PlayRequest>[
       const PlayRequest.track('spotify:track:Second Favorite'),
     ]);
-    expect(_title(tester), '6 Months');
+    // Now Playing opens once it starts.
+    expect(_title(tester), 'Now Playing');
     expect(haptics.ticks, ticks + 1);
   });
 
@@ -256,7 +257,7 @@ void main() {
     expect(playback.requests, <PlayRequest>[
       const PlayRequest.track('spotify:track:Third Wheel'),
     ]);
-    expect(_title(tester), 'Recently Played');
+    expect(_title(tester), 'Now Playing');
   });
 
   testWidgets('a failed play stays on the list', (WidgetTester tester) async {

@@ -169,7 +169,7 @@ void main() {
     expect(playback.requests, <PlayRequest>[
       const PlayRequest.track('spotify:track:Night Two'),
     ]);
-    expect(_title(tester), '8:37 PM – 9:02 PM');
+    expect(_title(tester), 'Now Playing');
   });
 
   testWidgets('opening History again adds the plays since the last', (

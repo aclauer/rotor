@@ -428,7 +428,11 @@ void main() {
       final FakeHaptics haptics = FakeHaptics();
       await tester.pumpWidget(RotorApp(haptics: haptics));
       final int last =
-          MenuTree.main.items!.where((ListItem i) => !i.hidden).length - 1;
+          // Without a track, Now Playing doesn't show.
+          MenuTree.mainItems
+              .where((ListItem i) => !i.hidden && i.opens is! NowPlayingSpec)
+              .length -
+          1;
 
       await spinWheel(tester, 24, stepsPerSecond: 72);
       expect(_selected(tester), last);
