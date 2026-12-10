@@ -16,7 +16,10 @@ class FakeSpotifyStats implements SpotifyStats {
 
   final Map<SpotifyTimeRange, List<SpotifyTrack>> tracks;
   final Map<SpotifyTimeRange, List<SpotifyArtist>> artists;
-  final List<SpotifyPlay> plays;
+
+  /// The plays [recentlyPlayed] returns, newest first. Tests may replace
+  /// them, as new songs play.
+  List<SpotifyPlay> plays;
   final int pageSize;
 
   /// Thrown by every load while set.
@@ -69,14 +72,22 @@ class FakeSpotifyStats implements SpotifyStats {
   );
 
   @override
-  Future<List<SpotifyPlay>> recentlyPlayed() async {
-    loads.add('recentlyPlayed');
+  Future<List<SpotifyPlay>> recentlyPlayed({DateTime? after}) async {
+    loads.add(
+      after == null
+          ? 'recentlyPlayed'
+          : 'recentlyPlayed after ${after.millisecondsSinceEpoch}',
+    );
     await gate?.future;
     final Exception? error = this.error;
     if (error != null) {
       throw error;
     }
-    return plays;
+    // Like Spotify: newest first, only the plays after the cursor.
+    return <SpotifyPlay>[
+      for (final SpotifyPlay play in plays)
+        if (after == null || play.playedAt.isAfter(after)) play,
+    ];
   }
 }
 

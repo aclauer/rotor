@@ -18,9 +18,6 @@ import 'package:rotor/src/spotify/spotify_config.dart';
 ///   [maxRetryAfter]. Otherwise it throws [SpotifyRateLimited].
 /// - A 429 whose body says the quota is used up (`QUOTA_EXCEEDED`) isn't
 ///   retried: it throws [SpotifyQuotaExceeded] at once.
-/// - A 403 whose body says the account needs Premium (`PREMIUM_REQUIRED`)
-///   throws [SpotifyPremiumRequired]; any other 403 throws
-///   [SpotifyApiForbidden].
 /// - After a server error (5xx), which Spotify often answers for a moment,
 ///   it waits [serverErrorRetryDelay] and retries an idempotent request
 ///   (GET, PUT, DELETE), at most [maxServerErrorRetries] times. Otherwise it
@@ -165,10 +162,6 @@ class SpotifyWebApi {
           }
           rateLimitRetries++;
           await _delay(wait);
-        case 403
-            when _text(_error(response.bodyBytes)?['reason']) ==
-                premiumRequiredReason:
-          throw const SpotifyPremiumRequired();
         case 403:
           throw const SpotifyApiForbidden();
         case 404:
@@ -241,9 +234,6 @@ class SpotifyWebApi {
 
   /// The `reason` of a 429 sent when the quota is used up.
   static const String quotaExceededReason = 'QUOTA_EXCEEDED';
-
-  /// The `reason` of a 403 sent when the account needs Spotify Premium.
-  static const String premiumRequiredReason = 'PREMIUM_REQUIRED';
 
   /// The wait a 429 asks for: `Retry-After` in seconds or as an HTTP date,
   /// else [defaultRetryAfter].

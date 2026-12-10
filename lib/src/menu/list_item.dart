@@ -194,7 +194,8 @@ class ListItem {
 ///   loaded before. The list screen keeps showing those rows, with
 ///   [errorMessage] below them.
 ///
-/// A complete list with no [items] shows [emptyMessage], if it has one.
+/// A complete list with no [items] shows [emptyMessage], if given,
+/// centered on the screen.
 @immutable
 class ListRows {
   const ListRows({
@@ -233,8 +234,8 @@ class ListRows {
   /// can't be opened". Null shows [defaultErrorMessage].
   final String? errorMessage;
 
-  /// Shown centered on the screen when the list is complete and has no
-  /// rows, to say why. Null shows nothing.
+  /// What a complete list with no [items] says, such as "No songs", or
+  /// null to show nothing.
   final String? emptyMessage;
 
   /// Which order the rows are in. A source that puts its rows in a new
