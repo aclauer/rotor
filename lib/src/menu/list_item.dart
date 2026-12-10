@@ -5,9 +5,10 @@ import 'package:rotor/src/settings/rotor_settings.dart';
 
 /// What a screen shows. Selecting a [ListItem] opens one.
 ///
-/// Screens are data: [ListSpec] is a list screen, [ClockSpec] is the clock
-/// and [EmptySpec] is an empty placeholder. `screenFor` in
-/// `lib/src/screens/screen_route.dart` turns a spec into a widget.
+/// Screens are data: [ListSpec] is a list screen, [ClockSpec] the clock,
+/// [NowPlayingSpec] the Now Playing screen and [EmptySpec] an empty
+/// placeholder. `screenFor` in `lib/src/screens/screen_route.dart` turns a
+/// spec into a widget.
 @immutable
 sealed class ScreenSpec {
   const ScreenSpec({required this.title});
@@ -58,6 +59,16 @@ final class ClockSpec extends ScreenSpec {
   /// Where the screen reads the time. Tests and golden images pass a fixed
   /// time.
   final DateTime Function() now;
+}
+
+/// The Now Playing screen: what Spotify plays, with its progress.
+final class NowPlayingSpec extends ScreenSpec {
+  const NowPlayingSpec({this.startingUri}) : super(title: 'Now Playing');
+
+  /// The track, episode or context just asked to play, if any. Until
+  /// Spotify reports it, for a short while, the screen shows nothing
+  /// rather than the track before.
+  final String? startingUri;
 }
 
 /// One row of a list screen.
@@ -117,9 +128,9 @@ class ListItem {
   /// with an [onSelect], have none.
   bool get showsChevron => _showsChevron ?? (opens != null && onSelect == null);
 
-  /// Whether the row is left out of the list. Used for Now Playing, which
-  /// isn't shown until playback exists. [StaticListSource] leaves hidden
-  /// rows out; a source made for [ListSpec.source] leaves out its own.
+  /// Whether the row is left out of the list. [StaticListSource] leaves
+  /// hidden rows out; a source made for [ListSpec.source] leaves out its
+  /// own.
   final bool hidden;
 
   /// The on/off setting the row changes, or null. The row shows the

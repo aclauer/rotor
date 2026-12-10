@@ -145,7 +145,7 @@ void main() {
       'Settings',
       'Shuffle Songs',
     ]);
-    // Now Playing is hidden until playback exists.
+    // Now Playing shows only while a track is loaded.
     expect(find.text('Now Playing'), findsNothing);
     // Everything opens a screen; only Shuffle Songs, which will play, has no
     // chevron.
@@ -206,7 +206,10 @@ void main() {
     WidgetTester tester,
   ) async {
     await start(tester);
-    final List<ListItem> main = _visible(MenuTree.main);
+    // Now Playing doesn't show: nothing is loaded.
+    final List<ListItem> main = MenuTree.mainItems
+        .where((ListItem item) => item.opens is! NowPlayingSpec)
+        .toList();
 
     for (int i = 0; i < main.length; i++) {
       expect(_title(tester), 'Rotor');
@@ -252,7 +255,7 @@ void main() {
   });
 
   test('the menus match the tree', () {
-    expect(MenuTree.main.items!.map((ListItem item) => item.title), <String>[
+    expect(MenuTree.mainItems.map((ListItem item) => item.title), <String>[
       'Music',
       'Podcasts',
       'Stats',
@@ -276,8 +279,7 @@ void main() {
       MenuTree.settings.items!.map((ListItem item) => item.title),
       containsAllInOrder(<String>['Haptics', 'Click Sound']),
     );
-    expect(MenuTree.main.items!.last.title, 'Now Playing');
-    expect(MenuTree.main.items!.last.hidden, isTrue);
+    expect(MenuTree.mainItems.last.opens, isA<NowPlayingSpec>());
   });
 
   testWidgets('an empty screen ignores steps and the center button', (

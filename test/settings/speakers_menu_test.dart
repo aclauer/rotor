@@ -97,7 +97,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final int settings = MenuTree.main.items!.indexWhere(
+    final int settings = MenuTree.mainItems.indexWhere(
       (ListItem item) => item.title == 'Settings',
     );
     await turnWheel(tester, settings);
