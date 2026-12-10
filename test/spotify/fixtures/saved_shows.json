@@ -13,6 +13,7 @@
         "id": "show001",
         "uri": "spotify:show:show001",
         "name": "The Fixture Hour",
+        "publisher": "Fixture Media",
         "total_episodes": 120,
         "images": [{"url": "https://i.example.test/show001", "width": 300, "height": 300}]
       }

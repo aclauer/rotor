@@ -335,6 +335,136 @@ void main() {
     );
   });
 
+  group('Sorting', () {
+    /// Highlights the row titled [title] on the screen on top and presses
+    /// the center button.
+    Future<void> choose(WidgetTester tester, String title) async {
+      final List<String> titles = tester
+          .widgetList<ListRow>(find.byType(ListRow))
+          .map((ListRow row) => row.item.title)
+          .toList();
+      await turnWheel(tester, titles.indexOf(title) - _selected(tester));
+      await pressCenter(tester);
+    }
+
+    /// Opens Settings → Sorting.
+    Future<void> openSorting(WidgetTester tester) async {
+      await openSettings(tester);
+      await choose(tester, 'Sorting');
+      expect(_title(tester), 'Sorting');
+    }
+
+    testWidgets('lists Songs, Albums and Podcasts with their orders', (
+      WidgetTester tester,
+    ) async {
+      await launch(tester);
+      await openSorting(tester);
+
+      expect(
+        tester
+            .widgetList<ListRow>(find.byType(ListRow))
+            .map((ListRow row) => row.item.title),
+        <String>['Songs', 'Albums', 'Podcasts'],
+      );
+      expect(_detail(tester, 'Songs'), 'Title');
+      expect(_detail(tester, 'Albums'), 'Date Added');
+      expect(_detail(tester, 'Podcasts'), 'Date Added');
+      for (final ListRow row in tester.widgetList<ListRow>(
+        find.byType(ListRow),
+      )) {
+        expect(row.item.showsChevron, isTrue);
+      }
+    });
+
+    testWidgets('each list offers its orders with the current one checked', (
+      WidgetTester tester,
+    ) async {
+      await launch(tester);
+      await openSorting(tester);
+
+      await choose(tester, 'Songs');
+      expect(_title(tester), 'Songs');
+      expect(_detail(tester, 'Title'), ListItem.checkMark);
+      expect(_detail(tester, 'Date Added'), isNull);
+      expect(_detail(tester, 'Release Date'), isNull);
+      expect(_detail(tester, 'Artist'), isNull);
+      for (final ListRow row in tester.widgetList<ListRow>(
+        find.byType(ListRow),
+      )) {
+        expect(row.item.showsChevron, isFalse);
+      }
+
+      await pressMenu(tester);
+      await choose(tester, 'Podcasts');
+      expect(
+        tester
+            .widgetList<ListRow>(find.byType(ListRow))
+            .map((ListRow row) => row.item.title),
+        <String>['Title', 'Date Added', 'Publisher'],
+      );
+      expect(_detail(tester, 'Date Added'), ListItem.checkMark);
+    });
+
+    testWidgets('the center button picks an order at once, with one tick', (
+      WidgetTester tester,
+    ) async {
+      await launch(tester);
+      await openSorting(tester);
+      await choose(tester, 'Albums');
+      await turnWheel(tester, 3 - _selected(tester));
+      final int ticks = haptics.ticks;
+
+      await pressCenter(tester);
+
+      expect(_title(tester), 'Albums');
+      expect(_detail(tester, 'Artist'), ListItem.checkMark);
+      expect(_detail(tester, 'Date Added'), isNull);
+      expect(haptics.ticks, ticks + 1);
+      expect(store.strings['sort_albums'], 'artist');
+
+      await pressMenu(tester);
+      expect(_detail(tester, 'Albums'), 'Artist');
+    });
+
+    testWidgets('a screen reader hears which order is chosen', (
+      WidgetTester tester,
+    ) async {
+      await launch(tester);
+      await openSorting(tester);
+
+      expect(
+        tester.widget<ClickWheel>(find.byType(ClickWheel)).semanticsValue,
+        const WheelSemanticsValue(
+          'Songs, Title',
+          increased: 'Albums, Date Added',
+        ),
+      );
+
+      await choose(tester, 'Songs');
+
+      expect(
+        tester.widget<ClickWheel>(find.byType(ClickWheel)).semanticsValue,
+        const WheelSemanticsValue('Title, Selected', increased: 'Date Added'),
+      );
+    });
+
+    testWidgets('orders persist after a relaunch', (WidgetTester tester) async {
+      await launch(tester);
+      await openSorting(tester);
+      await choose(tester, 'Songs');
+      await choose(tester, 'Release Date');
+
+      await tester.pumpWidget(const SizedBox());
+      await launch(tester);
+      await openSorting(tester);
+
+      expect(_detail(tester, 'Songs'), 'Release Date');
+      await choose(tester, 'Songs');
+      expect(_detail(tester, 'Release Date'), ListItem.checkMark);
+      expect(_detail(tester, 'Title'), isNull);
+    });
+  });
+
   group('golden', () {
     useThresholdGoldenComparator();
 
@@ -367,6 +497,26 @@ void main() {
         await expectLater(
           find.byType(RotorApp),
           matchesGoldenFile('goldens/settings_large_text_narrow_320x568.png'),
+        );
+      },
+    );
+
+    testWidgets(
+      'Classic Sorting choices for Songs on an iPhone 17 Pro',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        store.strings['sort_songs'] = 'artist';
+        await launch(tester, devicePixelRatio: 2);
+        await openSettings(tester);
+        await highlight(tester, 'Sorting');
+        await pressCenter(tester);
+        await pressCenter(tester);
+        expect(_title(tester), 'Songs');
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile('goldens/sort_songs_iphone_17_pro_402x874.png'),
         );
       },
     );
