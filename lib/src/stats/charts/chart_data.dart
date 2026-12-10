@@ -20,10 +20,18 @@ class ChartBar {
     required this.label,
     required this.value,
     required this.valueLabel,
+    this.shortLabel,
   });
 
-  /// The name under or beside the bar.
+  /// The name under or beside the bar, as read aloud.
   final String label;
+
+  /// A shorter name drawn under a column in place of [label], such as
+  /// "Mon" for "Monday, Dec 7", or null to draw [label].
+  final String? shortLabel;
+
+  /// The name drawn for the bar: [shortLabel], or [label] without one.
+  String get drawnLabel => shortLabel ?? label;
 
   /// The bar's size, compared with the chart's other bars. Never negative.
   final double value;
@@ -35,11 +43,12 @@ class ChartBar {
   bool operator ==(Object other) =>
       other is ChartBar &&
       other.label == label &&
+      other.shortLabel == shortLabel &&
       other.value == value &&
       other.valueLabel == valueLabel;
 
   @override
-  int get hashCode => Object.hash(label, value, valueLabel);
+  int get hashCode => Object.hash(label, shortLabel, value, valueLabel);
 
   @override
   String toString() => 'ChartBar($label, $valueLabel)';
@@ -59,7 +68,9 @@ class ChartData {
     this.highlight,
     this.scale,
     this.captionName,
+    this.labelEvery = 1,
   }) : bars = List<ChartBar>.unmodifiable(bars),
+       assert(labelEvery >= 1, 'Every bar or fewer is labeled.'),
        assert(
          captionName == null || caption.startsWith(captionName),
          'The caption must start with its name.',
@@ -92,6 +103,13 @@ class ChartData {
   /// screen shortens it with an ellipsis when the caption doesn't fit, so
   /// the value after it always shows in full.
   final String? captionName;
+
+  /// In a [ChartStyle.columns] chart, how often a column is labeled: 1
+  /// labels every column; a larger number labels the first column and
+  /// every [labelEvery]th after it, and shows only the highlighted
+  /// column's value, for columns too narrow for their own text. Screen
+  /// readers read every bar either way.
+  final int labelEvery;
 
   /// The [caption] after its [captionName], or all of it without one.
   String get captionValue => caption.substring(captionName?.length ?? 0);
