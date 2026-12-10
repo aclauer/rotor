@@ -182,8 +182,9 @@ DateTime _deviceLocalTime(DateTime utc) => utc.toLocal();
 /// plays are kept, and how they group into days and sessions. All pure, so
 /// they don't depend on the store or the network.
 abstract final class HistoryRules {
-  /// How long plays are kept.
-  static const Duration keep = Duration(days: 7);
+  /// How many days back plays are kept, besides today: from the start of
+  /// that day, in the device's time zone, so the oldest day is whole.
+  static const int keepDays = 7;
 
   /// A gap between two plays this long or longer starts a new session.
   static const Duration sessionGap = Duration(minutes: 30);
@@ -201,13 +202,16 @@ abstract final class HistoryRules {
     return byKey.values.toList()..sort(_byTime);
   }
 
-  /// [plays] without those recorded more than [keep] before [now].
-  static List<HistoryPlay> prune(
-    Iterable<HistoryPlay> plays,
-    DateTime now, {
-    Duration keep = keep,
-  }) {
-    final DateTime oldest = now.subtract(keep);
+  /// The oldest time kept at [now]: the device's local midnight starting
+  /// the day [keepDays] before [now]'s day.
+  static DateTime oldestKept(DateTime now) {
+    final DateTime local = now.toLocal();
+    return DateTime(local.year, local.month, local.day - keepDays).toUtc();
+  }
+
+  /// [plays] without those recorded before [oldestKept] at [now].
+  static List<HistoryPlay> prune(Iterable<HistoryPlay> plays, DateTime now) {
+    final DateTime oldest = oldestKept(now);
     return <HistoryPlay>[
       for (final HistoryPlay play in plays)
         if (!play.playedAt.isBefore(oldest)) play,
@@ -248,8 +252,11 @@ abstract final class HistoryRules {
     return days;
   }
 
-  /// [plays], oldest first, split wherever [gap] or more passes between
-  /// two plays. The sessions are oldest first.
+  /// [plays], oldest first, split wherever nothing played for [gap] or
+  /// more: from one play's end ([HistoryPlay.playedAt]) to the next one's
+  /// start ([HistoryPlay.startedAt]), so a long song doesn't count as idle
+  /// time. A song skipped early can seem to start before the previous one
+  /// ended, which counts as no gap. The sessions are oldest first.
   static List<HistorySession> sessions(
     List<HistoryPlay> plays, {
     Duration gap = sessionGap,
@@ -257,8 +264,7 @@ abstract final class HistoryRules {
     final List<HistorySession> sessions = <HistorySession>[];
     List<HistoryPlay> current = <HistoryPlay>[];
     for (final HistoryPlay play in plays) {
-      if (current.isNotEmpty &&
-          play.playedAt.difference(current.last.playedAt) >= gap) {
+      if (current.isNotEmpty && idleBefore(play, current.last) >= gap) {
         sessions.add(HistorySession(current));
         current = <HistoryPlay>[];
       }
@@ -268,6 +274,13 @@ abstract final class HistoryRules {
       sessions.add(HistorySession(current));
     }
     return sessions;
+  }
+
+  /// How long nothing played between [previous] ending and [play]
+  /// starting, never less than zero.
+  static Duration idleBefore(HistoryPlay play, HistoryPlay previous) {
+    final Duration idle = play.startedAt.difference(previous.playedAt);
+    return idle.isNegative ? Duration.zero : idle;
   }
 
   /// The local calendar date of [time], as midnight UTC.
@@ -311,18 +324,22 @@ abstract final class HistoryRules {
   }
 }
 
-/// The songs played over the last [HistoryRules.keep], kept on the device.
+/// The songs played over the last [HistoryRules.keepDays] days, kept on the
+/// device.
 ///
 /// Spotify only remembers the last 50 plays, so Rotor keeps its own copy:
 /// - [refresh] asks Spotify for the plays after the newest one kept (all
 ///   of the last 50 when none are kept), adds the new ones, drops plays
-///   older than [HistoryRules.keep], and saves to the [store].
+///   older than [HistoryRules.oldestKept], and saves to the [store].
 /// - Refreshes don't overlap: a refresh asked for while one runs waits for
 ///   it.
 /// - A saved document that can't be read is treated as empty and replaced
 ///   on the next save.
-/// - The plays belong to one Spotify user: when [userId] names another
-///   user than the one saved, the kept plays are dropped first.
+/// - The plays belong to one Spotify user. Until [userId] is known, the
+///   history shows no plays and a refresh waits; [userChanged] runs it
+///   once the user is known. Plays saved for another user, or for no
+///   user, are dropped before new ones are added. [clear] forgets them,
+///   for when the login changes.
 class ListeningHistory extends ChangeNotifier {
   ListeningHistory({
     required this.fetch,
@@ -354,12 +371,25 @@ class ListeningHistory extends ChangeNotifier {
   Future<void>? _loading;
   bool _loaded = false;
   Future<void>? _refreshing;
+  int _refreshingGeneration = 0;
+  bool _waitingForUser = false;
   Object? _error;
   DateTime? _failedAt;
   int _generation = 0;
 
-  /// The plays kept, oldest first.
-  List<HistoryPlay> get plays => UnmodifiableListView<HistoryPlay>(_plays);
+  /// Whether the user the plays belong to is known, or no [userId] was
+  /// given.
+  bool get hasUser => userId == null || userId!() != null;
+
+  /// The plays kept, oldest first. Empty until the user is known, and
+  /// while the kept plays belong to someone else.
+  List<HistoryPlay> get plays {
+    final String? Function()? user = userId;
+    if (user != null && (user() == null || user() != _user)) {
+      return const <HistoryPlay>[];
+    }
+    return UnmodifiableListView<HistoryPlay>(_plays);
+  }
 
   /// Whether the saved plays have been read.
   bool get isLoaded => _loaded;
@@ -377,9 +407,12 @@ class ListeningHistory extends ChangeNotifier {
   Future<void> load() => _loading ??= _read();
 
   Future<void> _read() async {
+    final int generation = _generation;
     try {
       final String? document = await store.read();
-      if (document != null) {
+      if (generation != _generation) {
+        // Cleared while reading: what was saved is gone.
+      } else if (document != null) {
         final (String? user, List<HistoryPlay> plays) = decode(document);
         _user = user;
         _plays = HistoryRules.prune(
@@ -398,25 +431,57 @@ class ListeningHistory extends ChangeNotifier {
   }
 
   /// Adds the plays Spotify recorded since the newest one kept. While a
-  /// refresh runs, returns that one.
+  /// refresh runs for the current login, returns that one; one running for
+  /// an older login is followed by a new one. Until the user is known, it
+  /// only reads the saved plays, and refreshes once [userChanged] reports
+  /// the user.
   Future<void> refresh() {
+    if (!hasUser) {
+      _waitingForUser = true;
+      return load();
+    }
     final Future<void>? running = _refreshing;
-    if (running != null) {
+    final int generation = _generation;
+    if (running != null && _refreshingGeneration == generation) {
       return running;
     }
-    final Future<void> refreshing = _refresh();
+    late final Future<void> refreshing;
+    refreshing = (running ?? Future<void>.value()).then((_) async {
+      try {
+        await _refresh(generation);
+      } finally {
+        if (identical(_refreshing, refreshing)) {
+          _refreshing = null;
+        }
+        notifyListeners();
+      }
+    });
     _refreshing = refreshing;
+    _refreshingGeneration = generation;
     notifyListeners();
     return refreshing;
   }
 
-  Future<void> _refresh() async {
-    final int generation = _generation;
+  /// Tells the history that the logged-in user may have changed, such as
+  /// when the profile loads. A refresh that waited for the user runs.
+  void userChanged() {
+    if (_waitingForUser && hasUser) {
+      _waitingForUser = false;
+      unawaited(refresh());
+    }
+    notifyListeners();
+  }
+
+  Future<void> _refresh(int generation) async {
+    if (generation != _generation) {
+      return;
+    }
     try {
       await load();
       final String? user = userId?.call();
-      if (user != null && _user != null && user != _user) {
+      if (userId != null && user != _user) {
         _plays = const <HistoryPlay>[];
+        _user = null;
       }
       final List<SpotifyPlay> fetched = await fetch(
         after: HistoryRules.cursor(_plays),
@@ -438,9 +503,6 @@ class ListeningHistory extends ChangeNotifier {
         _failedAt = clock();
         onError?.call(error);
       }
-    } finally {
-      _refreshing = null;
-      notifyListeners();
     }
   }
 
@@ -448,6 +510,19 @@ class ListeningHistory extends ChangeNotifier {
   /// changes while it runs.
   void cancel() {
     _generation++;
+  }
+
+  /// Forgets every play, here and in the [store], and drops a refresh that
+  /// is running, for when the login changes.
+  void clear() {
+    cancel();
+    _plays = const <HistoryPlay>[];
+    _user = null;
+    _error = null;
+    _failedAt = null;
+    _waitingForUser = false;
+    unawaited(_save());
+    notifyListeners();
   }
 
   Future<void> _save() async {

@@ -88,7 +88,9 @@ abstract final class HistoryMenu {
 /// The rows of History: the [history]'s days, updated as it changes.
 ///
 /// It refreshes the history when made, and again on a request after a
-/// failure, at most once per [CachedList.defaultRetryGap].
+/// failure, at most once per [CachedList.defaultRetryGap]. A failure shows
+/// below the kept days. At local midnight, the days are named again, so
+/// "Today" moves on while the list is open.
 class HistoryDaysSource extends ChangeNotifier implements ListSource {
   HistoryDaysSource(
     this.history, {
@@ -96,7 +98,20 @@ class HistoryDaysSource extends ChangeNotifier implements ListSource {
   }) {
     history.addListener(_changed);
     _value = _rows();
+    _scheduleMidnight();
     unawaited(history.refresh());
+  }
+
+  Timer? _midnight;
+
+  void _scheduleMidnight() {
+    final DateTime now = history.clock().toLocal();
+    final DateTime next = DateTime(now.year, now.month, now.day + 1);
+    // A moment past midnight, so the new day has begun.
+    _midnight = Timer(next.difference(now) + const Duration(seconds: 1), () {
+      _changed();
+      _scheduleMidnight();
+    });
   }
 
   final ListeningHistory history;
@@ -116,9 +131,10 @@ class HistoryDaysSource extends ChangeNotifier implements ListSource {
 
   ListRows _rows() {
     final List<HistoryPlay> plays = history.plays;
-    final bool loading = !history.isLoaded || history.isRefreshing;
+    final bool loading =
+        !history.isLoaded || history.isRefreshing || !history.hasUser;
+    final Object? error = loading ? null : history.error;
     if (plays.isEmpty) {
-      final Object? error = history.error;
       if (loading) {
         return ListRows.loading;
       }
@@ -131,6 +147,8 @@ class HistoryDaysSource extends ChangeNotifier implements ListSource {
     return ListRows(
       items: HistoryMenu.dayRows(HistoryRules.group(plays), today),
       isLoading: loading,
+      error: error,
+      errorMessage: error == null ? null : libraryErrorMessage(error),
     );
   }
 
@@ -151,6 +169,7 @@ class HistoryDaysSource extends ChangeNotifier implements ListSource {
 
   @override
   void dispose() {
+    _midnight?.cancel();
     history.removeListener(_changed);
     super.dispose();
   }

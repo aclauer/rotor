@@ -59,6 +59,9 @@ void main() {
   late MemoryHistoryStore store;
   late DateTime now;
   RotorSpotify? spotify;
+  // While set, the profile loads when it completes.
+  Completer<void>? profileGate;
+  late FakeSpotifyAuth auth;
 
   setUp(() {
     haptics = FakeHaptics();
@@ -66,6 +69,8 @@ void main() {
     store = MemoryHistoryStore();
     now = _now;
     spotify = null;
+    profileGate = null;
+    auth = FakeSpotifyAuth(loggedIn: true);
     stats = FakeSpotifyStats(
       // Newest first, as Spotify sends them. Songs are 3 minutes long.
       plays: <SpotifyPlay>[
@@ -85,8 +90,11 @@ void main() {
   Future<void> openHistory(WidgetTester tester) async {
     usePhone(tester, iPhone17Pro);
     final SpotifyAccount account = SpotifyAccount(
-      auth: FakeSpotifyAuth(loggedIn: true),
-      loadProfile: () async => fakeProfile,
+      auth: auth,
+      loadProfile: () async {
+        await profileGate?.future;
+        return fakeProfile;
+      },
     );
     unawaited(account.start());
     spotify = RotorSpotify(
@@ -252,13 +260,76 @@ void main() {
     expect(_titles(tester).first, 'Today');
   });
 
-  testWidgets('plays older than 7 days are not shown', (
+  testWidgets('days before the 7th day back are not shown', (
     WidgetTester tester,
   ) async {
-    now = DateTime(2026, 12, 14, 12, 30);
+    // Tuesday the 15th: the history starts at midnight on the 8th.
+    now = DateTime(2026, 12, 15, 12, 30);
 
     await openHistory(tester);
 
     expect(_titles(tester), <String>['Wednesday, Dec 9', 'Tuesday, Dec 8']);
+  });
+
+  testWidgets('a failed refresh shows its message below the kept days', (
+    WidgetTester tester,
+  ) async {
+    await openHistory(tester);
+    stats.error = const SpotifyApiUnreachable('No connection to Spotify.');
+
+    await pressMenu(tester);
+    await pressCenter(tester);
+    await tester.pumpAndSettle();
+
+    expect(_titles(tester), hasLength(3));
+    expect(find.text('No connection to Spotify.'), findsOneWidget);
+  });
+
+  testWidgets('the days are named again at midnight', (
+    WidgetTester tester,
+  ) async {
+    await openHistory(tester);
+    expect(_titles(tester).first, 'Today');
+
+    // 10 PM: the next day starts in 2 hours.
+    now = DateTime(2026, 12, 10, 0, 0, 5);
+    await tester.pump(const Duration(hours: 2, seconds: 2));
+
+    expect(_titles(tester), <String>[
+      'Yesterday',
+      'Tuesday, Dec 8',
+      'Monday, Dec 7',
+    ]);
+  });
+
+  testWidgets('waits for the profile before showing or fetching plays', (
+    WidgetTester tester,
+  ) async {
+    store.document = ListeningHistory.encode('me', <HistoryPlay>[
+      HistoryPlay.fromSpotify(_play('Saved', DateTime(2026, 12, 9, 9))),
+    ]);
+    profileGate = Completer<void>();
+
+    await openHistory(tester);
+
+    expect(_rows(tester), isEmpty);
+    expect(stats.loads, isEmpty);
+
+    profileGate!.complete();
+    await tester.pumpAndSettle();
+
+    expect(stats.loads, hasLength(1));
+    expect(_titles(tester).first, 'Today');
+  });
+
+  testWidgets('logging out forgets the history', (WidgetTester tester) async {
+    await openHistory(tester);
+    expect(store.document, isNotNull);
+
+    await spotify!.account.logOut();
+    await tester.pumpAndSettle();
+
+    expect(spotify!.history.plays, isEmpty);
+    expect(ListeningHistory.decode(store.document!).$2, isEmpty);
   });
 }

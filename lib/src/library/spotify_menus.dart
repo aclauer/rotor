@@ -83,8 +83,11 @@ class RotorSpotify {
       _session = account.session;
       cache.clear();
       searches?.clear();
-      history.cancel();
+      // The plays belong to the login that ended.
+      history.clear();
     }
+    // The profile, and so the user the history belongs to, may have loaded.
+    history.userChanged();
   }
 
   CachedList<T> _list<T>(String key, Future<SpotifyPage<T>> Function() load) =>

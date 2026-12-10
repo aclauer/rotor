@@ -127,9 +127,10 @@ void main() {
   group('sessions', () {
     final DateTime t = DateTime.utc(2026, 12, 9, 20);
 
+    // B is 3 minutes long, so it starts [gap] after A ends.
     List<int> sizes(Duration gap) => HistoryRules.sessions(<HistoryPlay>[
       _play('A', t),
-      _play('B', t.add(gap)),
+      _play('B', t.add(gap + const Duration(minutes: 3))),
     ]).map((HistorySession s) => s.plays.length).toList();
 
     test('a gap of exactly 30 minutes starts a new session', () {
@@ -146,6 +147,35 @@ void main() {
 
     test('a gap just over 30 minutes starts a new session', () {
       expect(sizes(const Duration(minutes: 30, seconds: 1)), <int>[1, 1]);
+    });
+
+    test('a long song is not idle time', () {
+      final List<HistorySession> sessions = HistoryRules.sessions(<HistoryPlay>[
+        _play('A', t),
+        // 35 minutes long, started as A ended.
+        _play(
+          'Long Mix',
+          t.add(const Duration(minutes: 35)),
+          duration: const Duration(minutes: 35),
+        ),
+        _play('C', t.add(const Duration(minutes: 38))),
+      ]);
+      expect(sessions.single.plays, hasLength(3));
+    });
+
+    test('a song that seems to start before the previous ended is no gap', () {
+      // Skipped early: recorded a minute after A, but 10 minutes long.
+      final HistoryPlay a = _play('A', t);
+      final HistoryPlay skipped = _play(
+        'Skipped',
+        t.add(const Duration(minutes: 1)),
+        duration: const Duration(minutes: 10),
+      );
+      expect(HistoryRules.idleBefore(skipped, a), Duration.zero);
+      expect(
+        HistoryRules.sessions(<HistoryPlay>[a, skipped]).single.plays,
+        hasLength(2),
+      );
     });
 
     test('the gap counts from the previous play, not the first', () {
@@ -265,15 +295,14 @@ void main() {
   });
 
   group('pruning', () {
-    final DateTime now = DateTime.utc(2026, 12, 9, 12);
+    // Local times, so the day boundaries hold in any time zone.
+    final DateTime now = DateTime(2026, 12, 9, 12).toUtc();
 
-    test('keeps plays of exactly 7 days ago and drops older ones', () {
+    test('keeps the whole day 7 days back and drops older plays', () {
+      expect(HistoryRules.oldestKept(now), DateTime(2026, 12, 2).toUtc());
       final List<HistoryPlay> plays = <HistoryPlay>[
-        _play(
-          'Too Old',
-          now.subtract(const Duration(days: 7, milliseconds: 1)),
-        ),
-        _play('Just In', now.subtract(const Duration(days: 7))),
+        _play('Too Old', DateTime(2026, 12, 1, 23, 59, 59, 999).toUtc()),
+        _play('Just In', DateTime(2026, 12, 2).toUtc()),
         _play('Recent', now.subtract(const Duration(hours: 1))),
       ];
 
@@ -461,8 +490,14 @@ void main() {
     });
 
     test('drops plays older than 7 days as time passes', () async {
+      // Local times: A late one night, B just after midnight.
+      now = DateTime(2026, 12, 9, 12).toUtc();
+      stats.plays = <SpotifyPlay>[
+        _spotifyPlay('B', DateTime(2026, 12, 9, 0, 10).toUtc()),
+        _spotifyPlay('A', DateTime(2026, 12, 8, 23, 50).toUtc()),
+      ];
       await history().refresh();
-      now = now.add(const Duration(days: 6, hours: 23, minutes: 45));
+      now = DateTime(2026, 12, 16, 12).toUtc();
       stats.plays = const <SpotifyPlay>[];
 
       final ListeningHistory later = history();
@@ -515,6 +550,83 @@ void main() {
       expect(stats.loads.last, 'recentlyPlayed');
       expect(_names(h.plays), <String>['Theirs']);
       expect(ListeningHistory.decode(store.document!).$1, 'someone else');
+    });
+
+    test('waits for the user before fetching or showing plays', () async {
+      await history().refresh();
+      user = null;
+
+      // A cold start: the profile isn't loaded yet.
+      final ListeningHistory h = history();
+      await h.refresh();
+      expect(stats.loads, hasLength(1));
+      expect(h.hasUser, isFalse);
+      expect(h.plays, isEmpty);
+
+      user = 'me';
+      h.userChanged();
+      await pumpEventQueue();
+
+      expect(stats.loads, hasLength(2));
+      expect(stats.loads.last, startsWith('recentlyPlayed after'));
+      expect(_names(h.plays), <String>['A', 'B']);
+    });
+
+    test('a user switch on a cold start drops the old plays', () async {
+      await history().refresh();
+      user = null;
+      final ListeningHistory h = history();
+      await h.refresh();
+      stats.plays = <SpotifyPlay>[_spotifyPlay('Theirs', now)];
+
+      user = 'someone else';
+      // Shown as nobody's until the refresh is in.
+      expect(h.plays, isEmpty);
+      h.userChanged();
+      await pumpEventQueue();
+
+      expect(stats.loads.last, 'recentlyPlayed');
+      expect(_names(h.plays), <String>['Theirs']);
+    });
+
+    test('plays saved for no user count as another user', () async {
+      store.document = ListeningHistory.encode(null, <HistoryPlay>[
+        _play('Unowned', now.subtract(const Duration(hours: 1))),
+      ]);
+      final ListeningHistory h = history();
+
+      await h.refresh();
+
+      expect(stats.loads, <String>['recentlyPlayed']);
+      expect(_names(h.plays), <String>['A', 'B']);
+      expect(ListeningHistory.decode(store.document!).$1, 'me');
+    });
+
+    test('clear forgets the plays here and in the store', () async {
+      final ListeningHistory h = history();
+      await h.refresh();
+
+      h.clear();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(h.plays, isEmpty);
+      expect(ListeningHistory.decode(store.document!).$2, isEmpty);
+    });
+
+    test('a refresh after a cancel fetches again', () async {
+      final ListeningHistory h = history();
+      stats.gate = Completer<void>();
+      final Future<void> first = h.refresh();
+      await Future<void>.delayed(Duration.zero);
+
+      h.cancel();
+      final Future<void> second = h.refresh();
+      expect(second, isNot(same(first)));
+      stats.gate!.complete();
+      await second;
+
+      expect(stats.loads, hasLength(2));
+      expect(_names(h.plays), <String>['A', 'B']);
     });
 
     test('refreshes asked for while one runs share it', () async {
