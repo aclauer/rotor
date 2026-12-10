@@ -571,8 +571,15 @@ void main() {
       ),
     );
 
-    // Loading: no rows, and steps don't move or tick.
+    // Loading: no rows, only the Loading… line in the first row's place,
+    // and steps don't move or tick.
     expect(find.byType(ListRow), findsNothing);
+    expect(find.text(ListScreen.loadingMessage), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.byKey(ListScreen.statusKey)).dy -
+          tester.getTopLeft(find.byKey(ListScreen.rowsKey)).dy,
+      lessThan(RotorTheme.classic.listRowHeight),
+    );
     expect(router.step(1), isFalse);
     expect(source.requests, isNotEmpty);
 

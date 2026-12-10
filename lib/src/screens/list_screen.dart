@@ -36,7 +36,8 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// asks the source for the rows up to a screenful past it, so a source can
 /// load pages as they're needed.
 ///
-/// While more rows load, a "Loading…" line follows the last row. A turn
+/// While rows load, a "Loading…" line follows the last row, or stands
+/// alone in the first row's place until the first rows arrive. A turn
 /// past the last loaded row asks the source for more and doesn't tick,
 /// since the highlight didn't move; once the rows arrive, the next turn
 /// moves on. If loading fails, the rows that loaded stay, followed by the
@@ -70,7 +71,8 @@ class ListScreen extends StatefulWidget {
   /// The key of the row list, for tests.
   static const Key rowsKey = Key('list-rows');
 
-  /// Shown after the last row while more rows load.
+  /// Shown after the last row while more rows load, and on its own while
+  /// the first rows load.
   static const String loadingMessage = 'Loading…';
 
   /// The key of the line after the last row that says more are loading or
@@ -411,7 +413,7 @@ class ListScreenState extends State<ListScreen> {
             }
             final String? status = rows.error != null
                 ? rows.errorMessage ?? ListRows.defaultErrorMessage
-                : rows.isLoading && items.isNotEmpty
+                : rows.isLoading
                 ? ListScreen.loadingMessage
                 : null;
             final Widget list;

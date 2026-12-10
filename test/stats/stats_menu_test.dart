@@ -312,7 +312,31 @@ void main() {
       'Third Wheel',
       'Fixture Anthem',
     ]);
-    expect(_details(tester), <String>['Now', '5m ago', '2h ago', '3d ago']);
+    // The time, then the artist, so two plays of one title tell apart.
+    expect(_details(tester), <String>[
+      'Now · The Placeholders',
+      '5m ago · Mock Orchestra',
+      '2h ago · Test Signal',
+      '3d ago · The Placeholders',
+    ]);
+  });
+
+  testWidgets('Recently Played says Loading… until its first rows arrive', (
+    WidgetTester tester,
+  ) async {
+    await openStats(tester);
+    stats.gate = Completer<void>();
+    await open(tester, 2);
+
+    expect(_title(tester), 'Recently Played');
+    expect(find.byType(ListRow), findsNothing);
+    expect(find.text(ListScreen.loadingMessage), findsOneWidget);
+
+    stats.gate!.complete();
+    await tester.pumpAndSettle();
+
+    expect(_titles(tester).first, 'Fixture Anthem');
+    expect(find.text(ListScreen.loadingMessage), findsNothing);
   });
 
   testWidgets('a long top list loads the next page as the highlight nears it', (

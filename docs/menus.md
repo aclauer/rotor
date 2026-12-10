@@ -43,7 +43,7 @@ The rules a source follows:
 
 What the screen shows:
 
-- **Loading the first rows:** an empty list. Steps do nothing.
+- **Loading the first rows:** a "Loading…" line in the first row's place, as on every list, until the first rows arrive. Steps and the center button do nothing.
 - **Loading more:** the rows so far, then a "Loading…" line, scrolled into view along with the last row when it's highlighted. A turn past the last loaded row asks the source for more and doesn't tick, since the highlight didn't move. Once the rows arrive, the next turn moves on. The screen asks for a screenful ahead, so this is rare.
 - **Failed with no rows:** the `errorMessage` centered on the screen, or "Couldn't load this list" if there's none.
 - **Failed after some rows:** those rows stay, followed by the message on its own line, which can't be highlighted and comes into view with the last row. A turn past the last row retries once; if loading fails again, the next turn past the end retries once more.
@@ -56,7 +56,7 @@ Main → Stats (`StatsMenu` in `lib/src/stats/stats_menu.dart`) is built like th
 - **Logged out:** Stats shows the "Log in to Spotify" row (`SpotifyMenus.loginGate`), as Music does.
 - **Stats:** Top Tracks, Top Artists and Recently Played.
 - **Top Tracks** and **Top Artists:** 4 Weeks, 6 Months and 1 Year (the `SpotifyTimeRange` labels; 1 Year is Spotify's long-term range, about the last year of data), each a ranked list. Rows start with the rank (`1. Title`); song rows show the artists on the right.
-- **Recently Played:** the last songs, newest first, with how long ago each played on the right: "Now", "5m ago", "2h ago", "3d ago" or "2w ago" (`StatsMenu.timeAgo`, using `RotorSpotify.clock`).
+- **Recently Played:** the last songs, newest first, with how long ago each played and the artists on the right, such as "5m ago · Queen", so two plays of one title tell apart. The time is "Now", "5m ago", "2h ago", "3d ago" or "2w ago" (`StatsMenu.timeAgo`, using `RotorSpotify.clock`); it comes first, so a long artist name is what ends with an ellipsis.
 - **Selecting a song** in a top tracks list or in Recently Played plays it on its own, as a song from Search does (the row's `onSelect` is `SpotifyMenus.trackRow`'s). If the play fails, the list stays and the error shows in the error bar. Song rows have no chevron, as elsewhere. A top list has no Spotify context, and Rotor doesn't know where a recently played song sits in the playlist or album it played from, which `PlayRequest.inContext` needs (see [Playback](playback.md#playing-a-selection)), so both play the song alone.
 - **Selecting an artist** in a top artists list opens their albums, then the songs, as in Music → Artists (the row opens what `SpotifyMenus.artistRow`'s does, titled with the artist's name).
 - **Loading.** The lists are `CachedListSource`s, so they page, show errors and wait out the retry gap like the library lists, and a login that ended switches the menus to logged out. Top lists are kept in the `LibraryCache` for the session, by type and range. Recently Played is never kept: each time it opens, `LibraryCache.uncached` makes a new list that loads again, so it's always current, and logging out or in still stops it.
