@@ -408,7 +408,7 @@ void main() {
     await tester.pumpWidget(
       RotorApp(
         haptics: FakeHaptics(),
-        root: ListSpec.source(
+        root: const ListSpec.source(
           title: SpeakersMenu.title,
           source: SpeakersMenu.speakers,
         ),
