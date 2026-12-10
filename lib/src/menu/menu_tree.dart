@@ -67,7 +67,7 @@ abstract final class MenuTree {
   );
 
   /// Settings: the toggles, which show On or Off and change with the center
-  /// button, Sorting, Speakers, then the Spotify account.
+  /// button, Sorting, Podcasts, Speakers, then the Spotify account.
   static const ListSpec settings = ListSpec(
     title: 'Settings',
     items: <ListItem>[
@@ -78,6 +78,7 @@ abstract final class MenuTree {
       // while this is on, since they need Rotor running in the background.
       ListItem(title: 'Background Updates', toggles: BoolSetting.keepalive),
       ListItem(title: 'Sorting', opens: sorting),
+      ListItem(title: 'Podcasts', opens: podcastSettings),
       ListItem(
         title: SpeakersMenu.title,
         opens: ListSpec.source(
@@ -100,26 +101,49 @@ abstract final class MenuTree {
     items: <ListItem>[
       ListItem(
         title: 'Songs',
-        showsSortOf: SortedList.songs,
+        shows: SortedList.songs,
         opens: ListSpec.source(title: 'Songs', source: _songsSorts),
       ),
       ListItem(
         title: 'Albums',
-        showsSortOf: SortedList.albums,
+        shows: SortedList.albums,
         opens: ListSpec.source(title: 'Albums', source: _albumsSorts),
       ),
       ListItem(
         title: 'Podcasts',
-        showsSortOf: SortedList.podcasts,
+        shows: SortedList.podcasts,
         opens: ListSpec.source(title: 'Podcasts', source: _podcastsSorts),
       ),
     ],
   );
 
+  /// Settings → Podcasts: Speed, showing the current speed. It opens the
+  /// speeds, with a check mark on the current one; the center button picks
+  /// one.
+  static const ListSpec podcastSettings = ListSpec(
+    title: 'Podcasts',
+    items: <ListItem>[
+      ListItem(
+        title: 'Speed',
+        shows: PodcastSpeed.setting,
+        opens: ListSpec.source(title: 'Speed', source: _speeds),
+      ),
+    ],
+  );
+
+  /// The rows that choose the podcast speed.
+  static List<ListItem> speedOptions() => <ListItem>[
+    for (final PodcastSpeed speed in PodcastSpeed.values)
+      ListItem(title: speed.label, chooses: speed),
+  ];
+
+  static ListSource _speeds(BuildContext context) =>
+      StaticListSource(speedOptions());
+
   /// The rows that choose [list]'s order.
   static List<ListItem> sortOptions(SortedList list) => <ListItem>[
     for (final LibrarySort sort in list.options)
-      ListItem(title: sort.label, choosesSort: SortChoice(list, sort)),
+      ListItem(title: sort.label, chooses: SortChoice(list, sort)),
   ];
 
   static ListSource _songsSorts(BuildContext context) =>

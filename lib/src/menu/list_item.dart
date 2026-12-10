@@ -102,8 +102,8 @@ class ListItem {
     this.hidden = false,
     this.toggles,
     this.art,
-    this.showsSortOf,
-    this.choosesSort,
+    this.shows,
+    this.chooses,
     this.checked = false,
   }) : assert(
          toggles == null ||
@@ -112,16 +112,16 @@ class ListItem {
          'has no onSelect.',
        ),
        assert(
-         showsSortOf == null || detail == null,
-         'A row that shows a sort order has it as its detail.',
+         shows == null || detail == null,
+         'A row that shows a setting has its value as its detail.',
        ),
        assert(
-         choosesSort == null ||
+         chooses == null ||
              (opens == null &&
                  detail == null &&
                  onSelect == null &&
                  toggles == null),
-         'A sort choice row shows a check mark as its detail, opens nothing '
+         'A choice row shows a check mark as its detail, opens nothing '
          'and has no onSelect.',
        );
 
@@ -172,40 +172,39 @@ class ListItem {
   /// choices. The check takes the place of the chevron.
   final bool checked;
 
-  /// The list whose current order the row shows as its detail text, or
-  /// null.
-  final SortedList? showsSortOf;
+  /// The setting whose current value the row shows as its detail text,
+  /// such as a list's order, or null.
+  final ShownSetting? shows;
 
-  /// The order the row picks for its list, or null. The row shows
-  /// [checkMark] while the choice is current, and the center button makes
-  /// it current, with one tick.
-  final SortChoice? choosesSort;
+  /// The setting value the row picks, such as a list's order, or null. The
+  /// row shows [checkMark] while the choice is current, and the center
+  /// button makes it current, with one tick.
+  final SettingChoice? chooses;
 
-  /// The detail of the current choice among [choosesSort] rows. The list
+  /// The detail of the current choice among [chooses] rows. The list
   /// screen draws it as a check mark rather than as text.
   static const String checkMark = '\u2713';
 
   /// Whether the row is the current choice of a choice list: a [checked]
-  /// row, or the order a [choosesSort] row picks while it's the list's
-  /// order. The row shows a check mark, and a choice list opens with it
-  /// highlighted.
+  /// row, or a [chooses] row whose value is the setting's current one. The
+  /// row shows a check mark, and a choice list opens with it highlighted.
   bool isCurrentChoice(RotorSettings? settings) {
     if (checked) {
       return true;
     }
-    final SortChoice? choice = choosesSort;
+    final SettingChoice? choice = chooses;
     return choice != null && settings != null && settings.isChosen(choice);
   }
 
   /// The detail text to show: On or Off for a row that [toggles] a setting,
-  /// the order of the list a row [showsSortOf], a [checkMark] on the current
-  /// [choosesSort] row, and [detail] for any other row. Rows that show a
+  /// the value of the setting a row [shows], a [checkMark] on the current
+  /// [chooses] row, and [detail] for any other row. Rows that show a
   /// setting show nothing without [settings].
   String? detailFor(RotorSettings? settings) {
     final BoolSetting? setting = toggles;
-    final SortedList? sorted = showsSortOf;
-    final SortChoice? choice = choosesSort;
-    if (setting == null && sorted == null && choice == null) {
+    final ShownSetting? shown = shows;
+    final SettingChoice? choice = chooses;
+    if (setting == null && shown == null && choice == null) {
       return detail;
     }
     if (settings == null) {
@@ -214,8 +213,8 @@ class ListItem {
     if (setting != null) {
       return settings[setting] ? 'On' : 'Off';
     }
-    if (sorted != null) {
-      return settings.sortOf(sorted).label;
+    if (shown != null) {
+      return shown.labelIn(settings);
     }
     return settings.isChosen(choice!) ? checkMark : null;
   }

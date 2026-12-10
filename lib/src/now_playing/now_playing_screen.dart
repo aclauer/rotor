@@ -38,8 +38,15 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// playing, to add it to the library or remove it. An episode or a local
 /// file has none, so holding is a normal press.
 ///
-/// ⏯ ⏮ ⏭ work as on every screen, through the device shell. MENU goes
-/// back. With no track loaded, it shows [emptyMessage].
+/// **⏮ and ⏭ skip within an episode**, [TrackProgress.skipBack] back and
+/// [TrackProgress.skipForward] forward from the position shown, as the
+/// iPod does for podcasts, and stop [scrubEndMargin] before the end. The
+/// seek is sent at once, and the bar shows its position as after a scrub.
+/// For a song, or an episode Spotify won't seek in, they go to the previous
+/// and next track as on every screen.
+///
+/// ⏯ works as on every screen, through the device shell. MENU goes back.
+/// With no track loaded, it shows [emptyMessage].
 ///
 /// Opened right after a play of one of [startingUris], it shows nothing
 /// until Spotify reports one of them as the track or the context, for
@@ -359,6 +366,36 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     }
   }
 
+  /// Skips [by] within the episode shown, and returns whether it did: not
+  /// for a song, which ⏮ and ⏭ leave for the previous and next track, nor
+  /// for an episode Spotify won't seek in. At either end it does nothing,
+  /// but still counts as done, so the episode isn't skipped.
+  bool _skip(Duration by) {
+    final PlayerState? player = _player;
+    if (_starting ||
+        player == null ||
+        !player.hasTrack ||
+        !player.isEpisode ||
+        !player.canSeek ||
+        player.duration <= Duration.zero) {
+      return false;
+    }
+    final Duration from = _currentPosition();
+    final Duration to = TrackProgress.skipped(
+      from,
+      by,
+      player.duration,
+      endMargin: NowPlayingScreen.scrubEndMargin,
+    );
+    if (to == from) {
+      return true;
+    }
+    _pending = to;
+    _sendSeek();
+    setState(_refresh);
+    return true;
+  }
+
   /// Opens the [LibraryOptions] of the song playing, and returns whether
   /// it did: not for an episode or a local file, which can't be saved,
   /// nor with nothing shown or while logged out, as Spotify may still play
@@ -393,6 +430,8 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
       onStep: _step,
       onSelect: _endScrub,
       onHold: _hold,
+      onPrevious: () => _skip(-TrackProgress.skipBack),
+      onNext: () => _skip(TrackProgress.skipForward),
       semanticsValue: _semanticsValue(player),
       child: ScreenPage(
         title: NowPlayingScreen.title,

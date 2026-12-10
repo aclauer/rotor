@@ -21,8 +21,9 @@ import 'package:rotor/src/playback/playback_message.dart';
 /// both do what the route allows.
 ///
 /// ⏯ ⏮ ⏭ control the [Playback] from the [PlaybackScope] above, through
-/// [PlaybackButtons], on every screen. Playback errors show along the bottom
-/// of the screen ([PlaybackMessage]).
+/// [PlaybackButtons], on every screen. A screen can take ⏮ and ⏭ for
+/// itself first ([WheelInput.onPrevious], [WheelInput.onNext]). Playback
+/// errors show along the bottom of the screen ([PlaybackMessage]).
 class DeviceShell extends StatefulWidget {
   const DeviceShell({
     required this.navigatorKey,
@@ -82,8 +83,16 @@ class _DeviceShellState extends State<DeviceShell> {
             onCenterHold: _router.hold,
             onMenu: _menu,
             onPlayPause: buttons.playPause,
-            onPrevious: buttons.previous,
-            onNext: buttons.next,
+            onPrevious: () {
+              if (!_router.previous()) {
+                buttons.previous();
+              }
+            },
+            onNext: () {
+              if (!_router.next()) {
+                buttons.next();
+              }
+            },
             child: face,
           ),
           child: const WheelFace(),

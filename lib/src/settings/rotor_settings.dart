@@ -62,8 +62,26 @@ enum LibrarySort {
   final String label;
 }
 
+/// A setting with one of a set of values, which a row can show as its
+/// detail text, such as Settings → Sorting → Songs showing "Title".
+abstract interface class ShownSetting {
+  /// The current value's name, as shown in the row.
+  String labelIn(RotorSettings settings);
+}
+
+/// One value of a setting with a set of choices. A choice list has one row
+/// per value; the current one shows a check mark, and the center button
+/// makes the highlighted one current.
+abstract interface class SettingChoice {
+  /// Whether this is the setting's current value.
+  bool isChosenIn(RotorSettings settings);
+
+  /// Makes this the setting's current value.
+  void chooseIn(RotorSettings settings);
+}
+
 /// A library list whose order the user chooses in Settings → Sorting.
-enum SortedList {
+enum SortedList implements ShownSetting {
   /// Music → Songs.
   songs(
     key: 'sort_songs',
@@ -125,15 +143,24 @@ enum SortedList {
   static Set<String> get keys => <String>{
     for (final SortedList list in values) list.key,
   };
+
+  @override
+  String labelIn(RotorSettings settings) => settings.sortOf(this).label;
 }
 
 /// One choice in Settings → Sorting: showing [list] in [sort] order.
 @immutable
-class SortChoice {
+class SortChoice implements SettingChoice {
   const SortChoice(this.list, this.sort);
 
   final SortedList list;
   final LibrarySort sort;
+
+  @override
+  bool isChosenIn(RotorSettings settings) => settings.sortOf(list) == sort;
+
+  @override
+  void chooseIn(RotorSettings settings) => settings.setSort(list, sort);
 
   @override
   bool operator ==(Object other) =>
@@ -141,6 +168,50 @@ class SortChoice {
 
   @override
   int get hashCode => Object.hash(list, sort);
+}
+
+/// How fast podcast episodes play, chosen in Settings → Podcasts → Speed.
+/// It applies to episodes only: songs always play at their own speed.
+enum PodcastSpeed implements SettingChoice {
+  half(0.5, '0.5×'),
+  slow(0.8, '0.8×'),
+  normal(1, '1×'),
+  brisk(1.2, '1.2×'),
+  fast(1.5, '1.5×'),
+  twice(2, '2×');
+
+  const PodcastSpeed(this.value, this.label);
+
+  /// The playback rate, where 1 is normal speed.
+  final double value;
+
+  /// The name shown in the menu.
+  final String label;
+
+  /// The key the speed is saved under.
+  static const String key = 'podcast_speed';
+
+  /// What's saved for this speed: its rate, such as `1.5`.
+  String get saved => value.toString();
+
+  /// The speed until the user changes it.
+  static const PodcastSpeed defaultSpeed = normal;
+
+  /// The setting itself, for a row that shows the current speed.
+  static const ShownSetting setting = _PodcastSpeedSetting();
+
+  @override
+  bool isChosenIn(RotorSettings settings) => settings.podcastSpeed == this;
+
+  @override
+  void chooseIn(RotorSettings settings) => settings.setPodcastSpeed(this);
+}
+
+final class _PodcastSpeedSetting implements ShownSetting {
+  const _PodcastSpeedSetting();
+
+  @override
+  String labelIn(RotorSettings settings) => settings.podcastSpeed.label;
 }
 
 /// The user's settings.
@@ -159,12 +230,14 @@ class RotorSettings extends ChangeNotifier {
   static Set<String> get keys => <String>{
     ...BoolSetting.keys,
     ...SortedList.keys,
+    PodcastSpeed.key,
   };
 
   // Values changed this launch, so a read never waits on a save.
   final Map<BoolSetting, bool> _changed = <BoolSetting, bool>{};
   final Map<SortedList, LibrarySort> _changedSorts =
       <SortedList, LibrarySort>{};
+  PodcastSpeed? _changedSpeed;
 
   /// The settings from the closest [RotorSettingsScope] above [context], or
   /// null. Rebuilds [context] when a setting changes.
@@ -221,8 +294,39 @@ class RotorSettings extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Whether [choice] is the order its list is shown in.
-  bool isChosen(SortChoice choice) => sortOf(choice.list) == choice.sort;
+  /// Whether [choice] is its setting's current value.
+  bool isChosen(SettingChoice choice) => choice.isChosenIn(this);
+
+  /// How fast podcast episodes play. A saved speed that isn't offered
+  /// reads as the default.
+  PodcastSpeed get podcastSpeed {
+    final PodcastSpeed? changed = _changedSpeed;
+    if (changed != null) {
+      return changed;
+    }
+    final String? saved = _store.getString(PodcastSpeed.key);
+    for (final PodcastSpeed speed in PodcastSpeed.values) {
+      if (speed.saved == saved) {
+        return speed;
+      }
+    }
+    return PodcastSpeed.defaultSpeed;
+  }
+
+  /// Plays podcast episodes at [speed].
+  void setPodcastSpeed(PodcastSpeed speed) {
+    if (podcastSpeed == speed) {
+      return;
+    }
+    _changedSpeed = speed;
+    unawaited(
+      _save(
+        PodcastSpeed.key,
+        () => _store.setString(PodcastSpeed.key, speed.saved),
+      ),
+    );
+    notifyListeners();
+  }
 
   Future<void> _save(String key, Future<void> Function() write) async {
     try {

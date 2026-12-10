@@ -56,6 +56,16 @@ class WheelRouter extends ChangeNotifier {
   /// an ordinary press.
   bool hold() => _current?.widget.onHold?.call() ?? false;
 
+  /// Sends ⏮ to the current screen's [WheelInput.onPrevious]. Returns
+  /// whether the screen did something with it; if not, the shell plays the
+  /// previous track as usual.
+  bool previous() => _current?.widget.onPrevious?.call() ?? false;
+
+  /// Sends ⏭ to the current screen's [WheelInput.onNext]. Returns whether
+  /// the screen did something with it; if not, the shell skips to the next
+  /// track as usual.
+  bool next() => _current?.widget.onNext?.call() ?? false;
+
   /// The current screen's [WheelInput.semanticsValue].
   WheelSemanticsValue? get semanticsValue => _current?.widget.semanticsValue;
 
@@ -120,6 +130,8 @@ class WheelInput extends StatefulWidget {
     this.onAdjust,
     this.onSelect,
     this.onHold,
+    this.onPrevious,
+    this.onNext,
     this.semanticsValue,
     super.key,
   });
@@ -140,6 +152,14 @@ class WheelInput extends StatefulWidget {
   /// something, such as open options for the highlighted row; if not,
   /// letting go calls [onSelect] as usual.
   final WheelHoldCallback? onHold;
+
+  /// Called when ⏮ is pressed. Returns whether it did something; if not,
+  /// ⏮ goes to the previous track, as on every screen.
+  final bool Function()? onPrevious;
+
+  /// Called when ⏭ is pressed. Returns whether it did something; if not,
+  /// ⏭ goes to the next track, as on every screen.
+  final bool Function()? onNext;
 
   /// What a screen reader reads as the wheel's value, such as the
   /// highlighted row.

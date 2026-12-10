@@ -650,9 +650,107 @@ void main() {
       ]);
       await tester.pump(NowPlayingScreen.scrubIdle);
     });
+
+    PlayerState episodeAt(Duration position, {bool canSeek = true}) =>
+        PlayerState(
+          trackUri: _episode.trackUri,
+          trackName: _episode.trackName,
+          artistName: _episode.artistName,
+          albumName: _episode.albumName,
+          position: position,
+          duration: _episode.duration,
+          isPaused: true,
+          isEpisode: true,
+          canSeek: canSeek,
+        );
+
+    testWidgets('⏭ skips 30 s forward and ⏮ 15 s back, from the position '
+        'shown', (WidgetTester tester) async {
+      await start(tester);
+      await open(tester, _episode);
+
+      await _press(tester, 0);
+      expect(playback.seeks, <Duration>[const Duration(minutes: 26)]);
+      expect(_elapsed(tester), '26:00');
+
+      // From the skip just sent, before Spotify reports it.
+      await _press(tester, 0);
+      await _press(tester, 180);
+      expect(playback.seeks, <Duration>[
+        const Duration(minutes: 26),
+        const Duration(minutes: 26, seconds: 30),
+        const Duration(minutes: 26, seconds: 15),
+      ]);
+      expect(_elapsed(tester), '26:15');
+      // No track skips, and no scrub marker.
+      expect(playback.commands.whereType<String>(), isEmpty);
+      expect(_screen(tester).isScrubbing, isFalse);
+      expect(_title(tester), NowPlayingScreen.title);
+      await tester.pump(NowPlayingScreen.seekSettle);
+    });
+
+    testWidgets('⏮ stops at the start', (WidgetTester tester) async {
+      await start(tester);
+      await open(tester, episodeAt(const Duration(seconds: 10)));
+
+      await _press(tester, 180);
+      expect(playback.seeks, <Duration>[Duration.zero]);
+      expect(_elapsed(tester), '0:00');
+
+      // At the start it does nothing, and doesn't go to the previous track.
+      await _press(tester, 180);
+      expect(playback.seeks, <Duration>[Duration.zero]);
+      expect(playback.commands.whereType<String>(), isEmpty);
+      await tester.pump(NowPlayingScreen.seekSettle);
+    });
+
+    testWidgets('⏭ stops just before the end', (WidgetTester tester) async {
+      final Duration nearEnd = _episode.duration - const Duration(seconds: 10);
+      await start(tester);
+      await open(tester, episodeAt(nearEnd));
+
+      await _press(tester, 0);
+      final Duration end = _episode.duration - NowPlayingScreen.scrubEndMargin;
+      expect(playback.seeks, <Duration>[end]);
+
+      // At the end it does nothing, and doesn't skip the episode.
+      await _press(tester, 0);
+      expect(playback.seeks, <Duration>[end]);
+      expect(playback.commands.whereType<String>(), isEmpty);
+      await tester.pump(NowPlayingScreen.seekSettle);
+    });
+
+    testWidgets('an episode Spotify won\'t seek in skips tracks', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester, episodeAt(_episode.position, canSeek: false));
+
+      await _press(tester, 180);
+      await _press(tester, 0);
+
+      expect(playback.seeks, isEmpty);
+      expect(playback.commands, <Object>['previous', 'next']);
+    });
+
+    testWidgets('off Now Playing, ⏮ ⏭ skip tracks for an episode too', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      playback.report(_episode);
+      await tester.pump();
+
+      await _press(tester, 180);
+      await _press(tester, 0);
+
+      expect(playback.seeks, isEmpty);
+      expect(playback.commands, <Object>['previous', 'next']);
+    });
   });
 
-  testWidgets('⏯ ⏮ ⏭ work on Now Playing', (WidgetTester tester) async {
+  testWidgets('⏯ ⏮ ⏭ work on Now Playing for a song', (
+    WidgetTester tester,
+  ) async {
     await start(tester);
     await open(tester);
 

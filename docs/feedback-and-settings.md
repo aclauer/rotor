@@ -1,6 +1,6 @@
 # Feedback and settings
 
-Each wheel step that moves plays a haptic tick and a soft click. Both can be turned off in Settings, and both are on by default. Settings also has Large Text, off by default, Background Updates, on by default, which keeps the [Live Activity](now-playing.md#live-activity) current while the phone is locked, Sorting, which chooses the order of Songs, Albums and Podcasts, and Speakers, which chooses the Spotify Connect device that plays.
+Each wheel step that moves plays a haptic tick and a soft click. Both can be turned off in Settings, and both are on by default. Settings also has Large Text, off by default, Background Updates, on by default, which keeps the [Live Activity](now-playing.md#live-activity) current while the phone is locked, Sorting, which chooses the order of Songs, Albums and Podcasts, Podcasts, which chooses how fast episodes play, and Speakers, which chooses the Spotify Connect device that plays.
 
 ## Wheel feedback
 
@@ -33,7 +33,7 @@ dart run tool/click_sound.dart
 
 ## Settings
 
-- `RotorSettings` (`lib/src/settings/rotor_settings.dart`) holds the on/off settings, each a `BoolSetting` with a key and a default: `haptics`, `click_sound` and `background_keepalive`, all on, and `large_text`, off. It also holds the order of each `SortedList` (see [Sorting](#sorting)). Changes notify listeners at once and save in the background.
+- `RotorSettings` (`lib/src/settings/rotor_settings.dart`) holds the on/off settings, each a `BoolSetting` with a key and a default: `haptics`, `click_sound` and `background_keepalive`, all on, and `large_text`, off. It also holds the order of each `SortedList` (see [Sorting](#sorting)) and the `PodcastSpeed` (see [Podcast speed](#podcast-speed)). Changes notify listeners at once and save in the background.
 - They're saved in a `SettingsStore` (`lib/src/settings/settings_store.dart`). The app uses `SharedPreferencesSettingsStore` ([`shared_preferences`](https://pub.dev/packages/shared_preferences): `NSUserDefaults` on iOS, `DataStore` on Android), opened by `openSettingsStore` in `main` with `RotorSettings.keys` and the saved device's keys (`PhoneDeviceCache.keys`) before the first frame, so settings persist across launches. If it can't be opened, the app starts with the defaults in memory.
 - `RotorSettingsScope` provides the settings to the screens, and rebuilds rows that show a setting when it changes.
 
@@ -45,7 +45,9 @@ dart run tool/click_sound.dart
 - the center button turns it the other way, then plays one tick that follows the new value: turning Click Sound on plays a click, and turning Haptics off plays only the click
 - a screen reader hears the value with the row, such as "Haptics, On"
 
-To add a setting, add a `BoolSetting` and a row to `MenuTree.settings`. Other rows go in the same list, such as Sorting, [Speakers](#speakers), and Spotify, which opens the account screen.
+To add a setting, add a `BoolSetting` and a row to `MenuTree.settings`. Other rows go in the same list, such as Sorting, [Podcasts](#podcast-speed), [Speakers](#speakers), and Spotify, which opens the account screen.
+
+A setting with a set of values uses the shared choice list: a row with `shows` set to a `ShownSetting` shows the current value as its detail and opens the values, one row per `SettingChoice` (`ListItem.chooses`). The current one has the check mark and the highlight starts on it; the center button picks one at once with one tick (`SettingChoice.chooseIn`). `SortedList` with `SortChoice` and `PodcastSpeed` use it.
 
 ## Sorting
 
@@ -68,8 +70,16 @@ The defaults are the orders the lists had before they could be changed.
 Every order ignores case and a leading "The ", puts items without the value it sorts by last, and breaks ties by title, then artist. Items that are still equal keep Spotify's order. The orders are `LibraryOrder`s in `LibrarySorting` (`lib/src/library/library_sort.dart`): each item's sort key (its normalized names, dates and numbers) is made once, and then the keys are sorted. They use what the library lists already load: the album's release date, the artists, a track's `disc_number` and `track_number`, and a show's `publisher`.
 
 - `SortedList` names each list, its `options`, its `defaultSort` and the key its order is saved under (`sort_songs`, `sort_albums`, `sort_podcasts`). The order is saved as `LibrarySort.value` text, through `SettingsStore.setString`. A saved order a list doesn't offer, or a saved value that isn't text, reads as its default.
-- A `ListItem` with `showsSortOf` shows a list's order as its detail; one with `choosesSort` is an order to pick.
+- A `ListItem` with `shows: SortedList.songs` shows a list's order as its detail; one with `chooses: SortChoice(...)` is an order to pick.
 - The lists' sources are `SettingSortedSource`s: they listen to the settings and, when their list's order changes, make the list's `CachedListSource` again in the new order, so an open list reorders without reopening. The list itself is cached, so it isn't loaded again. The new rows carry a new `ListRows.order`, and the list screen then goes back to the first row, so the highlight never lands on a different item.
+
+## Podcast speed
+
+Settings → Podcasts (`MenuTree.podcastSettings`) has one row, Speed, with the current speed as its detail and a chevron. It opens the speeds, 0.5×, 0.8×, 1×, 1.2×, 1.5× and 2×, as a choice list like Sorting: a check mark on the current one, the highlight starting on it, and the center button picking one at once with one tick. A screen reader hears "1×, Selected".
+
+- `PodcastSpeed` (`lib/src/settings/rotor_settings.dart`) is the speeds, each a `SettingChoice` with its rate and label. The default is 1×.
+- It's saved under `podcast_speed` as the rate's text (`PodcastSpeed.saved`, such as `1.5`). A saved value that isn't one of the speeds reads as 1×.
+- The list is fixed rather than read from Spotify, so it works while not connected. Spotify's own list (`getAvailablePodcastPlaybackSpeeds`) is only read when a speed is set: the bridge sets the closest one Spotify offers. See [Playback](playback.md#podcast-speed) for when it's sent.
 
 ## Large Text
 
@@ -101,12 +111,12 @@ Settings → Speakers lists the user's Spotify Connect devices, like the iPod's 
 
 ## Tests
 
-- `test/settings/rotor_settings_test.dart`: defaults (Large Text off), toggling, saving and a relaunch on the same fake store, and a failed save; the same for the sort orders, their stable keys and values, and saved orders a list doesn't offer.
+- `test/settings/rotor_settings_test.dart`: defaults (Large Text off), toggling, saving and a relaunch on the same fake store, and a failed save; the same for the sort orders, their stable keys and values, and saved orders a list doesn't offer; and the podcast speed: its default, saving and a relaunch, its stable key and values, and an unknown saved value.
 - `test/library/library_sort_test.dart`: each order's comparison, including "The ", case, missing values and ties. `test/library/library_menus_test.dart` checks that Songs, Albums and Podcasts follow the chosen order, and that an open list reorders when it changes.
 - `test/feedback/wheel_feedback_test.dart`: the tick and the click follow the settings.
 - `test/feedback/click_sound_test.dart`: the WAV file, the audio session, the rate limit and dropped clicks while loading (with fake voices and a fake clock), and that a sound that can't play never throws.
 - `test/settings/settings_store_test.dart`: the `shared_preferences` store on `InMemorySharedPreferencesAsync`, including its allow list, and the fallback to defaults in memory when the device store fails (`openSettingsStore`).
-- `test/settings/settings_screen_test.dart` drives the app: the toggles, Settings → Sorting (the orders, the check mark and its color, opening on the current order, picking one with one tick, what a screen reader hears and persistence), persistence across a relaunch (Large Text too, which is large from the first frame), Large Text growing the screen at once, exactly one click per step that moves and none for a refused step or with the setting off, and golden images of the Settings menu, also with Large Text on a 320 x 568 pt phone, and of the orders for Songs.
+- `test/settings/settings_screen_test.dart` drives the app: the toggles, Settings → Sorting (the orders, the check mark and its color, opening on the current order, picking one with one tick, what a screen reader hears and persistence), Settings → Podcasts → Speed (the row's detail, the speeds, opening on the current one, picking one with one tick, persistence and what a screen reader hears), persistence across a relaunch (Large Text too, which is large from the first frame), Large Text growing the screen at once, exactly one click per step that moves and none for a refused step or with the setting off, and golden images of the Settings menu, also with Large Text on a 320 x 568 pt phone, and of the orders for Songs.
 - `test/theme/rotor_theme_test.dart` checks what `largeText()` grows, by how much, and that it leaves the rest alone.
 - `test/screens/list_screen_test.dart` checks Large Text on a 320 x 568 pt phone: whole rows with the highlight in view, ellipsized titles and details, the art panel, and a golden image.
 - `test/spotify/spotify_devices_test.dart`: device parsing (IDs that are null or empty, restricted devices, entries skipped), type labels, the requests and the transfer body, 204 from `GET /me/player`, and the Premium, 403, 404 and network errors.

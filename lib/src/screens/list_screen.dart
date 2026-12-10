@@ -24,8 +24,8 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// shows only whole rows, however tall the screen is. The center button
 /// opens the highlighted item's [ListItem.opens], or, on a row that
 /// [ListItem.toggles] a setting, turns the setting the other way and plays
-/// one tick. On a row that [ListItem.choosesSort], it makes that order
-/// current and plays one tick. Holding the center button runs the
+/// one tick. On a row that [ListItem.chooses] a setting's value, it makes
+/// that value current and plays one tick. Holding the center button runs the
 /// highlighted row's [ListItem.onHold], if it has one.
 ///
 /// On a list longer than [WheelAccelerationConfig.minListScreens] screenfuls,
@@ -312,7 +312,7 @@ class ListScreenState extends State<ListScreen> {
       _toggle(setting);
       return;
     }
-    final SortChoice? choice = item.choosesSort;
+    final SettingChoice? choice = item.chooses;
     if (choice != null) {
       _choose(choice);
       return;
@@ -358,13 +358,13 @@ class ListScreenState extends State<ListScreen> {
     }
   }
 
-  /// Makes [choice] its list's order, then plays one tick.
-  void _choose(SortChoice choice) {
+  /// Makes [choice] its setting's value, then plays one tick.
+  void _choose(SettingChoice choice) {
     final RotorSettings? settings = RotorSettings.maybeRead(context);
     if (settings == null) {
       return;
     }
-    settings.setSort(choice.list, choice.sort);
+    choice.chooseIn(settings);
     final WheelFeedback? feedback = WheelFeedback.maybeOf(context);
     if (feedback != null) {
       unawaited(feedback.tick());
@@ -432,10 +432,10 @@ class ListScreenState extends State<ListScreen> {
       if (detail == null) {
         return item.title;
       }
-      if (item.choosesSort != null) {
+      if (item.chooses != null) {
         return '${item.title}, Selected';
       }
-      return item.toggles != null || item.showsSortOf != null
+      return item.toggles != null || item.shows != null
           ? '${item.title}, $detail'
           : item.title;
     }
@@ -596,10 +596,10 @@ class ListRow extends StatelessWidget {
         : theme.listDetailTextStyle;
     final RotorSettings? settings = RotorSettings.maybeOf(context);
     // The chosen row of a set of choices ends with a drawn check mark in the
-    // row's text color, in the chevron's place. A sort choice's detail is
+    // row's text color, in the chevron's place. A choice row's detail is
     // that check, not text.
     final bool showsCheck = item.isCurrentChoice(settings);
-    final String? detail = item.choosesSort == null
+    final String? detail = item.chooses == null
         ? item.detailFor(settings)
         : null;
     final double scale = theme.listRowHeight / RotorTheme.classic.listRowHeight;

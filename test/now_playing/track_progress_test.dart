@@ -113,6 +113,92 @@ void main() {
     });
   });
 
+  group('skipped', () {
+    const Duration hour = Duration(hours: 1);
+    const Duration margin = Duration(seconds: 1);
+
+    test('skips by the intervals of the iPod\'s podcasts', () {
+      expect(TrackProgress.skipBack, const Duration(seconds: 15));
+      expect(TrackProgress.skipForward, const Duration(seconds: 30));
+      expect(
+        TrackProgress.skipped(
+          const Duration(minutes: 10),
+          TrackProgress.skipForward,
+          hour,
+        ),
+        const Duration(minutes: 10, seconds: 30),
+      );
+      expect(
+        TrackProgress.skipped(
+          const Duration(minutes: 10),
+          -TrackProgress.skipBack,
+          hour,
+        ),
+        const Duration(minutes: 9, seconds: 45),
+      );
+    });
+
+    test('never goes before the start', () {
+      expect(
+        TrackProgress.skipped(
+          const Duration(seconds: 10),
+          -TrackProgress.skipBack,
+          hour,
+        ),
+        Duration.zero,
+      );
+      expect(
+        TrackProgress.skipped(Duration.zero, -TrackProgress.skipBack, hour),
+        Duration.zero,
+      );
+    });
+
+    test('stops the margin before the end', () {
+      expect(
+        TrackProgress.skipped(
+          hour - const Duration(seconds: 10),
+          TrackProgress.skipForward,
+          hour,
+          endMargin: margin,
+        ),
+        hour - margin,
+      );
+      expect(
+        TrackProgress.skipped(
+          hour - const Duration(seconds: 10),
+          TrackProgress.skipForward,
+          hour,
+        ),
+        hour,
+      );
+    });
+
+    test('never goes back for a skip forward', () {
+      // Already past the margin, such as from Spotify's own position.
+      expect(
+        TrackProgress.skipped(
+          hour - const Duration(milliseconds: 200),
+          TrackProgress.skipForward,
+          hour,
+          endMargin: margin,
+        ),
+        hour - const Duration(milliseconds: 200),
+      );
+    });
+
+    test('a track shorter than the margin stays at the start', () {
+      expect(
+        TrackProgress.skipped(
+          Duration.zero,
+          TrackProgress.skipForward,
+          const Duration(milliseconds: 500),
+          endMargin: margin,
+        ),
+        Duration.zero,
+      );
+    });
+  });
+
   test('clamp keeps a position within the track', () {
     const Duration track = Duration(minutes: 3);
     expect(

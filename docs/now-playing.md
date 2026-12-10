@@ -37,7 +37,20 @@ App Remote's iOS SDK has no volume control, and iOS has no public way to set the
 - A new track drops a scrub not sent yet. Leaving the screen sends it.
 - A track Spotify won't seek in (`PlayerState.canSeek`, from the SDK's playback restrictions) doesn't scrub, and neither does a track with no length.
 - A screen reader hears the time, such as "1:24 of 3:22", and the time a step either way would scrub to.
-- ⏯ ⏮ ⏭ work as on every screen, through `PlaybackButtons`. MENU goes back.
+- ⏯ works as on every screen, through `PlaybackButtons`, and so do ⏮ ⏭ for a song. For an episode, they skip within it (see below). MENU goes back.
+
+## Skipping in an episode
+
+On Now Playing, for an episode, ⏮ skips 15 seconds back (`TrackProgress.skipBack`) and ⏭ 30 seconds forward (`TrackProgress.skipForward`), as the iPod does for podcasts, instead of going to the previous or next track.
+
+- The screen takes them through its `WheelInput`'s `onPrevious` and `onNext` (see [Navigation](menus/navigation.md)). For a song, it leaves them to `PlaybackButtons`, so songs are unchanged.
+- The skip starts from the position shown, so a second press right after the first goes on from the first, even before Spotify reports it. `TrackProgress.skipped` keeps it from 0 to `scrubEndMargin` (1 s) before the end, as a scrub does, so ⏭ never ends the episode. At either end, a press does nothing, and it still doesn't go to another track.
+- The seek goes to Spotify at once (`Playback.seek`), with no scrub marker, and the screen shows its position as after a scrub, until Spotify reports it or `seekSettle` passes.
+- An episode Spotify won't seek in (`PlayerState.canSeek`), or with no length, and the moment before a new selection is reported, go to the previous and next track as before.
+- Off Now Playing, ⏮ ⏭ always go to the previous and next track, also during an episode.
+- Unlike scrubbing, a skip doesn't need a connection first: `Playback.seek` connects, as the buttons do.
+
+Episodes play at the speed chosen in Settings → Podcasts → Speed ([Playback](playback.md#podcast-speed)). The bar moves on at the speed Spotify reports (`PlayerState.playbackSpeed`).
 
 ## Cover art
 
@@ -63,8 +76,8 @@ Holding the center button opens the [library options](menus/library-options.md) 
 
 ## Tests
 
-- `test/now_playing/track_progress_test.dart`: the position between states, speed, the ends, the scrub step and the times.
-- `test/now_playing/now_playing_screen_test.dart`, with a `FakePlayback`: the menu row showing and hiding, opening from the menu and MENU, the times, the bar moving and stopping, a new track, the empty screen, scrubbing (ticks, the seek delay, the ends, no seeking, the center button, the seek shown until Spotify reports, a new track, MENU right after a scrub), the screen reader value, the buttons, the cover (loaded, missing, retried, kept until the next, no art panel) opening after a selection (and not after a failure or once the user moved on, and for a shuffle, on whichever of its URIs Spotify reports), and an episode (its labels, its times and its scrub step). It has golden images of the screen, of an episode and of scrubbing (`test/now_playing/goldens/`).
+- `test/now_playing/track_progress_test.dart`: the position between states, speed, the ends, the scrub step, the skip in an episode (its intervals, the start, the end margin) and the times.
+- `test/now_playing/now_playing_screen_test.dart`, with a `FakePlayback`: the menu row showing and hiding, opening from the menu and MENU, the times, the bar moving and stopping, a new track, the empty screen, scrubbing (ticks, the seek delay, the ends, no seeking, the center button, the seek shown until Spotify reports, a new track, MENU right after a scrub), the screen reader value, the buttons, the cover (loaded, missing, retried, kept until the next, no art panel) opening after a selection (and not after a failure or once the user moved on, and for a shuffle, on whichever of its URIs Spotify reports), and an episode (its labels, its times, its scrub step, and ⏮ ⏭ skipping within it: from the position shown, the start, the end, an episode Spotify won't seek in, and off Now Playing). It has golden images of the screen, of an episode and of scrubbing (`test/now_playing/goldens/`).
 - `test/now_playing/now_playing_hold_test.dart`: holding to open the song's library options, adding it, MENU, and holding during an episode, a local file, while logged out or without Spotify.
 - `test/playback/spotify_playback_test.dart` covers seeking, the receipt time and the cover cache; `test/playback/spotify_remote_test.dart` covers the new channel calls and fields.
 

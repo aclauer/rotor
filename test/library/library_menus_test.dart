@@ -1142,6 +1142,7 @@ void main() {
         'Large Text',
         'Background Updates',
         'Sorting',
+        'Podcasts',
         'Speakers',
         'Spotify',
       ]);
