@@ -138,7 +138,7 @@ When Rotor returns to the foreground, it reconnects quietly, so the buttons work
 
 ## Shuffle Songs
 
-Main → Shuffle Songs plays a `PlayRequest.shuffle` of Liked Songs (see [Menus](menus.md#shuffle-songs)). `SpotifyPlayback` runs it as one command:
+Main → Shuffle Songs plays a `PlayRequest.shuffle` of Liked Songs (see [Menus](menus/library.md#shuffle-songs)). `SpotifyPlayback` runs it as one command:
 
 1. It connects as for any selection. If it has to switch to Spotify, Spotify starts the collection then.
 2. It turns shuffle on (`playerAPI.setShuffle(_:callback:)`, the bridge's `setShuffle`). If Spotify refuses, nothing plays and the error shows.

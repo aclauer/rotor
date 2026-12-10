@@ -39,7 +39,7 @@ The device lives in `lib/src/device/`. It draws the body, the screen in its fram
 
 ## Screens
 
-`RotorApp` builds one `DeviceShell` (`lib/src/navigation/device_shell.dart`), which puts the app's `Navigator` in the `DeviceFrame` as the screen, next to one `ClickWheel` with the `WheelFace`. Screens are routes on that navigator and draw only what's inside the screen. See [Menus and navigation](menus.md).
+`RotorApp` builds one `DeviceShell` (`lib/src/navigation/device_shell.dart`), which puts the app's `Navigator` in the `DeviceFrame` as the screen, next to one `ClickWheel` with the `WheelFace`. Screens are routes on that navigator and draw only what's inside the screen. See [Menus and navigation](menus/index.md).
 
 ## Art panel
 
