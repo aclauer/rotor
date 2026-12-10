@@ -10,7 +10,7 @@ import 'package:rotor/src/theme/font_licenses.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
 /// A debug entry point for trying the Spotify login and library loading on
-/// a phone.
+/// a phone, without the rest of Rotor.
 ///
 /// ```sh
 /// flutter run -t lib/main_spotify_login.dart \
