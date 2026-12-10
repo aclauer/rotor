@@ -62,16 +62,18 @@ class _DeviceShellState extends State<DeviceShell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Coming back to the app is input too.
-    if (state == AppLifecycleState.resumed) {
-      _backlight.wake();
-    }
+    // Touches can end unheard while the app isn't in front, and coming
+    // back is input too.
+    _backlight.reset();
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _backlight.timeout = RotorSettings.maybeOf(context)?.backlight.timeout;
+    _backlight
+      ..timeout = RotorSettings.maybeOf(context)?.backlight.timeout
+      // The keyboard is input in progress.
+      ..keepLit = MediaQuery.viewInsetsOf(context).bottom > 0;
   }
 
   @override
@@ -114,7 +116,17 @@ class _DeviceShellState extends State<DeviceShell> with WidgetsBindingObserver {
       child: DeviceFrame(
         screen: BacklightShade(
           backlight: _backlight,
-          child: PlaybackMessage(child: widget.screen),
+          // A touch on the screen, such as on the search field, is input
+          // too. It acts as well: the screen's own controls are not the
+          // wheel.
+          child: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (_) => _backlight.wake(),
+            child: BacklightScope(
+              backlight: _backlight,
+              child: PlaybackMessage(child: widget.screen),
+            ),
+          ),
         ),
         wheel: Listener(
           onPointerDown: (PointerDownEvent event) =>

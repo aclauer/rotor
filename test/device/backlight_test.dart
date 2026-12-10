@@ -119,6 +119,74 @@ void main() {
       });
     });
 
+    test('reset forgets a touch that never ended', () {
+      fakeAsync((FakeAsync async) {
+        final Backlight backlight = Backlight(_ten);
+        async.elapse(_ten);
+        // A swallowed touch whose lift never arrives.
+        backlight.pointerDown(1);
+        expect(backlight.accepts(), isFalse);
+
+        backlight.reset();
+
+        expect(backlight.isLit, isTrue);
+        expect(backlight.isSwallowing, isFalse);
+        expect(backlight.accepts(), isTrue);
+        // The time runs again, since no finger is down.
+        async.elapse(_ten);
+        expect(backlight.isLit, isFalse);
+        backlight.dispose();
+      });
+    });
+
+    test('a down with an ID still tracked starts over', () {
+      fakeAsync((FakeAsync async) {
+        final Backlight backlight = Backlight(_ten);
+        async.elapse(_ten);
+        backlight.pointerDown(1);
+        expect(backlight.isSwallowing, isTrue);
+
+        // The lift was lost; the same ID lands again on a lit screen.
+        backlight.pointerDown(1);
+        expect(backlight.isSwallowing, isFalse);
+        backlight.pointerUp(1);
+        async.elapse(_ten);
+        expect(backlight.isLit, isFalse);
+        backlight.dispose();
+      });
+    });
+
+    test('turning the timer off forgets the fingers', () {
+      fakeAsync((FakeAsync async) {
+        final Backlight backlight = Backlight(_ten);
+        async.elapse(_ten);
+        backlight
+          ..pointerDown(1)
+          ..timeout = null;
+        expect(backlight.isSwallowing, isFalse);
+        expect(backlight.accepts(), isTrue);
+        backlight.dispose();
+      });
+    });
+
+    test('keepLit holds the light, and the time starts when it ends', () {
+      fakeAsync((FakeAsync async) {
+        final Backlight backlight = Backlight(_ten);
+        async.elapse(_ten);
+        backlight.keepLit = true;
+        expect(backlight.isLit, isTrue);
+        async.elapse(const Duration(minutes: 5));
+        expect(backlight.isLit, isTrue);
+
+        backlight.keepLit = false;
+        async.elapse(_ten - _tick);
+        expect(backlight.isLit, isTrue);
+        async.elapse(_tick);
+        expect(backlight.isLit, isFalse);
+        backlight.dispose();
+      });
+    });
+
     test('a new timeout counts from now, and none lights the screen', () {
       fakeAsync((FakeAsync async) {
         final Backlight backlight = Backlight(_ten);
@@ -263,6 +331,47 @@ void main() {
 
       expect(title(tester), 'Rotor');
       expect(haptics.ticks, 0);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a touch on the screen lights it', (WidgetTester tester) async {
+      store.strings['backlight'] = '10_seconds';
+      await launch(tester);
+      await dim(tester);
+
+      await tester.tapAt(tester.getCenter(find.byType(ScreenFrame)));
+      await tester.pump();
+
+      expect(shade(tester), 0);
+      expect(title(tester), 'Rotor');
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('leaving the app forgets a touch that never ended', (
+      WidgetTester tester,
+    ) async {
+      store.strings['backlight'] = '10_seconds';
+      await launch(tester);
+      await dim(tester);
+      // A swallowed touch whose lift never arrives.
+      await tester.startGesture(wheelPoint(tester, 0));
+      await tester.pump();
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+
+      // The wheel's own Select acts again, as a screen reader's tap shows.
+      tester
+          .widget<Semantics>(
+            find.byWidgetPredicate(
+              (Widget w) => w is Semantics && w.properties.label == 'Select',
+            ),
+          )
+          .properties
+          .onTap!();
+      await tester.pumpAndSettle();
+      expect(title(tester), 'Music');
       await tester.pumpWidget(const SizedBox());
     });
 

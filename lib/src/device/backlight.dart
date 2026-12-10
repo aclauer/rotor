@@ -12,6 +12,10 @@ import 'package:flutter/widgets.dart';
 /// stays true until every finger has lifted, so the touch can be ignored as
 /// a whole, however it moves or ends. [accepts] tells input handlers
 /// whether to act.
+///
+/// While [keepLit] is true, such as while the keyboard is up, the screen
+/// stays lit. [reset] forgets the fingers, for when their ends may never
+/// arrive.
 class Backlight extends ChangeNotifier {
   /// A lit screen that dims after [_timeout] without input, or never.
   Backlight([this._timeout]) {
@@ -22,7 +26,13 @@ class Backlight extends ChangeNotifier {
   Timer? _timer;
   bool _isLit = true;
   bool _isSwallowing = false;
+  bool _keepLit = false;
   final Set<int> _pointers = <int>{};
+
+  /// The backlight from the closest [BacklightScope] above [context], or
+  /// null.
+  static Backlight? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<BacklightScope>()?.backlight;
 
   /// How long the screen stays lit without input, or null to stay lit.
   Duration? get timeout => _timeout;
@@ -32,10 +42,35 @@ class Backlight extends ChangeNotifier {
     }
     _timeout = value;
     // A new timeout counts from now, and turning the timer off lights the
-    // screen.
+    // screen and forgets any fingers.
     if (value == null) {
+      reset();
+      return;
+    }
+    _restart();
+  }
+
+  /// Whether the screen stays lit whatever the time, such as while the
+  /// keyboard is up. When it turns false, the time starts again.
+  bool get keepLit => _keepLit;
+  set keepLit(bool value) {
+    if (value == _keepLit) {
+      return;
+    }
+    _keepLit = value;
+    if (value) {
       _light();
     }
+    _restart();
+  }
+
+  /// Forgets the fingers on the wheel and any swallowed touch, lights the
+  /// screen and starts the time again. For when the ends of touches may
+  /// never arrive, such as when the app is left.
+  void reset() {
+    _pointers.clear();
+    _isSwallowing = false;
+    _light();
     _restart();
   }
 
@@ -49,6 +84,10 @@ class Backlight extends ChangeNotifier {
   /// A finger landed on the wheel. Wakes the screen; if it was dim and no
   /// other finger is down, the touch is swallowed.
   void pointerDown(int pointer) {
+    if (_pointers.contains(pointer)) {
+      // The touch with this ID never ended: start over from this one.
+      _pointers.clear();
+    }
     if (_pointers.isEmpty) {
       _isSwallowing = !_isLit;
     }
@@ -101,7 +140,7 @@ class Backlight extends ChangeNotifier {
   void _restart() {
     _cancel();
     final Duration? timeout = _timeout;
-    if (timeout != null && _pointers.isEmpty) {
+    if (timeout != null && _pointers.isEmpty && !_keepLit) {
       _timer = Timer(timeout, _dim);
     }
   }
@@ -124,6 +163,22 @@ class Backlight extends ChangeNotifier {
     _cancel();
     super.dispose();
   }
+}
+
+/// Provides a [Backlight] to the screens below it, so input that doesn't
+/// come from the wheel, such as typing, can [Backlight.wake] the screen.
+class BacklightScope extends InheritedWidget {
+  const BacklightScope({
+    required this.backlight,
+    required super.child,
+    super.key,
+  });
+
+  final Backlight backlight;
+
+  @override
+  bool updateShouldNotify(BacklightScope oldWidget) =>
+      backlight != oldWidget.backlight;
 }
 
 /// Darkens [child] while [backlight] is off, as the iPod's screen looks with

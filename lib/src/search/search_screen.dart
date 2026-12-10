@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/click_wheel/click_wheel.dart';
+import 'package:rotor/src/device/backlight.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/navigation/wheel_router.dart';
@@ -194,6 +195,8 @@ class SearchScreenState extends State<SearchScreen> {
   }
 
   void _fieldChanged() {
+    // Typing is input, so the screen stays lit.
+    Backlight.maybeOf(context)?.wake();
     final TextEditingValue value = _text.value;
     if (value.composing.isValid) {
       // An input method, such as for Chinese or Japanese, is still

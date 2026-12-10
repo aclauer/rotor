@@ -186,8 +186,8 @@ class ListItem {
   static const String checkMark = '\u2713';
 
   /// Whether the row is the current choice of a choice list: a [checked]
-  /// row, or a [chooses] row while its value is current. The row shows a check mark, and a choice list opens with it
-  /// highlighted.
+  /// row, or a [chooses] row while its value is current. The row shows a
+  /// check mark, and a choice list opens with it highlighted.
   bool isCurrentChoice(RotorSettings? settings) {
     if (checked) {
       return true;
