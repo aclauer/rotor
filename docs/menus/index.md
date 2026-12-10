@@ -1,0 +1,41 @@
+# Menus and navigation
+
+The menus docs have one file per menu or area:
+
+- [Lists](lists.md): list data, its sources, and the list screen
+- [Navigation](navigation.md): how wheel input reaches the screen on top, and going back
+- [Spotify library menus](library.md): Music, Podcasts and Settings → Spotify
+- [Library options](library-options.md): adding songs and albums to the library and removing them
+- [Search](search.md): Music → Search
+- [Stats](stats.md): Main → Stats
+- [Extras](extras.md): Extras → Clock
+- Settings: see [Feedback and settings](../feedback-and-settings.md)
+- Now Playing: see [Now Playing](../now-playing.md)
+
+## App structure
+
+- `RotorApp` (`lib/src/rotor_app.dart`) provides the theme and the layout, and builds a `WidgetsApp` whose builder wraps the app's `Navigator` in one `DeviceShell` (`lib/src/navigation/device_shell.dart`).
+- `DeviceShell` puts the navigator in the `DeviceFrame` as the screen, next to one `ClickWheel`. The device and the wheel are built once; screens are routes on the navigator and draw only what's inside the screen.
+- The first route is `RotorApp.root`, `MenuTree.main` by default.
+
+## Menu tree
+
+The menus are data, in `lib/src/menu/`:
+
+- `ScreenSpec` is what a screen shows: a `ListSpec` (a list), a `ClockSpec` (the clock), the `NowPlayingSpec` (see [Now Playing](../now-playing.md)) or an `EmptySpec` (a title bar only, for items that don't do anything yet).
+- A `ListItem` is one row: a title, optional detail text on the right (such as a count), and the `ScreenSpec` it `opens`, or an `onSelect` action that runs in place instead (such as Log In). It shows a chevron when it opens something and has no `onSelect`, unless `showsChevron` says otherwise. A `checked` row shows a check mark in the chevron's place, for the chosen one of a set of choices. A row whose `toggles` names a setting shows On or Off as its detail, and the center button changes it (see [Feedback and settings](../feedback-and-settings.md#the-settings-menu)). Detail text longer than 45% of the row ends with an ellipsis, so the title always has room. A row's `onHold` runs when the center button is held on it, such as to open the [library options](library-options.md) of a song or an album. `StaticListSource` leaves `hidden` items out; other sources leave out their own.
+- `MenuTree` (`menu_tree.dart`) is the whole tree:
+  - Main (`mainItems`): Music, Podcasts, Stats, Extras, Settings, Shuffle Songs, and Now Playing, which shows only while Spotify has a track loaded (`NowPlayingGateSource`). Shuffle Songs has no chevron.
+  - Music: Playlists, Artists, Albums, Songs, Liked Songs, Search (`musicItems`), once logged in to Spotify. See [Spotify library menus](library.md). Search opens the [search screen](search.md), which isn't a list, through its `onSelect`, with a chevron.
+  - Podcasts: the saved shows, once logged in.
+  - Settings: Haptics, Click Sound and Large Text, all toggles, then Sorting, Speakers (see [Feedback and settings](../feedback-and-settings.md#speakers)) and Spotify.
+  - Extras: Clock, which opens the [clock](extras.md#clock-screen).
+  - Stats (`StatsMenu` in `lib/src/stats/stats_menu.dart`): see [Stats](stats.md).
+  - Everything else opens an `EmptySpec` with the item's name.
+- `screenFor(spec)` (`lib/src/screens/screen_route.dart`) turns a spec into its screen, and `ScreenRoute` opens it with a short slide from the right.
+
+To reorder or add a menu item, change `MenuTree`. No screen code changes.
+
+## Tests
+
+- `test/settings/settings_screen_test.dart` checks the Settings toggles; see [Feedback and settings](../feedback-and-settings.md#tests).
