@@ -1,6 +1,6 @@
 # Feedback and settings
 
-Each wheel step that moves plays a haptic tick and a soft click. Both can be turned off in Settings, and both are on by default.
+Each wheel step that moves plays a haptic tick and a soft click. Both can be turned off in Settings, and both are on by default. Settings also has Large Text, off by default.
 
 ## Wheel feedback
 
@@ -33,7 +33,7 @@ dart run tool/click_sound.dart
 
 ## Settings
 
-- `RotorSettings` (`lib/src/settings/rotor_settings.dart`) holds the on/off settings, each a `BoolSetting` with a key and a default: `haptics` and `click_sound`, both on. Changes notify listeners at once and save in the background.
+- `RotorSettings` (`lib/src/settings/rotor_settings.dart`) holds the on/off settings, each a `BoolSetting` with a key and a default: `haptics` and `click_sound`, both on, and `large_text`, off. Changes notify listeners at once and save in the background.
 - They're saved in a `SettingsStore` (`lib/src/settings/settings_store.dart`). The app uses `SharedPreferencesSettingsStore` ([`shared_preferences`](https://pub.dev/packages/shared_preferences): `NSUserDefaults` on iOS, `DataStore` on Android), opened by `openSettingsStore` in `main` before the first frame, so settings persist across launches. If it can't be opened, the app starts with the defaults in memory.
 - `RotorSettingsScope` provides the settings to the screens, and rebuilds rows that show a setting when it changes.
 
@@ -47,13 +47,31 @@ dart run tool/click_sound.dart
 
 To add a setting, add a `BoolSetting` and a row to `MenuTree.settings`. Other rows go in the same list, such as Spotify, which opens the account screen.
 
+## Large Text
+
+Settings → Large Text makes the text on the screen bigger. It's a theme transform: `RotorTheme.largeText()` returns a copy of the theme with these grown by `RotorTheme.largeTextScale` (1.3 / 1.1, about 1.18):
+
+- the list rows' title, selected title and detail text, and `listRowHeight` (24 → 28 pt)
+- the title bar's text and `titleBarHeight` (22 → 26 pt)
+- the theme's Now Playing text styles: `nowPlayingTitleStyle`, `nowPlayingArtistStyle`, `nowPlayingAlbumStyle` and `progressTimeTextStyle`
+
+Classic's screen text, rows and title bar are 1.1 times the hardware's proportions (`RotorTheme.textScale`), since those read a little small on a phone. Large Text is 1.3 times the hardware's proportions, so it scales Classic by 1.3 / `textScale`.
+
+The heights are rounded to whole points, so the highlight and the title bar keep crisp edges. Everything else stays as it is: MENU and the wheel icons are printed on the hardware, and the Clock is already large. The theme's other sizes, such as the progress bar's height, don't change either.
+
+`RotorApp` listens to the settings and provides `theme.largeText()` in the `RotorThemeScope` while the setting is on, so every screen gets it through `RotorTheme.of`, and changes at once when the setting does. No screen checks the setting itself. List screens fit fewer, taller rows, still whole ones, and long titles and detail text still end with an ellipsis.
+
+The text doesn't follow the phone's own text size: rows and the title bar have fixed heights, so they use `TextScaler.noScaling`, and following the system would need a three-way setting (Off, On, Follow System) and layouts for every system size. The explicit toggle keeps the look predictable.
+
 ## Tests
 
-- `test/settings/rotor_settings_test.dart`: defaults, toggling, saving and a relaunch on the same fake store, and a failed save.
+- `test/settings/rotor_settings_test.dart`: defaults (Large Text off), toggling, saving and a relaunch on the same fake store, and a failed save.
 - `test/feedback/wheel_feedback_test.dart`: the tick and the click follow the settings.
 - `test/feedback/click_sound_test.dart`: the WAV file, the audio session, the rate limit and dropped clicks while loading (with fake voices and a fake clock), and that a sound that can't play never throws.
 - `test/settings/settings_store_test.dart`: the `shared_preferences` store on `InMemorySharedPreferencesAsync`, including its allow list, and the fallback to defaults in memory when the device store fails (`openSettingsStore`).
-- `test/settings/settings_screen_test.dart` drives the app: the toggles, persistence across a relaunch, exactly one click per step that moves and none for a refused step or with the setting off, and a golden image of the Settings menu.
+- `test/settings/settings_screen_test.dart` drives the app: the toggles, persistence across a relaunch (Large Text too, which is large from the first frame), Large Text growing the screen at once, exactly one click per step that moves and none for a refused step or with the setting off, and golden images of the Settings menu, also with Large Text on a 320 x 568 pt phone.
+- `test/theme/rotor_theme_test.dart` checks what `largeText()` grows, by how much, and that it leaves the rest alone.
+- `test/screens/list_screen_test.dart` checks Large Text on a 320 x 568 pt phone: whole rows with the highlight in view, ellipsized titles and details, the art panel, and a golden image.
 - `FakeClickSound` and `FakeSettingsStore` are in `test/support/`.
 
 The sound's feel and volume, mixing with Spotify, and the silent switch can only be checked on a phone.
