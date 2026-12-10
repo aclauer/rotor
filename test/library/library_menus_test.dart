@@ -365,7 +365,70 @@ void main() {
 
       await open(tester, 0);
       expect(_titles(tester), <String>['Mocked']);
-      expect(_details(tester), <String?>['The Fakes']);
+      // A song by the album's artist shows its length instead.
+      expect(_details(tester), <String?>['3:00']);
+    });
+
+    testWidgets('an album shows a song by other artists with its artists', (
+      WidgetTester tester,
+    ) async {
+      final FakeSpotifyLibrary compilation = FakeSpotifyLibrary(
+        savedAlbumList: <SpotifyAlbum>[_album],
+        albumTrackLists: <String, List<SpotifyTrack>>{
+          'alb1': <SpotifyTrack>[
+            fakeTrack('Mocked', artist: 'The Fakes'),
+            fakeTrack('Guest Spot', artist: 'Someone Else'),
+            SpotifyTrack(
+              id: 'feat',
+              uri: 'spotify:track:feat',
+              name: 'Duet',
+              duration: const Duration(minutes: 4, seconds: 5),
+              artists: <SpotifyArtist>[
+                _artist,
+                SpotifyArtist(
+                  id: 'guest',
+                  uri: 'spotify:artist:guest',
+                  name: 'A Guest',
+                ),
+              ],
+            ),
+            SpotifyTrack(
+              id: 'unknown',
+              uri: 'spotify:track:unknown',
+              name: 'No Length',
+              duration: Duration.zero,
+              artists: <SpotifyArtist>[_artist],
+            ),
+            SpotifyTrack(
+              id: 'long',
+              uri: 'spotify:track:long',
+              name: 'Epic',
+              duration: const Duration(hours: 1, minutes: 2, seconds: 3),
+              artists: <SpotifyArtist>[_artist],
+            ),
+          ],
+        },
+      );
+      await start(tester, withLibrary: compilation);
+      await open(tester, 0);
+      await open(tester, 2);
+      await open(tester, 0);
+
+      expect(_titles(tester), <String>[
+        'Mocked',
+        'Guest Spot',
+        'Duet',
+        'No Length',
+        'Epic',
+      ]);
+      expect(_details(tester), <String?>[
+        '3:00',
+        'Someone Else',
+        'The Fakes, A Guest',
+        // A missing length shows the artist rather than "0:00".
+        'The Fakes',
+        '1:02:03',
+      ]);
     });
 
     testWidgets('a saved album opens with the songs it came with', (
