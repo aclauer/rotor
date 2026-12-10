@@ -448,6 +448,66 @@ void main() {
       expect(_search(tester).isFieldFocused, isTrue);
     });
 
+    testWidgets('text too short to search opens empty, with the keyboard', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      await type(tester, 'mock');
+      await type(tester, 'm');
+      await pressMenu(tester);
+
+      await pressCenter(tester);
+      expect(fieldText(tester), isEmpty);
+      expect(_rows(tester), isEmpty);
+      expect(_search(tester).isFieldFocused, isTrue);
+
+      // Even if short or blank text was kept, it isn't restored.
+      for (final String kept in <String>['m', '   ']) {
+        await pressMenu(tester);
+        spotify.searches!.lastText = kept;
+        await pressCenter(tester);
+        expect(fieldText(tester), isEmpty);
+        expect(_search(tester).isFieldFocused, isTrue);
+      }
+    });
+
+    testWidgets('only text that was searched comes back', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      await type(tester, 'mock');
+      await tester.showKeyboard(find.byType(EditableText));
+
+      // Text an input method is still composing isn't kept.
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'mix',
+          selection: TextSelection.collapsed(offset: 3),
+          composing: TextRange(start: 0, end: 3),
+        ),
+      );
+      await tester.pump();
+      expect(spotify.searches!.lastText, 'mock');
+
+      // Nor is text typed but not searched yet.
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'mixer',
+          selection: TextSelection.collapsed(offset: 5),
+        ),
+      );
+      await tester.pump(SearchScreen.debounce ~/ 2);
+      expect(spotify.searches!.lastText, 'mock');
+
+      // Leaving before the search ran keeps the last one that did.
+      await pressMenu(tester);
+      expect(_title(tester), 'Music');
+      expect(spotify.searches!.lastText, 'mock');
+      await pressCenter(tester);
+      expect(fieldText(tester), 'mock');
+      expect(search.queries, <String>['mock']);
+    });
+
     testWidgets('an emptied field opens empty, with the keyboard', (
       WidgetTester tester,
     ) async {
