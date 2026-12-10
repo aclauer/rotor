@@ -246,13 +246,18 @@ sealed class PlayRequest {
   /// [index], its place in Spotify's list. If Spotify refuses the context,
   /// [alternativeContextUri] is tried, if given, and then the track plays on
   /// its own. [trackName] helps recognize the track when Spotify plays it
-  /// under another URI (a relinked track).
+  /// under another URI (a relinked track). [queueUris] lists the track
+  /// among the ones around it, at [queueIndex], for a player that can't
+  /// start the context by its URI.
   const factory PlayRequest.inContext({
     required String contextUri,
     required String trackUri,
     required int index,
     String? trackName,
     String? alternativeContextUri,
+    bool trackRepeats,
+    List<String> queueUris,
+    int queueIndex,
   }) = PlayInContext;
 
   /// A whole playlist or album from the start.
@@ -297,6 +302,9 @@ final class PlayInContext extends PlayRequest {
     required this.index,
     this.trackName,
     this.alternativeContextUri,
+    this.trackRepeats = false,
+    this.queueUris = const <String>[],
+    this.queueIndex = 0,
   });
 
   final String contextUri;
@@ -308,6 +316,17 @@ final class PlayInContext extends PlayRequest {
   /// [contextUri].
   final String? alternativeContextUri;
 
+  /// Whether the track is in the context more than once, so only [index]
+  /// tells which one starts.
+  final bool trackRepeats;
+
+  /// Part of the context around the track, in order, for a player that
+  /// can't start the context by its URI. May be empty.
+  final List<String> queueUris;
+
+  /// Where the track is in [queueUris].
+  final int queueIndex;
+
   @override
   String get startUri => trackUri;
 
@@ -318,7 +337,10 @@ final class PlayInContext extends PlayRequest {
       other.trackUri == trackUri &&
       other.index == index &&
       other.trackName == trackName &&
-      other.alternativeContextUri == alternativeContextUri;
+      other.alternativeContextUri == alternativeContextUri &&
+      other.trackRepeats == trackRepeats &&
+      listEquals(other.queueUris, queueUris) &&
+      other.queueIndex == queueIndex;
 
   @override
   int get hashCode => Object.hash(
@@ -327,6 +349,9 @@ final class PlayInContext extends PlayRequest {
     index,
     trackName,
     alternativeContextUri,
+    trackRepeats,
+    Object.hashAll(queueUris),
+    queueIndex,
   );
 
   @override
