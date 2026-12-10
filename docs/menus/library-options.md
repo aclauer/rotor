@@ -14,12 +14,12 @@ Get Info (`GetInfo` in `lib/src/library/get_info.dart`) opens a read-only list o
 
 | Item | Rows |
 |---|---|
-| Song | Plays since the day of the oldest play in Rotor's [History](stats.md) ("Plays since Dec 4", or "Plays" with an empty history), Last Played ("Today 8:14 PM", "Yesterday 8:14 PM", or the weekday, such as "Mon 8:14 PM", as the history keeps a week; "Never" without a play), Length, Album, Artist, Year, and Date Added when it's a liked song |
-| Album | Year, Tracks, Length (the sum of its songs' lengths), and Date Added when it's saved |
-| Artist | Plays This Week (History plays crediting the artist: by URI, or by name for plays saved before History kept artist URIs), Albums in Library (saved albums crediting the artist), Followed (Yes or No) |
+| Song | Plays since the day of the oldest play in Rotor's [History](stats.md) ("Plays since Dec 4", or "Plays" with an empty history), Last Played ("Today 8:14 PM", "Yesterday 8:14 PM", or the weekday, such as "Mon 8:14 PM", as the history keeps a week; without a play, "Not since Dec 4", from the same oldest play, since the history can't tell what played before it, or "—" with an empty history), Length, Album, Artist, Year, and Date Added when it's a liked song |
+| Album | Artist, Year, Tracks, Length (the sum of its songs' lengths), and Date Added when it's saved |
+| Artist | Plays since the day of the oldest play, labeled as for a song, so both count the same window (History plays crediting the artist: by URI, or by name for plays saved before History kept artist URIs), Albums in Library (saved albums crediting the artist), Followed (Yes or No) |
 
 - **Where the values come from.** The item itself, the lists the app has loaded, and the history, which keeps the last week on the phone. A song that isn't from the liked songs takes its album and save date from the liked songs loaded so far, if it's there, so a song from a playlist or Now Playing shows them too. Now Playing describes the song as the player does (`GetInfo.songOf`): its name, artist, album and length.
 - **What loads.** An album's Length waits for its songs (`RotorSpotify.albumTracks`, shared with the album's screen; a saved album already came with them, so usually no request). An artist's Followed comes from the followed artists when they're loaded and up to date, else from one `GET /me/library/contains` with the artist's URI. Albums in Library reads the saved albums, as an artist's Albums in Library row does, loading every page not yet in: one request per 50 saved albums. A list that is complete but out of date, such as after a change to the library, loads again from the start.
 - **No Label.** The Web API stopped sending an album's `label` in February 2026, so there's no Label row.
 - **Loading and errors.** The rows show once the history has been read; a value still loading shows "Loading…" (`GetInfo.loadingValue`) and fills in when it's in. A value that fails to load is left out, with the message below the rows, and a turn past the end tries again.
-- **Screen readers.** Each row is read as "Label, Value", such as "Plays This Week, 3" (`ListItem.speaksDetail`).
+- **Screen readers.** Each row is read as "Label, Value", such as "Plays since Dec 4, 3" (`ListItem.speaksDetail`).

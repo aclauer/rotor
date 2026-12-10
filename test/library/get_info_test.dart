@@ -23,6 +23,10 @@ import '../support/phones.dart';
 import '../support/spotify.dart';
 import '../support/wheel.dart';
 
+/// The Plays label for songs and artists with the tests' history, whose
+/// oldest play is on Dec 4.
+const String _playsSince = 'Plays since Dec 4';
+
 // Local times, so the labels don't depend on the machine's time zone.
 final DateTime _now = DateTime(2026, 12, 10, 21);
 
@@ -206,7 +210,7 @@ void main() {
 
       expect(_info(source.value), <String, String?>{
         GetInfo.playsLabel: '0',
-        GetInfo.lastPlayedLabel: GetInfo.neverPlayed,
+        GetInfo.lastPlayedLabel: GetInfo.noHistory,
         GetInfo.lengthLabel: '3:00',
         GetInfo.albumLabel: 'Mocks',
         GetInfo.artistLabel: 'The Fakes',
@@ -214,6 +218,17 @@ void main() {
       });
       expect(library.calls, isEmpty);
     });
+
+    test(
+      'a song the history has no play of: not since its oldest play',
+      () async {
+        final GetInfoSource source = await open(SongInfo(_track('New')));
+
+        final Map<String, String?> info = _info(source.value);
+        expect(info['Plays since Dec 4'], '0');
+        expect(info[GetInfo.lastPlayedLabel], 'Not since Dec 4');
+      },
+    );
   });
 
   group('an album', () {
@@ -223,6 +238,7 @@ void main() {
         final GetInfoSource source = await open(AlbumInfo(_album));
 
         expect(_info(source.value), <String, String?>{
+          GetInfo.artistLabel: 'The Fakes',
           GetInfo.yearLabel: '2004',
           GetInfo.tracksLabel: '2',
           GetInfo.lengthLabel: '6:15',
@@ -237,6 +253,7 @@ void main() {
       final GetInfoSource source = await open(AlbumInfo(_unsaved));
 
       expect(_info(source.value), <String, String?>{
+        GetInfo.artistLabel: 'The Fakes',
         GetInfo.yearLabel: '1999',
         GetInfo.tracksLabel: '1',
         GetInfo.lengthLabel: '3:00',
@@ -255,6 +272,7 @@ void main() {
 
       // The values that don't need the songs show, with the error.
       expect(_info(source.value), <String, String?>{
+        GetInfo.artistLabel: 'The Fakes',
         GetInfo.yearLabel: '2004',
         GetInfo.tracksLabel: '2',
         GetInfo.dateAddedLabel: 'Mar 5, 2026',
@@ -278,7 +296,7 @@ void main() {
       );
 
       expect(_info(source.value), <String, String?>{
-        GetInfo.playsThisWeekLabel: '3',
+        _playsSince: '3',
         GetInfo.albumsInLibraryLabel: '1',
         GetInfo.followedLabel: 'Yes',
       });
@@ -291,7 +309,7 @@ void main() {
         final GetInfoSource source = await open(ArtistInfo(_other));
 
         expect(_info(source.value), <String, String?>{
-          GetInfo.playsThisWeekLabel: '1',
+          _playsSince: '1',
           GetInfo.albumsInLibraryLabel: '0',
           GetInfo.followedLabel: 'No',
         });
@@ -310,7 +328,7 @@ void main() {
       );
 
       expect(_info(source.value).keys, <String>[
-        GetInfo.playsThisWeekLabel,
+        _playsSince,
         GetInfo.albumsInLibraryLabel,
       ]);
       expect(source.value.error, isNotNull);
@@ -335,7 +353,7 @@ void main() {
 
       expect(source.value.isLoading, isFalse);
       expect(_info(source.value), <String, String?>{
-        GetInfo.playsThisWeekLabel: '3',
+        _playsSince: '3',
         GetInfo.albumsInLibraryLabel: GetInfo.loadingValue,
         GetInfo.followedLabel: GetInfo.loadingValue,
       });
@@ -343,7 +361,7 @@ void main() {
       library.gate!.complete();
       await _settle();
       expect(_info(source.value), <String, String?>{
-        GetInfo.playsThisWeekLabel: '3',
+        _playsSince: '3',
         GetInfo.albumsInLibraryLabel: '1',
         GetInfo.followedLabel: 'Yes',
       });
@@ -425,12 +443,12 @@ void main() {
           _play('Old', DateTime(2026, 12, 9, 12)),
         ],
       );
-      expect(_info(source.value)[GetInfo.playsThisWeekLabel], '2');
+      expect(_info(source.value)['Plays since Dec 9'], '2');
 
       final GetInfoSource other = GetInfoSource(spotify, ArtistInfo(twin));
       addTearDown(other.dispose);
       await _settle();
-      expect(_info(other.value)[GetInfo.playsThisWeekLabel], '2');
+      expect(_info(other.value)['Plays since Dec 9'], '2');
     });
 
     test('the history keeps the artists\' URIs', () {
@@ -458,6 +476,14 @@ void main() {
       expect(
         GetInfo.lastPlayed(DateTime(2026, 12, 7, 8, 14).toUtc(), _now),
         'Mon 8:14 AM',
+      );
+    });
+
+    test('Last Played without a play says since when', () {
+      expect(GetInfo.notPlayedSince(null), GetInfo.noHistory);
+      expect(
+        GetInfo.notPlayedSince(DateTime(2026, 12, 4, 0, 1).toUtc()),
+        'Not since Dec 4',
       );
     });
 
@@ -553,7 +579,7 @@ void main() {
 
       await openRow(tester, GetInfo.title);
       expect(titles(tester), <String>[
-        GetInfo.playsThisWeekLabel,
+        _playsSince,
         GetInfo.albumsInLibraryLabel,
         GetInfo.followedLabel,
       ]);
@@ -603,7 +629,7 @@ void main() {
           .byLabel('Click wheel')
           .evaluate()
           .single;
-      expect(wheel.value, '${GetInfo.playsThisWeekLabel}, 3');
+      expect(wheel.value, 'Plays since Dec 4, 3');
       expect(wheel.increasedValue, '${GetInfo.albumsInLibraryLabel}, 1');
       handle.dispose();
     });

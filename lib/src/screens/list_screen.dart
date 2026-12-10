@@ -394,7 +394,20 @@ class ListScreenState extends State<ListScreen> {
     if (spec == null) {
       return;
     }
-    unawaited(Navigator.of(context).push(ScreenRoute<void>(spec)));
+    unawaited(_push(spec));
+  }
+
+  // Opens [spec]. A screen that closes with a row's index, such as a chart
+  // screen the wheel moved to another chart, highlights that row, so the
+  // list shows where the user ended up.
+  Future<void> _push(ScreenSpec spec) async {
+    final int? row = await Navigator.of(context).push(ScreenRoute<int>(spec));
+    if (row == null || !mounted || row < 0 || row >= _items.length) {
+      return;
+    }
+    setState(() => _selected = row);
+    _reveal();
+    _requestRows();
   }
 
   /// Runs the highlighted row's [ListItem.onHold], and returns whether it

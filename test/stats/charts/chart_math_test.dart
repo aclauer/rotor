@@ -253,7 +253,7 @@ void main() {
       expect(data.style, ChartStyle.split);
       expect(_labels(data), <String>['Fresh', 'Familiar']);
       expect(_values(data), <String>['75%', '25%']);
-      expect(data.caption, '3 of 4 aren’t in your 1 Year tops');
+      expect(data.caption, '3 of 4 are new this month');
     });
 
     test('is empty without recent top songs', () {

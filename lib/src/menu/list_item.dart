@@ -94,7 +94,9 @@ final class ChartSpec extends ScreenSpec {
   /// Every chart the wheel can move to.
   final List<StatsChart> charts;
 
-  /// The chart shown first.
+  /// The chart shown first. The Charts list has a row per chart in the
+  /// same order, so it's also the row that opened it, and the chart screen
+  /// returns the index of the chart shown last for the list to highlight.
   final int index;
 }
 

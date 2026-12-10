@@ -184,7 +184,7 @@ void main() {
       'Most at 10 PM: 5 songs',
       'Most yesterday: 5 songs',
       'Most yesterday: 15 min',
-      'Longest: 15 min, Wed 10:00 PM',
+      'Longest: 15 min, Yesterday 10:00 PM',
       'Night Drive: 4 plays',
     ]);
     // A chart covers the kept history without asking Spotify again.
@@ -400,7 +400,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(stats.loads, hasLength(2));
-    expect(_caption(tester), 'Longest: 15 min, Wed 10:00 PM');
+    expect(_caption(tester), 'Longest: 15 min, Yesterday 10:00 PM');
   });
 
   testWidgets('a failed refresh keeps showing the kept plays', (
