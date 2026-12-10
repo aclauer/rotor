@@ -1,8 +1,16 @@
 #!/usr/bin/env bash
 # Checks the PR title and branch commits against CONTRIBUTING.md.
-# Usage: PR_TITLE="..." check-conventions.sh <base-sha> <head-sha>
+# Usage: PR_TITLE="..." PR_BODY="..." check-conventions.sh <base-sha> <head-sha>
+#        check-conventions.sh --ai-credit-only <base-sha> <head-sha>
+# --ai-credit-only runs just the AI credit checks on the commits, for commits
+# that are already on main.
 set -euo pipefail
 
+ai_credit_only=false
+if [[ "${1:-}" == "--ai-credit-only" ]]; then
+  ai_credit_only=true
+  shift
+fi
 base="$1"
 head="$2"
 errors=0
@@ -15,7 +23,8 @@ fail() {
 # --- No AI co-authors (checked first) -------------------------------------
 # Human and bot co-authors are fine; a co-author that names an AI tool is not.
 ai_coauthor_pattern='claude|anthropic|openai|chatgpt|gpt|copilot|gemini|codex|codeium|cursor|devin|aider'
-ai_pattern='claude|anthropic|openai|chatgpt|gpt-[0-9]|copilot|gemini|codex|cursor|devin|\[bot\]'
+ai_pattern='claude|anthropic|openai|chatgpt|gpt-[0-9]|copilot|gemini|codex|codeium|cursor|devin|aider|\[bot\]'
+attribution_pattern='(generated|written|created) (with|by) '
 # GitHub's automation account, which merges branches to keep the PR stack up
 # to date, is not an AI tool. Its merge commits are allowed because squash
 # merges drop them from main.
@@ -34,10 +43,29 @@ while read -r sha; do
   elif grep -qiE "$ai_pattern" <<<"$identities"; then
     fail "Commit $short is authored or committed by an AI tool. AI authors are not allowed."
   fi
-  if grep -qiE '(generated|written|created) (with|by) ' <<<"$message"; then
+  if grep -qiE "$attribution_pattern" <<<"$message"; then
     fail "Commit $short has an AI attribution line. AI attribution is not allowed."
   fi
 done < <(git rev-list "$base..$head")
+
+if [[ "$ai_credit_only" == true ]]; then
+  if ((errors > 0)); then
+    echo "$errors commit(s) credit an AI tool. See CONTRIBUTING.md."
+    exit 1
+  fi
+  echo "No AI credit found."
+  exit 0
+fi
+
+# The PR title and body may become the squash commit message, so they follow
+# the same AI credit rules as commits.
+pr_text="${PR_TITLE:-}"$'\n'"${PR_BODY:-}"
+if grep -iE '^[[:space:]]*co-authored-by:' <<<"$pr_text" | grep -qiE "$ai_coauthor_pattern"; then
+  fail "The PR title or description has an AI co-author. AI co-authors are not allowed."
+fi
+if grep -iE "$attribution_pattern" <<<"$pr_text" | grep -qiE "$ai_coauthor_pattern"; then
+  fail "The PR title or description has an AI attribution line. AI attribution is not allowed."
+fi
 
 # Words allowed to be capitalized at the start of a PR description.
 proper_nouns="Spotify Android Flutter Dart Apple GitHub Xcode Rotor Live"

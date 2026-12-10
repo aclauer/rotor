@@ -4,7 +4,7 @@ All changes reach `main` through a pull request, which is squash-merged. CI chec
 
 ## No AI co-authors
 
-Commits must never credit an AI tool: no `Co-authored-by` trailer naming an AI tool, no "Generated with" lines, and no AI tool as the author or committer. Human and bot co-authors are fine.
+Commits must never credit an AI tool: no `Co-authored-by` trailer naming an AI tool, no "Generated with" lines, and no AI tool as the author or committer. Human and bot co-authors are fine. The same applies to pull request titles and descriptions, and every commit that reaches `main` is checked again.
 
 ## Commits on branches
 
