@@ -170,7 +170,7 @@ class SpotifyWebLibrary implements SpotifyLibrary {
   @override
   Future<SpotifyPage<SpotifyTrack>> savedTracks() => _first(
     'me/tracks',
-    (Object? item) => _field(item, 'track', SpotifyTrack.tryParse),
+    _savedTrack,
     query: <String, String>{'market': _fromToken},
     skipReason: (Object? item) =>
         _trackSkipReason(item is Map<String, Object?> ? item['track'] : null),
@@ -423,6 +423,18 @@ class SpotifyWebLibrary implements SpotifyLibrary {
     }
     // `item` replaced `track` in 2026; read either.
     return SpotifyTrack.tryParse(item['item'] ?? item['track']);
+  }
+
+  /// A liked song entry: the track, with when it was saved.
+  static SpotifyTrack? _savedTrack(Object? item) {
+    if (item is! Map<String, Object?>) {
+      return null;
+    }
+    final Object? addedAt = item['added_at'];
+    return SpotifyTrack.tryParse(
+      item['track'],
+      addedAt: addedAt is String ? DateTime.tryParse(addedAt)?.toUtc() : null,
+    );
   }
 
   static SpotifyTrack _trackAt(SpotifyTrack track, int position) =>

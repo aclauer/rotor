@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/library_sources.dart';
+import 'package:rotor/src/library/smart_playlists.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/playback/playback.dart';
@@ -188,14 +189,17 @@ abstract final class SpotifyMenus {
         CachedListSource<SpotifyShow>(spotify.savedShows, _show(spotify)),
   );
 
-  /// Music → Playlists.
+  /// Music → Playlists: the smart playlists, then the user's playlists.
   static ListSource playlists(BuildContext context) => _library(
     context,
-    (RotorSpotify spotify) => CachedListSource<SpotifyPlaylist>(
-      spotify.playlists,
-      _playlist(spotify),
-      // The rows depend on the user's ID, which may load later.
-      remapOn: spotify.account,
+    (RotorSpotify spotify) => PrefixedListSource(
+      SmartPlaylists.items(spotify),
+      CachedListSource<SpotifyPlaylist>(
+        spotify.playlists,
+        _playlist(spotify),
+        // The rows depend on the user's ID, which may load later.
+        remapOn: spotify.account,
+      ),
     ),
   );
 
@@ -418,6 +422,12 @@ abstract final class SpotifyMenus {
   static ListItem Function(SpotifyPlaylist playlist) playlistRow(
     RotorSpotify spotify,
   ) => _playlist(spotify);
+
+  /// The row of a liked song, as in Liked Songs: it plays Liked Songs from
+  /// that song.
+  static ListItem Function(SpotifyTrack track) likedSongRow(
+    RotorSpotify spotify,
+  ) => _likedSong(spotify);
 
   /// The row of an artist, as in Artists: it opens their albums.
   static ListItem Function(SpotifyArtist artist) artistRow(

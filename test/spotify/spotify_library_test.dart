@@ -84,6 +84,12 @@ void main() {
       expect(track.album?.totalTracks, 10);
       expect(track.images, hasLength(3));
       expect(track.isEpisode, isFalse);
+      // When each song was liked, kept with its position.
+      expect(first.items.map((SpotifyTrack t) => t.addedAt), <DateTime>[
+        DateTime.utc(2026, 1, 2, 3, 4, 5),
+        DateTime.utc(2026),
+      ]);
+      expect(track.addedAt!.isUtc, isTrue);
 
       final SpotifyPage<SpotifyTrack> second = await first.next();
       expect(requested, hasLength(2));
