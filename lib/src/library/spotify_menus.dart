@@ -773,13 +773,11 @@ abstract final class SpotifyMenus {
       title: title,
       opens: ListSpec.source(title: title, source: (_) => source()),
     );
-    // Spotify sends an artist's albums and singles newest first, so those
-    // show a page at a time. It sends the releases they appear on in its
-    // own order, so those load in full and are then sorted.
+    // Each group shows in Spotify's order, a page at a time, so a long list
+    // never has to load in full before it shows.
     ListSource group(SpotifyAlbumGroup group) => CachedListSource<SpotifyAlbum>(
       spotify.artistAlbums(artist, group),
       _album(spotify, detail: _year),
-      sort: group == SpotifyAlbumGroup.appearsOn ? _newestFirstOrder : null,
       emptyMessage: noAlbumsMessage,
     );
     return <ListItem>[

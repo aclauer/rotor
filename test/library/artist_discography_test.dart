@@ -197,8 +197,8 @@ void main() {
 
     await pressMenu(tester);
     await open(tester, 3);
-    // Spotify doesn't send these by date, so they're sorted.
-    expect(_titles(tester), <String>['Newer Guest Spot', 'Guest Spot']);
+    // In Spotify's order, which isn't by date.
+    expect(_titles(tester), <String>['Guest Spot', 'Newer Guest Spot']);
     expect(library.calls['artistAppearsOn'], 1);
   });
 
