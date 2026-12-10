@@ -1125,7 +1125,7 @@ void main() {
   });
 
   group('Settings → Spotify', () {
-    // After the Haptics and Click Sound toggles.
+    // After the toggles.
     final int spotifyRow = MenuTree.settings.items!.indexWhere(
       (ListItem item) => item.title == 'Spotify',
     );
@@ -1140,6 +1140,7 @@ void main() {
         'Haptics',
         'Click Sound',
         'Large Text',
+        'Background Updates',
         'Sorting',
         'Speakers',
         'Spotify',
