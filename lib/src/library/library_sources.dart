@@ -31,10 +31,19 @@ String? libraryErrorMessage(Object error) => switch (error) {
 /// shows them all in the order [sort] gives; until then, the list is
 /// loading.
 ///
+/// With [letterOf] too, the order is alphabetical: the rows carry each
+/// item's letter ([ListRows.letters]).
+///
 /// When [remapOn] notifies, every row is made again, for rows that depend
 /// on something else, such as the user's ID.
 class CachedListSource<T> extends ChangeNotifier implements ListSource {
-  CachedListSource(this.list, this.row, {this.sort, this.remapOn}) {
+  CachedListSource(
+    this.list,
+    this.row, {
+    this.sort,
+    this.letterOf,
+    this.remapOn,
+  }) {
     list.addListener(_changed);
     remapOn?.addListener(_remap);
     _value = _rows();
@@ -55,8 +64,12 @@ class CachedListSource<T> extends ChangeNotifier implements ListSource {
   /// Spotify's order. See [sortedBy].
   final List<int> Function(List<T> items)? sort;
 
+  /// The letter an item is filed under, for a [sort] that is alphabetical.
+  final String Function(T item)? letterOf;
+
   final List<ListItem> _mapped = <ListItem>[];
   List<ListItem> _view = const <ListItem>[];
+  List<String>? _letters;
   late ListRows _value;
 
   // The [CachedList.generation] the rows were made from.
@@ -88,6 +101,7 @@ class CachedListSource<T> extends ChangeNotifier implements ListSource {
   void _remap() {
     _mapped.clear();
     _view = const <ListItem>[];
+    _letters = null;
     _changed();
   }
 
@@ -97,6 +111,7 @@ class CachedListSource<T> extends ChangeNotifier implements ListSource {
       _generation = list.generation;
       _mapped.clear();
       _view = const <ListItem>[];
+      _letters = null;
     }
     final List<ListItem> items = sort == null ? _inOrder() : _sorted();
     final Object? error = list.error;
@@ -105,12 +120,19 @@ class CachedListSource<T> extends ChangeNotifier implements ListSource {
         items: items,
         error: error,
         errorMessage: libraryErrorMessage(error),
+        letters: _lettersFor(items),
       );
     }
     return ListRows(
       items: items,
       isLoading: list.isLoading || !list.isComplete,
+      letters: _lettersFor(items),
     );
+  }
+
+  List<String>? _lettersFor(List<ListItem> items) {
+    final List<String>? letters = _letters;
+    return letters != null && letters.length == items.length ? letters : null;
   }
 
   List<ListItem> _inOrder() {
@@ -133,6 +155,10 @@ class CachedListSource<T> extends ChangeNotifier implements ListSource {
       final List<T> items = list.items;
       final List<int> order = sort!(items);
       _view = List<ListItem>.unmodifiable(order.map((int i) => row(items[i])));
+      final String Function(T item)? letter = letterOf;
+      _letters = letter == null
+          ? null
+          : List<String>.unmodifiable(order.map((int i) => letter(items[i])));
     }
     return _view;
   }

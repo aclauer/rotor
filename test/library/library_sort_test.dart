@@ -72,6 +72,70 @@ List<String> _podcasts(List<SpotifyShow> shows, LibrarySort sort) =>
     _sorted(shows, LibrarySorting.podcasts(sort)!, (SpotifyShow s) => s.name);
 
 void main() {
+  group('indexLetter', () {
+    test('is the capital first letter, ignoring case and "The "', () {
+      expect(LibrarySorting.indexLetter('apple'), 'A');
+      expect(LibrarySorting.indexLetter('Zebra'), 'Z');
+      expect(LibrarySorting.indexLetter('The Beatles'), 'B');
+      expect(LibrarySorting.indexLetter('the national'), 'N');
+      expect(LibrarySorting.indexLetter('  mango'), 'M');
+      expect(LibrarySorting.indexLetter('Theory'), 'T');
+      expect(LibrarySorting.indexLetter('The'), 'T');
+      expect(LibrarySorting.indexLetter('Émilie'), 'É');
+    });
+
+    test('digits, symbols and missing names are "#"', () {
+      expect(LibrarySorting.indexLetter('1989'), '#');
+      expect(LibrarySorting.indexLetter('The 1975'), '#');
+      expect(LibrarySorting.indexLetter('(What\'s the Story)'), '#');
+      expect(LibrarySorting.indexLetter('!!!'), '#');
+      expect(LibrarySorting.indexLetter('\u{1F600} smile'), '#');
+      expect(LibrarySorting.indexLetter(''), '#');
+      expect(LibrarySorting.indexLetter('   '), '#');
+      expect(LibrarySorting.indexLetter(null), '#');
+    });
+
+    test('alphabetical orders file items by the name they sort by', () {
+      final SpotifyTrack song = _song('The Zoo', artist: 'The Abbots');
+      final SpotifyAlbum album = _album('Yellow', artist: 'Blue');
+      expect(LibrarySorting.songTitles.letterOf!(song), 'Z');
+      expect(LibrarySorting.songArtists.letterOf!(song), 'A');
+      expect(LibrarySorting.albumTitles.letterOf!(album), 'Y');
+      expect(LibrarySorting.albumArtists.letterOf!(album), 'B');
+      expect(
+        LibrarySorting.podcastTitles.letterOf!(_show('Quiet', publisher: 'Ra')),
+        'Q',
+      );
+      expect(
+        LibrarySorting.podcastPublishers.letterOf!(
+          _show('Quiet', publisher: 'Ra'),
+        ),
+        'R',
+      );
+      expect(LibrarySorting.artistNames.letterOf!(_artist('The Cure')), 'C');
+    });
+
+    test('date orders have no letters', () {
+      expect(LibrarySorting.songReleaseDates.letterOf, isNull);
+      expect(LibrarySorting.albumReleaseDates.letterOf, isNull);
+    });
+  });
+
+  test('Artists sort by name, ignoring case and "The "', () {
+    final List<SpotifyArtist> artists = <SpotifyArtist>[
+      _artist('the Cure'),
+      _artist('ABBA'),
+      _artist('The Beatles'),
+      _artist('1975'),
+    ];
+    expect(
+      LibrarySorting.artistNames
+          .sortedIndexes(artists)
+          .map((int i) => artists[i].name),
+      <String>['1975', 'ABBA', 'The Beatles', 'the Cure'],
+    );
+  });
+
   group('sortKey', () {
     test('ignores case and a leading "The "', () {
       expect(LibrarySorting.sortKey('The Beatles'), 'beatles');

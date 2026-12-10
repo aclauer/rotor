@@ -9,7 +9,7 @@ The Spotify parts of the menus live in `lib/src/library/`.
 |---|---|---|---|
 | Music, Podcasts (logged out) | Log in to Spotify | | starts the login; a failed login's message shows below the row |
 | Playlists | the [smart playlists](#smart-playlists), then the user's playlists | song count, only for playlists whose songs Rotor can list (the rows are made again when the profile loads) | the songs; a playlist whose songs Spotify won't share plays as a whole |
-| Artists | followed artists | | their albums, singles and compilations (year), then the songs |
+| Artists | followed artists, A to Z (ignoring case and a leading "The ") | | their albums, singles and compilations (year), then the songs |
 | Albums | saved albums, by date added unless changed in [Settings → Sorting](../feedback-and-settings.md#sorting) | artist | the songs |
 | Songs | liked songs, A–Z by title unless changed in [Settings → Sorting](../feedback-and-settings.md#sorting) | artist | |
 | Liked Songs | liked songs, most recently saved first | artist | |

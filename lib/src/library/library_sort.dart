@@ -42,7 +42,7 @@ abstract final class LibrarySorting {
 
   /// Songs by title, then artist.
   static const LibraryOrder<SpotifyTrack> songTitles =
-      LibraryOrder<SpotifyTrack>(_songTitleKey);
+      LibraryOrder<SpotifyTrack>(_songTitleKey, nameOf: _songTitle);
 
   /// Songs by album release date, newest first.
   static const LibraryOrder<SpotifyTrack> songReleaseDates =
@@ -52,11 +52,11 @@ abstract final class LibrarySorting {
   /// album title, disc and track number. Songs without album or track
   /// numbers fall back to their title.
   static const LibraryOrder<SpotifyTrack> songArtists =
-      LibraryOrder<SpotifyTrack>(_songArtistKey);
+      LibraryOrder<SpotifyTrack>(_songArtistKey, nameOf: _songArtist);
 
   /// Albums by title, then artist.
   static const LibraryOrder<SpotifyAlbum> albumTitles =
-      LibraryOrder<SpotifyAlbum>(_albumTitleKey);
+      LibraryOrder<SpotifyAlbum>(_albumTitleKey, nameOf: _albumTitle);
 
   /// Albums by release date, newest first.
   static const LibraryOrder<SpotifyAlbum> albumReleaseDates =
@@ -65,15 +65,19 @@ abstract final class LibrarySorting {
   /// Albums by their first artist, then each artist's albums by release
   /// date, oldest first.
   static const LibraryOrder<SpotifyAlbum> albumArtists =
-      LibraryOrder<SpotifyAlbum>(_albumArtistKey);
+      LibraryOrder<SpotifyAlbum>(_albumArtistKey, nameOf: _albumArtist);
 
   /// Podcasts by title, then publisher.
   static const LibraryOrder<SpotifyShow> podcastTitles =
-      LibraryOrder<SpotifyShow>(_podcastTitleKey);
+      LibraryOrder<SpotifyShow>(_podcastTitleKey, nameOf: _podcastTitle);
 
   /// Podcasts by publisher, then title.
   static const LibraryOrder<SpotifyShow> podcastPublishers =
-      LibraryOrder<SpotifyShow>(_podcastPublisherKey);
+      LibraryOrder<SpotifyShow>(_podcastPublisherKey, nameOf: _publisher);
+
+  /// Artists by name.
+  static const LibraryOrder<SpotifyArtist> artistNames =
+      LibraryOrder<SpotifyArtist>(_artistKey, nameOf: _artistName);
 
   /// [name] as it sorts: lowercase, without a leading "the ".
   static String sortKey(String name) {
@@ -84,6 +88,41 @@ abstract final class LibrarySorting {
     }
     return lower;
   }
+
+  /// The letter [name] is filed under in an alphabetical order: the first
+  /// character of its [sortKey], in capitals, or "#" when that isn't a
+  /// letter, or [name] is missing or empty.
+  static String indexLetter(String? name) {
+    final String key = name == null ? '' : sortKey(name);
+    if (key.isEmpty) {
+      return otherLetter;
+    }
+    final String first = String.fromCharCode(key.runes.first);
+    final String upper = first.toUpperCase();
+    // A letter has a case; digits, symbols and marks don't.
+    return upper == first.toLowerCase() ? otherLetter : upper;
+  }
+
+  /// The letter of names that don't start with a letter.
+  static const String otherLetter = '#';
+
+  static String? _songTitle(SpotifyTrack song) => song.name;
+
+  static String? _songArtist(SpotifyTrack song) => _firstArtist(song.artists);
+
+  static String? _albumTitle(SpotifyAlbum album) => album.name;
+
+  static String? _albumArtist(SpotifyAlbum album) =>
+      _firstArtist(album.artists);
+
+  static String? _podcastTitle(SpotifyShow show) => show.name;
+
+  static String? _publisher(SpotifyShow show) => show.publisher;
+
+  static String? _artistName(SpotifyArtist artist) => artist.name;
+
+  static List<Comparable<Object?>?> _artistKey(SpotifyArtist artist) =>
+      <Comparable<Object?>?>[_name(artist.name)];
 
   static List<Comparable<Object?>?> _songTitleKey(SpotifyTrack song) =>
       <Comparable<Object?>?>[_name(song.name), _name(song.artistNames)];
@@ -150,10 +189,23 @@ abstract final class LibrarySorting {
 /// the keys are compared part by part. A missing (null) part sorts after
 /// any value, whatever the direction.
 class LibraryOrder<T> {
-  const LibraryOrder(this.keyOf);
+  const LibraryOrder(this.keyOf, {this.nameOf});
 
   /// The parts of [T]'s sort key, most significant first.
   final List<Comparable<Object?>?> Function(T item) keyOf;
+
+  /// The name an item is filed under, for an alphabetical order: the name
+  /// its key starts with. Null for other orders, such as by date.
+  final String? Function(T item)? nameOf;
+
+  /// The letter each item is filed under in an alphabetical order, or null
+  /// for other orders. See [LibrarySorting.indexLetter].
+  String Function(T item)? get letterOf {
+    final String? Function(T item)? name = nameOf;
+    return name == null
+        ? null
+        : (T item) => LibrarySorting.indexLetter(name(item));
+  }
 
   /// How [a] and [b] compare in this order.
   int compare(T a, T b) => _compareKeys(keyOf(a), keyOf(b));

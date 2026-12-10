@@ -48,4 +48,4 @@ Art panel: see [Device layout](../device-layout.md#art-panel).
 
 ## Tests
 
-- `test/screens/list_screen_test.dart` checks scrolling a long list, acceleration (fast and slow spins, stopping at either end, which lists accelerate, the main menu, screen reader adjustments, and a list loaded in pages), async sources, the art panel and the rows, and has golden images of the Music menu and of a long list scrolled down (`test/screens/goldens/`). Golden images are made on Linux only; see [Device layout](../device-layout.md#golden-images).
+- `test/screens/list_screen_test.dart` checks scrolling a long list, acceleration (fast and slow spins, stopping at either end, which lists accelerate, the main menu, screen reader adjustments, and a list loaded in pages), `test/screens/letter_overlay_test.dart` checks the letter on a fast spin (when it shows and when it doesn't, "#", fading, and Songs in each order), async sources, the art panel and the rows, and has golden images of the Music menu and of a long list scrolled down (`test/screens/goldens/`). Golden images are made on Linux only; see [Device layout](../device-layout.md#golden-images).
