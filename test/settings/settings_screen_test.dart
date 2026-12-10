@@ -8,6 +8,7 @@ import 'package:rotor/src/menu/menu_tree.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/theme/rotor_theme.dart';
 
 import '../support/fake_click_sound.dart';
 import '../support/fake_haptics.dart';
@@ -51,9 +52,11 @@ void main() {
   /// Launches the app on [store], as the phone does.
   Future<void> launch(
     WidgetTester tester, {
+    Phone phone = iPhone17Pro,
     double devicePixelRatio = 3,
+    bool settle = true,
   }) async {
-    usePhone(tester, iPhone17Pro, devicePixelRatio: devicePixelRatio);
+    usePhone(tester, phone, devicePixelRatio: devicePixelRatio);
     haptics = FakeHaptics();
     sound = FakeClickSound();
     await tester.pumpWidget(
@@ -63,7 +66,9 @@ void main() {
         settings: RotorSettings(store),
       ),
     );
-    await tester.pumpAndSettle();
+    if (settle) {
+      await tester.pumpAndSettle();
+    }
   }
 
   /// Opens Settings from the main menu.
@@ -177,6 +182,77 @@ void main() {
     expect(sound.plays, 0);
   });
 
+  group('Large Text', () {
+    /// The height of the highlighted row on the screen on top.
+    double rowHeight(WidgetTester tester) => tester
+        .getSize(
+          find.byWidgetPredicate((Widget w) => w is ListRow && w.selected),
+        )
+        .height;
+
+    testWidgets('is Off at first, with the Classic sizes', (
+      WidgetTester tester,
+    ) async {
+      await launch(tester);
+      await openSettings(tester);
+
+      expect(_detail(tester, 'Large Text'), 'Off');
+      expect(rowHeight(tester), RotorTheme.classic.listRowHeight);
+    });
+
+    testWidgets('the center button turns it on at once, with one tick', (
+      WidgetTester tester,
+    ) async {
+      await launch(tester);
+      await openSettings(tester);
+      await highlight(tester, 'Large Text');
+      final int ticks = haptics.ticks;
+
+      await pressCenter(tester);
+
+      expect(_title(tester), 'Settings');
+      expect(_detail(tester, 'Large Text'), 'On');
+      expect(store.values['large_text'], isTrue);
+      expect(haptics.ticks, ticks + 1);
+      // The screen on top grows at once, and the highlight stays.
+      final RotorTheme large = RotorTheme.classic.largeText();
+      expect(rowHeight(tester), large.listRowHeight);
+      expect(
+        tester.getSize(find.byType(TitleBar)).height,
+        large.titleBarHeight,
+      );
+      expect(_selected(tester), 2);
+
+      await pressCenter(tester);
+
+      expect(_detail(tester, 'Large Text'), 'Off');
+      expect(store.values['large_text'], isFalse);
+      expect(rowHeight(tester), RotorTheme.classic.listRowHeight);
+    });
+
+    testWidgets('persists after a relaunch', (WidgetTester tester) async {
+      await launch(tester);
+      await openSettings(tester);
+      await highlight(tester, 'Large Text');
+      await pressCenter(tester);
+
+      // A new app on the same store, as after a relaunch.
+      await tester.pumpWidget(const SizedBox());
+      await launch(tester, settle: false);
+
+      // The main menu is large from the very first frame, not a frame later.
+      final RotorTheme large = RotorTheme.classic.largeText();
+      expect(rowHeight(tester), large.listRowHeight);
+      expect(
+        tester.getSize(find.byType(TitleBar)).height,
+        large.titleBarHeight,
+      );
+      await tester.pumpAndSettle();
+      await openSettings(tester);
+      expect(_detail(tester, 'Large Text'), 'On');
+    });
+  });
+
   group('the click sound', () {
     testWidgets('plays exactly once per step that moves', (
       WidgetTester tester,
@@ -274,6 +350,23 @@ void main() {
         await expectLater(
           find.byType(RotorApp),
           matchesGoldenFile('goldens/settings_iphone_17_pro_402x874.png'),
+        );
+      },
+    );
+
+    testWidgets(
+      'Classic Settings menu with Large Text on a narrow phone',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        store.values['large_text'] = true;
+        await launch(tester, phone: narrowPhone, devicePixelRatio: 2);
+        await openSettings(tester);
+        await highlight(tester, 'Large Text');
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile('goldens/settings_large_text_narrow_320x568.png'),
         );
       },
     );

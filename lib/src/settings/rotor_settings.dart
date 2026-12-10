@@ -10,7 +10,11 @@ enum BoolSetting {
   haptics(key: 'haptics', defaultValue: true),
 
   /// A click sound on each wheel step that moves.
-  clickSound(key: 'click_sound', defaultValue: true);
+  clickSound(key: 'click_sound', defaultValue: true),
+
+  /// Bigger text on the screen: list rows and the title bar, and the
+  /// theme's Now Playing text. See `RotorTheme.largeText`.
+  largeText(key: 'large_text', defaultValue: false);
 
   const BoolSetting({required this.key, required this.defaultValue});
 
