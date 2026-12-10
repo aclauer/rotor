@@ -284,7 +284,8 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
 
   bool _saved(String uri) =>
       savedTrackList.any((SpotifyTrack track) => track.uri == uri) ||
-      savedAlbumList.any((SpotifyAlbum album) => album.uri == uri);
+      savedAlbumList.any((SpotifyAlbum album) => album.uri == uri) ||
+      artistList.any((SpotifyArtist artist) => artist.uri == uri);
 
   @override
   Future<void> addToLibrary(String uri) async {

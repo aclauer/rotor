@@ -504,6 +504,9 @@ class ListScreenState extends State<ListScreen> {
       if (item.chooses != null) {
         return '${item.title}, Selected';
       }
+      if (item.speaksDetail) {
+        return '${item.title}, ${item.spokenDetail ?? detail}';
+      }
       return item.toggles != null || item.showsChoiceOf != null
           ? '${item.title}, $detail'
           : item.title;

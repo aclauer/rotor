@@ -115,6 +115,7 @@ class SpotifyAlbum {
     List<SpotifyImage> images = const <SpotifyImage>[],
     this.totalTracks,
     this.releaseDate,
+    this.addedAt,
   }) : artists = List<SpotifyArtist>.unmodifiable(artists),
        images = List<SpotifyImage>.unmodifiable(images);
 
@@ -131,7 +132,13 @@ class SpotifyAlbum {
   /// As Spotify sends it: `2004`, `2004-10` or `2004-10-04`.
   final String? releaseDate;
 
-  static SpotifyAlbum? tryParse(Object? json) {
+  /// When the user saved the album, in UTC, for an album from the saved
+  /// albums. Null for other lists.
+  final DateTime? addedAt;
+
+  /// Parses an album object. A saved album's save time comes from the
+  /// entry around it, so pass it as [addedAt].
+  static SpotifyAlbum? tryParse(Object? json, {DateTime? addedAt}) {
     if (json is! Map<String, Object?>) {
       return null;
     }
@@ -141,6 +148,7 @@ class SpotifyAlbum {
       return null;
     }
     return SpotifyAlbum(
+      addedAt: addedAt,
       id: id,
       uri: uri,
       name: _string(json['name']) ?? '',
