@@ -1,0 +1,29 @@
+name: Main AI credit
+
+# Safety net for the conventions check: every commit that reaches main is
+# checked again for AI credit.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ai-credit:
+    name: No AI credit on main
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check pushed commits for AI credit
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.event.after }}
+        run: |
+          # Without a usable previous tip, check the pushed commit alone.
+          if [[ "$BEFORE_SHA" =~ ^0+$ ]] || ! git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
+            BEFORE_SHA="$AFTER_SHA^"
+          fi
+          bash .github/scripts/check-conventions.sh --ai-credit-only "$BEFORE_SHA" "$AFTER_SHA"

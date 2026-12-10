@@ -16,6 +16,7 @@ import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/search/search_screen.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
+import 'package:rotor/src/theme/rotor_theme.dart';
 
 import '../spotify/fakes.dart';
 import '../support/fake_haptics.dart';
@@ -697,14 +698,15 @@ void main() {
     ) async {
       await openSearch(tester, phone: smallPhone);
       final Rect rows = tester.getRect(find.byKey(SearchScreen.rowsKey));
+      final double rowHeight = RotorTheme.classic.listRowHeight;
       // A keyboard whose top is 3 rows and 5 points below the rows' top.
-      final double keyboardTop = rows.top + 3 * 22 + 5;
+      final double keyboardTop = rows.top + 3 * rowHeight + 5;
       showKeyboard(tester, smallPhone.size.height - keyboardTop);
       await type(tester, 'mock');
 
       final Rect shown = tester.getRect(find.byKey(SearchScreen.rowsKey));
       expect(shown.bottom, lessThanOrEqualTo(keyboardTop));
-      expect(shown.height, 3 * 22);
+      expect(shown.height, 3 * rowHeight);
       // The highlight scrolls within the rows above the keyboard.
       await turnWheel(tester, 3);
       final Rect last = tester.getRect(
