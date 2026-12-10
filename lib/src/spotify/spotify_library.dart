@@ -470,16 +470,16 @@ class SpotifyWebLibrary implements SpotifyLibrary {
     return SpotifyTrack.tryParse(item['item'] ?? item['track']);
   }
 
-  /// A liked songs entry: its track, with when it was saved.
+  /// A liked song entry: the track, with when it was saved.
   static SpotifyTrack? _savedTrack(Object? item) {
-    final SpotifyTrack? track = _field(item, 'track', SpotifyTrack.tryParse);
-    final Object? addedAt = item is Map<String, Object?>
-        ? item['added_at']
-        : null;
-    final DateTime? time = addedAt is String
-        ? DateTime.tryParse(addedAt)?.toUtc()
-        : null;
-    return time == null ? track : track?.savedAt(time);
+    if (item is! Map<String, Object?>) {
+      return null;
+    }
+    final Object? addedAt = item['added_at'];
+    return SpotifyTrack.tryParse(
+      item['track'],
+      addedAt: addedAt is String ? DateTime.tryParse(addedAt)?.toUtc() : null,
+    );
   }
 
   static SpotifyTrack _trackAt(SpotifyTrack track, int position) =>
