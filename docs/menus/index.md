@@ -28,7 +28,7 @@ The menus are data, in `lib/src/menu/`:
   - Main (`mainItems`): Music, Podcasts, Stats, Extras, Settings, Shuffle Songs, and Now Playing, which shows only while Spotify has a track loaded (`NowPlayingGateSource`). Shuffle Songs has a play marker instead of a chevron: it plays, through its `onSelect`. See [Shuffle Songs](library.md#shuffle-songs).
   - Music: Playlists, [Album of the Day](library.md#album-of-the-day), Artists, Albums, Songs, Liked Songs, Search (`musicItems`), once logged in to Spotify. See [Spotify library menus](library.md). Search opens the [search screen](search.md), which isn't a list, through its `onSelect`, with a chevron.
   - Podcasts: the saved shows, once logged in.
-  - Settings: Haptics, Click Sound and Large Text, which are toggles, Backlight (see [Feedback and settings](../feedback-and-settings.md#backlight)), Background Updates, another toggle, then Sorting, Speakers (see [Feedback and settings](../feedback-and-settings.md#speakers)) and Spotify.
+  - Settings: About (see [Feedback and settings](../feedback-and-settings.md#about)), Haptics, Click Sound and Large Text, which are toggles, Backlight (see [Feedback and settings](../feedback-and-settings.md#backlight)), Background Updates, another toggle, then Sorting, Podcasts, Engraving (see [Feedback and settings](../feedback-and-settings.md#engraving)), Speakers (see [Feedback and settings](../feedback-and-settings.md#speakers)) and Spotify.
   - Extras: Clock, which opens the [clock](extras.md#clock-screen).
   - Stats (`StatsMenu` in `lib/src/stats/stats_menu.dart`): see [Stats](stats.md).
 - `screenFor(spec)` (`lib/src/screens/screen_route.dart`) turns a spec into its screen, and `ScreenRoute` opens it with a short slide from the right.
