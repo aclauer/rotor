@@ -344,6 +344,8 @@ void main() {
 
       await open(tester, 0);
       expect(_title(tester), 'The Fakes');
+      await open(tester, 1);
+      expect(_title(tester), SpotifyMenus.allAlbumsTitle);
       expect(_titles(tester), <String>['Stubs']);
       expect(_details(tester), <String?>['2019']);
 
