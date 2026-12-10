@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/library/library_cache.dart';
@@ -168,14 +170,17 @@ class DerivedListSource<T> extends ChangeNotifier implements ListSource {
 
   int _wanted = 0;
   int _mappedFrom = -1;
+  int _mappedGeneration = -1;
   List<ListItem> _view = const <ListItem>[];
   late ListRows _value;
 
   @override
   ListRows get value => _value;
 
-  /// Whether no more pages are needed.
-  bool get _isDone => list.isComplete || isEnough(list.items);
+  /// Whether no more pages are needed. Items out of date count for
+  /// nothing, as the list loads them again from the start.
+  bool get _isDone =>
+      !list.isStale && (list.isComplete || isEnough(list.items));
 
   @override
   void request(int count) {
@@ -204,7 +209,10 @@ class DerivedListSource<T> extends ChangeNotifier implements ListSource {
     if (_isDone || list.isLoading || list.error != null) {
       return;
     }
-    if (!list.isStarted || _view.length < _wanted) {
+    if (list.isStale) {
+      // Loads the list again, as many items as it had.
+      list.request(math.max(list.items.length, 1));
+    } else if (!list.isStarted || _view.length < _wanted) {
       list.request(list.items.length + 1);
     }
   }
@@ -217,8 +225,10 @@ class DerivedListSource<T> extends ChangeNotifier implements ListSource {
 
   ListRows _rows() {
     final List<T> loaded = list.items;
-    if (loaded.length != _mappedFrom) {
+    // A list loaded again has new items, maybe as many as before.
+    if (loaded.length != _mappedFrom || list.generation != _mappedGeneration) {
       _mappedFrom = loaded.length;
+      _mappedGeneration = list.generation;
       _view = List<ListItem>.unmodifiable(select(loaded).map(row));
     }
     final Object? error = list.error;

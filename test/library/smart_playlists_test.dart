@@ -204,6 +204,7 @@ void main() {
     late FakeSpotifyStats stats;
     late FakePlayback playback;
     late DateTime now;
+    late RotorSpotify spotify;
 
     Future<void> start(
       WidgetTester tester, {
@@ -216,7 +217,7 @@ void main() {
       library = FakeSpotifyLibrary(
         pageSize: pageSize,
         playlistList: <SpotifyPlaylist>[_playlist('Road Trip')],
-        savedTrackList: liked ?? _likedSongs,
+        savedTrackList: List<SpotifyTrack>.of(liked ?? _likedSongs),
       );
       stats = FakeSpotifyStats(
         tracks: <SpotifyTimeRange, List<SpotifyTrack>>{
@@ -226,16 +227,9 @@ void main() {
       );
       playback = FakePlayback();
       now = _now;
+      spotify = fakeSpotify(library: library, stats: stats, clock: () => now);
       await tester.pumpWidget(
-        RotorApp(
-          haptics: FakeHaptics(),
-          playback: playback,
-          spotify: fakeSpotify(
-            library: library,
-            stats: stats,
-            clock: () => now,
-          ),
-        ),
+        RotorApp(haptics: FakeHaptics(), playback: playback, spotify: spotify),
       );
       await tester.pumpAndSettle();
     }
@@ -354,6 +348,43 @@ void main() {
       expect(_titles(tester).take(2), <String>['Today', 'Last Week']);
       library.gate!.complete();
       await tester.pumpAndSettle();
+    });
+
+    testWidgets('an open liked smart playlist shows a song unliked', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await openPlaylist(tester, 0);
+      expect(_titles(tester), <String>['Today', 'Last Week', 'Edge']);
+
+      // The liked songs load again with as many songs as before.
+      await spotify.setInLibrary('spotify:track:Last Week', saved: false);
+      await tester.pumpAndSettle();
+
+      expect(_titles(tester), <String>['Today', 'Edge']);
+      // The rows hold the new songs, at their new places.
+      await open(tester, 1);
+      final PlayInContext request = playback.requests.single as PlayInContext;
+      expect(request.trackUri, 'spotify:track:Edge');
+      expect(request.index, 1);
+      expect(request.queueUris[request.queueIndex], 'spotify:track:Edge');
+    });
+
+    testWidgets('a liked smart playlist opened after a like loads again', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await openPlaylist(tester, 0);
+      expect(_titles(tester), <String>['Today', 'Last Week', 'Edge']);
+      await pressMenu(tester);
+
+      // Nothing shows the liked songs while the like changes them.
+      await spotify.setInLibrary('spotify:track:Last Week', saved: false);
+      await tester.pumpAndSettle();
+      await open(tester, 0);
+
+      expect(_title(tester), 'Recently Added');
+      expect(_titles(tester), <String>['Today', 'Edge']);
     });
 
     testWidgets('a song plays Liked Songs from that song', (
