@@ -253,6 +253,10 @@ class FakeSpotifyRemote implements SpotifyRemote {
   @override
   Future<void> seekTo(int positionMs) => _command('seekTo', '$positionMs');
 
+  @override
+  Future<void> setPodcastPlaybackSpeed(double speed) =>
+      _command('setPodcastPlaybackSpeed', '$speed');
+
   /// The bytes [fetchImage] returns for each image ID. Others fail.
   final Map<String, Uint8List> images = <String, Uint8List>{};
 

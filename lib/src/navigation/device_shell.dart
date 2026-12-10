@@ -23,8 +23,9 @@ import 'package:rotor/src/settings/rotor_settings.dart';
 /// both do what the route allows.
 ///
 /// ⏯ ⏮ ⏭ control the [Playback] from the [PlaybackScope] above, through
-/// [PlaybackButtons], on every screen. Playback errors show along the bottom
-/// of the screen ([PlaybackMessage]).
+/// [PlaybackButtons], on every screen. A screen can take ⏮ and ⏭ for
+/// itself first ([WheelInput.onPrevious], [WheelInput.onNext]). Playback
+/// errors show along the bottom of the screen ([PlaybackMessage]).
 ///
 /// The screen dims after the time chosen in Settings → Backlight without
 /// input ([Backlight]), and any touch on the wheel lights it again. A touch
@@ -141,14 +142,24 @@ class _DeviceShellState extends State<DeviceShell> with WidgetsBindingObserver {
               haptics: widget.haptics,
               centerButtonFraction: layout.centerButtonFraction,
               semanticsValue: _router.semanticsValue,
+              previousLabel: _router.previousLabel ?? 'Previous',
+              nextLabel: _router.nextLabel ?? 'Next',
               onStep: _step,
               onAdjust: _adjust,
               onCenter: _gate(_router.select),
               onCenterHold: _hold,
               onMenu: _gate(_menu),
               onPlayPause: _gate(buttons.playPause),
-              onPrevious: _gate(buttons.previous),
-              onNext: _gate(buttons.next),
+              onPrevious: _gate(() {
+                if (!_router.previous()) {
+                  buttons.previous();
+                }
+              }),
+              onNext: _gate(() {
+                if (!_router.next()) {
+                  buttons.next();
+                }
+              }),
               child: face,
             ),
             child: const WheelFace(),
