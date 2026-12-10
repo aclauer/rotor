@@ -192,9 +192,23 @@ class FakeSpotifyRemote implements SpotifyRemote {
         isPaused: false,
       );
 
+  /// URIs that [play] accepts without starting anything: no player state
+  /// changes.
+  final Set<String> silentUris = <String>{};
+
+  /// URIs that [play] refuses as [SpotifyRemoteError.contextFailed].
+  final Set<String> refusedUris = <String>{};
+
   @override
   Future<void> play(String uri) async {
     await _command('play', uri);
+    if (refusedUris.contains(uri)) {
+      throw const SpotifyRemoteException(SpotifyRemoteError.contextFailed);
+    }
+    if (silentUris.contains(uri)) {
+      // Accepted, but nothing starts.
+      return;
+    }
     if (reportsAfterPlay) {
       report(_stateFor(uri));
     }
@@ -206,6 +220,15 @@ class FakeSpotifyRemote implements SpotifyRemote {
     if (reportsAfterPlay) {
       report(_stateFor('$contextUri#$index'));
     }
+  }
+
+  /// Whether Spotify's shuffle is on.
+  bool shuffling = false;
+
+  @override
+  Future<void> setShuffle(bool enabled) async {
+    await _command('setShuffle', '$enabled');
+    shuffling = enabled;
   }
 
   @override
