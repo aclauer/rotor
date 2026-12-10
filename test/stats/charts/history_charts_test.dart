@@ -13,8 +13,11 @@ import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/settings/settings_store.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_stats.dart';
+import 'package:rotor/src/stats/charts/chart_data.dart';
 import 'package:rotor/src/stats/charts/chart_screen.dart';
+import 'package:rotor/src/stats/charts/chart_source.dart';
 import 'package:rotor/src/stats/charts/chart_views.dart';
+import 'package:rotor/src/stats/charts/history_chart_math.dart';
 import 'package:rotor/src/stats/charts/stats_charts.dart';
 import 'package:rotor/src/stats/stats_menu.dart';
 
@@ -215,6 +218,82 @@ void main() {
     await pressMenu(tester);
     expect(_title(tester), 'Charts');
   });
+
+  test('a history chart is worked out again at each local midnight, and '
+      'stops when disposed', () async {
+    DateTime clock = _now;
+    final ListeningHistory history = ListeningHistory(
+      fetch: ({DateTime? after}) async => const <SpotifyPlay>[],
+      store: MemoryHistoryStore(),
+      clock: () => clock,
+    );
+    final List<Duration> waits = <Duration>[];
+    final List<void Function()> callbacks = <void Function()>[];
+    final List<Timer> timers = <Timer>[];
+    final List<DateTime> builds = <DateTime>[];
+    final ChartSource source = ChartSource.history(
+      history,
+      (List<HistoryPlay> plays, DateTime now) {
+        builds.add(now);
+        return ChartData.empty('none');
+      },
+      timer: (Duration wait, void Function() callback) {
+        waits.add(wait);
+        callbacks.add(callback);
+        final Timer timer = Timer(const Duration(days: 365), () {});
+        timers.add(timer);
+        return timer;
+      },
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    // Noon: midnight is 12 hours away, and a second past it.
+    expect(waits.single, const Duration(hours: 12, seconds: 1));
+    final int before = builds.length;
+
+    clock = DateTime(2026, 12, 11, 0, 0, 1);
+    callbacks.single();
+
+    expect(builds.length, before + 1);
+    expect(builds.last, clock);
+    expect(waits.last, const Duration(hours: 24));
+
+    source.dispose();
+    expect(timers.last.isActive, isFalse);
+    for (final Timer timer in timers) {
+      timer.cancel();
+    }
+  });
+
+  testWidgets('an open chart names the days again at midnight', (
+    WidgetTester tester,
+  ) async {
+    await openChart(tester, 'By Day');
+    expect(_caption(tester), 'Most yesterday: 5 songs');
+
+    now = DateTime(2026, 12, 11, 0, 0, 2);
+    await tester.pump(const Duration(hours: 12, seconds: 2));
+
+    expect(_caption(tester), 'Most on Wednesday: 5 songs');
+  });
+
+  for (final int hour in <int>[0, 23]) {
+    testWidgets('the busiest hour’s value stays inside the chart at '
+        '${HistoryChartMath.hourLabel(hour)}', (WidgetTester tester) async {
+      store = MemoryHistoryStore(
+        _saved(<SpotifyPlay>[
+          for (int i = 0; i < 12; i++)
+            _play('Song $i', DateTime(2026, 12, 9, hour, 50 - i * 4)),
+        ]),
+      );
+      await openChart(tester, 'Time of Day', phone: narrowPhone);
+
+      final Rect chart = tester.getRect(find.byType(ChartView));
+      final Rect value = tester.getRect(find.text('12'));
+      expect(value.left, greaterThanOrEqualTo(chart.left));
+      expect(value.right, lessThanOrEqualTo(chart.right));
+    });
+  }
 
   testWidgets('a chart updates when the history refreshes', (
     WidgetTester tester,

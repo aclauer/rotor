@@ -79,14 +79,27 @@ class ChartSource extends ChangeNotifier
   /// it current; it does when the last refresh failed, at most once per
   /// [CachedList.defaultRetryGap], and when the history waits for a user
   /// that nothing is loading.
+  ///
+  /// At local midnight, the chart is worked out again, so its days move on
+  /// while it is open. [timer] starts the timer that waits for midnight.
   ChartSource.history(
     ListeningHistory history,
-    ChartData Function(List<HistoryPlay> plays, DateTime now) build,
-  ) : this._history(history, () => build(history.plays, history.clock()));
+    ChartData Function(List<HistoryPlay> plays, DateTime now) build, {
+    Timer Function(Duration duration, void Function() callback) timer =
+        Timer.new,
+  }) : this._history(
+         history,
+         () => build(history.plays, history.clock()),
+         timer,
+       );
 
-  ChartSource._history(ListeningHistory history, this.build)
-    : _inputs = const <ChartInput>[],
+  ChartSource._history(
+    ListeningHistory history,
+    this.build,
+    Timer Function(Duration duration, void Function() callback) timer,
+  ) : _inputs = const <ChartInput>[],
       _history = history {
+    _scheduleMidnight(history, timer);
     history.addListener(_changed);
     if (!history.isRefreshing) {
       final DateTime? failedAt = history.failedAt;
@@ -111,6 +124,22 @@ class ChartSource extends ChangeNotifier
 
   final List<ChartInput> _inputs;
   final ListeningHistory? _history;
+  Timer? _midnight;
+
+  /// Works the chart out again a moment past the next local midnight, and
+  /// then at each one after.
+  void _scheduleMidnight(
+    ListeningHistory history,
+    Timer Function(Duration duration, void Function() callback) timer,
+  ) {
+    final DateTime now = history.clock().toLocal();
+    final DateTime next = DateTime(now.year, now.month, now.day + 1);
+    // A moment past midnight, so the new day has begun.
+    _midnight = timer(next.difference(now) + const Duration(seconds: 1), () {
+      _changed();
+      _scheduleMidnight(history, timer);
+    });
+  }
 
   /// Works out the data from the loaded lists.
   final ChartData Function() build;
@@ -195,6 +224,7 @@ class ChartSource extends ChangeNotifier
   @override
   void dispose() {
     _disposed = true;
+    _midnight?.cancel();
     _history?.removeListener(_changed);
     for (final ChartInput input in _inputs) {
       input.list.removeListener(_changed);

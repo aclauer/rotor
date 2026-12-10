@@ -225,10 +225,17 @@ class _ColumnsChart extends StatelessWidget {
                             else if (i == data.highlight)
                               // Wider than its column: it may reach over
                               // the neighbours, whose values aren't shown.
+                              // At either end it grows inward, so it stays
+                              // inside the chart.
                               SizedBox(
                                 height: labelHeight,
                                 child: OverflowBox(
                                   maxWidth: double.infinity,
+                                  alignment: i == 0
+                                      ? Alignment.centerLeft
+                                      : i == data.bars.length - 1
+                                      ? Alignment.centerRight
+                                      : Alignment.center,
                                   child: label(
                                     data.bars[i].valueLabel,
                                     strong: true,

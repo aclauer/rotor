@@ -147,14 +147,15 @@ abstract final class HistoryChartMath {
       ]),
       shortMinutes,
       longMinutes,
+      spoken: spokenMinutes,
     );
   }
 
   /// The listening sessions of the last 7 days by length, in columns:
   /// under 15 minutes, 15–30, 30–60, 1–2 hours and 2 hours or more. A
   /// length on a bound counts in the column above it. The longest
-  /// session's column is highlighted, and the caption gives its length and
-  /// when it started: the latest of equals.
+  /// session's column is highlighted, and the caption gives its length,
+  /// its day and when it started: the latest of equals.
   static ChartData sessions(
     Iterable<HistoryPlay> plays,
     DateTime now, {
@@ -166,11 +167,13 @@ abstract final class HistoryChartMath {
     }
     final List<int> counts = List<int>.filled(sessionBounds.length + 1, 0);
     HistorySession? longest;
+    DateTime? longestDate;
     for (final HistoryDay day in grouped.reversed) {
       for (final HistorySession session in day.sessions.reversed) {
         counts[sessionColumn(_length(session))]++;
         if (longest == null || _length(session) >= _length(longest)) {
           longest = session;
+          longestDate = day.date;
         }
       }
     }
@@ -191,12 +194,16 @@ abstract final class HistoryChartMath {
       '2h+',
     ];
     final DateTime today = HistoryRules.dateOf(now, localTime);
-    final DateTime start = localTime(longest.start.toUtc());
-    final String day = _dayName(
-      HistoryRules.dateOf(longest.start, localTime),
-      today,
-      short: true,
-    );
+    // Named by the day the session belongs to, which is always one of the
+    // charts' days. A session whose first song started the day before
+    // starts at that day's midnight, where sessions are split.
+    final DateTime date = longestDate!;
+    final DateTime started = localTime(longest.start.toUtc());
+    final DateTime start =
+        HistoryRules.dateOf(longest.start, localTime).isBefore(date)
+        ? date
+        : started;
+    final String day = _dayName(date, today, short: true);
     return ChartData(
       style: ChartStyle.columns,
       bars: <ChartBar>[
@@ -292,6 +299,20 @@ abstract final class HistoryChartMath {
     return rest == 0 ? '${minutes ~/ 60}h' : '${minutes ~/ 60}h ${rest}m';
   }
 
+  /// [minutes] as read aloud, such as "1 minute" or "2 hours 5 minutes".
+  static String spokenMinutes(int minutes) {
+    String unit(int count, String name) =>
+        count == 1 ? '1 $name' : '$count ${name}s';
+    final int hours = minutes ~/ 60;
+    final int rest = minutes % 60;
+    if (hours == 0) {
+      return unit(rest, 'minute');
+    }
+    return rest == 0
+        ? unit(hours, 'hour')
+        : '${unit(hours, 'hour')} ${unit(rest, 'minute')}';
+  }
+
   /// [minutes] for a caption, such as "45 min" or "2 h 5 min".
   static String longMinutes(int minutes) {
     if (minutes < 60) {
@@ -319,8 +340,9 @@ abstract final class HistoryChartMath {
     LocalTime localTime,
     int Function(HistoryDay day) value,
     String Function(int value) valueLabel,
-    String Function(int value) captionValue,
-  ) {
+    String Function(int value) captionValue, {
+    String Function(int value)? spoken,
+  }) {
     final Map<DateTime, HistoryDay> byDate = <DateTime, HistoryDay>{
       for (final HistoryDay day in grouped) day.date: day,
     };
@@ -350,6 +372,7 @@ abstract final class HistoryChartMath {
             shortLabel: _dayName(window[i], today, short: true),
             value: values[i].toDouble(),
             valueLabel: valueLabel(values[i]),
+            spokenValue: spoken?.call(values[i]),
           ),
       ],
       highlight: top,

@@ -306,6 +306,33 @@ void main() {
       expect(HistoryChartMath.longMinutes(59), '59 min');
       expect(HistoryChartMath.shortMinutes(0), '0');
     });
+
+    test('reads the minutes in full', () {
+      expect(HistoryChartMath.spokenMinutes(0), '0 minutes');
+      expect(HistoryChartMath.spokenMinutes(1), '1 minute');
+      expect(HistoryChartMath.spokenMinutes(45), '45 minutes');
+      expect(HistoryChartMath.spokenMinutes(60), '1 hour');
+      expect(HistoryChartMath.spokenMinutes(61), '1 hour 1 minute');
+      expect(HistoryChartMath.spokenMinutes(125), '2 hours 5 minutes');
+
+      final ChartData data = HistoryChartMath.listeningTime(
+        <HistoryPlay>[
+          _play('Long', DateTime.utc(2026, 12, 10, 9), minutes: 125),
+        ],
+        _now,
+        localTime: _utc,
+      );
+
+      expect(data.bars.last.valueLabel, '2h 5m');
+      expect(data.bars.last.spokenValue, '2 hours 5 minutes');
+      expect(
+        data.semanticsLabel,
+        contains(
+          'Tuesday, Dec 8: 0 minutes, Yesterday: 0 minutes, '
+          'Today: 2 hours 5 minutes.',
+        ),
+      );
+    });
   });
 
   group('Sessions', () {
@@ -369,6 +396,18 @@ void main() {
 
       expect(_values(data), <String>['2', '0', '0', '0', '0']);
       expect(data.caption, 'Longest: 3 min, Today 9:30 AM');
+    });
+
+    test('a session past midnight is named by its own day, from midnight', () {
+      // The first song started at 23:59 on the 3rd, before the charts'
+      // days; the session belongs to Friday the 4th.
+      final ChartData data = HistoryChartMath.sessions(
+        <HistoryPlay>[_play('Early', DateTime.utc(2026, 12, 4, 0, 2))],
+        _now,
+        localTime: _utc,
+      );
+
+      expect(data.caption, 'Longest: 3 min, Fri 12:00 AM');
     });
 
     test('ties go to the latest session', () {

@@ -21,6 +21,7 @@ class ChartBar {
     required this.value,
     required this.valueLabel,
     this.shortLabel,
+    this.spokenValue,
   });
 
   /// The name under or beside the bar, as read aloud.
@@ -29,6 +30,10 @@ class ChartBar {
   /// A shorter name drawn under a column in place of [label], such as
   /// "Mon" for "Monday, Dec 7", or null to draw [label].
   final String? shortLabel;
+
+  /// The value as read aloud, when [valueLabel] is abbreviated, such as
+  /// "2 hours 5 minutes" for "2h 5m", or null to read [valueLabel].
+  final String? spokenValue;
 
   /// The name drawn for the bar: [shortLabel], or [label] without one.
   String get drawnLabel => shortLabel ?? label;
@@ -44,11 +49,13 @@ class ChartBar {
       other is ChartBar &&
       other.label == label &&
       other.shortLabel == shortLabel &&
+      other.spokenValue == spokenValue &&
       other.value == value &&
       other.valueLabel == valueLabel;
 
   @override
-  int get hashCode => Object.hash(label, shortLabel, value, valueLabel);
+  int get hashCode =>
+      Object.hash(label, shortLabel, spokenValue, value, valueLabel);
 
   @override
   String toString() => 'ChartBar($label, $valueLabel)';
@@ -127,13 +134,16 @@ class ChartData {
       );
 
   /// What a screen reader reads for the chart: every bar's label and
-  /// value, then the caption.
+  /// spoken value, then the caption.
   String get semanticsLabel {
     if (isEmpty) {
       return caption;
     }
     final String values = bars
-        .map((ChartBar bar) => '${bar.label}: ${bar.valueLabel}')
+        .map(
+          (ChartBar bar) =>
+              '${bar.label}: ${bar.spokenValue ?? bar.valueLabel}',
+        )
         .join(', ');
     return '$values. $caption';
   }
