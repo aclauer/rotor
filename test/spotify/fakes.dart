@@ -125,19 +125,26 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
   FakeSpotifyLibrary({
     this.playlistList = const <SpotifyPlaylist>[],
     this.playlistItems = const <String, List<SpotifyTrack>>{},
-    this.savedTrackList = const <SpotifyTrack>[],
-    this.savedAlbumList = const <SpotifyAlbum>[],
+    List<SpotifyTrack> savedTrackList = const <SpotifyTrack>[],
+    List<SpotifyAlbum> savedAlbumList = const <SpotifyAlbum>[],
     this.albumTrackLists = const <String, List<SpotifyTrack>>{},
     this.artistList = const <SpotifyArtist>[],
     this.showList = const <SpotifyShow>[],
     this.artistAlbumLists = const <String, List<SpotifyAlbum>>{},
     this.showEpisodeLists = const <String, List<SpotifyTrack>>{},
     this.pageSize = 50,
-  });
+  }) : savedTrackList = List<SpotifyTrack>.of(savedTrackList),
+       savedAlbumList = List<SpotifyAlbum>.of(savedAlbumList);
 
   final List<SpotifyPlaylist> playlistList;
   final Map<String, List<SpotifyTrack>> playlistItems;
+
+  /// The liked songs, most recently saved first. [addToLibrary] and
+  /// [removeFromLibrary] change it.
   final List<SpotifyTrack> savedTrackList;
+
+  /// The saved albums, most recently saved first. [addToLibrary] and
+  /// [removeFromLibrary] change it.
   final List<SpotifyAlbum> savedAlbumList;
   final Map<String, List<SpotifyTrack>> albumTrackLists;
   final List<SpotifyArtist> artistList;
@@ -224,6 +231,59 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
   @override
   Future<SpotifyPage<SpotifyTrack>> showEpisodes(SpotifyShow show) =>
       _page('showEpisodes', showEpisodeLists[show.id] ?? <SpotifyTrack>[]);
+
+  /// The library changes made, in order: `+uri` for an add and `-uri` for
+  /// a removal.
+  final List<String> libraryChanges = <String>[];
+
+  Future<void> _libraryCall(String method) async {
+    await gate?.future;
+    calls[method] = (calls[method] ?? 0) + 1;
+    final Exception? error = errors[method];
+    if (error != null) {
+      throw error;
+    }
+  }
+
+  @override
+  Future<bool> isInLibrary(String uri) async {
+    await _libraryCall('isInLibrary');
+    return _saved(uri);
+  }
+
+  bool _saved(String uri) =>
+      savedTrackList.any((SpotifyTrack track) => track.uri == uri) ||
+      savedAlbumList.any((SpotifyAlbum album) => album.uri == uri);
+
+  @override
+  Future<void> addToLibrary(String uri) async {
+    await _libraryCall('addToLibrary');
+    libraryChanges.add('+$uri');
+    if (_saved(uri)) {
+      return;
+    }
+    final Iterable<SpotifyTrack> tracks = <SpotifyTrack>[
+      for (final List<SpotifyTrack> list in playlistItems.values) ...list,
+      for (final List<SpotifyTrack> list in albumTrackLists.values) ...list,
+    ].where((SpotifyTrack track) => track.uri == uri);
+    if (tracks.isNotEmpty) {
+      savedTrackList.insert(0, tracks.first);
+    }
+    final Iterable<SpotifyAlbum> albums = <SpotifyAlbum>[
+      for (final List<SpotifyAlbum> list in artistAlbumLists.values) ...list,
+    ].where((SpotifyAlbum album) => album.uri == uri);
+    if (albums.isNotEmpty) {
+      savedAlbumList.insert(0, albums.first);
+    }
+  }
+
+  @override
+  Future<void> removeFromLibrary(String uri) async {
+    await _libraryCall('removeFromLibrary');
+    libraryChanges.add('-$uri');
+    savedTrackList.removeWhere((SpotifyTrack track) => track.uri == uri);
+    savedAlbumList.removeWhere((SpotifyAlbum album) => album.uri == uri);
+  }
 }
 
 /// A made-up track for widget tests.

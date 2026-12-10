@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
@@ -19,6 +20,8 @@ import 'package:rotor/src/spotify/spotify_library.dart';
 /// fast, such as on a phone that is offline, doesn't send Spotify a request
 /// for every wheel step past its end. After Spotify says the quota is used
 /// up ([SpotifyQuotaExceeded]), it waits [quotaRetryGap] instead.
+///
+/// [refresh] loads it again from the start, after it changed in Spotify.
 class CachedList<T> extends ChangeNotifier {
   CachedList(
     this._loadFirst, {
@@ -64,8 +67,25 @@ class CachedList<T> extends ChangeNotifier {
   bool _cancelled = false;
   Object? _error;
 
+  // Whether the items are out of date, so the next load starts over.
+  bool _stale = false;
+
+  // How many items a load after [refresh] gets at least, so a screen that
+  // showed them keeps as many rows.
+  int _refreshTarget = 0;
+
+  // Counts loads, so a load that [refresh] replaced drops what it gets.
+  int _loadId = 0;
+
+  int _generation = 0;
+
   /// The items loaded so far, in Spotify's order.
   List<T> get items => UnmodifiableListView<T>(_items);
+
+  /// Changes each time [refresh] replaces the items. Until then, items are
+  /// only ever added at the end, so a view of them only needs the new ones;
+  /// after a change, it has to be made again.
+  int get generation => _generation;
 
   /// Whether [request] was ever called.
   bool get isStarted => _started;
@@ -106,8 +126,8 @@ class CachedList<T> extends ChangeNotifier {
       }
       return;
     }
-    _wanted = count;
-    if (isComplete || isErrorPermanent || _items.length >= count) {
+    _wanted = _stale ? math.max(count, _refreshTarget) : count;
+    if (!_stale && (isComplete || isErrorPermanent || _items.length >= count)) {
       return;
     }
     final DateTime? failedAt = _failedAt;
@@ -182,6 +202,29 @@ class CachedList<T> extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Loads the list again from the start, for when it changed in Spotify,
+  /// such as after a song was added to the library. A load already running
+  /// is dropped. The items loaded so far stay until the new ones are in,
+  /// as many as before or as many as asked for since, and then replace
+  /// them at once, so a screen showing the list keeps its rows meanwhile.
+  /// A list that no screen shows loads again when it's next asked for. A
+  /// list that never loaded has nothing to refresh.
+  void refresh() {
+    if (_cancelled || (_last == null && !_loading && _items.isEmpty)) {
+      return;
+    }
+    _stale = true;
+    _refreshTarget = _items.length;
+    _loadId++;
+    _loading = false;
+    _error = null;
+    _failedAt = null;
+    if (hasListeners) {
+      _wanted = math.max(_wanted, _refreshTarget);
+      _current = _load();
+    }
+  }
+
   /// Whether [cancel] was called.
   bool get isCancelled => _cancelled;
 
@@ -189,34 +232,53 @@ class CachedList<T> extends ChangeNotifier {
   bool get isShown => hasListeners;
 
   Future<void> _load() async {
+    final int id = ++_loadId;
+    // After [refresh], the pages load into a new list, which replaces the
+    // old items once it's done.
+    final bool fresh = _stale;
+    final List<T> loaded = fresh ? <T>[] : _items;
+    SpotifyPage<T>? last = fresh ? null : _last;
+    bool current() => !_cancelled && id == _loadId;
     _loading = true;
     _error = null;
     notifyListeners();
     try {
       while (true) {
-        final SpotifyPage<T>? last = _last;
         final SpotifyPage<T> page = last == null
             ? await _loadFirst()
             : await last.next();
-        if (_cancelled) {
+        if (!current()) {
           return;
         }
-        _items.addAll(page.items);
-        _last = page;
-        if (!page.hasNext || _items.length >= _wanted) {
+        loaded.addAll(page.items);
+        last = page;
+        if (!fresh) {
+          _last = page;
+        }
+        if (!page.hasNext || loaded.length >= _wanted) {
           break;
         }
-        // Show each page as it arrives.
-        notifyListeners();
+        if (!fresh) {
+          // Show each page as it arrives.
+          notifyListeners();
+        }
         if (!hasListeners) {
           // Nobody shows the list any more: stop before the next page,
           // until it's asked for again.
-          _wanted = _items.length;
+          _wanted = loaded.length;
           break;
         }
       }
+      if (fresh) {
+        _items
+          ..clear()
+          ..addAll(loaded);
+        _last = last;
+        _stale = false;
+        _generation++;
+      }
     } on Object catch (error) {
-      if (!_cancelled) {
+      if (current()) {
         // A failed [warm] that nobody asked for leaves no error behind.
         if (_started) {
           _error = error;
@@ -225,11 +287,11 @@ class CachedList<T> extends ChangeNotifier {
         onError?.call(error);
       }
     } finally {
-      if (!_cancelled) {
+      if (current()) {
         _loading = false;
       }
     }
-    if (!_cancelled) {
+    if (current()) {
       notifyListeners();
     }
   }
@@ -322,6 +384,10 @@ class LibraryCache {
       }
     }
   }
+
+  /// Refreshes the list for [key], if it's kept, after it changed in
+  /// Spotify. See [CachedList.refresh].
+  void refresh(String key) => _lists[key]?.refresh();
 
   /// Whether the list for [key] is kept, for tests.
   @visibleForTesting
