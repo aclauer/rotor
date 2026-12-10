@@ -14,6 +14,7 @@ class FakeSpotifySearch implements SpotifySearch {
     this.artists = const <SpotifyArtist>[],
     this.playlists = const <SpotifyPlaylist>[],
     this.pageSize = 10,
+    this.skips,
   });
 
   final List<SpotifyTrack> tracks;
@@ -21,6 +22,11 @@ class FakeSpotifySearch implements SpotifySearch {
   final List<SpotifyArtist> artists;
   final List<SpotifyPlaylist> playlists;
   final int pageSize;
+
+  /// Whether a match is left out of its page, as Rotor skips entries it
+  /// can't show, such as unplayable songs. A skipped match still takes its
+  /// place on the page and in the total.
+  final bool Function(Object? item)? skips;
 
   /// Thrown by the next searches while set.
   Exception? error;
@@ -61,7 +67,10 @@ class FakeSpotifySearch implements SpotifySearch {
   SpotifyPage<T> _page<T>(String kind, List<T> all, [int from = 0]) {
     final int end = from + pageSize < all.length ? from + pageSize : all.length;
     return SpotifyPage<T>(
-      items: all.sublist(from, end),
+      items: <T>[
+        for (final T item in all.sublist(from, end))
+          if (!(skips?.call(item) ?? false)) item,
+      ],
       total: all.length,
       next: end < all.length
           ? () async {

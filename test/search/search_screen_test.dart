@@ -121,11 +121,12 @@ void main() {
     bool loggedIn = true,
     Phone phone = iPhone17Pro,
     double devicePixelRatio = 3,
+    FakeSpotifySearch? catalog,
   }) async {
     usePhone(tester, phone, devicePixelRatio: devicePixelRatio);
     haptics = FakeHaptics();
     auth = FakeSpotifyAuth(loggedIn: loggedIn);
-    search = _catalog();
+    search = catalog ?? _catalog();
     library = _library();
     now = DateTime(2026, 11, 30);
     spotify = fakeSpotify(
@@ -381,6 +382,55 @@ void main() {
       await type(tester, 'mix');
       expect(_titles(tester), <String>['Playlists']);
       expect(_details(tester), <String>['1']);
+    });
+
+    testWidgets('skipped results still count as more to come', (
+      WidgetTester tester,
+    ) async {
+      // Every other song can't play, and one of the three artists can't be
+      // shown: pages come back short, but Spotify has more songs.
+      await openSearch(
+        tester,
+        catalog: FakeSpotifySearch(
+          tracks: <SpotifyTrack>[
+            for (int i = 1; i <= 25; i++) fakeTrack('Mock Song $i'),
+          ],
+          artists: <SpotifyArtist>[
+            for (int i = 1; i <= 3; i++)
+              SpotifyArtist(
+                id: 'art$i',
+                uri: 'spotify:artist:art$i',
+                name: 'Mock Artist $i',
+              ),
+          ],
+          skips: (Object? item) => switch (item) {
+            SpotifyTrack(:final String name) => int.parse(
+              name.split(' ').last,
+            ).isOdd,
+            SpotifyArtist(:final String name) => name.endsWith('2'),
+            _ => false,
+          },
+        ),
+      );
+
+      await type(tester, 'mock');
+
+      expect(_titles(tester), <String>['Songs', 'Artists']);
+      // A full page of songs, topped up from the next page, with more to
+      // come; the artists are all in.
+      expect(_details(tester), <String>['10+', '2']);
+      expect(search.laterPages, <String, int>{'track': 1});
+
+      // Songs keeps paging past the short pages to the last song.
+      await pressCenter(tester);
+      await turnWheel(tester, 20);
+      expect(
+        tester.state<ListScreenState>(find.byType(ListScreen)).selectedIndex,
+        11,
+      );
+      expect(_titles(tester).last, 'Mock Song 24');
+      await pressMenu(tester);
+      expect(_details(tester), <String>['12', '2']);
     });
 
     testWidgets('no results says so', (WidgetTester tester) async {

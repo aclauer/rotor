@@ -40,6 +40,46 @@ void main() {
     expect(results.songs.items, hasLength(12));
   });
 
+  test('a page of mostly skipped results is topped up to a page', () async {
+    // Only every fourth song can be shown.
+    final FakeSpotifySearch search = FakeSpotifySearch(
+      tracks: <SpotifyTrack>[
+        for (int i = 1; i <= 60; i++) fakeTrack('Mock $i'),
+      ],
+      skips: (Object? item) =>
+          int.parse((item! as SpotifyTrack).name.split(' ').last) % 4 != 0,
+    );
+    final SearchQueryResults results = SearchCache(search).results('mock');
+    // A list loads past its first page only while something shows it.
+    results.songs.addListener(() {});
+
+    results.request();
+    await pumpEventQueue();
+
+    // The first page had 2 songs to show; the next 3 pages topped it up.
+    expect(results.songs.items, hasLength(SearchQueryResults.firstRows));
+    expect(search.laterPages, <String, int>{'track': 3});
+    expect(results.songs.isComplete, isFalse);
+  });
+
+  test('a kind whose pages are all skipped stops at the end', () async {
+    final FakeSpotifySearch search = FakeSpotifySearch(
+      tracks: <SpotifyTrack>[
+        for (int i = 1; i <= 25; i++) fakeTrack('Mock $i'),
+      ],
+      skips: (Object? item) => item is SpotifyTrack,
+    );
+    final SearchQueryResults results = SearchCache(search).results('mock');
+    results.songs.addListener(() {});
+
+    results.request();
+    await pumpEventQueue();
+
+    expect(results.songs.items, isEmpty);
+    expect(results.songs.isComplete, isTrue);
+    expect(search.laterPages, <String, int>{'track': 2});
+  });
+
   test('a failed search is asked again once the retry gap passed', () async {
     DateTime now = DateTime(2026);
     final FakeSpotifySearch search = FakeSpotifySearch(tracks: catalog.tracks)

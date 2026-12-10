@@ -77,10 +77,15 @@ class SearchQueryResults {
     for (final SearchKind kind in SearchKind.values) of(kind),
   ];
 
-  /// Asks each list for its first page.
+  /// How many rows of each kind [request] loads: a full page, topped up
+  /// from later pages when Rotor skips some of a page's entries, so a kind
+  /// with more results never counts fewer than a page.
+  static const int firstRows = SpotifyWebSearch.maxPageSize;
+
+  /// Asks each list for its first [firstRows] rows.
   void request() {
     for (final CachedList<Object?> list in all) {
-      list.request(1);
+      list.request(firstRows);
     }
   }
 
