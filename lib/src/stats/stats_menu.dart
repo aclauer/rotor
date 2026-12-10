@@ -118,11 +118,13 @@ abstract final class StatsMenu {
 
   /// A Top Tracks row: "1. Title", with the artists on the right.
   /// Selecting it plays the song on its own, as [SpotifyMenus.trackRow]
-  /// does: a top list has no Spotify context to play it in.
+  /// does: a top list has no Spotify context to play it in. Holding the
+  /// center button opens the song's library options.
   static ListItem trackRow(SpotifyRanked<SpotifyTrack> ranked) => ListItem(
     title: '${ranked.rank}. ${ranked.item.name}',
     detail: _orNull(ranked.item.artistNames),
     onSelect: SpotifyMenus.trackRow(ranked.item).onSelect,
+    onHold: SpotifyMenus.libraryOptions(ranked.item),
   );
 
   /// A Top Artists row: "1. Name". Selecting it opens the artist's albums,
@@ -141,11 +143,12 @@ abstract final class StatsMenu {
 
   /// A Recently Played row: the song, with how long ago it played.
   /// Selecting it plays the song on its own, as [SpotifyMenus.trackRow]
-  /// does.
+  /// does. Holding the center button opens the song's library options.
   static ListItem playRow(SpotifyPlay play, DateTime now) => ListItem(
     title: play.track.name,
     detail: timeAgo(play.playedAt, now),
     onSelect: SpotifyMenus.trackRow(play.track).onSelect,
+    onHold: SpotifyMenus.libraryOptions(play.track),
   );
 
   /// A short time since [time] for a list row: "Now" under a minute, then
