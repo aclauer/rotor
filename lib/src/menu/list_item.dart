@@ -95,6 +95,7 @@ class ListItem {
   const ListItem({
     required this.title,
     this.detail,
+    this.spokenDetail,
     this.opens,
     this.onSelect,
     this.onHold,
@@ -131,6 +132,10 @@ class ListItem {
   /// Optional short text on the right of the row, such as a count or a
   /// time.
   final String? detail;
+
+  /// What a screen reader reads for [detail] when it should say more than
+  /// is drawn, such as the artists after a time, or null to read [detail].
+  final String? spokenDetail;
 
   /// The screen the center button opens, or null if selecting the row does
   /// nothing.
