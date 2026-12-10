@@ -345,12 +345,12 @@ void main() {
       expect(last.bottom, closeTo(viewport.bottom, 0.001));
       // Every tick moved the highlight down, the last one onto the last row;
       // the steps after it were silent.
-      expect(haptics.ticks, 46);
+      expect(haptics.ticks, 106);
       expect(haptics.selections, _strictlyIncreasing);
       expect(haptics.selections.where((int row) => row == 299), hasLength(1));
 
       await spinWheel(tester, 24, stepsPerSecond: 72);
-      expect(haptics.ticks, 46);
+      expect(haptics.ticks, 106);
       // Back up, slowly, one row per step.
       await spinWheel(tester, -3, stepsPerSecond: 24);
       expect(_selected(tester), 296);
@@ -368,7 +368,7 @@ void main() {
 
       await spinWheel(tester, -48, stepsPerSecond: 72);
       expect(_selected(tester), 0);
-      expect(haptics.selections, hasLength(14));
+      expect(haptics.selections, hasLength(19));
       expect(haptics.selections.reversed.toList(), _strictlyIncreasing);
       expect(haptics.selections.where((int row) => row == 0), hasLength(1));
       // The step onto the first row moved several rows at once.
@@ -471,7 +471,7 @@ void main() {
       addTearDown(router.dispose);
       final List<ListItem> items = songs(300).items!;
 
-      // 40 steps at 72 steps per second, returning the steps that moved.
+      // 80 steps at 72 steps per second, returning the steps that moved.
       Future<int> spin(ListSpec spec, WheelAccelerationConfig config) async {
         await tester.pumpWidget(const SizedBox());
         await tester.pumpWidget(
@@ -479,7 +479,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         int moved = 0;
-        for (int i = 0; i < 40; i++) {
+        for (int i = 0; i < 80; i++) {
           if (router.step(1)) {
             moved++;
           }
@@ -498,12 +498,12 @@ void main() {
       ListSpec spec(PagedListSource source) =>
           ListSpec.source(title: 'Songs', source: (_) => source);
 
-      expect(await spin(songs(300), const WheelAccelerationConfig()), 40);
+      expect(await spin(songs(300), const WheelAccelerationConfig()), 80);
       final int allLoaded = _selected(tester);
       expect(allLoaded, greaterThan(200));
 
       final PagedListSource source = paged();
-      expect(await spin(spec(source), const WheelAccelerationConfig()), 40);
+      expect(await spin(spec(source), const WheelAccelerationConfig()), 80);
       expect(_selected(tester), allLoaded);
       // The screen asked further ahead as the rows per step grew.
       expect(source.requests.reduce(math.max), greaterThan(250));
@@ -515,7 +515,7 @@ void main() {
           spec(paged()),
           const WheelAccelerationConfig(lookaheadSteps: 0),
         ),
-        lessThan(40),
+        lessThan(80),
       );
       expect(_selected(tester), lessThan(allLoaded));
     });
@@ -537,13 +537,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(source.value.items, hasLength(50));
 
-      // 60 steps per second, recording how far each step moved.
+      // 72 steps per second, recording how far each step moved.
       final List<int> moves = <int>[];
       for (int i = 0; i < 60; i++) {
         final int before = _selected(tester);
         router.step(1);
         moves.add(_selected(tester) - before);
-        await tester.pump(const Duration(microseconds: 16667));
+        await tester.pump(const Duration(microseconds: 13889));
       }
       // The list passed 100 loaded rows during the spin, loaded early
       // because the wheel was fast; only then did the rows per step climb,
@@ -551,7 +551,7 @@ void main() {
       final int first = moves.indexWhere((int m) => m > 1);
       expect(first, greaterThan(0));
       expect(moves.take(first), everyElement(1));
-      expect(moves.sublist(first, first + 4), <int>[2, 4, 8, 8]);
+      expect(moves.sublist(first, first + 4), <int>[2, 3, 3, 3]);
       expect(source.requests.reduce(math.max), greaterThan(250));
     });
   });
