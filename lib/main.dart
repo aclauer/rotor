@@ -9,6 +9,7 @@ import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/playback/spotify_playback.dart';
 import 'package:rotor/src/playback/spotify_remote.dart';
+import 'package:rotor/src/playback/spotify_web_player.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/settings/settings_store.dart';
@@ -24,9 +25,11 @@ import 'package:rotor/src/theme/font_licenses.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   registerFontLicenses();
-  final RotorSettings settings = RotorSettings(
-    await openSettingsStore(BoolSetting.keys),
-  );
+  final SettingsStore store = await openSettingsStore(<String>{
+    ...BoolSetting.keys,
+    ...PhoneDeviceCache.keys,
+  });
+  final RotorSettings settings = RotorSettings(store);
   final http.Client httpClient = http.Client();
   final SpotifyAuthService auth = SpotifyAuthService.fromEnvironment(
     httpClient: httpClient,
@@ -45,6 +48,8 @@ Future<void> main() async {
     search: SpotifyWebSearch(api),
     stats: SpotifyWebStats(api),
   );
+  final PhoneDeviceCache phoneDevice = PhoneDeviceCache(store)
+    ..forgetOnLoginChange(account);
   // Where there's no Spotify bridge (Android), every command fails
   // with "Spotify isn't available on this device."
   final SpotifyPlayback playback = SpotifyPlayback(
@@ -53,6 +58,17 @@ Future<void> main() async {
     clientId: SpotifyConfig.clientId,
     redirectUri: SpotifyConfig.redirectUri,
     appResumed: SpotifyPlayback.appResumes(),
+    webPlayer: SpotifyWebPlayer(
+      // Its own client, so a slow answer or a rate limit fails fast and
+      // playback falls back to the Spotify app instead of waiting.
+      api: SpotifyWebApi(
+        auth: auth,
+        httpClient: httpClient,
+        requestTimeout: const Duration(milliseconds: 1500),
+        maxRateLimitRetries: 0,
+      ),
+      devices: phoneDevice,
+    ),
   );
   unawaited(account.start());
   // Kept for the app's life, like the account it follows.
