@@ -65,13 +65,14 @@ abstract final class MenuTree {
   );
 
   /// Settings: the toggles, which show On or Off and change with the center
-  /// button, then the Spotify speakers and the Spotify account.
+  /// button, Sorting, Speakers, then the Spotify account.
   static const ListSpec settings = ListSpec(
     title: 'Settings',
     items: <ListItem>[
       ListItem(title: 'Haptics', toggles: BoolSetting.haptics),
       ListItem(title: 'Click Sound', toggles: BoolSetting.clickSound),
       ListItem(title: 'Large Text', toggles: BoolSetting.largeText),
+      ListItem(title: 'Sorting', opens: sorting),
       ListItem(
         title: SpeakersMenu.title,
         opens: ListSpec.source(
@@ -85,6 +86,45 @@ abstract final class MenuTree {
       ),
     ],
   );
+
+  /// Settings → Sorting: one row per list the user can sort, showing its
+  /// order. Each opens the list's orders, with a check mark on the current
+  /// one; the center button picks one.
+  static const ListSpec sorting = ListSpec(
+    title: 'Sorting',
+    items: <ListItem>[
+      ListItem(
+        title: 'Songs',
+        showsSortOf: SortedList.songs,
+        opens: ListSpec.source(title: 'Songs', source: _songsSorts),
+      ),
+      ListItem(
+        title: 'Albums',
+        showsSortOf: SortedList.albums,
+        opens: ListSpec.source(title: 'Albums', source: _albumsSorts),
+      ),
+      ListItem(
+        title: 'Podcasts',
+        showsSortOf: SortedList.podcasts,
+        opens: ListSpec.source(title: 'Podcasts', source: _podcastsSorts),
+      ),
+    ],
+  );
+
+  /// The rows that choose [list]'s order.
+  static List<ListItem> sortOptions(SortedList list) => <ListItem>[
+    for (final LibrarySort sort in list.options)
+      ListItem(title: sort.label, choosesSort: SortChoice(list, sort)),
+  ];
+
+  static ListSource _songsSorts(BuildContext context) =>
+      StaticListSource(sortOptions(SortedList.songs));
+
+  static ListSource _albumsSorts(BuildContext context) =>
+      StaticListSource(sortOptions(SortedList.albums));
+
+  static ListSource _podcastsSorts(BuildContext context) =>
+      StaticListSource(sortOptions(SortedList.podcasts));
 
   /// The main menu, the first screen.
   static const ListSpec main = ListSpec(

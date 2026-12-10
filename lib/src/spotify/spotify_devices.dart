@@ -137,17 +137,21 @@ class SpotifyWebDevices implements SpotifyDevices {
   @override
   Future<bool> isPlaying() async {
     // No Content means nothing is playing or paused anywhere.
-    final Map<String, Object?>? body = await api.getJsonOrNull(
+    final Map<String, Object?>? body = await api.send(
+      'GET',
       api.endpoint('me/player'),
     );
     return body?['is_playing'] == true;
   }
 
   @override
-  Future<void> transfer(String deviceId, {required bool play}) => api.putJson(
-    api.endpoint('me/player'),
-    transferBody(deviceId, play: play),
-  );
+  Future<void> transfer(String deviceId, {required bool play}) async {
+    await api.send(
+      'PUT',
+      api.endpoint('me/player'),
+      body: transferBody(deviceId, play: play),
+    );
+  }
 
   /// The body of `PUT /me/player`: Spotify takes exactly one device ID.
   static Map<String, Object?> transferBody(
