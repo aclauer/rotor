@@ -16,23 +16,23 @@ abstract interface class SettingsStore {
   /// The saved text for [key], or null if none was saved.
   String? getString(String key);
 
-  /// Saves the text [value] for [key].
-  Future<void> setString(String key, String value);
+  /// Saves [value] for [key], or removes what was saved when it's null.
+  Future<void> setString(String key, String? value);
 }
 
 /// A [SettingsStore] that keeps values in memory only, so they're lost when
 /// the app closes. Used when nothing else is given, and when the device's
 /// store can't be opened.
 class MemorySettingsStore implements SettingsStore {
-  MemorySettingsStore([Map<String, bool>? values, Map<String, String>? texts])
+  MemorySettingsStore([Map<String, bool>? values, Map<String, String>? strings])
     : values = <String, bool>{...?values},
-      texts = <String, String>{...?texts};
+      strings = <String, String>{...?strings};
 
   /// The on/off values saved so far.
   final Map<String, bool> values;
 
   /// The text values saved so far.
-  final Map<String, String> texts;
+  final Map<String, String> strings;
 
   @override
   bool? getBool(String key) => values[key];
@@ -43,11 +43,15 @@ class MemorySettingsStore implements SettingsStore {
   }
 
   @override
-  String? getString(String key) => texts[key];
+  String? getString(String key) => strings[key];
 
   @override
-  Future<void> setString(String key, String value) async {
-    texts[key] = value;
+  Future<void> setString(String key, String? value) async {
+    if (value == null) {
+      strings.remove(key);
+    } else {
+      strings[key] = value;
+    }
   }
 }
 
@@ -87,8 +91,9 @@ class SharedPreferencesSettingsStore implements SettingsStore {
   }
 
   @override
-  Future<void> setString(String key, String value) =>
-      _preferences.setString(key, value);
+  Future<void> setString(String key, String? value) => value == null
+      ? _preferences.remove(key)
+      : _preferences.setString(key, value);
 }
 
 /// Opens the device's store for [keys]. If it can't be opened, reports the

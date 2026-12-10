@@ -34,7 +34,7 @@ dart run tool/click_sound.dart
 ## Settings
 
 - `RotorSettings` (`lib/src/settings/rotor_settings.dart`) holds the on/off settings, each a `BoolSetting` with a key and a default: `haptics` and `click_sound`, both on, and `large_text`, off. It also holds the order of each `SortedList` (see [Sorting](#sorting)). Changes notify listeners at once and save in the background.
-- They're saved in a `SettingsStore` (`lib/src/settings/settings_store.dart`). The app uses `SharedPreferencesSettingsStore` ([`shared_preferences`](https://pub.dev/packages/shared_preferences): `NSUserDefaults` on iOS, `DataStore` on Android), opened by `openSettingsStore(RotorSettings.keys)` in `main` before the first frame, so settings persist across launches. If it can't be opened, the app starts with the defaults in memory.
+- They're saved in a `SettingsStore` (`lib/src/settings/settings_store.dart`). The app uses `SharedPreferencesSettingsStore` ([`shared_preferences`](https://pub.dev/packages/shared_preferences): `NSUserDefaults` on iOS, `DataStore` on Android), opened by `openSettingsStore` in `main` with `RotorSettings.keys` and the saved device's keys (`PhoneDeviceCache.keys`) before the first frame, so settings persist across launches. If it can't be opened, the app starts with the defaults in memory.
 - `RotorSettingsScope` provides the settings to the screens, and rebuilds rows that show a setting when it changes.
 
 ### The Settings menu

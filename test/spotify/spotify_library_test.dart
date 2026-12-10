@@ -208,7 +208,8 @@ void main() {
         'me/tracks?market=from_token&limit=3': () =>
             fixture('saved_tracks_page1'),
         'me/tracks?offset=3&limit=3&market=from_token': () =>
-            ++secondPageCalls == 1
+            // A server error that outlasts the API's one retry.
+            ++secondPageCalls <= 2
             ? http.Response('', 500)
             : fixture('saved_tracks_page2'),
       }, pageSize: 3);
@@ -217,12 +218,12 @@ void main() {
       final Future<SpotifyPage<SpotifyTrack>> b = first.next();
       expect(identical(a, b), isTrue);
       await expectLater(a, throwsA(isA<SpotifyApiFailed>()));
-      expect(secondPageCalls, 1);
+      expect(secondPageCalls, 2);
 
       final SpotifyPage<SpotifyTrack> second = await first.next();
       expect(second.items.single.name, 'Last Real Song');
       expect(await first.next(), same(second));
-      expect(secondPageCalls, 2);
+      expect(secondPageCalls, 3);
     });
 
     test('a next link off the API root is never followed', () async {

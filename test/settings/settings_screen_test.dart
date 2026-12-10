@@ -420,7 +420,7 @@ void main() {
       expect(_detail(tester, 'Artist'), ListItem.checkMark);
       expect(_detail(tester, 'Date Added'), isNull);
       expect(haptics.ticks, ticks + 1);
-      expect(store.texts['sort_albums'], 'artist');
+      expect(store.strings['sort_albums'], 'artist');
 
       await pressMenu(tester);
       expect(_detail(tester, 'Albums'), 'Artist');
@@ -506,7 +506,7 @@ void main() {
       skip: !kGoldensSupported,
       tags: kGoldenTag,
       (WidgetTester tester) async {
-        store.texts['sort_songs'] = 'artist';
+        store.strings['sort_songs'] = 'artist';
         await launch(tester, devicePixelRatio: 2);
         await openSettings(tester);
         await highlight(tester, 'Sorting');
