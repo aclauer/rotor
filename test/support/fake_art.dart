@@ -42,3 +42,12 @@ Future<Uint8List> fakeArt(
   });
   return bytes!;
 }
+
+/// Lets images on screen decode, which takes real time, then builds the
+/// frame that shows them.
+Future<void> decodeArt(WidgetTester tester) async {
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 100)),
+  );
+  await tester.pump();
+}

@@ -7,8 +7,10 @@ import 'package:http/http.dart' as http;
 
 import 'package:rotor/src/art/art_cache.dart';
 import 'package:rotor/src/art/art_panel.dart';
+import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/device_layout.dart';
+import 'package:rotor/src/history/listening_history.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/playback/playback.dart';
@@ -16,6 +18,7 @@ import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_stats.dart';
+import 'package:rotor/src/stats/history_menu.dart';
 import 'package:rotor/src/stats/stats_menu.dart';
 
 import '../support/fake_art.dart';
@@ -152,60 +155,150 @@ void main() {
     expect(panel.height, greaterThan(panel.width));
   });
 
-  testWidgets('behind the square, a blurred copy fills the panel, shaded', (
+  testWidgets('behind the square, a small shaded copy fills the panel', (
     WidgetTester tester,
   ) async {
     await loadAll(tester, <String>['one']);
     await start(tester, <ListItem>[_row('one')]);
+    await decodeArt(tester);
 
     final Rect panel = tester.getRect(find.byKey(ListScreen.artPanelKey));
     final Finder background = find.byKey(ArtPanel.backgroundKey);
     expect(tester.getRect(background), panel);
-    final ImageFiltered blur = tester.widget<ImageFiltered>(background);
+    final RawImage copy = tester.widget<RawImage>(background);
+    expect(copy.image!.width, ArtPanel.softWidth);
     expect(
-      blur.imageFilter,
-      ui.ImageFilter.blur(
-        sigmaX: ArtPanel.backgroundBlur,
-        sigmaY: ArtPanel.backgroundBlur,
-        tileMode: TileMode.clamp,
-      ),
+      copy.image!.height,
+      (ArtPanel.softWidth * panel.height / panel.width).round(),
     );
-    // The square's image, not a second, smaller decode.
-    final Image copy = tester.widget<Image>(
-      find.descendant(of: background, matching: find.byType(Image)),
-    );
-    final Image square = tester.widget<Image>(find.byKey(ArtPanel.imageKey));
-    expect(copy.image, square.image);
     expect(copy.fit, BoxFit.cover);
-    // Drawn as is, since a color blended into an image draws differently
-    // across renderers; a separate fill darkens it.
+    expect(copy.filterQuality, FilterQuality.medium);
+    // No filter or blend: it draws the same with every renderer.
+    expect(find.byType(ImageFiltered), findsNothing);
     expect(copy.color, isNull);
     expect(copy.colorBlendMode, isNull);
-    final Finder shade = find.byWidgetPredicate(
-      (Widget widget) =>
-          widget is ColoredBox && widget.color == ArtPanel.backgroundShade,
-    );
-    expect(shade, findsOneWidget);
-    expect(tester.getRect(shade), panel);
     // Under the square.
-    final List<Element> order = find
+    final List<Key?> order = find
         .descendant(
           of: find.byKey(ListScreen.artPanelKey),
           matching: find.byWidgetPredicate(
             (Widget widget) =>
                 widget.key == ArtPanel.backgroundKey ||
-                widget.key == ArtPanel.imageKey ||
-                (widget is ColoredBox &&
-                    widget.color == ArtPanel.backgroundShade),
+                widget.key == ArtPanel.imageKey,
           ),
         )
         .evaluate()
+        .map((Element e) => e.widget.key)
         .toList();
-    expect(order.map((Element e) => e.widget.key), <Key?>[
-      ArtPanel.backgroundKey,
-      null,
-      ArtPanel.imageKey,
+    expect(order, <Key?>[ArtPanel.backgroundKey, ArtPanel.imageKey]);
+  });
+
+  testWidgets('the soft copy is darker than the image', (
+    WidgetTester tester,
+  ) async {
+    images.images[_url('white', 300)] = await fakeArt(
+      tester,
+      from: const Color(0xFFFFFFFF),
+      to: const Color(0xFFFFFFFF),
+    );
+    await start(tester, <ListItem>[_row('white')]);
+    await decodeArt(tester);
+
+    final ui.Image copy = tester
+        .widget<RawImage>(find.byKey(ArtPanel.backgroundKey))
+        .image!;
+    final ByteData pixels = (await tester.runAsync<ByteData?>(
+      copy.toByteData,
+    ))!;
+    // White under the shade.
+    final int expected = (255 * (1 - ArtPanel.backgroundShade.a)).round();
+    expect(pixels.getUint8(0), closeTo(expected, 2));
+    expect(pixels.getUint8(1), closeTo(expected, 2));
+    expect(pixels.getUint8(2), closeTo(expected, 2));
+  });
+
+  testWidgets('the soft copy is made once per cover', (
+    WidgetTester tester,
+  ) async {
+    await loadAll(tester, <String>['one', 'two']);
+    await start(tester, <ListItem>[_row('one'), _row('two')]);
+    await decodeArt(tester);
+    final ui.Image first = tester
+        .widget<RawImage>(find.byKey(ArtPanel.backgroundKey))
+        .image!;
+
+    // Frames that don't change the cover, such as a press or a wait,
+    // keep it.
+    await turn(tester, 1);
+    await tester.pump(const Duration(milliseconds: 50));
+    await turn(tester, -1);
+    await rest(tester);
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(
+      tester
+          .widget<RawImage>(find.byKey(ArtPanel.backgroundKey))
+          .image!
+          .isCloneOf(first),
+      isTrue,
+    );
+  });
+
+  testWidgets('no soft copy on an about square panel', (
+    WidgetTester tester,
+  ) async {
+    final Uint8List bytes = await fakeArt(tester);
+    Future<void> show(Size size) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox.fromSize(
+              size: size,
+              child: ArtPanel(
+                source: ArtSource(
+                  key: 'square',
+                  load: () async => bytes,
+                  peek: () => bytes,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await decodeArt(tester);
+    }
+
+    await show(const Size(120, 122));
+    expect(find.byKey(ArtPanel.imageKey), findsOneWidget);
+    expect(find.byKey(ArtPanel.backgroundKey), findsNothing);
+
+    await show(const Size(120, 300));
+    expect(find.byKey(ArtPanel.backgroundKey), findsOneWidget);
+  });
+
+  testWidgets('a spin back and forth loads only where it rests', (
+    WidgetTester tester,
+  ) async {
+    final List<String> names = <String>['a', 'b', 'c', 'd', 'e', 'f'];
+    await loadAll(tester, names);
+    await start(tester, <ListItem>[
+      for (final String name in names) _row(name),
     ]);
+    images.requests.clear();
+
+    for (int i = 0; i < 4; i++) {
+      await turn(tester, 1);
+      await tester.pump(const Duration(milliseconds: 40));
+    }
+    for (int i = 0; i < 2; i++) {
+      await turn(tester, -1);
+      await tester.pump(const Duration(milliseconds: 40));
+    }
+    await turn(tester, 3);
+    await rest(tester);
+
+    expect(images.requests, <String>[_url('f', 300)]);
   });
 
   testWidgets('waits for the highlight to rest before loading', (
@@ -337,7 +430,11 @@ void main() {
     await turn(tester, -1);
     await rest(tester);
 
-    expect(images.requests.last, _url('flaky', 300));
+    expect(images.requests, <String>[
+      _url('one', 300),
+      _url('flaky', 300),
+      _url('flaky', 300),
+    ]);
     expect(_image(_url('flaky', 300)), findsOneWidget);
     expect(find.byKey(ArtPanel.placeholderKey), findsNothing);
   });
@@ -349,7 +446,6 @@ void main() {
       '<html></html>'.codeUnits,
     );
     await start(tester, <ListItem>[_row('junk')]);
-    expect(find.byKey(ArtPanel.imageKey), findsOneWidget);
 
     // Let the decode fail.
     await tester.runAsync(
@@ -357,7 +453,9 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.byKey(ArtPanel.placeholderKey), findsWidgets);
+    expect(find.byKey(ArtPanel.placeholderKey), findsOneWidget);
+    expect(find.byKey(ArtPanel.imageKey), findsNothing);
+    expect(find.byKey(ArtPanel.backgroundKey), findsNothing);
   });
 
   testWidgets('a row with no images shows the placeholder', (
@@ -402,6 +500,29 @@ void main() {
       expect(playback.imageRequests, hasLength(1));
       expect(_image('spotify-cover:${_playing.imageRef}'), findsOneWidget);
     });
+
+    testWidgets(
+      'a failed cover is not asked for again after the track changes',
+      (WidgetTester tester) async {
+        playback.report(_playing);
+        await start(tester, menu);
+        expect(find.byKey(ArtPanel.placeholderKey), findsOneWidget);
+        expect(playback.imageRequests, <String>[_playing.imageRef!]);
+
+        final PlayerState next = _player(imageRef: 'spotify:image:next');
+        playback.images[next.imageRef!] = await fakeArt(tester);
+        playback.report(next);
+        await tester.pump();
+        await tester.pump(ArtPanel.defaultDebounce);
+        await tester.pumpAndSettle();
+
+        expect(playback.imageRequests, <String>[
+          _playing.imageRef!,
+          next.imageRef!,
+        ]);
+        expect(_image('spotify-cover:${next.imageRef}'), findsOneWidget);
+      },
+    );
 
     testWidgets('a newly opened menu shows the cover on its first frame', (
       WidgetTester tester,
@@ -567,6 +688,19 @@ void main() {
       );
     });
 
+    test('History songs carry the cover kept with the play', () {
+      final SpotifyImage cover = _images('cover').first;
+      final HistoryPlay play = HistoryPlay(
+        trackUri: 'spotify:track:t',
+        name: 'Song',
+        artists: const <String>['Artist'],
+        duration: const Duration(minutes: 3),
+        playedAt: DateTime.utc(2026),
+        image: cover,
+      );
+      expect(imagesOf(HistoryMenu.songRow(play)).single.url, cover.url);
+    });
+
     test('menu rows have no art', () {
       expect(const ListItem(title: 'Music').art, isNull);
     });
@@ -575,12 +709,7 @@ void main() {
   group('golden', () {
     useThresholdGoldenComparator();
 
-    Future<void> decode(WidgetTester tester, Uint8List bytes) async {
-      final BuildContext context = tester.element(find.byType(ArtPanel));
-      final MemoryImage image = MemoryImage(bytes);
-      await tester.runAsync(() => precacheImage(image, context));
-      await tester.pump();
-    }
+    Future<void> decode(WidgetTester tester) => decodeArt(tester);
 
     testWidgets(
       'Classic list with album art on an iPhone 17 Pro',
@@ -604,7 +733,7 @@ void main() {
         ]);
         await turn(tester, 1);
         await rest(tester);
-        await decode(tester, images.images[_url('Night Drive', 300)]!);
+        await decode(tester);
 
         await expectLater(
           find.byType(RotorApp),
@@ -630,7 +759,7 @@ void main() {
           RotorApp(haptics: FakeHaptics(), playback: playback),
         );
         await tester.pumpAndSettle();
-        await decode(tester, cover);
+        await decode(tester);
 
         await expectLater(
           find.byType(RotorApp),
