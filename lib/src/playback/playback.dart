@@ -262,6 +262,12 @@ sealed class PlayRequest {
     int queueIndex,
   }) = PlayInContext;
 
+  /// The tracks [uris], in order, from the one at [index], for a list
+  /// Spotify has no URI for. A player that can't start a list of tracks
+  /// plays the track at [index] on its own.
+  const factory PlayRequest.trackList(List<String> uris, {required int index}) =
+      PlayTrackList;
+
   /// A whole playlist or album from the start.
   const factory PlayRequest.context(String uri) = PlayContext;
 
@@ -377,6 +383,35 @@ final class PlayInContext extends PlayRequest {
   @override
   String toString() =>
       'PlayRequest.inContext($contextUri, $trackUri, index: $index)';
+}
+
+final class PlayTrackList extends PlayRequest {
+  const PlayTrackList(this.uris, {required this.index});
+
+  /// The tracks, in the order they play. Never empty.
+  final List<String> uris;
+
+  /// Where the selected track is in [uris].
+  final int index;
+
+  /// The selected track.
+  String get trackUri => uris[index];
+
+  @override
+  String get startUri => trackUri;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PlayTrackList &&
+      listEquals(other.uris, uris) &&
+      other.index == index;
+
+  @override
+  int get hashCode => Object.hash(Object.hashAll(uris), index);
+
+  @override
+  String toString() =>
+      'PlayRequest.trackList($trackUri, index: $index of ${uris.length})';
 }
 
 final class PlayContext extends PlayRequest {

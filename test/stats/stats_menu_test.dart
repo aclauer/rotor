@@ -230,7 +230,9 @@ void main() {
     expect(_details(tester), <String?>[null, null]);
   });
 
-  testWidgets('a top track plays on its own', (WidgetTester tester) async {
+  testWidgets('a top track plays the list in order from it', (
+    WidgetTester tester,
+  ) async {
     await openStats(tester);
     await open(tester, 0);
     await open(tester, 1);
@@ -240,14 +242,18 @@ void main() {
     await open(tester, 1);
 
     expect(playback.requests, <PlayRequest>[
-      const PlayRequest.track('spotify:track:Second Favorite'),
+      const PlayRequest.trackList(<String>[
+        'spotify:track:Third Wheel',
+        'spotify:track:Second Favorite',
+        'spotify:track:Fixture Anthem',
+      ], index: 1),
     ]);
     // Now Playing opens once it starts.
     expect(_title(tester), 'Now Playing');
     expect(haptics.ticks, ticks + 1);
   });
 
-  testWidgets('a recently played song plays on its own', (
+  testWidgets('a recently played song plays the list in order from it', (
     WidgetTester tester,
   ) async {
     await openStats(tester);
@@ -255,8 +261,14 @@ void main() {
 
     await open(tester, 2);
 
+    // Every play, repeats included, as the list shows them.
     expect(playback.requests, <PlayRequest>[
-      const PlayRequest.track('spotify:track:Third Wheel'),
+      const PlayRequest.trackList(<String>[
+        'spotify:track:Fixture Anthem',
+        'spotify:track:Second Favorite',
+        'spotify:track:Third Wheel',
+        'spotify:track:Fixture Anthem',
+      ], index: 2),
     ]);
     expect(_title(tester), 'Now Playing');
   });
@@ -270,7 +282,11 @@ void main() {
     await open(tester, 2);
 
     expect(playback.requests, <PlayRequest>[
-      const PlayRequest.track('spotify:track:Third Wheel'),
+      const PlayRequest.trackList(<String>[
+        'spotify:track:Fixture Anthem',
+        'spotify:track:Second Favorite',
+        'spotify:track:Third Wheel',
+      ], index: 2),
     ]);
     expect(_title(tester), '4 Weeks');
     expect(_selected(tester), 2);

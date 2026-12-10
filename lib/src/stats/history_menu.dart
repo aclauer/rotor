@@ -8,6 +8,7 @@ import 'package:rotor/src/library/library_sources.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
+import 'package:rotor/src/spotify/spotify_models.dart';
 
 /// Stats → History: the songs played over the last week, by day and then
 /// by listening session, from the [ListeningHistory] Rotor keeps.
@@ -69,20 +70,25 @@ abstract final class HistoryMenu {
     return ListItem(
       title: label,
       detail: HistoryRules.songCount(session.plays.length),
-      opens: ListSpec(
-        title: label,
-        items: <ListItem>[
-          for (final HistoryPlay play in session.plays) songRow(play),
-        ],
-      ),
+      opens: ListSpec(title: label, items: songRows(session.plays)),
     );
   }
 
-  /// A song's row, as in other song lists: the artists on the right, and
-  /// selecting it plays the song. Spotify can only play a list it has a
-  /// URI for, and a session has none, so the song plays on its own.
-  static ListItem songRow(HistoryPlay play) =>
-      SpotifyMenus.trackRow(play.toTrack());
+  /// The rows of a session's [plays], as in other song lists: the artists
+  /// on the right. Selecting one plays the session in order from that song
+  /// ([SpotifyMenus.playInList]), as a session has no Spotify URI.
+  static List<ListItem> songRows(List<HistoryPlay> plays) {
+    final List<SpotifyTrack> tracks = <SpotifyTrack>[
+      for (final HistoryPlay play in plays) play.toTrack(),
+    ];
+    return <ListItem>[
+      for (final SpotifyTrack track in tracks)
+        SpotifyMenus.trackRow(
+          track,
+          play: () => SpotifyMenus.playInList(track, tracks),
+        ),
+    ];
+  }
 }
 
 /// The rows of History: the [history]'s days, updated as it changes.

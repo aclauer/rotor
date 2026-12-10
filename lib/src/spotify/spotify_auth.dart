@@ -22,6 +22,11 @@ abstract interface class SpotifyAuth {
 
   /// Forgets the stored tokens.
   Future<void> logOut();
+
+  /// The permissions (scopes) Spotify granted the stored login, or null
+  /// when that isn't known, such as without a login or for a login saved
+  /// without them. Doesn't touch the network.
+  Future<Set<String>?> grantedScopes();
 }
 
 /// Something went wrong while logging in or refreshing the login.

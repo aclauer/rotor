@@ -701,6 +701,20 @@ void main() {
       expect(harness.haptics.ticks, 0);
       handle.dispose();
     });
+
+    testWidgets('a screen reader long press that holds nothing is a press', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      final _Harness harness = _Harness()..holdResult = false;
+      await tester.pumpWidget(harness.build());
+
+      tester.semantics.longPress(find.semantics.byLabel('Select'));
+
+      expect(harness.taps, <String>['hold', 'center']);
+      expect(harness.haptics.ticks, 0);
+      handle.dispose();
+    });
   });
 
   testWidgets('shows a debug ring by default', (WidgetTester tester) async {

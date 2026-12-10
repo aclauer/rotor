@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/click_wheel/click_wheel.dart';
+import 'package:rotor/src/device/backlight.dart';
 import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
@@ -14,6 +15,8 @@ import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/search/search_screen.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/settings/settings_store.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
@@ -122,6 +125,7 @@ void main() {
     Phone phone = iPhone17Pro,
     double devicePixelRatio = 3,
     FakeSpotifySearch? catalog,
+    RotorSettings? settings,
   }) async {
     usePhone(tester, phone, devicePixelRatio: devicePixelRatio);
     haptics = FakeHaptics();
@@ -137,7 +141,12 @@ void main() {
     );
     playback = FakePlayback();
     await tester.pumpWidget(
-      RotorApp(haptics: haptics, spotify: spotify, playback: playback),
+      RotorApp(
+        haptics: haptics,
+        spotify: spotify,
+        playback: playback,
+        settings: settings,
+      ),
     );
     await tester.pumpAndSettle();
     // Music.
@@ -160,6 +169,49 @@ void main() {
     );
     addTearDown(tester.view.resetViewInsets);
   }
+
+  group('backlight', () {
+    double shade(WidgetTester tester) => tester
+        .widget<AnimatedOpacity>(find.byKey(BacklightShade.shadeKey))
+        .opacity;
+
+    RotorSettings tenSeconds() => RotorSettings(
+      MemorySettingsStore(const <String, bool>{}, <String, String>{
+        'backlight': '10_seconds',
+      }),
+    );
+
+    testWidgets('typing keeps the screen lit', (WidgetTester tester) async {
+      await openSearch(tester, settings: tenSeconds());
+      for (final String text in <String>['m', 'mo', 'moc']) {
+        await tester.pump(const Duration(seconds: 8));
+        await tester.enterText(find.byType(EditableText), text);
+        await tester.pump();
+      }
+      expect(shade(tester), 0);
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(shade(tester), BacklightShade.dimOpacity);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('the screen stays lit while the keyboard is up', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester, settings: tenSeconds());
+      showKeyboard(tester, 300);
+      await tester.pump();
+      await tester.pump(const Duration(minutes: 1));
+      expect(shade(tester), 0);
+
+      tester.view.resetViewInsets();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(shade(tester), BacklightShade.dimOpacity);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
 
   group('opening', () {
     testWidgets('Music → Search opens with the field focused', (
@@ -502,12 +554,18 @@ void main() {
       // No new search.
       expect(search.queries, <String>['mock']);
 
-      // Selecting a song plays it on its own and opens Now Playing.
+      // Selecting a song plays the song results in order from it, and
+      // opens Now Playing.
       await pressCenter(tester);
       await pressCenter(tester);
       expect(_title(tester), 'Now Playing');
-      expect(playback.requests, <PlayRequest>[
-        const PlayRequest.track('spotify:track:Mock Song 1'),
+      expect(playback.requests, hasLength(1));
+      final PlayTrackList request = playback.requests.single as PlayTrackList;
+      expect(request.index, 0);
+      expect(request.trackUri, 'spotify:track:Mock Song 1');
+      // Every song result loaded, in order.
+      expect(request.uris, <String>[
+        for (int i = 1; i <= 25; i++) 'spotify:track:Mock Song $i',
       ]);
     });
 
