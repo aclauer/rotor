@@ -23,7 +23,8 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// shows only whole rows, however tall the screen is. The center button
 /// opens the highlighted item's [ListItem.opens], or, on a row that
 /// [ListItem.toggles] a setting, turns the setting the other way and plays
-/// one tick.
+/// one tick. On a row that [ListItem.choosesSort], it makes that order
+/// current and plays one tick.
 ///
 /// On a list longer than [WheelAccelerationConfig.minListScreens] screenfuls,
 /// a fast spin moves several rows per step (see [WheelAcceleration]), still
@@ -242,6 +243,11 @@ class ListScreenState extends State<ListScreen> {
       _toggle(setting);
       return;
     }
+    final SortChoice? choice = item.choosesSort;
+    if (choice != null) {
+      _choose(choice);
+      return;
+    }
     final void Function(BuildContext context)? onSelect = item.onSelect;
     if (onSelect != null) {
       onSelect(context);
@@ -262,6 +268,19 @@ class ListScreenState extends State<ListScreen> {
       return;
     }
     settings.toggle(setting);
+    final WheelFeedback? feedback = WheelFeedback.maybeOf(context);
+    if (feedback != null) {
+      unawaited(feedback.tick());
+    }
+  }
+
+  /// Makes [choice] its list's order, then plays one tick.
+  void _choose(SortChoice choice) {
+    final RotorSettings? settings = RotorSettings.maybeRead(context);
+    if (settings == null) {
+      return;
+    }
+    settings.setSort(choice.list, choice.sort);
     final WheelFeedback? feedback = WheelFeedback.maybeOf(context);
     if (feedback != null) {
       unawaited(feedback.tick());
@@ -321,7 +340,13 @@ class ListScreenState extends State<ListScreen> {
     final RotorSettings? settings = RotorSettings.maybeOf(context);
     String spoken(ListItem item) {
       final String? detail = item.detailFor(settings);
-      return item.toggles != null && detail != null
+      if (detail == null) {
+        return item.title;
+      }
+      if (item.choosesSort != null) {
+        return '${item.title}, Selected';
+      }
+      return item.toggles != null || item.showsSortOf != null
           ? '${item.title}, $detail'
           : item.title;
     }

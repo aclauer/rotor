@@ -25,7 +25,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   registerFontLicenses();
   final RotorSettings settings = RotorSettings(
-    await openSettingsStore(BoolSetting.keys),
+    await openSettingsStore(RotorSettings.keys),
   );
   final http.Client httpClient = http.Client();
   final SpotifyAuthService auth = SpotifyAuthService.fromEnvironment(

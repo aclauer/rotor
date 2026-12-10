@@ -12,6 +12,7 @@ import 'package:rotor/src/menu/menu_tree.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
@@ -135,6 +136,7 @@ void main() {
     bool loggedIn = true,
     FakeSpotifyLibrary? withLibrary,
     Future<SpotifyProfile> Function()? loadProfile,
+    RotorSettings? settings,
   }) async {
     usePhone(tester, iPhone17Pro);
     haptics = FakeHaptics();
@@ -145,6 +147,7 @@ void main() {
       RotorApp(
         haptics: haptics,
         playback: playback,
+        settings: settings,
         spotify: fakeSpotify(
           auth: auth,
           library: library,
@@ -394,6 +397,113 @@ void main() {
       expect(_titles(tester), <String>['Zebra', 'apple', 'Mango']);
       // The same list, already loaded.
       expect(library.pagesLoaded['savedTracks'], 3);
+    });
+
+    testWidgets('Songs follow the order chosen in Settings, while open', (
+      WidgetTester tester,
+    ) async {
+      final RotorSettings settings = RotorSettings.inMemory();
+      await start(
+        tester,
+        withLibrary: _library(pageSize: 1),
+        settings: settings,
+      );
+      await open(tester, 0);
+      await open(tester, 3);
+      expect(_titles(tester), <String>['apple', 'Mango', 'Zebra']);
+
+      settings.setSort(SortedList.songs, LibrarySort.dateAdded);
+      await tester.pumpAndSettle();
+      expect(_title(tester), 'Songs');
+      expect(_titles(tester), <String>['Zebra', 'apple', 'Mango']);
+
+      settings.setSort(SortedList.songs, LibrarySort.artist);
+      await tester.pumpAndSettle();
+      // By artist: Ann, Max, Zed.
+      expect(_titles(tester), <String>['apple', 'Mango', 'Zebra']);
+      expect(_details(tester), <String?>['Ann', 'Max', 'Zed']);
+      // The list loaded once, whatever the order.
+      expect(library.pagesLoaded['savedTracks'], 3);
+    });
+
+    testWidgets('Albums follow the order chosen in Settings', (
+      WidgetTester tester,
+    ) async {
+      SpotifyAlbum album(String name, String artist, String? released) =>
+          SpotifyAlbum(
+            id: name,
+            uri: 'spotify:album:$name',
+            name: name,
+            artists: <SpotifyArtist>[
+              SpotifyArtist(
+                id: artist,
+                uri: 'spotify:artist:$artist',
+                name: artist,
+              ),
+            ],
+            releaseDate: released,
+          );
+      final RotorSettings settings = RotorSettings.inMemory();
+      await start(
+        tester,
+        settings: settings,
+        withLibrary: FakeSpotifyLibrary(
+          savedAlbumList: <SpotifyAlbum>[
+            album('Kid A', 'Radiohead', '2000-10-02'),
+            album('Abbey Road', 'The Beatles', '1969-09-26'),
+            album('Undated', 'ABBA', null),
+          ],
+        ),
+      );
+      await open(tester, 0);
+      await open(tester, 2);
+      // Date Added: Spotify's order.
+      expect(_titles(tester), <String>['Kid A', 'Abbey Road', 'Undated']);
+
+      settings.setSort(SortedList.albums, LibrarySort.releaseDate);
+      await tester.pumpAndSettle();
+      expect(_titles(tester), <String>['Kid A', 'Abbey Road', 'Undated']);
+
+      settings.setSort(SortedList.albums, LibrarySort.title);
+      await tester.pumpAndSettle();
+      expect(_titles(tester), <String>['Abbey Road', 'Kid A', 'Undated']);
+
+      settings.setSort(SortedList.albums, LibrarySort.artist);
+      await tester.pumpAndSettle();
+      expect(_titles(tester), <String>['Undated', 'Abbey Road', 'Kid A']);
+    });
+
+    testWidgets('Podcasts follow the order chosen in Settings', (
+      WidgetTester tester,
+    ) async {
+      final RotorSettings settings = RotorSettings.inMemory()
+        ..setSort(SortedList.podcasts, LibrarySort.publisher);
+      await start(
+        tester,
+        settings: settings,
+        withLibrary: FakeSpotifyLibrary(
+          showList: <SpotifyShow>[
+            SpotifyShow(
+              id: 'a',
+              uri: 'spotify:show:a',
+              name: 'Alpha',
+              publisher: 'Zed Media',
+            ),
+            SpotifyShow(
+              id: 'b',
+              uri: 'spotify:show:b',
+              name: 'Beta',
+              publisher: 'The Ann Network',
+            ),
+          ],
+        ),
+      );
+      await open(tester, 1);
+      expect(_titles(tester), <String>['Beta', 'Alpha']);
+
+      settings.setSort(SortedList.podcasts, LibrarySort.title);
+      await tester.pumpAndSettle();
+      expect(_titles(tester), <String>['Alpha', 'Beta']);
     });
 
     testWidgets('going back and forth doesn\'t load a list again', (
@@ -772,6 +882,7 @@ void main() {
         'Haptics',
         'Click Sound',
         'Large Text',
+        'Sorting',
         'Spotify',
       ]);
 

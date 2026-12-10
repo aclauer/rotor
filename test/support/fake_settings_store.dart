@@ -4,14 +4,21 @@ import 'package:rotor/src/settings/settings_store.dart';
 /// the device's store. Several app launches can share one, to check that
 /// settings persist.
 class FakeSettingsStore implements SettingsStore {
-  FakeSettingsStore([Map<String, bool>? values])
-    : values = <String, bool>{...?values};
+  FakeSettingsStore([Map<String, bool>? values, Map<String, String>? texts])
+    : values = <String, bool>{...?values},
+      texts = <String, String>{...?texts};
 
-  /// What's saved.
+  /// The on/off values saved.
   final Map<String, bool> values;
 
-  /// Every write, in order.
+  /// The text values saved.
+  final Map<String, String> texts;
+
+  /// Every on/off write, in order.
   final List<(String, bool)> writes = <(String, bool)>[];
+
+  /// Every text write, in order.
+  final List<(String, String)> textWrites = <(String, String)>[];
 
   /// Makes every write fail, as a full disk would.
   bool failWrites = false;
@@ -26,5 +33,17 @@ class FakeSettingsStore implements SettingsStore {
       throw StateError('The store is full');
     }
     values[key] = value;
+  }
+
+  @override
+  String? getString(String key) => texts[key];
+
+  @override
+  Future<void> setString(String key, String value) async {
+    textWrites.add((key, value));
+    if (failWrites) {
+      throw StateError('The store is full');
+    }
+    texts[key] = value;
   }
 }

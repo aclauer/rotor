@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
 import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
 
@@ -134,6 +136,73 @@ class CachedListSource<T> extends ChangeNotifier implements ListSource {
   void dispose() {
     list.removeListener(_changed);
     remapOn?.removeListener(_remap);
+    super.dispose();
+  }
+}
+
+/// A [ListSource] for a list the user sorts in Settings → Sorting: the
+/// source [build] makes for the list's current order.
+///
+/// When the order changes, the source is made again for the new order and
+/// asked for as many rows as the old one, so an open list shows the new
+/// order without reopening. Without [settings], the list keeps its default
+/// order.
+class SettingSortedSource extends ChangeNotifier implements ListSource {
+  SettingSortedSource({required this.list, required this.build, this.settings})
+    : _sort = settings?.sortOf(list) ?? list.defaultSort {
+    _inner = build(_sort)..addListener(_innerChanged);
+    settings?.addListener(_settingsChanged);
+  }
+
+  /// Which list this is.
+  final SortedList list;
+
+  /// Makes the source for one order.
+  final ListSource Function(LibrarySort sort) build;
+
+  /// Where the order is read from.
+  final RotorSettings? settings;
+
+  LibrarySort _sort;
+  late ListSource _inner;
+  int _requested = 0;
+
+  /// The order the rows are in.
+  LibrarySort get sort => _sort;
+
+  @override
+  ListRows get value => _inner.value;
+
+  @override
+  void request(int count) {
+    _requested = math.max(_requested, count);
+    _inner.request(count);
+  }
+
+  void _innerChanged() => notifyListeners();
+
+  void _settingsChanged() {
+    final LibrarySort sort = settings!.sortOf(list);
+    if (sort == _sort) {
+      return;
+    }
+    _sort = sort;
+    _inner
+      ..removeListener(_innerChanged)
+      ..dispose();
+    _inner = build(sort)..addListener(_innerChanged);
+    if (_requested > 0) {
+      _inner.request(_requested);
+    }
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    settings?.removeListener(_settingsChanged);
+    _inner
+      ..removeListener(_innerChanged)
+      ..dispose();
     super.dispose();
   }
 }
