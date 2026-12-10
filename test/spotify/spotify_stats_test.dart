@@ -267,6 +267,33 @@ void main() {
       expect(plays.last.track.artistNames, 'The Placeholders');
     });
 
+    test('reads the context the song played from, if any', () async {
+      final SpotifyStats api = stats(<String, http.Response Function()>{
+        'me/player/recently-played?limit=50': () => _fixture('recently_played'),
+      });
+
+      final List<SpotifyPlay> plays = await api.recentlyPlayed();
+
+      expect(plays.first.contextUri, 'spotify:playlist:pl001');
+      expect(plays.last.contextUri, isNull);
+    });
+
+    test('with a cursor, asks only for the plays after it', () async {
+      final SpotifyStats api = stats(<String, http.Response Function()>{
+        'me/player/recently-played?limit=50&after=1795939200000': () =>
+            _fixture('recently_played'),
+      });
+
+      await api.recentlyPlayed(
+        after: DateTime.fromMillisecondsSinceEpoch(1795939200000, isUtc: true),
+      );
+
+      expect(requested.single.queryParameters, <String, String>{
+        'limit': '50',
+        'after': '1795939200000',
+      });
+    });
+
     test('a response without items is unexpected', () async {
       final SpotifyStats api = stats(<String, http.Response Function()>{
         'me/player/recently-played?limit=50': () =>
