@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/library/smart_playlists.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
+import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
@@ -85,6 +86,34 @@ final List<SpotifyTrack> _likedSongs = <SpotifyTrack>[
 ];
 
 void main() {
+  test('a ranked row keeps everything but its numbered title', () {
+    void hold(BuildContext context) {}
+    final ListItem row = ListItem(
+      title: 'Hit',
+      detail: 'Band',
+      spokenDetail: 'By Band',
+      onSelect: (_) {},
+      onHold: hold,
+    );
+    final ListItem ranked = SmartPlaylists.rankedRow(
+      SpotifyRanked<SpotifyTrack>(3, fakeTrack('Hit')),
+      row,
+    );
+    expect(ranked.title, '3. Hit');
+    expect(ranked.detail, 'Band');
+    expect(ranked.spokenDetail, 'By Band');
+    expect(ranked.onSelect, same(row.onSelect));
+    expect(ranked.onHold, same(hold));
+    expect(ranked.showsChevron, isFalse);
+    expect(
+      const ListItem(
+        title: 'Play',
+        startsPlayback: true,
+      ).copyWith(title: 'Again').startsPlayback,
+      isTrue,
+    );
+  });
+
   group('date filters', () {
     test('Recently Added starts exactly 30 days before now', () {
       final DateTime now = DateTime.utc(2026, 3, 30, 1, 30);
@@ -424,7 +453,8 @@ void main() {
       expect(_title(tester), 'Top 25');
       await turnWheel(tester, 40);
       expect(_selected(tester), 24);
-      expect(_titles(tester).last, 'Hit 25');
+      // Numbered by rank, as in Stats → Top Tracks.
+      expect(_titles(tester).last, '25. Hit 25');
       expect(_status(tester), isNull);
       expect(stats.loads, <String>['topTracks short_term 0']);
 
@@ -442,7 +472,7 @@ void main() {
     ) async {
       await start(tester, top: <SpotifyTrack>[fakeTrack('Hit')]);
       await openPlaylist(tester, 1);
-      expect(_titles(tester), <String>['Hit']);
+      expect(_titles(tester), <String>['1. Hit']);
 
       await pressMenu(tester);
       await pressMenu(tester);

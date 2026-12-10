@@ -15,11 +15,17 @@ import 'package:rotor/src/playback/playback.dart';
 ///   has loaded, from the [Playback] above, or the placeholder when
 ///   nothing is loaded;
 /// - no row, while a list loads: the placeholder.
+///
+/// A list with its own art ([listArt], from [ListSpec.art]) shows that
+/// instead, for every row and while it has none.
 class ListArtPanel extends StatelessWidget {
-  const ListArtPanel({required this.item, super.key});
+  const ListArtPanel({required this.item, this.listArt, super.key});
 
   /// The highlighted row, or null when the list has none.
   final ListItem? item;
+
+  /// The image for the whole list, shown in place of any row's, or null.
+  final ItemArt? listArt;
 
   @override
   Widget build(BuildContext context) {
@@ -48,6 +54,9 @@ class ListArtPanel extends StatelessWidget {
 
   ArtSource? _source(BuildContext context, int pixels, Playback? playback) {
     final ListItem? item = this.item;
+    if (listArt != null) {
+      return listArt!.sourceFor(context, pixels);
+    }
     if (item == null) {
       return null;
     }
@@ -71,6 +80,12 @@ class ListArtPanel extends StatelessWidget {
     final String? ref = player != null && player.hasTrack
         ? player.imageRef
         : null;
+    return coverOf(playback, ref);
+  }
+
+  /// The Spotify cover [ref], loaded through [playback], or null without
+  /// either. A cover loaded before shows at once.
+  static ArtSource? coverOf(Playback? playback, String? ref) {
     if (playback == null || ref == null) {
       return null;
     }
@@ -92,3 +107,26 @@ class ListArtPanel extends StatelessWidget {
 }
 
 typedef _LastCover = ({String ref, Uint8List bytes});
+
+/// One Spotify cover, by its image reference, loaded through the
+/// [Playback] above, as a row's or a list's art. A screen about the song
+/// playing takes the cover when it opens, so it keeps that song's cover
+/// after the track moves on.
+class PlayerCoverArt implements ItemArt {
+  const PlayerCoverArt(this.imageRef);
+
+  /// The cover of what [player] has loaded now, or null when it has none.
+  static PlayerCoverArt? of(PlayerState? player) {
+    final String? ref = player != null && player.hasTrack
+        ? player.imageRef
+        : null;
+    return ref == null ? null : PlayerCoverArt(ref);
+  }
+
+  /// Spotify's reference to the image.
+  final String imageRef;
+
+  @override
+  ArtSource? sourceFor(BuildContext context, int pixels) =>
+      ListArtPanel.coverOf(PlaybackScope.maybeOf(context), imageRef);
+}

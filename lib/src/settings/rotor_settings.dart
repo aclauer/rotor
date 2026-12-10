@@ -301,7 +301,11 @@ class RotorSettings extends ChangeNotifier {
     ...SortedList.keys,
     BacklightTimer.key,
     PodcastSpeed.key,
+    chartRangeKey,
   };
+
+  /// The key [chartRange] is saved under.
+  static const String chartRangeKey = 'chart_range';
 
   // Values changed this launch, so a read never waits on a save.
   final Map<BoolSetting, bool> _changed = <BoolSetting, bool>{};
@@ -309,6 +313,7 @@ class RotorSettings extends ChangeNotifier {
       <SortedList, LibrarySort>{};
   BacklightTimer? _changedBacklight;
   PodcastSpeed? _changedSpeed;
+  String? _changedChartRange;
 
   /// The settings from the closest [RotorSettingsScope] above [context], or
   /// null. Rebuilds [context] when a setting changes.
@@ -428,6 +433,24 @@ class RotorSettings extends ChangeNotifier {
       ),
     );
     notifyListeners();
+  }
+
+  /// The time range last chosen on a Stats chart, as its saved value, or
+  /// null before one was chosen. The chart reads it; a value it doesn't
+  /// know reads as its default.
+  String? get chartRange =>
+      _changedChartRange ?? _store.getString(chartRangeKey);
+
+  /// Keeps [range] as the [chartRange]. Nothing listens for it, so it
+  /// doesn't notify.
+  void setChartRange(String range) {
+    if (chartRange == range) {
+      return;
+    }
+    _changedChartRange = range;
+    unawaited(
+      _save(chartRangeKey, () => _store.setString(chartRangeKey, range)),
+    );
   }
 
   Future<void> _save(String key, Future<void> Function() write) async {

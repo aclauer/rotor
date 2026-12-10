@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:rotor/src/art/item_art.dart';
+import 'package:rotor/src/art/list_art_panel.dart';
 import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
@@ -284,6 +286,68 @@ void main() {
     await pressMenu(tester);
     await open(tester, albums);
     expect(_titles(tester), <String>['Mocks']);
+  });
+
+  testWidgets('the options show the song\'s or album\'s art', (
+    WidgetTester tester,
+  ) async {
+    const List<SpotifyImage> cover = <SpotifyImage>[
+      SpotifyImage(url: 'https://i.scdn.co/image/cover', width: 300),
+    ];
+    const List<SpotifyImage> albumCover = <SpotifyImage>[
+      SpotifyImage(url: 'https://i.scdn.co/image/album', width: 300),
+    ];
+    usePhone(tester, iPhone17Pro);
+    await tester.pumpWidget(
+      RotorApp(
+        haptics: FakeHaptics(),
+        playback: FakePlayback(),
+        spotify: fakeSpotify(
+          auth: FakeSpotifyAuth(loggedIn: true),
+          library: FakeSpotifyLibrary(
+            savedTrackList: <SpotifyTrack>[
+              SpotifyTrack(
+                id: 'covered',
+                uri: 'spotify:track:covered',
+                name: 'Covered',
+                duration: const Duration(minutes: 3),
+                artists: <SpotifyArtist>[_artist],
+                images: cover,
+              ),
+            ],
+            savedAlbumList: <SpotifyAlbum>[
+              SpotifyAlbum(
+                id: 'alb1',
+                uri: 'spotify:album:alb1',
+                name: 'Stubs',
+                artists: <SpotifyArtist>[_artist],
+                images: albumCover,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    List<SpotifyImage>? panelImages() {
+      final ItemArt? art = tester
+          .widget<ListArtPanel>(find.byType(ListArtPanel).last)
+          .listArt;
+      return art is SpotifyArt ? art.images : null;
+    }
+
+    await open(tester, 0);
+    await open(tester, songs);
+    await holdCenter(tester);
+    expect(_title(tester), 'Covered');
+    expect(panelImages(), cover);
+
+    await pressMenu(tester);
+    await pressMenu(tester);
+    await open(tester, albums);
+    await holdCenter(tester);
+    expect(_title(tester), 'Stubs');
+    expect(panelImages(), albumCover);
   });
 
   testWidgets('MENU backs out without changing anything', (

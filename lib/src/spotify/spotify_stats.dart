@@ -33,6 +33,9 @@ class SpotifyRanked<T> {
 
   final int rank;
   final T item;
+
+  /// A row title for the item named [name], led by its rank: "1. Name".
+  String title(String name) => '$rank. $name';
 }
 
 /// A song the user played, and when the play ended.

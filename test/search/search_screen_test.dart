@@ -385,6 +385,47 @@ void main() {
       expect(_rows(tester), isNotEmpty);
     });
 
+    testWidgets('shows Loading… while typing waits to search', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      search.gate = Completer<void>();
+
+      // Too short to search: nothing shows.
+      await tester.enterText(find.byType(EditableText), 'm');
+      await tester.pump();
+      expect(_status(tester), isNull);
+
+      // Long enough: Loading… from the first keystroke, through the
+      // debounce and the search.
+      await tester.enterText(find.byType(EditableText), 'mo');
+      await tester.pump();
+      expect(_status(tester), ListScreen.loadingMessage);
+      await tester.pump(SearchScreen.debounce);
+      expect(search.queries, <String>['mo']);
+      expect(_status(tester), ListScreen.loadingMessage);
+
+      search.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(_status(tester), isNull);
+      expect(_rows(tester), isNotEmpty);
+
+      // A new query keeps the rows, with Loading… below, until it's
+      // searched.
+      search.gate = Completer<void>();
+      await tester.enterText(find.byType(EditableText), 'mix');
+      await tester.pump();
+      expect(_rows(tester), isNotEmpty);
+      expect(_status(tester), ListScreen.loadingMessage);
+
+      // Shortening it below the minimum clears it.
+      await tester.enterText(find.byType(EditableText), 'm');
+      await tester.pump();
+      expect(_status(tester), isNull);
+      search.gate!.complete();
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('a query searched before shows at once from the cache', (
       WidgetTester tester,
     ) async {
@@ -785,6 +826,28 @@ void main() {
         'Artists',
         'Playlists',
       ]);
+    });
+
+    testWidgets('a turn while new text waits to be searched retries nothing', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      search.error = const SpotifyApiUnreachable('Could not reach Spotify.');
+      await type(tester, 'mock');
+      expect(search.queries, <String>['mock']);
+      search.error = null;
+      now = now.add(const Duration(seconds: 3));
+
+      await tester.enterText(find.byType(EditableText), 'mix');
+      await tester.pump();
+      expect(_status(tester), ListScreen.loadingMessage);
+      await turnWheel(tester, 1);
+      expect(search.queries, <String>['mock']);
+
+      // The new text is searched once the typing pauses.
+      await tester.pump(SearchScreen.debounce);
+      await tester.pumpAndSettle();
+      expect(search.queries, <String>['mock', 'mix']);
     });
 
     testWidgets('a lost login shows the login row', (
