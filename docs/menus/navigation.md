@@ -13,8 +13,8 @@ The shell owns a `WheelRouter` (`lib/src/navigation/wheel_router.dart`).
 - **Screen reader adjustments** go to the input's `onAdjust`. A list moves exactly one row for each, so the row the screen reader announced as the next value is right, and they never count towards the wheel's speed.
 - **Center button.** Runs the highlighted item's `onSelect`, changes the setting a toggle row names, or else opens its `opens` spec. A row with none of these does nothing.
 - **Holding the center button.** The wheel's `onCenterHold` goes to the input's `onHold` (see [Click wheel](../click-wheel.md#touch-areas)). A list runs the highlighted row's `onHold` and reports it handled, so the wheel ticks once and letting go doesn't also select the row. A row without one, or a screen without `onHold`, reports it unhandled, and letting go selects the row as for a normal press, so a slow press on a menu still opens it.
-- **Screen readers.** A `WheelInput` also gives the wheel's screen reader value: the highlighted row, with the rows above and below as the decreased and increased values. The router tells the shell after the frame, and the shell updates the wheel.
-- **Previous, Next and Play/Pause** go to `PlaybackButtons`, not to the screen, so they work the same on every screen. See [Playback](../playback.md#wheel-buttons).
+- **Screen readers.** A `WheelInput` also gives the wheel's screen reader value: the highlighted row, with the rows above and below as the decreased and increased values. The router tells the shell after the frame, and the shell updates the wheel. A screen that takes ⏮ or ⏭ for something else can rename them too (`previousLabel`, `nextLabel`); without, they're Previous and Next.
+- **Previous, Next and Play/Pause** go to `PlaybackButtons`, so they work the same on every screen. A screen can take Previous and Next first: the router sends them to the input's `onPrevious` and `onNext`, and only when there's none, or it reports them unhandled, do they go to `PlaybackButtons`. Now Playing uses this to skip within an episode ([Now Playing](../now-playing.md#skipping-in-an-episode)). See [Playback](../playback.md#wheel-buttons).
 
 ## Going back
 

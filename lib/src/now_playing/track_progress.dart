@@ -3,7 +3,8 @@ import 'dart:math' as math;
 import 'package:rotor/src/playback/playback.dart';
 
 /// The maths behind the Now Playing progress bar: where playback is between
-/// player states, how far a scrub step moves, and the times shown.
+/// player states, how far a scrub step and an episode skip move, and the
+/// times shown.
 abstract final class TrackProgress {
   /// The smallest distance one scrub step moves.
   static const Duration minScrubStep = Duration(seconds: 5);
@@ -70,6 +71,38 @@ abstract final class TrackProgress {
   static Duration scrubStep(Duration duration) {
     final int seconds = (duration.inMilliseconds / 1000 / maxScrubSteps).ceil();
     return Duration(seconds: math.max(minScrubStep.inSeconds, seconds));
+  }
+
+  /// How far ⏮ skips back in an episode.
+  static const Duration skipBack = Duration(seconds: 15);
+
+  /// How far ⏭ skips forward in an episode.
+  static const Duration skipForward = Duration(seconds: 30);
+
+  /// Where a skip of [by] (negative for back) from [from] lands in a track
+  /// of [duration]: never before the start, never later than [endMargin]
+  /// before the end, and never backwards for a skip forwards (from later
+  /// than that).
+  static Duration skipped(
+    Duration from,
+    Duration by,
+    Duration duration, {
+    Duration endMargin = Duration.zero,
+  }) {
+    final Duration end = duration > endMargin
+        ? duration - endMargin
+        : Duration.zero;
+    Duration to = from + by;
+    if (to > end) {
+      to = end;
+    }
+    if (to < Duration.zero) {
+      to = Duration.zero;
+    }
+    if (by > Duration.zero && to < from) {
+      return from;
+    }
+    return to;
   }
 
   /// The elapsed time, such as `1:24`, or `1:02:03` past an hour.

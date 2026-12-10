@@ -116,6 +116,12 @@ final class SpotifyRemoteBridge: NSObject {
         return
       }
       withPlayer(result) { player, done in player.seek(toPosition: position, callback: done) }
+    case "setPodcastPlaybackSpeed":
+      guard let speed = (args["speed"] as? NSNumber)?.doubleValue else {
+        result(argumentError("speed"))
+        return
+      }
+      setPodcastPlaybackSpeed(speed, result: result)
     case "fetchImage":
       fetchImage(args, result: result)
     case "getPlayerState":
@@ -243,6 +249,34 @@ final class SpotifyRemoteBridge: NSObject {
         return
       }
       player.play(item, skipToTrackIndex: index) { _, error in
+        result(error.map(Self.requestError))
+      }
+    }
+  }
+
+  /// Sets the podcast speed to the one Spotify offers closest to [speed].
+  /// The SDK only takes the speed objects it lists itself.
+  private func setPodcastPlaybackSpeed(_ speed: Double, result: @escaping FlutterResult) {
+    guard let player = connectedRemote?.playerAPI else {
+      result(notConnectedError())
+      return
+    }
+    player.getAvailablePodcastPlaybackSpeeds { value, error in
+      if let error = error {
+        result(Self.requestError(error))
+        return
+      }
+      let offered = (value as? [Any] ?? []).compactMap { $0 as? SPTAppRemotePodcastPlaybackSpeed }
+      guard
+        let closest = offered.min(by: {
+          abs($0.value.doubleValue - speed) < abs($1.value.doubleValue - speed)
+        })
+      else {
+        result(FlutterError(
+          code: "requestFailed", message: "Spotify offers no podcast speeds.", details: nil))
+        return
+      }
+      player.setPodcastPlaybackSpeed(closest) { _, error in
         result(error.map(Self.requestError))
       }
     }

@@ -89,6 +89,8 @@ class ClickWheel extends StatefulWidget {
     this.centerButtonFraction = 0.38,
     this.semanticsLabel = 'Click wheel',
     this.semanticsValue,
+    this.previousLabel = 'Previous',
+    this.nextLabel = 'Next',
     this.child,
   }) : assert(centerButtonFraction > 0 && centerButtonFraction < 1);
 
@@ -132,6 +134,12 @@ class ClickWheel extends StatefulWidget {
   /// What a screen reader reads as the wheel's value, such as the
   /// highlighted row of the list it scrolls.
   final WheelSemanticsValue? semanticsValue;
+
+  /// What a screen reader calls the ⏮ button.
+  final String previousLabel;
+
+  /// What a screen reader calls the ⏭ button.
+  final String nextLabel;
 
   /// What the wheel looks like. Defaults to a plain debug ring.
   final Widget? child;
@@ -366,6 +374,8 @@ class _ClickWheelState extends State<ClickWheel> {
                   onPlayPause: widget.onPlayPause,
                   onCenter: widget.onCenter,
                   onCenterHold: widget.onCenterHold,
+                  previousLabel: widget.previousLabel,
+                  nextLabel: widget.nextLabel,
                 ),
               ],
             ),
@@ -397,9 +407,13 @@ class _ButtonSemantics extends StatelessWidget {
     required this.onPlayPause,
     required this.onCenter,
     required this.onCenterHold,
+    required this.previousLabel,
+    required this.nextLabel,
   });
 
   final double centerButtonFraction;
+  final String previousLabel;
+  final String nextLabel;
   final VoidCallback? onMenu;
   final VoidCallback? onPrevious;
   final VoidCallback? onNext;
@@ -461,8 +475,8 @@ class _ButtonSemantics extends StatelessWidget {
         return Stack(
           children: <Widget>[
             button(ringButton(const Offset(0, -1)), 'Menu', onMenu),
-            button(ringButton(const Offset(-1, 0)), 'Previous', onPrevious),
-            button(ringButton(const Offset(1, 0)), 'Next', onNext),
+            button(ringButton(const Offset(-1, 0)), previousLabel, onPrevious),
+            button(ringButton(const Offset(1, 0)), nextLabel, onNext),
             button(ringButton(const Offset(0, 1)), 'Play/Pause', onPlayPause),
             button(
               Rect.fromCircle(center: center, radius: centerRadius),
