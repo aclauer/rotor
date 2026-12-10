@@ -81,7 +81,10 @@ void main() {
       expect(LibrarySorting.indexLetter('  mango'), 'M');
       expect(LibrarySorting.indexLetter('Theory'), 'T');
       expect(LibrarySorting.indexLetter('The'), 'T');
-      expect(LibrarySorting.indexLetter('Émilie'), 'É');
+      // Accents fold to the base letter.
+      expect(LibrarySorting.indexLetter('Émilie'), 'E');
+      expect(LibrarySorting.indexLetter('Ólafur Arnalds'), 'O');
+      expect(LibrarySorting.indexLetter('Ægis'), 'A');
     });
 
     test('digits, symbols and missing names are "#"', () {
@@ -119,6 +122,31 @@ void main() {
       expect(LibrarySorting.songReleaseDates.letterOf, isNull);
       expect(LibrarySorting.albumReleaseDates.letterOf, isNull);
     });
+  });
+
+  test('sortKey folds accents to the base letter', () {
+    expect(LibrarySorting.sortKey('Émilie Simon'), 'emilie simon');
+    expect(LibrarySorting.sortKey('The Ångström'), 'angstrom');
+    expect(LibrarySorting.sortKey('Straße'), 'strasse');
+  });
+
+  test('"#" names sort first, whatever their characters', () {
+    final List<SpotifyArtist> artists = <SpotifyArtist>[
+      _artist('Zed'),
+      _artist('~tilde'),
+      _artist('Émilie'),
+      _artist(''),
+      _artist('Delta'),
+      _artist('\u{1F600} smile'),
+      _artist('1975'),
+      _artist('{curly}'),
+    ];
+    final List<String> names = LibrarySorting.artistNames
+        .sortedIndexes(artists)
+        .map((int i) => artists[i].name)
+        .toList();
+    expect(names.take(5).map(LibrarySorting.indexLetter), everyElement('#'));
+    expect(names.skip(5), <String>['Delta', 'Émilie', 'Zed']);
   });
 
   test('Artists sort by name, ignoring case and "The "', () {
@@ -217,13 +245,14 @@ void main() {
           _song('Untitled', artist: ''),
         ], LibrarySort.artist),
         <String>[
+          // A missing artist files under "#", before every letter.
+          'Untitled',
           'Waterloo',
           'Come Together',
           'Something',
           'Help!',
           'Yesterday',
           'Creep',
-          'Untitled',
         ],
       );
     });
@@ -336,7 +365,7 @@ void main() {
       );
     });
 
-    test('by publisher: A–Z ignoring "The ", missing last, then title', () {
+    test('by publisher: A–Z ignoring "The ", missing first, then title', () {
       expect(
         _podcasts(<SpotifyShow>[
           _show('Nobody'),
@@ -344,7 +373,7 @@ void main() {
           _show('Alpha', publisher: 'the ringer'),
           _show('Mid', publisher: 'NPR'),
         ], LibrarySort.publisher),
-        <String>['Mid', 'Alpha', 'Zulu', 'Nobody'],
+        <String>['Nobody', 'Mid', 'Alpha', 'Zulu'],
       );
     });
   });

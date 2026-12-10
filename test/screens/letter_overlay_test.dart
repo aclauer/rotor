@@ -54,6 +54,24 @@ class _Rows implements ListSource {
   void dispose() {}
 }
 
+/// Rows whose letters a test can take away.
+class _MutableRows extends ChangeNotifier implements ListSource {
+  _MutableRows(this._titles) : value = _Rows(_titles).value;
+
+  final List<String> _titles;
+
+  @override
+  ListRows value;
+
+  void dropLetters() {
+    value = _Rows(_titles, lettered: false).value;
+    notifyListeners();
+  }
+
+  @override
+  void request(int count) {}
+}
+
 ListScreenState _state(WidgetTester tester) =>
     tester.state<ListScreenState>(find.byType(ListScreen));
 
@@ -196,6 +214,32 @@ void main() {
     await spinWheel(tester, 48, stepsPerSecond: 72);
     expect(_state(tester).selectedIndex, 48);
     expect(_letter(tester), isNull);
+  });
+
+  testWidgets('rows that lose their letters hide it at once', (
+    WidgetTester tester,
+  ) async {
+    final List<String> titles = _names(300);
+    late _MutableRows source;
+    usePhone(tester, iPhone17Pro);
+    await tester.pumpWidget(
+      RotorApp(
+        root: ListSpec.source(
+          title: 'Songs',
+          source: (_) => source = _MutableRows(titles),
+        ),
+        haptics: FakeHaptics(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await spinWheel(tester, 48, stepsPerSecond: 72);
+    expect(_letter(tester), isNotNull);
+
+    source.dropLetters();
+    await tester.pump();
+
+    expect(_letter(tester), isNull);
+    expect(_opacity(tester), 0);
   });
 
   testWidgets('digits show "#"', (WidgetTester tester) async {

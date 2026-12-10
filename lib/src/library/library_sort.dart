@@ -4,10 +4,12 @@ import 'package:rotor/src/spotify/spotify_models.dart';
 /// The orders of the library lists the user can sort in Settings → Sorting.
 ///
 /// Every comparison:
-/// - ignores case;
+/// - ignores case and accents ("É" sorts as "e");
 /// - ignores a leading "The " in titles and names, as the iPod does;
-/// - puts items without the value it sorts by, such as a release date,
-///   last;
+/// - puts names that don't start with a letter, and missing names, first,
+///   where their letter is "#";
+/// - puts items without another value it sorts by, such as a release
+///   date, last;
 /// - breaks ties by title, then by artist (or publisher).
 ///
 /// [LibrarySort.dateAdded] has no comparison: Spotify sends saved items
@@ -79,9 +81,10 @@ abstract final class LibrarySorting {
   static const LibraryOrder<SpotifyArtist> artistNames =
       LibraryOrder<SpotifyArtist>(_artistKey, nameOf: _artistName);
 
-  /// [name] as it sorts: lowercase, without a leading "the ".
+  /// [name] as it sorts: lowercase, without accents on Latin letters, and
+  /// without a leading "the ".
   static String sortKey(String name) {
-    final String lower = name.trim().toLowerCase();
+    final String lower = _foldAccents(name.trim().toLowerCase());
     const String article = 'the ';
     if (lower.startsWith(article) && lower.length > article.length) {
       return lower.substring(article.length).trimLeft();
@@ -105,6 +108,89 @@ abstract final class LibrarySorting {
 
   /// The letter of names that don't start with a letter.
   static const String otherLetter = '#';
+
+  /// [lower] with accented Latin letters replaced by their base letters.
+  static String _foldAccents(String lower) {
+    if (!lower.runes.any((int rune) => rune >= 0xC0)) {
+      return lower;
+    }
+    final StringBuffer folded = StringBuffer();
+    for (final int rune in lower.runes) {
+      final String char = String.fromCharCode(rune);
+      folded.write(_baseLetters[char] ?? char);
+    }
+    return folded.toString();
+  }
+
+  // Lowercase accented Latin letters and their base letters.
+  static const Map<String, String> _baseLetters = <String, String>{
+    'à': 'a',
+    'á': 'a',
+    'â': 'a',
+    'ã': 'a',
+    'ä': 'a',
+    'å': 'a',
+    'ā': 'a',
+    'ă': 'a',
+    'ą': 'a',
+    'æ': 'ae',
+    'ç': 'c',
+    'ć': 'c',
+    'č': 'c',
+    'ď': 'd',
+    'đ': 'd',
+    'ð': 'd',
+    'è': 'e',
+    'é': 'e',
+    'ê': 'e',
+    'ë': 'e',
+    'ē': 'e',
+    'ė': 'e',
+    'ę': 'e',
+    'ě': 'e',
+    'ğ': 'g',
+    'ì': 'i',
+    'í': 'i',
+    'î': 'i',
+    'ï': 'i',
+    'ī': 'i',
+    'į': 'i',
+    'ı': 'i',
+    'ł': 'l',
+    'ľ': 'l',
+    'ñ': 'n',
+    'ń': 'n',
+    'ň': 'n',
+    'ò': 'o',
+    'ó': 'o',
+    'ô': 'o',
+    'õ': 'o',
+    'ö': 'o',
+    'ø': 'o',
+    'ō': 'o',
+    'ő': 'o',
+    'œ': 'oe',
+    'ř': 'r',
+    'ś': 's',
+    'š': 's',
+    'ş': 's',
+    'ß': 'ss',
+    'ť': 't',
+    'ţ': 't',
+    'þ': 'th',
+    'ù': 'u',
+    'ú': 'u',
+    'û': 'u',
+    'ü': 'u',
+    'ū': 'u',
+    'ů': 'u',
+    'ű': 'u',
+    'ý': 'y',
+    'ÿ': 'y',
+    'ź': 'z',
+    'ż': 'z',
+    'ž': 'z',
+  };
 
   static String? _songTitle(SpotifyTrack song) => song.name;
 
@@ -173,10 +259,13 @@ abstract final class LibrarySorting {
   static String? _firstArtist(List<SpotifyArtist> artists) =>
       artists.isEmpty ? null : artists.first.name;
 
-  /// A name's part of a key: its [sortKey], or null when it's missing or
-  /// empty.
-  static _Raw? _name(String? name) =>
-      name == null || name.trim().isEmpty ? null : _Raw(sortKey(name));
+  /// A name's part of a key: its [sortKey]. Names filed under "#" (missing,
+  /// empty, or not starting with a letter) sort before every letter, so
+  /// "#" is only ever at the start of a list.
+  static _Raw _name(String? name) {
+    final String key = name == null ? '' : sortKey(name);
+    return indexLetter(name) == otherLetter ? _Raw('\u0000$key') : _Raw(key);
+  }
 
   /// A Spotify release date (`2004`, `2004-10` or `2004-10-04`), or null
   /// when it's missing or a placeholder year of zero. A date sorts as the

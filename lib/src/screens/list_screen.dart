@@ -252,6 +252,10 @@ class ListScreenState extends State<ListScreen> {
     _startOnCurrentChoice();
     setState(() {
       _selected = math.max(0, math.min(_selected, _items.length - 1));
+      // Rows that lost their letters have no letter to show.
+      if (_source.value.letters == null) {
+        _hideLetter();
+      }
     });
     _requestRows();
     // A status line may have appeared below the highlighted last row: bring
@@ -301,7 +305,9 @@ class ListScreenState extends State<ListScreen> {
   void _followLetter({required bool fast}) {
     final List<String>? letters = _source.value.letters;
     if (letters == null || _selected >= letters.length) {
-      _hideLetter();
+      if (_showsLetter) {
+        setState(_hideLetter);
+      }
       return;
     }
     if (!fast && !_showsLetter) {
