@@ -1216,14 +1216,74 @@ void main() {
       await open(tester, spotifyRow);
       expect(_titles(tester), <String>['Test Listener', 'Log Out']);
       expect(_rows(tester).first.item.showsChevron, isFalse);
+      // Log Out opens a screen that asks first.
+      expect(_rows(tester).last.item.showsChevron, isTrue);
 
       await open(tester, 1);
+      expect(_title(tester), 'Log Out?');
+      await open(tester, 1);
       expect(auth.logOutCalls, 1);
+      expect(_title(tester), 'Spotify');
       expect(_titles(tester), <String>['Log In']);
 
       await open(tester, 0);
       expect(auth.logInCalls, 1);
       expect(_titles(tester), <String>['Test Listener', 'Log Out']);
+    });
+
+    testWidgets('Log Out asks first, with Cancel highlighted', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester, 4);
+      await open(tester, spotifyRow);
+      await open(tester, 1);
+
+      expect(_title(tester), 'Log Out?');
+      expect(_titles(tester), <String>['Cancel', 'Log Out']);
+      expect(_selected(tester), 0);
+      expect(
+        _rows(tester).map((ListRow row) => row.item.showsChevron),
+        everyElement(isFalse),
+      );
+
+      // Cancel goes back without logging out.
+      await pressCenter(tester);
+      expect(_title(tester), 'Spotify');
+      expect(_titles(tester), <String>['Test Listener', 'Log Out']);
+      expect(auth.logOutCalls, 0);
+
+      // So does MENU.
+      await pressCenter(tester);
+      expect(_title(tester), 'Log Out?');
+      await pressMenu(tester);
+      expect(_title(tester), 'Spotify');
+      expect(_titles(tester), <String>['Test Listener', 'Log Out']);
+      expect(auth.logOutCalls, 0);
+    });
+
+    testWidgets('Log Out does nothing while a logout runs', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      auth.logOutGate = Completer<void>();
+      await open(tester, 4);
+      await open(tester, spotifyRow);
+      await open(tester, 1);
+      await open(tester, 1);
+      expect(_title(tester), 'Spotify');
+      expect(auth.logOutCalls, 1);
+
+      // Pressing Log Out again while it runs doesn't ask again.
+      expect(_titles(tester), <String>['Test Listener', 'Log Out']);
+      await pressCenter(tester);
+      expect(_title(tester), 'Spotify');
+      expect(auth.logOutCalls, 1);
+
+      auth.logOutGate!.complete();
+      await tester.pumpAndSettle();
+      expect(_titles(tester), <String>['Log In']);
+      expect(auth.logOutCalls, 1);
     });
 
     testWidgets('logging out empties the cache', (WidgetTester tester) async {
@@ -1236,6 +1296,8 @@ void main() {
 
       await open(tester, 4);
       await open(tester, spotifyRow);
+      // Log Out, and confirm.
+      await open(tester, 1);
       await open(tester, 1);
       await open(tester, 0);
       await pressMenu(tester);

@@ -118,9 +118,13 @@ class FakeSpotifyAuth implements SpotifyAuth {
         : 'fake-access-token-$forceRefreshCalls';
   }
 
+  /// Holds [logOut] back until completed, if set.
+  Completer<void>? logOutGate;
+
   @override
   Future<void> logOut() async {
     logOutCalls++;
+    await logOutGate?.future;
     loggedIn = false;
   }
 }
