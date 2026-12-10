@@ -365,15 +365,17 @@ void main() {
       await open(tester, 1);
 
       expect(_title(tester), 'Recently Added');
-      expect(playback.requests, <PlayRequest>[
-        PlayRequest.inContext(
-          contextUri: SpotifyMenus.likedSongsUri(fakeProfile.id),
-          trackUri: 'spotify:track:Last Week',
-          index: 1,
-          trackName: 'Last Week',
-          alternativeContextUri: SpotifyMenus.likedSongsAlternativeUri,
-        ),
-      ]);
+      final PlayInContext request = playback.requests.single as PlayInContext;
+      expect(request.contextUri, SpotifyMenus.likedSongsUri(fakeProfile.id));
+      expect(
+        request.alternativeContextUri,
+        SpotifyMenus.likedSongsAlternativeUri,
+      );
+      expect(request.trackUri, 'spotify:track:Last Week');
+      // Its place in Liked Songs, with the liked songs around it queued.
+      expect(request.index, 1);
+      expect(request.queueUris[request.queueIndex], 'spotify:track:Last Week');
+      expect(request.queueUris.first, 'spotify:track:Today');
     });
 
     testWidgets('Top 25 shows the first 25 of the 4-week top tracks', (

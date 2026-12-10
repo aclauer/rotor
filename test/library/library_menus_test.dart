@@ -13,6 +13,7 @@ import 'package:rotor/src/menu/menu_tree.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
@@ -147,6 +148,7 @@ void main() {
     bool loggedIn = true,
     FakeSpotifyLibrary? withLibrary,
     Future<SpotifyProfile> Function()? loadProfile,
+    RotorSettings? settings,
   }) async {
     usePhone(tester, iPhone17Pro);
     haptics = FakeHaptics();
@@ -157,6 +159,7 @@ void main() {
       RotorApp(
         haptics: haptics,
         playback: playback,
+        settings: settings,
         spotify: fakeSpotify(
           auth: auth,
           library: library,
@@ -413,6 +416,154 @@ void main() {
       expect(library.pagesLoaded['savedTracks'], 3);
     });
 
+    testWidgets('Songs follow the order chosen in Settings, while open', (
+      WidgetTester tester,
+    ) async {
+      final RotorSettings settings = RotorSettings.inMemory();
+      await start(
+        tester,
+        withLibrary: _library(pageSize: 1),
+        settings: settings,
+      );
+      await open(tester, 0);
+      await open(tester, 3);
+      expect(_titles(tester), <String>['apple', 'Mango', 'Zebra']);
+
+      settings.setSort(SortedList.songs, LibrarySort.dateAdded);
+      await tester.pumpAndSettle();
+      expect(_title(tester), 'Songs');
+      expect(_titles(tester), <String>['Zebra', 'apple', 'Mango']);
+
+      settings.setSort(SortedList.songs, LibrarySort.artist);
+      await tester.pumpAndSettle();
+      // By artist: Ann, Max, Zed.
+      expect(_titles(tester), <String>['apple', 'Mango', 'Zebra']);
+      expect(_details(tester), <String?>['Ann', 'Max', 'Zed']);
+      // The list loaded once, whatever the order.
+      expect(library.pagesLoaded['savedTracks'], 3);
+    });
+
+    testWidgets('a new order starts the open list at its first row', (
+      WidgetTester tester,
+    ) async {
+      final RotorSettings settings = RotorSettings.inMemory();
+      await start(
+        tester,
+        settings: settings,
+        withLibrary: FakeSpotifyLibrary(
+          savedTrackList: <SpotifyTrack>[
+            for (int i = 39; i >= 0; i--)
+              fakeTrack('Song ${i.toString().padLeft(2, '0')}'),
+          ],
+        ),
+      );
+      await open(tester, 0);
+      await open(tester, 3);
+      expect(_titles(tester).first, 'Song 00');
+      await turnWheel(tester, 30);
+      final int selected = _selected(tester);
+      expect(selected, greaterThan(20));
+      double offset() => tester
+          .widget<ListView>(find.byKey(ListScreen.rowsKey))
+          .controller!
+          .offset;
+      expect(offset(), greaterThan(0));
+
+      settings.setSort(SortedList.songs, LibrarySort.dateAdded);
+      await tester.pumpAndSettle();
+
+      expect(_titles(tester).first, 'Song 39');
+      expect(_selected(tester), 0);
+      expect(offset(), 0);
+
+      // Another list's order leaves this one where it is.
+      await turnWheel(tester, 1);
+      expect(_selected(tester), 1);
+      settings.setSort(SortedList.albums, LibrarySort.title);
+      await tester.pumpAndSettle();
+      expect(_selected(tester), 1);
+    });
+
+    testWidgets('Albums follow the order chosen in Settings', (
+      WidgetTester tester,
+    ) async {
+      SpotifyAlbum album(String name, String artist, String? released) =>
+          SpotifyAlbum(
+            id: name,
+            uri: 'spotify:album:$name',
+            name: name,
+            artists: <SpotifyArtist>[
+              SpotifyArtist(
+                id: artist,
+                uri: 'spotify:artist:$artist',
+                name: artist,
+              ),
+            ],
+            releaseDate: released,
+          );
+      final RotorSettings settings = RotorSettings.inMemory();
+      await start(
+        tester,
+        settings: settings,
+        withLibrary: FakeSpotifyLibrary(
+          savedAlbumList: <SpotifyAlbum>[
+            album('Kid A', 'Radiohead', '2000-10-02'),
+            album('Abbey Road', 'The Beatles', '1969-09-26'),
+            album('Undated', 'ABBA', null),
+          ],
+        ),
+      );
+      await open(tester, 0);
+      await open(tester, 2);
+      // Date Added: Spotify's order.
+      expect(_titles(tester), <String>['Kid A', 'Abbey Road', 'Undated']);
+
+      settings.setSort(SortedList.albums, LibrarySort.releaseDate);
+      await tester.pumpAndSettle();
+      expect(_titles(tester), <String>['Kid A', 'Abbey Road', 'Undated']);
+
+      settings.setSort(SortedList.albums, LibrarySort.title);
+      await tester.pumpAndSettle();
+      expect(_titles(tester), <String>['Abbey Road', 'Kid A', 'Undated']);
+
+      settings.setSort(SortedList.albums, LibrarySort.artist);
+      await tester.pumpAndSettle();
+      expect(_titles(tester), <String>['Undated', 'Abbey Road', 'Kid A']);
+    });
+
+    testWidgets('Podcasts follow the order chosen in Settings', (
+      WidgetTester tester,
+    ) async {
+      final RotorSettings settings = RotorSettings.inMemory()
+        ..setSort(SortedList.podcasts, LibrarySort.publisher);
+      await start(
+        tester,
+        settings: settings,
+        withLibrary: FakeSpotifyLibrary(
+          showList: <SpotifyShow>[
+            SpotifyShow(
+              id: 'a',
+              uri: 'spotify:show:a',
+              name: 'Alpha',
+              publisher: 'Zed Media',
+            ),
+            SpotifyShow(
+              id: 'b',
+              uri: 'spotify:show:b',
+              name: 'Beta',
+              publisher: 'The Ann Network',
+            ),
+          ],
+        ),
+      );
+      await open(tester, 1);
+      expect(_titles(tester), <String>['Beta', 'Alpha']);
+
+      settings.setSort(SortedList.podcasts, LibrarySort.title);
+      await tester.pumpAndSettle();
+      expect(_titles(tester), <String>['Alpha', 'Beta']);
+    });
+
     testWidgets('going back and forth doesn\'t load a list again', (
       WidgetTester tester,
     ) async {
@@ -492,11 +643,43 @@ void main() {
         index: 2,
         trackName: 'Mango',
         alternativeContextUri: 'spotify:collection:tracks',
+        // The last liked song: the queue is the songs before it.
+        queueUris: <String>[
+          'spotify:track:Zebra',
+          'spotify:track:apple',
+          'spotify:track:Mango',
+        ],
+        queueIndex: 2,
       );
       expect(playback.requests, <PlayRequest>[mango, mango]);
     });
 
-    testWidgets('without the profile, a liked song plays on its own', (
+    testWidgets('a liked song in the middle queues the songs around it', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester, 0);
+      await open(tester, 4);
+      await open(tester, 1);
+
+      expect(playback.requests, <PlayRequest>[
+        const PlayRequest.inContext(
+          contextUri: 'spotify:user:me:collection',
+          trackUri: 'spotify:track:apple',
+          index: 1,
+          trackName: 'apple',
+          alternativeContextUri: 'spotify:collection:tracks',
+          queueUris: <String>[
+            'spotify:track:Zebra',
+            'spotify:track:apple',
+            'spotify:track:Mango',
+          ],
+          queueIndex: 1,
+        ),
+      ]);
+    });
+
+    testWidgets('without the profile, a liked song plays the collection', (
       WidgetTester tester,
     ) async {
       await start(tester, loadProfile: () async => throw Exception('offline'));
@@ -506,7 +689,17 @@ void main() {
       await pressCenter(tester);
 
       expect(playback.requests, <PlayRequest>[
-        const PlayRequest.track('spotify:track:Zebra'),
+        const PlayRequest.inContext(
+          contextUri: 'spotify:collection:tracks',
+          trackUri: 'spotify:track:Zebra',
+          index: 0,
+          trackName: 'Zebra',
+          queueUris: <String>[
+            'spotify:track:Zebra',
+            'spotify:track:apple',
+            'spotify:track:Mango',
+          ],
+        ),
       ]);
     });
 
@@ -789,6 +982,7 @@ void main() {
         'Haptics',
         'Click Sound',
         'Large Text',
+        'Sorting',
         'Spotify',
       ]);
 
@@ -930,7 +1124,7 @@ void main() {
         );
         await pressCenter(tester);
         await pressCenter(tester);
-        await turnWheel(tester, 1);
+        await turnWheel(tester, _firstPlaylist + 1);
         await pressCenter(tester);
 
         await expectLater(
@@ -941,6 +1135,83 @@ void main() {
         );
       },
     );
+  });
+
+  test('playFrom marks a track that is in the loaded list more than once', () {
+    SpotifyTrack track(String uri, int position) => SpotifyTrack(
+      id: uri,
+      uri: uri,
+      name: uri,
+      duration: const Duration(minutes: 3),
+      position: position,
+    );
+    final List<SpotifyTrack> loaded = <SpotifyTrack>[
+      track('spotify:track:a', 0),
+      track('spotify:track:b', 1),
+      track('spotify:track:a', 2),
+    ];
+
+    PlayInContext from(SpotifyTrack selected) =>
+        SpotifyMenus.playFrom('spotify:playlist:p', selected, loaded: loaded)
+            as PlayInContext;
+
+    expect(from(loaded[2]).trackRepeats, isTrue);
+    expect(from(loaded[2]).index, 2);
+    expect(from(loaded[1]).trackRepeats, isFalse);
+  });
+
+  test('playFrom with a queue lists the songs around the track', () {
+    SpotifyTrack track(String uri, int position) => SpotifyTrack(
+      id: uri,
+      uri: uri,
+      name: uri,
+      duration: const Duration(minutes: 3),
+      position: position,
+    );
+    final List<SpotifyTrack> loaded = <SpotifyTrack>[
+      for (int i = 0; i < SpotifyMenus.maxQueue + 20; i++)
+        track(i == 3 ? 'spotify:local:x' : 'spotify:track:$i', i),
+    ];
+
+    PlayInContext from(SpotifyTrack selected, {bool withQueue = true}) =>
+        SpotifyMenus.playFrom(
+          'spotify:user:me:collection',
+          selected,
+          loaded: loaded,
+          withQueue: withQueue,
+        ) as PlayInContext;
+
+    // Near the start: the songs before it, then the rest after it.
+    final PlayInContext second = from(loaded[1]);
+    expect(second.queueIndex, 1);
+    expect(second.queueUris.take(4), <String>[
+      'spotify:track:0',
+      'spotify:track:1',
+      'spotify:track:2',
+      // A local file can't be queued by URI.
+      'spotify:track:4',
+    ]);
+    expect(second.queueUris, hasLength(SpotifyMenus.maxQueue));
+
+    // In the middle: up to maxQueueBefore before it.
+    final PlayInContext middle = from(loaded[30]);
+    expect(middle.queueIndex, SpotifyMenus.maxQueueBefore);
+    expect(middle.queueUris.first, 'spotify:track:20');
+    expect(middle.queueUris[middle.queueIndex], 'spotify:track:30');
+    expect(middle.queueUris, hasLength(SpotifyMenus.maxQueue));
+
+    // At the end: more before it, as nothing follows.
+    final PlayInContext last = from(loaded.last);
+    expect(last.queueUris, hasLength(SpotifyMenus.maxQueue));
+    expect(last.queueIndex, SpotifyMenus.maxQueue - 1);
+    expect(last.queueUris.last, loaded.last.uri);
+
+    // A track that isn't in the list plays alone.
+    final PlayInContext alone = from(track('spotify:track:other', 99));
+    expect(alone.queueUris, <String>['spotify:track:other']);
+    expect(alone.queueIndex, 0);
+
+    expect(from(loaded[1], withQueue: false).queueUris, isEmpty);
   });
 }
 

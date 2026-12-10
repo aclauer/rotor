@@ -644,8 +644,10 @@ void main() {
               seen.add(track);
               return ListItem(title: track.name, detail: track.artistNames);
             },
-            sort: (SpotifyTrack a, SpotifyTrack b) =>
-                a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+            sort: sortedBy(
+              (SpotifyTrack a, SpotifyTrack b) =>
+                  a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+            ),
           );
 
       source.request(1);
