@@ -81,8 +81,14 @@ class FakeSpotifyAuth implements SpotifyAuth {
   /// How many [accessToken] calls asked for a refresh.
   int forceRefreshCalls = 0;
 
+  /// What [grantedScopes] answers.
+  Set<String>? scopes;
+
   @override
   Future<bool> isLoggedIn() async => loggedIn;
+
+  @override
+  Future<Set<String>?> grantedScopes() async => scopes;
 
   @override
   Future<void> logIn() async {

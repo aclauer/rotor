@@ -519,6 +519,38 @@ void main() {
     });
   });
 
+  test('a 403 keeps Spotify\'s message, and tells a missing scope', () async {
+    final SpotifyWebApi client = api(
+      (_) => json(<String, Object?>{
+        'error': <String, Object?>{
+          'status': 403,
+          'message': 'Insufficient client scope',
+        },
+      }, 403),
+    );
+    await expectLater(
+      client.getJson(meTracks),
+      throwsA(
+        isA<SpotifyApiForbidden>()
+            .having(
+              (SpotifyApiForbidden e) => e.detail,
+              'detail',
+              'Insufficient client scope',
+            )
+            .having(
+              (SpotifyApiForbidden e) => e.isMissingScope,
+              'isMissingScope',
+              isTrue,
+            ),
+      ),
+    );
+    expect(const SpotifyApiForbidden().isMissingScope, isFalse);
+    expect(
+      const SpotifyApiForbidden(reason: 'PREMIUM_REQUIRED').isMissingScope,
+      isFalse,
+    );
+  });
+
   test('a 403 keeps the reason Spotify gave', () async {
     final SpotifyWebApi client = api(
       (_) => json(<String, Object?>{

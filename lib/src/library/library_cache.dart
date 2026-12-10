@@ -98,6 +98,10 @@ class CachedList<T> extends ChangeNotifier {
   /// Whether a page is loading.
   bool get isLoading => _loading;
 
+  /// Whether [refresh] is loading the list again in the background, while
+  /// the items loaded before stay.
+  bool get isRefreshing => _loading && _stale;
+
   /// Whether every page is loaded.
   bool get isComplete => _last != null && !_last!.hasNext;
 

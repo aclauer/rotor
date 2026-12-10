@@ -552,12 +552,13 @@ abstract final class SpotifyMenus {
   }
 
   /// What holding the center button on [track]'s row does: opens its
-  /// [LibraryOptions] for a song, and nothing for an episode.
+  /// [LibraryOptions] for a Spotify song, and nothing for an episode or a
+  /// local file, which can't be saved to the library.
   static void Function(BuildContext context)? libraryOptions(
     SpotifyTrack track,
-  ) => track.isEpisode
-      ? null
-      : LibraryOptions.onHold(uri: track.uri, title: track.name);
+  ) => LibraryOptions.canSave(track.uri) && !track.isEpisode
+      ? LibraryOptions.onHold(uri: track.uri, title: track.name)
+      : null;
 
   /// Plays [contextUri] (or, if Spotify refuses it, [alternativeContextUri])
   /// from [track], or the track on its own when there's no context or Rotor

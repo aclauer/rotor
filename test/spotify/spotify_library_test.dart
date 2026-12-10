@@ -837,30 +837,77 @@ void main() {
       expect(sent, hasLength(2));
     });
 
-    test('a 403 means the login lacks the permission', () async {
+    test(
+      'a 403 about a missing scope means the login lacks the permission',
+      () async {
+        final SpotifyWebLibrary lib = libraryAnswering(
+          () => http.Response(
+            '{"error":{"status":403,"message":"Insufficient client scope"}}',
+            403,
+          ),
+        );
+        for (final Future<Object?> Function() call
+            in <Future<Object?> Function()>[
+              () => lib.isInLibrary(track),
+              () => lib.addToLibrary(track),
+              () => lib.removeFromLibrary(album),
+            ]) {
+          await expectLater(
+            call(),
+            throwsA(
+              isA<SpotifyPermissionMissing>().having(
+                (SpotifyPermissionMissing e) => e.message,
+                'message',
+                contains('log in again'),
+              ),
+            ),
+          );
+        }
+      },
+    );
+
+    test('any other 403 stays a refusal, not a missing permission', () async {
+      for (final String body in <String>[
+        '{"error":{"status":403,"message":"Forbidden"}}',
+        '{"error":{"status":403,"message":"Player command failed",'
+            '"reason":"PREMIUM_REQUIRED"}}',
+        '',
+      ]) {
+        final SpotifyWebLibrary lib = libraryAnswering(
+          () => http.Response(body, 403),
+        );
+        await expectLater(
+          lib.addToLibrary(track),
+          throwsA(isA<SpotifyApiForbidden>()),
+        );
+      }
+    });
+
+    test('a 403 is a missing permission when the stored grant lacks the '
+        'library scope, whatever Spotify says', () async {
       final SpotifyWebLibrary lib = libraryAnswering(
         () => http.Response(
-          '{"error":{"status":403,"message":"Insufficient client scope"}}',
+          '{"error":{"status":403,"message":"Forbidden"}}',
           403,
         ),
       );
-      for (final Future<Object?> Function() call
-          in <Future<Object?> Function()>[
-            () => lib.isInLibrary(track),
-            () => lib.addToLibrary(track),
-            () => lib.removeFromLibrary(album),
-          ]) {
-        await expectLater(
-          call(),
-          throwsA(
-            isA<SpotifyPermissionMissing>().having(
-              (SpotifyPermissionMissing e) => e.message,
-              'message',
-              contains('log in again'),
-            ),
-          ),
-        );
-      }
+      auth.scopes = <String>{'user-library-read', 'user-top-read'};
+      await expectLater(
+        lib.addToLibrary(track),
+        throwsA(isA<SpotifyPermissionMissing>()),
+      );
+      // Reading needs only the read scope, which was granted.
+      await expectLater(
+        lib.isInLibrary(track),
+        throwsA(isA<SpotifyApiForbidden>()),
+      );
+
+      auth.scopes = <String>{'user-library-read', 'user-library-modify'};
+      await expectLater(
+        lib.addToLibrary(track),
+        throwsA(isA<SpotifyApiForbidden>()),
+      );
+      auth.scopes = null;
     });
 
     test('a 401 refreshes the token and retries the change', () async {
