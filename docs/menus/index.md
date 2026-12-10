@@ -5,7 +5,7 @@ The menus docs have one file per menu or area:
 - [Lists](lists.md): list data, its sources, and the list screen
 - [Navigation](navigation.md): how wheel input reaches the screen on top, and going back
 - [Spotify library menus](library.md): Music, Podcasts and Settings → Spotify
-- [Library options](library-options.md): adding songs and albums to the library and removing them
+- [Library options](library-options.md): adding songs and albums to the library and removing them, and Get Info
 - [Search](search.md): Music → Search
 - [Stats](stats.md): Main → Stats
 - [Extras](extras.md): Extras → Clock

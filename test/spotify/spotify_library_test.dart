@@ -437,6 +437,9 @@ void main() {
     expect(album.artists.single.name, 'Example Duo');
     expect(album.totalTracks, 2);
     expect(album.releaseDate, '2019');
+    // When it was saved comes from the entry around the album.
+    expect(album.addedAt, DateTime.utc(2026, 3));
+    expect(album.addedAt!.isUtc, isTrue);
 
     final SpotifyPage<SpotifyTrack> tracks = await lib.albumTracks(album);
     expect(tracks.items.map((SpotifyTrack t) => t.name), <String>[
@@ -466,6 +469,7 @@ void main() {
     expect(long, isA<SpotifySavedAlbum>());
     expect(long.name, 'Long Fixture');
     expect(long.totalTracks, 4);
+    expect(long.addedAt, DateTime.utc(2026, 4));
     expect(long.images.single.url, 'https://i.example.test/alb040');
     final SpotifyPage<SpotifyTrack> first =
         (long as SpotifySavedAlbum).firstTracks;
