@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import 'package:rotor/src/extras/stopwatch_screen.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/now_playing/now_playing_menu.dart';
@@ -63,7 +64,27 @@ abstract final class MenuTree {
   /// Extras: small tools.
   static const ListSpec extras = ListSpec(
     title: 'Extras',
-    items: <ListItem>[ListItem(title: 'Clock', opens: ClockSpec())],
+    items: <ListItem>[
+      ListItem(title: 'Clock', opens: ClockSpec()),
+      ListItem(title: StopwatchScreen.title, opens: stopwatch),
+    ],
+  );
+
+  /// Extras → Stopwatch: the timer, then the logs of past runs.
+  static const ListSpec stopwatch = ListSpec(
+    title: StopwatchScreen.title,
+    items: <ListItem>[
+      // The timer is its own screen, not a list spec.
+      ListItem(
+        title: 'Timer',
+        onSelect: StopwatchScreen.open,
+        showsChevron: true,
+      ),
+      ListItem(
+        title: 'Logs',
+        opens: ListSpec.source(title: 'Logs', source: StopwatchLogs.logs),
+      ),
+    ],
   );
 
   /// Settings: the toggles, which show On or Off and change with the center

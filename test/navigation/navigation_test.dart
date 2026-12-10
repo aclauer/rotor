@@ -296,6 +296,7 @@ void main() {
     ]);
     expect(MenuTree.extras.items!.map((ListItem item) => item.title), <String>[
       'Clock',
+      'Stopwatch',
     ]);
     expect(
       MenuTree.settings.items!.map((ListItem item) => item.title),
