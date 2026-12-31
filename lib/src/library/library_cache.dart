@@ -267,7 +267,16 @@ class CachedList<T> extends ChangeNotifier {
   /// How long requests are ignored after [error]: [retryGap], or
   /// [quotaRetryGap] after [SpotifyQuotaExceeded], or longer when Spotify
   /// asked to wait longer.
-  Duration retryGapAfter(Object error) {
+  Duration retryGapAfter(Object error) =>
+      waitAfter(error, retryGap: retryGap, quotaRetryGap: quotaRetryGap);
+
+  /// The wait [retryGapAfter] describes, for any list that loads from
+  /// Spotify.
+  static Duration waitAfter(
+    Object error, {
+    Duration retryGap = defaultRetryGap,
+    Duration quotaRetryGap = defaultQuotaRetryGap,
+  }) {
     final (Duration gap, Duration? retryAfter) = switch (error) {
       SpotifyQuotaExceeded(:final Duration? retryAfter) => (
         quotaRetryGap,
@@ -282,17 +291,19 @@ class CachedList<T> extends ChangeNotifier {
   /// Stops loading for good: a page on its way is dropped, and no more are
   /// asked for. For a list the cache has forgotten, such as after a logout,
   /// so it never loads with the next login. A screen still showing it gets
-  /// a [SpotifyNotLoggedIn] error instead of "Loading…", unless it already
-  /// shows an error.
+  /// a [SpotifyNotLoggedIn] error instead of "Loading…" or an earlier error,
+  /// unless it already shows one about the login.
   void cancel() {
     if (_cancelled) {
       return;
     }
     _cancelled = true;
     _loading = false;
-    // A list that already failed, such as with the session that ended,
-    // keeps its own message.
-    _error ??= const SpotifyNotLoggedIn();
+    // A list that failed as the login ended keeps its own message. Any other
+    // error is out of date: trying again can't help any more.
+    if (_error is! SpotifyAuthException || _error is SpotifyAuthFailed) {
+      _error = const SpotifyNotLoggedIn();
+    }
     notifyListeners();
   }
 

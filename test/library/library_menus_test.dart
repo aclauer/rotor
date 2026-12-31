@@ -332,6 +332,8 @@ void main() {
       await open(tester, _firstPlaylist + 1);
 
       expect(_status(tester), unreadablePlaylistMessage);
+      // It won't be shared by trying again, so nothing offers that.
+      expect(find.text(ListScreen.retryHint), findsNothing);
     });
 
     testWidgets('Artists list albums with their year, then songs', (
@@ -1023,6 +1025,37 @@ void main() {
       expect(_titles(tester), <String>['Zebra', 'apple', 'Mango']);
     });
 
+    testWidgets('the center button retries a failed list, after the gap', (
+      WidgetTester tester,
+    ) async {
+      DateTime now = DateTime(2026, 11, 30, 9);
+      usePhone(tester, iPhone17Pro);
+      library = _library();
+      library.errors['savedTracks'] = const SpotifyApiUnreachable(
+        'Could not reach Spotify.',
+      );
+      await tester.pumpWidget(
+        RotorApp(
+          haptics: FakeHaptics(),
+          spotify: fakeSpotify(library: library, clock: () => now),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await open(tester, 0);
+      await open(tester, 5);
+      expect(find.text(ListScreen.retryHint), findsOneWidget);
+
+      library.errors.clear();
+      await pressCenter(tester);
+      await tester.pump(RetryOffer.briefly);
+      expect(library.calls['savedTracks'], 1);
+
+      now = now.add(const Duration(seconds: 2));
+      await pressCenter(tester);
+      expect(library.calls['savedTracks'], 2);
+      expect(_titles(tester), <String>['Zebra', 'apple', 'Mango']);
+    });
+
     testWidgets('a session that ended switches the menus to logged out', (
       WidgetTester tester,
     ) async {
@@ -1266,6 +1299,22 @@ void main() {
       await pressMenu(tester);
       expect(_title(tester), 'Spotify');
       expect(_titles(tester), <String>['Test Listener', 'Log Out']);
+      expect(auth.logOutCalls, 0);
+    });
+
+    testWidgets('holding MENU on Log Out? logs nothing out', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester, 4);
+      await open(tester, spotifyRow);
+      await open(tester, 1);
+      expect(_title(tester), 'Log Out?');
+      await turnWheel(tester, 1);
+
+      await holdMenu(tester);
+
+      expect(_title(tester), 'Rotor');
       expect(auth.logOutCalls, 0);
     });
 

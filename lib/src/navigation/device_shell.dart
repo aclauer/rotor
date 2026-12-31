@@ -8,6 +8,7 @@ import 'package:rotor/src/device/device_frame.dart';
 import 'package:rotor/src/device/device_layout.dart';
 import 'package:rotor/src/device/wheel_face.dart';
 import 'package:rotor/src/haptics/haptics.dart';
+import 'package:rotor/src/navigation/screen_stack.dart';
 import 'package:rotor/src/navigation/wheel_router.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/playback/playback_buttons.dart';
@@ -20,7 +21,8 @@ import 'package:rotor/src/settings/rotor_settings.dart';
 /// The wheel's steps and center button go to the current screen through a
 /// [WheelRouter]. MENU calls [NavigatorState.maybePop] on [navigatorKey],
 /// the same as the Android back gesture, so both go back one screen, and
-/// both do what the route allows.
+/// both do what the route allows. Holding MENU goes straight back to the
+/// first screen, the main menu.
 ///
 /// ⏯ ⏮ ⏭ control the [Playback] from the [PlaybackScope] above, through
 /// [PlaybackButtons], on every screen. A screen can take ⏮ and ⏭ for
@@ -33,6 +35,7 @@ import 'package:rotor/src/settings/rotor_settings.dart';
 class DeviceShell extends StatefulWidget {
   const DeviceShell({
     required this.navigatorKey,
+    required this.screens,
     required this.screen,
     this.haptics = const SystemHaptics(),
     super.key,
@@ -40,6 +43,9 @@ class DeviceShell extends StatefulWidget {
 
   /// The navigator that MENU pops.
   final GlobalKey<NavigatorState> navigatorKey;
+
+  /// The navigator's screens, all closed by a held MENU.
+  final ScreenStack screens;
 
   /// What the screen shows: the navigator.
   final Widget screen;
@@ -106,6 +112,19 @@ class _DeviceShellState extends State<DeviceShell> with WidgetsBindingObserver {
     }
   }
 
+  /// Goes back to the first screen, whatever screens are open. Returns
+  /// whether there was one to leave.
+  bool _menuHold() {
+    if (!_backlight.accepts()) {
+      return false;
+    }
+    if (!widget.screens.isDeep) {
+      return false;
+    }
+    widget.screens.backToFirst();
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) {
     final DeviceLayout layout = DeviceLayout.of(context);
@@ -149,6 +168,10 @@ class _DeviceShellState extends State<DeviceShell> with WidgetsBindingObserver {
               onCenter: _gate(_router.select),
               onCenterHold: _hold,
               onMenu: _gate(_menu),
+              // Only where there's somewhere to go, so a screen reader doesn't
+              // offer it on the first screen. The router notifies when the
+              // screen on top changes.
+              onMenuHold: widget.screens.isDeep ? _menuHold : null,
               onPlayPause: _gate(buttons.playPause),
               onPrevious: _gate(() {
                 if (!_router.previous()) {

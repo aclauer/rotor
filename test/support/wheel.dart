@@ -98,6 +98,17 @@ Future<void> pressMenu(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// Holds MENU long enough to count as a hold, then lifts the finger and lets
+/// the screen settle.
+Future<void> holdMenu(WidgetTester tester) async {
+  final TestGesture gesture = await tester.startGesture(
+    wheelPoint(tester, -90),
+  );
+  await tester.pump(ClickWheel.defaultHoldDuration);
+  await gesture.up();
+  await tester.pumpAndSettle();
+}
+
 /// Taps the center button and lets the screen settle.
 Future<void> pressCenter(WidgetTester tester) async {
   await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
