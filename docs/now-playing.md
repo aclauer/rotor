@@ -77,13 +77,13 @@ The center button shows the song's lyrics in place of the cover and the bar; see
 
 ## Holding the center button
 
-Holding the center button opens the [library options](menus/library-options.md) of the song playing, titled with the song, to add it to the library or remove it, or to open its [Get Info](menus/library-options.md#get-info). MENU, or the confirmation, goes back to Now Playing. The hold ends a scrub first, as a press does. An episode, a local file, no track, the moment before a new selection is reported, or being logged out (Spotify may still play after a logout) has no options: holding is then a normal press.
+Holding the center button opens the [library options](menus/library-options.md) of the song playing, titled with the song, to add it to the library or remove it, to open its [Get Info](menus/library-options.md#get-info), or to [go to its album or artist](menus/library-options.md#go-to-album-and-go-to-artist). MENU, or the confirmation, goes back to Now Playing. The hold ends a scrub first, as a press does. An episode, a local file, no track, the moment before a new selection is reported, or being logged out (Spotify may still play after a logout) has no options: holding is then a normal press.
 
 ## Tests
 
 - `test/now_playing/track_progress_test.dart`: the position between states, speed, the ends, the scrub step, the skip in an episode (its intervals, the start, the end margin) and the times.
 - `test/now_playing/now_playing_screen_test.dart`, with a `FakePlayback`: the menu row showing and hiding, opening from the menu and MENU, the times, the bar moving and stopping, a new track, the empty screen, scrubbing (ticks, the seek delay, the ends, no seeking, the center button, the seek shown until Spotify reports, a new track, MENU right after a scrub), the screen reader value, the buttons, the cover (loaded, missing, retried, kept until the next, no art panel) opening after a selection (and not after a failure or once the user moved on, and for a shuffle, on whichever of its URIs Spotify reports), and an episode (its labels, its times, its scrub step, and ⏮ ⏭ skipping within it: from the position shown, the start, the end, no seek while disconnected, an episode Spotify won't seek in, off Now Playing, and the screen reader labels). It has golden images of the screen, of an episode and of scrubbing (`test/now_playing/goldens/`).
-- `test/now_playing/now_playing_hold_test.dart`: holding to open the song's library options, adding it, MENU, and holding during an episode, a local file, while logged out or without Spotify.
+- `test/now_playing/now_playing_hold_test.dart`: holding to open the song's library options, adding it, going to its album and artists, MENU, and holding during an episode, a local file, while logged out or without Spotify.
 - `test/playback/spotify_playback_test.dart` covers seeking, the receipt time and the cover cache; `test/playback/spotify_remote_test.dart` covers the new channel calls and fields.
 
 ## Live Activity
