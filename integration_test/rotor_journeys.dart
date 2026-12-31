@@ -7,6 +7,7 @@ import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/status_icons.dart';
 import 'package:rotor/src/now_playing/album_art.dart';
 import 'package:rotor/src/rotor_app.dart';
+import 'package:rotor/src/screens/hold_hint.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/search/search_screen.dart';
 import 'package:rotor/src/stats/charts/chart_screen.dart';
@@ -874,6 +875,53 @@ void main() {
       }
     }
     expect(charts, greaterThan(8));
+  });
+
+  testWidgets('a hint tells that holding center opens options, in lists and on '
+      'Now Playing, until it was held there', (WidgetTester tester) async {
+    final RotorRobot rotor = await RotorRobot.install(tester);
+    final List<String> songs = names(
+      rotor.spotify.catalog.albumSongs['album3']!,
+    );
+    Future<void> openAlbum() async {
+      await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio']);
+      await rotor.highlight(songs[1]);
+    }
+
+    /// Waits longer than the hint needs to show.
+    Future<void> rest() async {
+      await tester.pump(HoldHint.rest + const Duration(seconds: 1));
+    }
+
+    await openAlbum();
+    await rotor.see(HoldHint.text);
+    // It goes away by itself.
+    await rotor.see('Kitchen Radio');
+    await rotor.holdCenter();
+    await rotor.seeScreen(songs[1]);
+    await rotor.menu();
+
+    await rotor.choose(songs[1]);
+    await rotor.seeNowPlaying(songs[1]);
+    await rotor.see(HoldHint.text);
+
+    // Held in a list, but not on Now Playing yet.
+    await rotor.relaunch();
+    await openAlbum();
+    await rest();
+    expect(find.text(HoldHint.text), findsNothing);
+    await rotor.choose(songs[1]);
+    await rotor.seeNowPlaying(songs[1]);
+    await rotor.see(HoldHint.text);
+    await rotor.holdCenter();
+    await rotor.seeScreen(songs[1]);
+
+    await rotor.relaunch();
+    await openAlbum();
+    await rotor.choose(songs[1]);
+    await rotor.seeNowPlaying(songs[1]);
+    await rest();
+    expect(find.text(HoldHint.text), findsNothing);
   });
 
   testWidgets('settings and the login survive a relaunch', (
