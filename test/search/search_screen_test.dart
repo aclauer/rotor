@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/backlight.dart';
 import 'package:rotor/src/device/title_bar.dart';
+import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/menu/menu_tree.dart';
@@ -106,6 +107,21 @@ FakeSpotifyLibrary _library() => FakeSpotifyLibrary(
 
 /// The title of a list of results for "mock".
 const String _mockResults = '\u201Cmock\u201D';
+
+/// The rows of a search for "mock".
+const List<String> _mockRows = <String>[
+  'Mock Song 1',
+  'Mock Song 2',
+  'Mock Song 3',
+  'All Songs',
+  'Mock Album',
+  'The Mockers',
+  'Mock Mix',
+  'Mock Hits',
+];
+
+/// Where the row for all of the songs is in [_mockRows].
+final int _allSongs = _mockRows.indexOf('All Songs');
 
 /// Index of Search in Music.
 final int _searchRow = MenuTree.musicItems.indexWhere(
@@ -328,8 +344,7 @@ void main() {
       search.gate!.complete();
       await tester.pumpAndSettle();
 
-      expect(_titles(tester), <String>['Playlists']);
-      expect(_details(tester), <String>['1']);
+      expect(_titles(tester), <String>['Mock Mix']);
       expect(_search(tester).query, 'mix');
     });
 
@@ -435,12 +450,7 @@ void main() {
       await type(tester, 'Mock ');
 
       expect(search.queries, <String>['mock', 'mix']);
-      expect(_titles(tester), <String>[
-        'Songs',
-        'Albums',
-        'Artists',
-        'Playlists',
-      ]);
+      expect(_titles(tester), _mockRows);
 
       // Logging out and in again forgets it.
       await spotify.account.logOut();
@@ -474,12 +484,7 @@ void main() {
       expect(_search(tester).query, 'Mock');
       expect(_search(tester).isFieldFocused, isFalse);
       expect(_search(tester).selectedIndex, 0);
-      expect(_titles(tester), <String>[
-        'Songs',
-        'Albums',
-        'Artists',
-        'Playlists',
-      ]);
+      expect(_titles(tester), _mockRows);
       // From the cache: no new search.
       expect(search.queries, <String>['Mock']);
 
@@ -584,31 +589,156 @@ void main() {
   });
 
   group('results', () {
-    testWidgets('a row per kind with results, counting what loaded', (
-      WidgetTester tester,
-    ) async {
+    testWidgets('the first results of each kind, songs first, and a row for '
+        'all of a kind with more', (WidgetTester tester) async {
       await openSearch(tester);
 
       await type(tester, 'mock');
-      expect(_titles(tester), <String>[
-        'Songs',
-        'Albums',
-        'Artists',
-        'Playlists',
+      expect(_titles(tester), _mockRows);
+      expect(_details(tester), <String>[
+        'Singer',
+        'Singer',
+        'Singer',
+        // 25 songs: one page of 10 loaded, with more to come.
+        '10+',
+        // The kinds share one list, so the others say what they are.
+        'Album · The Mockers',
+        'Artist',
+        'Playlist',
+        'Playlist',
       ]);
-      // 25 songs: one page of 10 loaded, with more to come.
-      expect(_details(tester), <String>['10+', '1', '1', '2']);
-      expect(
-        _rows(tester).map((ListRow row) => row.item.showsChevron),
-        everyElement(isTrue),
-      );
+      // One request, as for the counts alone.
+      expect(search.queries, <String>['mock']);
+      expect(search.laterPages, isEmpty);
       expect(_rows(tester).first.selected, isTrue);
 
       // Kinds without results are left out.
       await type(tester, 'mix');
-      expect(_titles(tester), <String>['Playlists']);
-      expect(_details(tester), <String>['1']);
+      expect(_titles(tester), <String>['Mock Mix']);
+      expect(_details(tester), <String>['Playlist']);
     });
+
+    testWidgets('a kind with one result more than it shows, shows it instead '
+        'of a row for all of them', (WidgetTester tester) async {
+      await openSearch(
+        tester,
+        catalog: FakeSpotifySearch(
+          tracks: <SpotifyTrack>[
+            for (int i = 1; i <= 4; i++) fakeTrack('Mock Song $i'),
+          ],
+          artists: <SpotifyArtist>[
+            for (int i = 1; i <= 4; i++)
+              SpotifyArtist(
+                id: 'art$i',
+                uri: 'spotify:artist:art$i',
+                name: 'Mock Artist $i',
+              ),
+          ],
+        ),
+      );
+      await type(tester, 'mock');
+      expect(_titles(tester), <String>[
+        'Mock Song 1',
+        'Mock Song 2',
+        'Mock Song 3',
+        'Mock Song 4',
+        'Mock Artist 1',
+        'Mock Artist 2',
+        'All Artists',
+      ]);
+      expect(_details(tester).last, '4');
+    });
+
+    testWidgets('the highlight stays on its row while results arrive', (
+      WidgetTester tester,
+    ) async {
+      // Only every fifth song can play, so songs are topped up.
+      await openSearch(
+        tester,
+        catalog: FakeSpotifySearch(
+          tracks: <SpotifyTrack>[
+            for (int i = 1; i <= 60; i++) fakeTrack('Mock Song $i'),
+          ],
+          albums: <SpotifyAlbum>[_album],
+          skips: (Object? item) =>
+              item is SpotifyTrack &&
+              int.parse(item.name.split(' ').last) % 5 != 0,
+        ),
+      );
+      search.laterGate = Completer<void>();
+      await type(tester, 'mock');
+      // The album waits: songs may still come before it.
+      expect(_titles(tester), <String>['Mock Song 5', 'Mock Song 10']);
+      expect(_status(tester), ListScreen.loadingMessage);
+      await turnWheel(tester, 1);
+      expect(_search(tester).selectedIndex, 1);
+
+      search.laterGate!.complete();
+      await tester.pumpAndSettle();
+      expect(_titles(tester), <String>[
+        'Mock Song 5',
+        'Mock Song 10',
+        'Mock Song 15',
+        'All Songs',
+        'Mock Album',
+      ]);
+      expect(_search(tester).selectedIndex, 1);
+      expect(_rows(tester)[1].selected, isTrue);
+    });
+
+    testWidgets('a song plays the song results in order from it', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      await type(tester, 'mock');
+      await turnWheel(tester, 1);
+      await pressCenter(tester);
+      expect(_title(tester), 'Now Playing');
+      final PlayTrackList request = playback.requests.single as PlayTrackList;
+      expect(request.trackUri, 'spotify:track:Mock Song 2');
+      // Past the songs shown here, as from the full list.
+      expect(request.uris, <String>[
+        for (int i = 1; i <= 10; i++) 'spotify:track:Mock Song $i',
+      ]);
+    });
+
+    testWidgets('holding the center button opens a result\'s options', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      showKeyboard(tester, 300);
+      await type(tester, 'mock');
+      await holdCenter(tester);
+      expect(_title(tester), 'Mock Song 1');
+      expect(_titles(tester).first, GetInfo.title);
+      expect(playback.requests, isEmpty);
+      await pressMenu(tester);
+      expect(_title(tester), 'Search');
+      expect(_search(tester).isFieldFocused, isFalse);
+
+      // The row for all of the songs has none, so holding it is a press.
+      await turnWheel(tester, _allSongs);
+      await holdCenter(tester);
+      expect(_title(tester), _mockResults);
+    });
+
+    for (final bool largeText in <bool>[false, true]) {
+      testWidgets('the songs and their row fit above the keyboard on a small '
+          'phone${largeText ? ' with Large Text' : ''}', (
+        WidgetTester tester,
+      ) async {
+        await openSearch(
+          tester,
+          phone: narrowPhone,
+          settings: RotorSettings.inMemory()
+            ..set(BoolSetting.largeText, largeText),
+        );
+        showKeyboard(tester, 216);
+        await type(tester, 'mock');
+        final Rect all = tester.getRect(find.text('All Songs'));
+        expect(all.bottom, lessThanOrEqualTo(narrowPhone.size.height - 216));
+      });
+    }
 
     testWidgets('skipped results still count as more to come', (
       WidgetTester tester,
@@ -641,13 +771,21 @@ void main() {
 
       await type(tester, 'mock');
 
-      expect(_titles(tester), <String>['Songs', 'Artists']);
+      expect(_titles(tester), <String>[
+        'Mock Song 2',
+        'Mock Song 4',
+        'Mock Song 6',
+        'All Songs',
+        'Mock Artist 1',
+        'Mock Artist 3',
+      ]);
       // A full page of songs, topped up from the next page, with more to
       // come; the artists are all in.
-      expect(_details(tester), <String>['10+', '2']);
+      expect(_details(tester)[3], '10+');
       expect(search.laterPages, <String, int>{'track': 1});
 
-      // Songs keeps paging past the short pages to the last song.
+      // All Songs keeps paging past the short pages to the last song.
+      await turnWheel(tester, 3);
       await pressCenter(tester);
       await turnWheel(tester, 20);
       expect(
@@ -656,7 +794,8 @@ void main() {
       );
       expect(_titles(tester).last, 'Mock Song 24');
       await pressMenu(tester);
-      expect(_details(tester), <String>['12', '2']);
+      expect(_details(tester)[3], '12');
+      expect(_titles(tester), hasLength(6));
     });
 
     testWidgets('a kind being topped up shows no count until it is', (
@@ -680,8 +819,7 @@ void main() {
 
       // The first page had 2 songs: no "2+", and the screen says it's
       // loading.
-      expect(_titles(tester), <String>['Songs']);
-      expect(_details(tester), <String?>[null]);
+      expect(_titles(tester), <String>['Mock Song 5', 'Mock Song 10']);
       expect(_status(tester), ListScreen.loadingMessage);
 
       search.laterGate!.complete();
@@ -689,7 +827,8 @@ void main() {
 
       // Three more pages, at most, topped it up to 8, with more to come.
       expect(search.laterPages, <String, int>{'track': 3});
-      expect(_details(tester), <String>['8+']);
+      expect(_titles(tester).last, 'All Songs');
+      expect(_details(tester).last, '8+');
       expect(_status(tester), isNull);
     });
 
@@ -702,12 +841,13 @@ void main() {
       expect(_status(tester), SearchScreen.noResultsMessage);
     });
 
-    testWidgets('Songs lists every match, a page at a time', (
+    testWidgets('All Songs lists every match, a page at a time', (
       WidgetTester tester,
     ) async {
       await openSearch(tester);
       await type(tester, 'mock');
 
+      await turnWheel(tester, _allSongs);
       await pressCenter(tester);
       expect(_title(tester), _mockResults);
       // The screen asks for a screenful past the highlight: 2 more pages.
@@ -724,7 +864,9 @@ void main() {
       // The search screen now counts them all.
       await pressMenu(tester);
       expect(_title(tester), 'Search');
-      expect(_details(tester).first, '25');
+      expect(_details(tester)[_allSongs], '25');
+      expect(_titles(tester), _mockRows);
+      expect(_search(tester).selectedIndex, _allSongs);
       // No new search.
       expect(search.queries, <String>['mock']);
 
@@ -746,12 +888,7 @@ void main() {
     testWidgets('an album opens its songs', (WidgetTester tester) async {
       await openSearch(tester);
       await type(tester, 'mock');
-      await turnWheel(tester, 1);
-      await pressCenter(tester);
-      expect(_title(tester), _mockResults);
-      expect(_titles(tester), <String>['Mock Album']);
-      expect(_details(tester), <String>['The Mockers']);
-
+      await turnWheel(tester, _mockRows.indexOf('Mock Album'));
       await pressCenter(tester);
       expect(_title(tester), 'Mock Album');
       expect(_titles(tester), <String>['Album Track']);
@@ -760,10 +897,7 @@ void main() {
     testWidgets('an artist opens their albums', (WidgetTester tester) async {
       await openSearch(tester);
       await type(tester, 'mock');
-      await turnWheel(tester, 2);
-      await pressCenter(tester);
-      expect(_title(tester), _mockResults);
-
+      await turnWheel(tester, _mockRows.indexOf('The Mockers'));
       await pressCenter(tester);
       expect(_title(tester), 'The Mockers');
       await turnWheel(tester, 1);
@@ -776,13 +910,7 @@ void main() {
     ) async {
       await openSearch(tester);
       await type(tester, 'mock');
-      await turnWheel(tester, 3);
-      await pressCenter(tester);
-      expect(_title(tester), _mockResults);
-      expect(_titles(tester), <String>['Mock Mix', 'Mock Hits']);
-      // Counted only when Rotor can list the songs.
-      expect(_details(tester), <String?>['1', null]);
-
+      await turnWheel(tester, _mockRows.indexOf('Mock Mix'));
       await pressCenter(tester);
       expect(_titles(tester), <String>['Mix Track']);
 
@@ -820,12 +948,7 @@ void main() {
       await turnWheel(tester, 1);
       expect(search.queries, hasLength(2));
       expect(_status(tester), isNull);
-      expect(_titles(tester), <String>[
-        'Songs',
-        'Albums',
-        'Artists',
-        'Playlists',
-      ]);
+      expect(_titles(tester), _mockRows);
     });
 
     testWidgets('a turn while new text waits to be searched retries nothing', (
@@ -886,12 +1009,7 @@ void main() {
     await pressCenter(tester);
     expect(search.queries, <String>['mock', 'mock']);
     expect(find.text(ListScreen.retryHint), findsNothing);
-    expect(_titles(tester), <String>[
-      'Songs',
-      'Albums',
-      'Artists',
-      'Playlists',
-    ]);
+    expect(_titles(tester), _mockRows);
   });
 
   testWidgets('the Search key retries the same search after an error', (
@@ -910,12 +1028,7 @@ void main() {
 
     expect(search.queries, <String>['mock', 'mock']);
     expect(_status(tester), isNull);
-    expect(_titles(tester), <String>[
-      'Songs',
-      'Albums',
-      'Artists',
-      'Playlists',
-    ]);
+    expect(_titles(tester), _mockRows);
   });
 
   group('screen readers', () {
@@ -949,19 +1062,19 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('the wheel reads the rows with their counts', (
+    testWidgets('the wheel reads the rows with their details', (
       WidgetTester tester,
     ) async {
       await openSearch(tester);
       await type(tester, 'mock');
-      await turnWheel(tester, 1);
+      await turnWheel(tester, _mockRows.indexOf('Mock Album'));
 
       final WheelSemanticsValue? value = WheelRouter.maybeOf(
         tester.element(find.byType(SearchScreen)),
       )?.semanticsValue;
-      expect(value?.value, 'Albums, 1');
-      expect(value?.decreased, 'Songs, 10+');
-      expect(value?.increased, 'Artists, 1');
+      expect(value?.value, 'Mock Album, Album · The Mockers');
+      expect(value?.decreased, 'All Songs, 10+');
+      expect(value?.increased, 'The Mockers, Artist');
     });
   });
 
@@ -982,21 +1095,21 @@ void main() {
       expect(tester.testTextInput.isVisible, isFalse);
 
       // No tick past the ends.
-      await turnWheel(tester, 5);
-      expect(_search(tester).selectedIndex, 3);
-      expect(haptics.ticks, ticks + 3);
+      await turnWheel(tester, 9);
+      expect(_search(tester).selectedIndex, _mockRows.length - 1);
+      expect(haptics.ticks, ticks + _mockRows.length - 1);
 
       // Tapping the field brings the keyboard back, keeping the results.
       await tester.tap(find.byKey(SearchScreen.fieldKey));
       await tester.pumpAndSettle();
       expect(_search(tester).isFieldFocused, isTrue);
       expect(tester.testTextInput.isVisible, isTrue);
-      expect(_search(tester).selectedIndex, 3);
+      expect(_search(tester).selectedIndex, _mockRows.length - 1);
 
       // A new query starts at the top.
       await type(tester, 'mock song');
       expect(_search(tester).selectedIndex, 0);
-      expect(_titles(tester), <String>['Songs']);
+      expect(_titles(tester), _mockRows.take(4));
     });
 
     testWidgets('holding MENU leaves for the main menu with the keyboard '
@@ -1021,16 +1134,11 @@ void main() {
 
       await pressCenter(tester);
 
-      expect(_title(tester), _mockResults);
+      expect(_title(tester), 'Now Playing');
       await pressMenu(tester);
       expect(_title(tester), 'Search');
       expect(_search(tester).isFieldFocused, isFalse);
-      expect(_titles(tester), <String>[
-        'Songs',
-        'Albums',
-        'Artists',
-        'Playlists',
-      ]);
+      expect(_titles(tester), _mockRows);
     });
 
     testWidgets('MENU hides the keyboard first, then goes back', (
@@ -1126,8 +1234,7 @@ void main() {
       (WidgetTester tester) async {
         await openSearch(tester, phone: smallPhone, devicePixelRatio: 2);
         await type(tester, 'mock');
-        await turnWheel(tester, 1);
-        await turnWheel(tester, -1);
+        await turnWheel(tester, _allSongs);
         await pressCenter(tester);
 
         await expectLater(

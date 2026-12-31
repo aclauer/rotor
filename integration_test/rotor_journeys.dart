@@ -306,8 +306,8 @@ void main() {
       await rotor.go(<String>['Music', 'Search']);
       await rotor.seeScreen('Search');
       await rotor.tester.enterText(find.byType(EditableText), 'marlow');
-      await rotor.see('Songs');
-      await rotor.choose('Songs');
+      await rotor.see('All Songs');
+      await rotor.choose('All Songs');
       await rotor.waitUntil(
         'the songs',
         () => rotor.title != 'Search' && rotor.rowTitles.length > 2,
@@ -478,9 +478,9 @@ void main() {
     await rotor.go(<String>['Music', 'Search']);
     await rotor.seeScreen('Search');
     await tester.enterText(find.byType(EditableText), 'marlow');
-    await rotor.see('Songs');
-    await rotor.see('Artists');
-    await rotor.choose('Songs');
+    await rotor.see('All Songs');
+    await rotor.see('Artist');
+    await rotor.choose('All Songs');
     await rotor.waitUntil(
       'the songs',
       () => rotor.title != 'Search' && rotor.rowTitles.length > 2,
@@ -491,7 +491,7 @@ void main() {
     await followsWith(rotor, rows[2]);
     await rotor.home();
     await rotor.go(<String>['Music', 'Search']);
-    await rotor.see('Songs');
+    await rotor.see('All Songs');
     expect(
       tester.widget<EditableText>(find.byType(EditableText)).controller.text,
       'marlow',

@@ -157,11 +157,11 @@ class ListItem {
   /// The text on the left of the row.
   final String title;
 
-  /// This row with [title] in place of its own, and everything else the
-  /// same.
-  ListItem copyWith({String? title}) => ListItem(
+  /// This row with [title] and [detail] in place of its own, if given, and
+  /// everything else the same.
+  ListItem copyWith({String? title, String? detail}) => ListItem(
     title: title ?? this.title,
-    detail: detail,
+    detail: detail ?? this.detail,
     spokenDetail: spokenDetail,
     opens: opens,
     onSelect: onSelect,

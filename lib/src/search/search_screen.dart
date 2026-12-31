@@ -17,9 +17,9 @@ import 'package:rotor/src/search/search_cache.dart';
 import 'package:rotor/src/search/search_source.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
-/// Music → Search: a text field typed with the phone keyboard, above a row
-/// per kind of result (Songs, Albums, Artists, Playlists) with how many
-/// there are. A row opens the full list of that kind.
+/// Music → Search: a text field typed with the phone keyboard, above the
+/// first few results of each kind (songs, albums, artists, playlists) and a
+/// row for all of a kind with more ([SearchResultsSource]).
 ///
 /// - **Typing** searches once the text stops changing for [debounce], with
 ///   at least [minQueryLength] characters. Until then, "Loading…" shows
@@ -28,7 +28,8 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// - **The wheel** moves the highlight over the rows even while the field
 ///   has focus. A turn hides the keyboard, so the wheel, which the keyboard
 ///   covers, is free again; tapping the field brings it back. The center
-///   button opens the highlighted row.
+///   button plays or opens the highlighted row, and holding it opens a
+///   result's options, as in every list.
 /// - **MENU** (and the back gesture) first hides the keyboard while it's
 ///   up, then goes back.
 /// - **The keyboard** never covers the rows: only the rows above it show.
@@ -337,6 +338,17 @@ class SearchScreenState extends State<SearchScreen>
     }
   }
 
+  bool _hold() {
+    final void Function(BuildContext context)? onHold =
+        _selected < _items.length ? _items[_selected].onHold : null;
+    if (onHold == null) {
+      return false;
+    }
+    _focus.unfocus();
+    onHold(context);
+    return true;
+  }
+
   void _reveal() {
     if (!_scroll.hasClients) {
       return;
@@ -387,11 +399,13 @@ class SearchScreenState extends State<SearchScreen>
     }
   }
 
-  /// What a screen reader reads for a row: its title and count, such as
-  /// "Songs, 10+".
+  /// What a screen reader reads for a row: its title and its detail, such as
+  /// a song's artist or how many results there are.
   static String _spoken(ListItem item) {
+    final String title = ListRow.spokenTitle(item);
     final String? detail = item.detail;
-    return detail == null ? item.title : '${item.title}, $detail';
+    final String text = detail == null ? title : '$title, $detail';
+    return item.startsPlayback ? '$text, ${ListItem.playsHint}' : text;
   }
 
   // The line after the rows, or null.
@@ -439,6 +453,7 @@ class SearchScreenState extends State<SearchScreen>
       child: WheelInput(
         onStep: _step,
         onSelect: _open,
+        onHold: _hold,
         semanticsValue: _selected < items.length
             ? WheelSemanticsValue(
                 _spoken(items[_selected]),
