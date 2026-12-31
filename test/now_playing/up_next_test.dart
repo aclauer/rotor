@@ -124,7 +124,7 @@ void main() {
   }
 
   group('the panel', () {
-    testWidgets('center goes from nothing to lyrics to Up Next', (
+    testWidgets('center goes from nothing to Up Next to the lyrics', (
       WidgetTester tester,
     ) async {
       await start(tester);
@@ -133,10 +133,8 @@ void main() {
       expect(player.reads, 0);
 
       await pressCenter(tester);
-      expect(panel(tester), NowPlayingPanel.lyrics);
-      await pressCenter(tester);
       expect(panel(tester), NowPlayingPanel.upNext);
-      expect(dots().index, 2);
+      expect(dots().index, 1);
       expect(rows(tester), <String>['Amber', 'Bridges', 'Copper', 'Dial Tone']);
       expect(player.reads, 1);
       // The song stays in view above it.
@@ -145,7 +143,27 @@ void main() {
       expect(find.byKey(NowPlayingScreen.progressKey), findsOneWidget);
 
       await pressCenter(tester);
+      expect(panel(tester), NowPlayingPanel.lyrics);
+      expect(dots().index, 2);
+      await pressCenter(tester);
       expect(panel(tester), NowPlayingPanel.none);
+    });
+
+    testWidgets('a saved choice opens whatever its place in the order', (
+      WidgetTester tester,
+    ) async {
+      // What each choice has always been saved as.
+      for (final (String saved, NowPlayingPanel choice)
+          in <(String, NowPlayingPanel)>[
+            ('none', NowPlayingPanel.none),
+            ('lyrics', NowPlayingPanel.lyrics),
+            ('up_next', NowPlayingPanel.upNext),
+          ]) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        settings.setNowPlayingPanel(saved);
+        await start(tester);
+        expect(panel(tester), choice);
+      }
     });
 
     testWidgets('leaves out what isn\'t there', (WidgetTester tester) async {
@@ -687,7 +705,6 @@ void main() {
               devicePixelRatio: 2,
               largeText: largeText,
             );
-            await pressCenter(tester);
             await pressCenter(tester);
             if (turns > 0) {
               await turnWheel(tester, turns);

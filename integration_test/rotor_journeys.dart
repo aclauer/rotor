@@ -1327,7 +1327,7 @@ void main() {
 
     testWidgets('the lines follow the song', (WidgetTester tester) async {
       final RotorRobot rotor = await play(tester);
-      await rotor.center();
+      await rotor.showPanel(NowPlayingPanel.lyrics);
       await seeInTime(rotor);
 
       // How far each line is from when the player gets to it.
@@ -1374,7 +1374,7 @@ void main() {
       WidgetTester tester,
     ) async {
       final RotorRobot rotor = await play(tester);
-      await rotor.center();
+      await rotor.showPanel(NowPlayingPanel.lyrics);
       await seeInTime(rotor);
       await rotor.turn(12);
       await rotor.center();
@@ -1391,7 +1391,7 @@ void main() {
     ) async {
       final RotorRobot rotor = await play(tester);
       expect(find.byType(LyricsPanel), findsNothing);
-      await rotor.center();
+      await rotor.showPanel(NowPlayingPanel.lyrics);
       await seeInTime(rotor);
       expect(rotor.title, NowPlayingScreen.title);
       await rotor.see('Kitchen Radio');
@@ -1416,7 +1416,7 @@ void main() {
       WidgetTester tester,
     ) async {
       final RotorRobot rotor = await play(tester);
-      await rotor.center();
+      await rotor.showPanel(NowPlayingPanel.lyrics);
       await seeInTime(rotor);
       await rotor.holdCenter();
       await rotor.see('Get Info');
@@ -1430,7 +1430,7 @@ void main() {
       final RotorRobot rotor = await play(tester);
       final FakeLrclib lrclib = rotor.spotify.lrclib;
       expect(lrclib.requests, isEmpty);
-      await rotor.center();
+      await rotor.showPanel(NowPlayingPanel.lyrics);
       await seeInTime(rotor);
 
       // The end of a song.
@@ -1472,7 +1472,7 @@ void main() {
             ..add(songs[3], album: 'Another Pressing');
         },
       );
-      await rotor.center();
+      await rotor.showPanel(NowPlayingPanel.lyrics);
       await rotor.see(LyricsPanel.noLyricsMessage);
 
       await rotor.next();
@@ -1498,7 +1498,7 @@ void main() {
       const String episode = 'Episode 3: The Turnstile';
       await rotor.go(<String>['Podcasts', 'The Lost Umbrella', episode]);
       await rotor.seeNowPlaying(episode);
-      await rotor.center();
+      await rotor.showPanel(NowPlayingPanel.lyrics);
       await rotor.see(LyricsPanel.episodeMessage);
       expect(rotor.spotify.lrclib.requests, isEmpty);
 
@@ -1522,6 +1522,7 @@ void main() {
     ) async {
       final RotorRobot rotor = await play(tester);
       final FakeLrclib lrclib = rotor.spotify.lrclib;
+      await rotor.showPanel(NowPlayingPanel.upNext);
       rotor.spotify.online = false;
       await rotor.center();
       await rotor.see(LyricsFailure.unreachable.message);
@@ -1538,7 +1539,7 @@ void main() {
       WidgetTester tester,
     ) async {
       final RotorRobot rotor = await play(tester);
-      await rotor.center();
+      await rotor.showPanel(NowPlayingPanel.lyrics);
       await seeInTime(rotor);
       await rotor.leave();
       await Future<void>.delayed(const Duration(seconds: 9));
@@ -1558,7 +1559,7 @@ void main() {
       WidgetTester tester,
     ) async {
       final RotorRobot rotor = await play(tester);
-      await rotor.center();
+      await rotor.showPanel(NowPlayingPanel.lyrics);
       await seeInTime(rotor);
       expect(await saved(), isNotNull);
 
@@ -1587,7 +1588,7 @@ void main() {
       final String song = FakeCatalog.nameOf(album(rotor.spotify).first);
       await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio', song]);
       await rotor.seeNowPlaying(song);
-      await rotor.center();
+      await rotor.showPanel(NowPlayingPanel.lyrics);
       rotor.player.seek(const Duration(seconds: 60));
       await seeInTime(rotor);
       expect(tester.takeException(), isNull);
@@ -1642,8 +1643,7 @@ void main() {
       ]);
       await rotor.seeNowPlaying(songs[index]);
       expect(reads(rotor), 0);
-      await rotor.center();
-      await rotor.center();
+      await rotor.showPanel(NowPlayingPanel.upNext);
       await seePanel(rotor);
       return rotor;
     }
@@ -1686,8 +1686,7 @@ void main() {
       await rotor.seeScreen(NowPlayingScreen.title);
       await rotor.waitUntil('a song', () => !rotor.player.paused);
       await rotor.see(rotor.player.currentName!);
-      await rotor.center();
-      await rotor.center();
+      await rotor.showPanel(NowPlayingPanel.upNext);
       await seeFollowing(rotor);
 
       rotor.player.start(<String>[
@@ -1715,8 +1714,7 @@ void main() {
       await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 1);
       await rotor.center();
       await rotor.seeScreen(NowPlayingScreen.title);
-      await rotor.center();
-      await rotor.center();
+      await rotor.showPanel(NowPlayingPanel.upNext);
       await seePanel(rotor);
       rotor.player.next();
       await seeFollowing(rotor);
@@ -1734,8 +1732,7 @@ void main() {
       await rotor.seeScreen(NowPlayingScreen.title);
       // The first is tried again by itself.
       rotor.spotify.failNext(read, 500, times: 2);
-      await rotor.center();
-      await rotor.center();
+      await rotor.showPanel(NowPlayingPanel.upNext);
       await rotor.waitUntil(
         'the message',
         () => rotor.screenText().contains('HTTP 500'),
@@ -1757,9 +1754,9 @@ void main() {
       await rotor.seeScreen(NowPlayingScreen.title);
       final String song = rotor.player.currentName!;
 
-      // Three choices, so three presses close the panel again.
+      // As many presses as there are choices close the panel again.
       rotor.spotify.answerLate(read, const Duration(seconds: 2));
-      await rotor.centerQuickly(3);
+      await rotor.centerQuickly(NowPlayingPanel.values.length);
       await rotor.seeScreen(NowPlayingScreen.title);
       await rotor.see(song);
       // The answer comes after the panel has closed, and changes nothing.
@@ -1772,7 +1769,7 @@ void main() {
       rotor.spotify
         ..answerLate(read, const Duration(seconds: 2))
         ..answerLate(read, const Duration(seconds: 2));
-      await rotor.centerQuickly(5);
+      await rotor.centerQuickly(NowPlayingPanel.values.length + 1);
       await seePanel(rotor);
       await seeFollowing(rotor);
       await tester.pump(const Duration(seconds: 3));
