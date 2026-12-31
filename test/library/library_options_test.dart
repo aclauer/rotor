@@ -248,7 +248,6 @@ void main() {
     expect(_titles(tester), <String>[
       GetInfo.title,
       LibraryOptions.addTitle,
-      SongLinks.albumTitle,
       SongLinks.artistTitle,
     ]);
     await change(tester);
