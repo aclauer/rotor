@@ -8,6 +8,7 @@ import 'package:rotor/src/art/list_art_panel.dart';
 import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_options.dart';
+import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
@@ -464,6 +465,38 @@ void main() {
     expect(_title(tester), 'Songs');
     expect(library.libraryChanges, isEmpty);
     expect(_titles(tester), <String>['apple', 'Zebra']);
+  });
+
+  testWidgets('confirming a removal never adds an item removed meanwhile', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await open(tester, 0);
+    await open(tester, songs);
+    await holdCenter(tester);
+    await change(tester);
+    expect(_title(tester), LibraryOptions.confirmRemoveTitle);
+
+    // The item leaves the library elsewhere, and a new login checks it
+    // again below the question.
+    library.savedTrackList.removeWhere(
+      (SpotifyTrack track) => track.name == 'apple',
+    );
+    final int checks = library.calls['isInLibrary']!;
+    final SpotifyAccount account = SpotifyScope.maybeOf(
+      tester.element(find.byType(ListScreen).last),
+    )!.account;
+    await account.logOut();
+    await account.logIn();
+    await tester.pumpAndSettle();
+    expect(library.calls['isInLibrary'], checks + 1);
+
+    await confirmRemove(tester);
+    await tester.pumpAndSettle();
+
+    expect(library.libraryChanges, isEmpty);
+    expect(_title(tester), 'apple');
+    expect(_titles(tester), <String>[GetInfo.title, LibraryOptions.addTitle]);
   });
 
   testWidgets('adding needs no confirmation', (WidgetTester tester) async {

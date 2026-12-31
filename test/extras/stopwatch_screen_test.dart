@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -196,6 +197,23 @@ void main() {
   ) async {
     await openTimer(tester);
     expect(find.byKey(StopwatchScreen.hintKey), findsOneWidget);
+    // The ⏭ is painted like the wheel's icon, never as a text glyph that
+    // could show as an emoji.
+    expect(
+      find.descendant(
+        of: find.byKey(StopwatchScreen.hintKey),
+        matching: find.byType(NextIcon),
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('⏭'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(StopwatchScreen.hintKey),
+        matching: find.text(StopwatchScreen.lapHint),
+      ),
+      findsOneWidget,
+    );
     await _center(tester);
     expect(find.byKey(StopwatchScreen.hintKey), findsOneWidget);
     await _next(tester);
@@ -287,15 +305,110 @@ void main() {
     await turnWheel(tester, 1);
     await pressCenter(tester);
     expect(_title(tester), 'Logs');
-    final ListRow log = _rows(tester).single;
+    expect(
+      _rows(tester).map((ListRow row) => row.item.title).last,
+      StopwatchLogs.clearTitle,
+    );
+    final ListRow log = _rows(tester).first;
     expect(log.item.detail, paused);
 
     await pressCenter(tester);
+    // The time after the last lap is saved as a last lap, with the song
+    // playing at the reset, so the laps add up to the total.
     expect(_rows(tester).map((ListRow row) => row.item.title), <String>[
       'Total',
       '1. Midnight Drive \u00B7 The Placeholders',
+      '2. Midnight Drive \u00B7 The Placeholders',
     ]);
     expect(_rows(tester).first.item.detail, paused);
+  });
+
+  testWidgets('a session is titled with its date and start time', (
+    WidgetTester tester,
+  ) async {
+    await withClock(Clock.fixed(DateTime(2026, 12, 10, 7, 52)), () async {
+      await openTimer(tester);
+      await _center(tester);
+      await _next(tester);
+      await _center(tester);
+      await _hold(tester);
+      await pressMenu(tester);
+      await turnWheel(tester, 1);
+      await pressCenter(tester);
+      expect(_rows(tester).first.item.title, matches(r'^Dec 10, 7:52\sAM$'));
+
+      await pressCenter(tester);
+      expect(_title(tester), matches(r'^Dec 10, 7:52\sAM$'));
+    });
+  });
+
+  testWidgets('Clear Logs asks first, with Cancel first, then clears', (
+    WidgetTester tester,
+  ) async {
+    await openTimer(tester);
+    for (int i = 0; i < 2; i++) {
+      await _center(tester);
+      await tester.pump(const Duration(seconds: 2));
+      await _next(tester);
+      await _center(tester);
+      await _hold(tester);
+    }
+    await pressMenu(tester);
+    await turnWheel(tester, 1);
+    await pressCenter(tester);
+    expect(_rows(tester), hasLength(3));
+    expect(_rows(tester).last.item.title, StopwatchLogs.clearTitle);
+
+    // Cancel is highlighted first: a press keeps the logs.
+    await turnWheel(tester, 2);
+    await pressCenter(tester);
+    expect(_title(tester), StopwatchLogs.confirmClearTitle);
+    expect(_rows(tester).map((ListRow row) => row.item.title), <String>[
+      StopwatchLogs.cancelTitle,
+      StopwatchLogs.clearTitle,
+    ]);
+    await pressCenter(tester);
+    expect(_title(tester), 'Logs');
+    expect(_rows(tester), hasLength(3));
+
+    // MENU cancels too.
+    await pressCenter(tester);
+    await pressMenu(tester);
+    expect(_title(tester), 'Logs');
+    expect(_rows(tester), hasLength(3));
+
+    await pressCenter(tester);
+    await turnWheel(tester, 1);
+    await pressCenter(tester);
+    expect(_title(tester), 'Logs');
+    expect(_rows(tester), isEmpty);
+    expect(find.text(StopwatchLogs.emptyMessage), findsOneWidget);
+    expect(store.strings, isNot(contains(RotorSettings.stopwatchLogsKey)));
+  });
+
+  testWidgets('says Paused above the time while paused, nothing otherwise', (
+    WidgetTester tester,
+  ) async {
+    await openTimer(tester);
+    expect(find.byKey(StopwatchScreen.stateKey), findsNothing);
+    await _center(tester);
+    expect(find.byKey(StopwatchScreen.stateKey), findsNothing);
+    await _center(tester);
+    expect(find.text(StopwatchScreen.pausedLabel), findsOneWidget);
+    final double timeTop = tester
+        .getTopLeft(find.byKey(StopwatchScreen.timeKey))
+        .dy;
+    expect(
+      tester.getBottomLeft(find.byKey(StopwatchScreen.stateKey)).dy,
+      lessThanOrEqualTo(timeTop),
+    );
+    await _center(tester);
+    expect(find.byKey(StopwatchScreen.stateKey), findsNothing);
+    // The time doesn't move as the line comes and goes.
+    expect(tester.getTopLeft(find.byKey(StopwatchScreen.timeKey)).dy, timeTop);
+    await _center(tester);
+    await _hold(tester);
+    expect(find.byKey(StopwatchScreen.stateKey), findsNothing);
   });
 
   testWidgets('Logs says when there are none', (WidgetTester tester) async {

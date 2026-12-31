@@ -206,30 +206,33 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     final NavigatorState navigator = Navigator.of(context);
     final ModalRoute<Object?>? route = ModalRoute.of(context);
     if (!_saved) {
-      unawaited(_change(navigator, route));
+      unawaited(_change(navigator, route, save: true));
       return;
     }
     unawaited(
       navigator.push(
         ScreenRoute<void>(
           LibraryOptions.confirmRemove(
-            () => unawaited(_change(navigator, route)),
+            () => unawaited(_change(navigator, route, save: false)),
           ),
         ),
       ),
     );
   }
 
+  /// Adds the item if [save] is true, else removes it, as the user chose.
+  /// Does nothing if the item is already that way: its state may have
+  /// changed while a confirmation showed, and the change must never be the
+  /// opposite of the one confirmed.
   Future<void> _change(
     NavigatorState navigator,
-    ModalRoute<Object?>? route,
-  ) async {
-    // The state may have changed while a confirmation showed.
-    if (_disposed || !_canChange) {
+    ModalRoute<Object?>? route, {
+    required bool save,
+  }) async {
+    if (_disposed || !_canChange || _saved == save) {
       return;
     }
     final int session = _session;
-    final bool save = !_saved;
     _set(_Stage.changing);
     try {
       await spotify.setInLibrary(uri, saved: save);
