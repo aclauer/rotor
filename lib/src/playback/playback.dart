@@ -513,6 +513,16 @@ final class PlayRefused extends PlaybackError {
   const PlayRefused() : super("Spotify couldn't play that.");
 }
 
+/// The device that plays refused a pause, a skip or a seek.
+final class CommandRefused extends PlaybackError {
+  const CommandRefused() : super("The device didn't accept that.");
+}
+
+/// The device that played can't be reached any more.
+final class DeviceUnavailable extends PlaybackError {
+  const DeviceUnavailable() : super("The device isn't available any more.");
+}
+
 /// The build isn't set up to connect, such as without a Client ID.
 final class PlaybackNotSetUp extends PlaybackError {
   const PlaybackNotSetUp(super.message);
