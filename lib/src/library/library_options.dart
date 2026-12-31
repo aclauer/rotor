@@ -514,7 +514,12 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     final SpotifyAccount account = spotify.account;
     switch (_stage) {
       case _Stage.infoOnly:
-        return ListRows(items: _topRows);
+        final List<ListItem> rows = _topRows;
+        // A logout may leave no row.
+        const Object error = SpotifyNotLoggedIn();
+        return rows.isEmpty
+            ? ListRows(error: error, errorMessage: libraryErrorMessage(error))
+            : ListRows(items: rows);
       case _Stage.checking:
         return _withLinks(<ListItem>[..._topRows, _checking]);
       case _Stage.ready:

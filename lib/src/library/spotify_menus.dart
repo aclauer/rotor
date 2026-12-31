@@ -974,8 +974,7 @@ abstract final class SpotifyMenus {
         title: playlist.name,
         art: SpotifyArt(playlist.images),
         detail: count?.toString(),
-        // One song or none is nothing to shuffle.
-        onHold: (count ?? 2) > 1 ? playlistOptions(playlist) : null,
+        onHold: playlistOptions(playlist),
         opens: ListSpec.source(
           title: playlist.name,
           source: (_) => _inContext(
@@ -1027,13 +1026,17 @@ abstract final class SpotifyMenus {
 
   /// What holding the center button on [playlist]'s row does: opens its
   /// options, which only shuffle it, also when Spotify won't share its songs.
-  static void Function(BuildContext context) playlistOptions(
+  /// Nothing for one known to have fewer than two.
+  static void Function(BuildContext context)? playlistOptions(
     SpotifyPlaylist playlist,
-  ) => LibraryOptions.onHold(
-    uri: playlist.uri,
-    title: playlist.name,
-    art: SpotifyArt(playlist.images),
-  );
+  ) => switch (playlist.totalItems) {
+    0 || 1 => null,
+    _ => LibraryOptions.onHold(
+      uri: playlist.uri,
+      title: playlist.name,
+      art: SpotifyArt(playlist.images),
+    ),
+  };
 
   static ListItem Function(SpotifyArtist artist) _artist(
     RotorSpotify spotify,

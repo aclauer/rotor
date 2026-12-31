@@ -19,6 +19,7 @@ import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
+import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 
 import '../spotify/fakes.dart';
@@ -91,6 +92,7 @@ FakeSpotifyLibrary _library({int pageSize = 50}) => FakeSpotifyLibrary(
     _playlist('mine', 'Mine'),
     _playlist('theirs', 'Theirs', owner: 'someone'),
     _playlist('short', 'Short', songs: 1),
+    _playlist('empty', 'Their Empty', owner: 'someone', songs: 0),
   ],
   playlistItems: <String, List<SpotifyTrack>>{'mine': _songs(3)},
   showList: <SpotifyShow>[
@@ -265,6 +267,35 @@ void main() {
     await holdCenter(tester);
     expect(_title(tester), 'Short');
     expect(_titles(tester), isNot(contains(ShuffleList.title)));
+  });
+
+  testWidgets('holding a playlist that is not shared and known to be empty is '
+      'a press', (WidgetTester tester) async {
+    await start(tester);
+    await go(tester, <String>['Music', 'Playlists']);
+    await highlight(tester, 'Their Empty');
+    await holdCenter(tester);
+    expect(playback.requests, <PlayRequest>[
+      const PlayRequest.context('spotify:playlist:empty'),
+    ]);
+    await finish(tester);
+  });
+
+  testWidgets('logging out with a playlist\'s options open says so', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await go(tester, <String>['Music', 'Playlists']);
+    await highlight(tester, 'Mine');
+    await holdCenter(tester);
+    await spotify.account.logOut();
+    await tester.pumpAndSettle();
+
+    expect(_title(tester), 'Mine');
+    expect(_titles(tester), isEmpty);
+    expect(find.text(const SpotifyNotLoggedIn().message), findsOneWidget);
+    await pressCenter(tester);
+    expect(playback.requests, isEmpty);
   });
 
   testWidgets('holding a smart playlist opens it, as a press does', (
