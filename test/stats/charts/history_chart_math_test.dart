@@ -472,7 +472,12 @@ void main() {
         localTime: _utc,
       );
 
-      expect(data.caption, 'Longest: 3 min, Wed 5:57 PM');
+      expect(data.caption, 'Longest: 3 min, Yesterday 5:57 PM');
+      // Yesterday, as History names it, and the same read aloud.
+      expect(
+        data.semanticsLabel,
+        endsWith('. Longest: 3 minutes, Yesterday 5:57 PM'),
+      );
     });
   });
 
