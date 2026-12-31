@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:rotor/src/spotify/auth_browser.dart';
+import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
@@ -224,6 +225,19 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
   @override
   Future<SpotifyPage<SpotifyTrack>> savedTracks() =>
       _page('savedTracks', savedTrackList);
+
+  /// The songs [track] knows, by ID, besides the liked songs.
+  final Map<String, SpotifyTrack> tracks = <String, SpotifyTrack>{};
+
+  @override
+  Future<SpotifyTrack> track(String id) async {
+    await _libraryCall('track');
+    return tracks[id] ??
+        savedTrackList.firstWhere(
+          (SpotifyTrack track) => track.id == id,
+          orElse: () => throw const SpotifyApiNotFound(),
+        );
+  }
 
   @override
   Future<SpotifyPage<SpotifyTrack>> savedTracksFrom(int offset) =>
