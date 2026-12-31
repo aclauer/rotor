@@ -536,6 +536,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
         playback: _playback!,
         onSelect: _playUpNext,
         added: spotify.addedToUpNext,
+        recentlyAdded: spotify.recentlyAddedToUpNext,
         onError: spotify.loadFailed,
       );
     },

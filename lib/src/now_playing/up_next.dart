@@ -27,18 +27,21 @@ import 'package:rotor/src/spotify/spotify_queue.dart';
 /// rather than a wrong list. When the new song is the first row, that row
 /// goes at once, and the others stay while the answer is on its way.
 ///
-/// A song added through Rotor ([added]) reads it again too, up to as many
-/// times, until the song is there.
+/// A song added through Rotor (`added`) reads it again too, up to as many
+/// times, until the song is there. So does one added just before the page
+/// opened (`recentlyAdded`).
 class UpNextSource extends ChangeNotifier implements ListSource {
   UpNextSource({
     required this.queue,
     required this.playback,
     required this.onSelect,
     Stream<String>? added,
+    Set<String> recentlyAdded = const <String>{},
     this.onError,
   }) : _player = playback.state.value.player {
     playback.state.addListener(_stateChanged);
     _added = added?.listen(_songAdded);
+    _awaited.addAll(recentlyAdded);
     _value = _rows();
   }
 

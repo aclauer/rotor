@@ -634,6 +634,23 @@ void main() {
       expect(rows(tester), hasLength(5));
     });
 
+    testWidgets('just before the page opens is waited for too', (
+      WidgetTester tester,
+    ) async {
+      await start(tester, withLyrics: false);
+      final RotorSpotify spotify = SpotifyScope.maybeOf(
+        tester.element(find.byType(NowPlayingScreen)),
+      )!;
+      await spotify.addToUpNext('spotify:track:Evening');
+      player.hidesAdded = true;
+      await pressCenter(tester);
+      expect(rows(tester), isEmpty);
+      player.hidesAdded = false;
+      await tester.pump(UpNextSource.retryDelays.first);
+      await tester.pump();
+      expect(rows(tester).first, 'Evening');
+    });
+
     testWidgets('that never shows stops being asked for', (
       WidgetTester tester,
     ) async {

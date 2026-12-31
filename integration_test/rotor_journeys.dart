@@ -1428,6 +1428,27 @@ void main() {
       await rotor.see(const SpotifyNothingPlaying().message);
     });
 
+    testWidgets('the row fits a 320 pt phone with Large Text', (
+      WidgetTester tester,
+    ) async {
+      final double ratio = tester.view.devicePixelRatio;
+      tester.view.physicalSize = const Size(320, 568) * ratio;
+      addTearDown(tester.view.reset);
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      await rotor.go(<String>['Settings', 'Large Text']);
+      await rotor.home();
+      final String song = nameOf(
+        rotor.spotify.catalog.albumSongs['album3']!.first,
+      );
+      await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio', song]);
+      await rotor.seeNowPlaying(song);
+      await rotor.holdCenter();
+      await rotor.choose(LibraryOptions.upNextTitle);
+      await rotor.see(LibraryOptions.addedToUpNextTitle);
+      await rotor.seeScreen(NowPlayingScreen.title);
+      expect(tester.takeException(), isNull);
+    });
+
     /// Chooses the row [down] further, and checks that it plays and that the
     /// rest follows.
     Future<void> play(RotorRobot rotor, int down) async {
