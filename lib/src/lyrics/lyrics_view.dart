@@ -256,7 +256,9 @@ class LyricsViewState extends State<LyricsView>
     }
     _from = _offset;
     _to = offset;
-    if (MediaQuery.disableAnimationsOf(context)) {
+    // iOS reports Reduce Motion on its own, apart from animations off.
+    if (MediaQuery.disableAnimationsOf(context) ||
+        MediaQuery.reduceMotionOf(context)) {
       _jumpTo(offset);
     } else {
       unawaited(_scroll.forward(from: 0));

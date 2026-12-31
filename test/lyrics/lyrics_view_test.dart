@@ -641,22 +641,31 @@ void main() {
       expect(wheel.onAdjust!(1), isFalse);
     });
 
-    testWidgets('with animations off, the lines jump', (
-      WidgetTester tester,
-    ) async {
-      tester.platformDispatcher.accessibilityFeaturesTestValue =
-          const FakeAccessibilityFeatures(disableAnimations: true);
-      addTearDown(
-        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
-      );
-      await start(tester);
-      report(_playing(position: const Duration(seconds: 100)));
-      await tester.pump();
-      final double offset = view(tester).offset;
-      expect(offset, greaterThan(0));
-      await tester.pump(LyricsView.scrollDuration);
-      expect(view(tester).offset, offset);
-    });
+    for (final (String name, FakeAccessibilityFeatures features)
+        in <(String, FakeAccessibilityFeatures)>[
+          (
+            'animations off',
+            const FakeAccessibilityFeatures(disableAnimations: true),
+          ),
+          (
+            'Reduce Motion on',
+            const FakeAccessibilityFeatures(reduceMotion: true),
+          ),
+        ]) {
+      testWidgets('with $name, the lines jump', (WidgetTester tester) async {
+        tester.platformDispatcher.accessibilityFeaturesTestValue = features;
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        await start(tester);
+        report(_playing(position: const Duration(seconds: 100)));
+        await tester.pump();
+        final double offset = view(tester).offset;
+        expect(offset, greaterThan(0));
+        await tester.pump(LyricsView.scrollDuration);
+        expect(view(tester).offset, offset);
+      });
+    }
   });
 
   group('golden', () {
