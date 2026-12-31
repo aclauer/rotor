@@ -297,6 +297,7 @@ class ListRows {
     this.isLoading = false,
     this.error,
     this.errorMessage,
+    this.canRetry = true,
     this.emptyMessage,
     this.order = 0,
     this.letters,
@@ -333,6 +334,11 @@ class ListRows {
   /// can't be opened". Null shows [defaultErrorMessage].
   final String? errorMessage;
 
+  /// Whether trying again after [error] can help. When it can and there are
+  /// no [items], the list screen offers it. A source sets it to false for
+  /// an error that stays, such as a playlist Spotify won't share.
+  final bool canRetry;
+
   /// What a complete list with no [items] says, such as "No songs", or
   /// null to show nothing.
   final String? emptyMessage;
@@ -355,6 +361,7 @@ class ListRows {
           isLoading: isLoading,
           error: error,
           errorMessage: errorMessage,
+          canRetry: canRetry,
           emptyMessage: emptyMessage,
           order: order,
           letters: letters,
@@ -377,7 +384,8 @@ class ListRows {
 ///   playlist Spotify won't share).
 /// - It may ignore requests for a short while after a failure. The list
 ///   screen calls [request] after an error only when the user turns past
-///   the last row, and only once per [value]. So a source that ignores a
+///   the last row, once per [value], or presses the center button on a
+///   list with no rows. So a source that ignores a
 ///   retry gives the screen a new [value] with the same rows and notifies
 ///   its listeners, and a later turn can try again.
 /// - It may notify listeners at any time, including from inside [request].

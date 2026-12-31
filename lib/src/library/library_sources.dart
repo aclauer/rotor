@@ -125,6 +125,7 @@ class CachedListSource<T> extends ChangeNotifier implements ListSource {
         items: items,
         error: error,
         errorMessage: libraryErrorMessage(error),
+        canRetry: !list.isErrorPermanent,
         letters: _lettersFor(items),
       );
     }
@@ -271,7 +272,7 @@ class SettingSortedSource extends ChangeNotifier implements ListSource {
 /// loaded and won't load by trying again.
 class MessageListSource implements ListSource {
   MessageListSource(Object error, String message)
-    : value = ListRows(error: error, errorMessage: message);
+    : value = ListRows(error: error, errorMessage: message, canRetry: false);
 
   @override
   final ListRows value;

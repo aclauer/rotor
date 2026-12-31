@@ -46,9 +46,11 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// past the last loaded row asks the source for more and doesn't tick,
 /// since the highlight didn't move; once the rows arrive, the next turn
 /// moves on. If loading fails, the rows that loaded stay, followed by the
-/// error message, and a turn past the last row tries again, once per error. With no rows
-/// at all, the message is centered on the screen, as is the list's
-/// [ListRows.emptyMessage] when it has no rows to show.
+/// error message, and a turn past the last row tries again, once per error.
+/// With no rows at all, the message is centered on the screen, as is the
+/// list's [ListRows.emptyMessage] when it has no rows to show. If trying
+/// again can help ([ListRows.canRetry]), [retryHint] shows below the
+/// message, and the center button tries again, as often as it's pressed.
 ///
 /// A route always shows the same spec. If the screen is given a new one,
 /// such as on a hot reload, it starts over with a new source.
@@ -84,6 +86,25 @@ class ListScreen extends StatefulWidget {
   /// The key of the line after the last row that says more are loading or
   /// that loading failed, for tests.
   static const Key statusKey = Key('list-status');
+
+  /// Shown below the error of a list with no rows, when the center button
+  /// tries again.
+  static const String retryHint = 'Press the center button to try again.';
+
+  /// The key of [retryHint], for tests.
+  static const Key retryHintKey = Key('list-retry-hint');
+
+  /// Whether the center button tries [rows] again: they failed with no row
+  /// to select, and trying again can help.
+  static bool retriesOnSelect(ListRows rows) =>
+      rows.items.isEmpty && rows.error != null && rows.canRetry;
+
+  /// What a screen reader reads as the wheel's value while
+  /// [retriesOnSelect]: the error, and how to try again.
+  static WheelSemanticsValue retrySemantics(ListRows rows) =>
+      WheelSemanticsValue(
+        '${rows.errorMessage ?? ListRows.defaultErrorMessage} $retryHint',
+      );
 
   /// The key of the art panel's box, for tests.
   static const Key artPanelKey = Key('list-art-panel');
@@ -269,8 +290,8 @@ class ListScreenState extends State<ListScreen> {
 
   /// Asks for a screenful past the highlight, and while the wheel turns
   /// fast, enough for a spin at the fastest level to keep going while the
-  /// next rows load. Never after an error: only a turn past the last row
-  /// retries, so a failing source isn't asked again and again with no input.
+  /// next rows load. Never after an error: only a turn past the last row or
+  /// the center button retries, so a failing source isn't asked again and again with no input.
   void _requestRows() {
     if (_source.value.error == null) {
       // Based on the speed rather than the rows per step, so a list that is
@@ -371,6 +392,10 @@ class ListScreenState extends State<ListScreen> {
   }
 
   void _open() {
+    if (ListScreen.retriesOnSelect(_source.value)) {
+      _source.request(_visibleRows);
+      return;
+    }
     if (_selected >= _items.length) {
       return;
     }
@@ -531,6 +556,8 @@ class ListScreenState extends State<ListScreen> {
                   : null,
               decreased: _selected > 0 ? spoken(items[_selected - 1]) : null,
             )
+          : ListScreen.retriesOnSelect(rows)
+          ? ListScreen.retrySemantics(rows)
           : null,
       child: ScreenPage(
         title: widget.spec.title,
@@ -580,11 +607,26 @@ class ListScreenState extends State<ListScreen> {
                   padding: const EdgeInsets.symmetric(
                     horizontal: ListRow.padding,
                   ),
-                  child: Text(
-                    status,
-                    key: ListScreen.statusKey,
-                    textAlign: TextAlign.center,
-                    style: theme.listDetailTextStyle,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        status,
+                        key: ListScreen.statusKey,
+                        textAlign: TextAlign.center,
+                        style: theme.listDetailTextStyle,
+                      ),
+                      if (ListScreen.retriesOnSelect(rows))
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            ListScreen.retryHint,
+                            key: ListScreen.retryHintKey,
+                            textAlign: TextAlign.center,
+                            style: theme.listDetailTextStyle,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               );

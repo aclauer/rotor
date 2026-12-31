@@ -270,6 +270,7 @@ class DerivedListSource<T> extends ChangeNotifier implements ListSource {
         items: _view,
         error: error,
         errorMessage: libraryErrorMessage(error),
+        canRetry: !list.isErrorPermanent,
       );
     }
     // A refresh loads in the background: the rows selected before stay,
@@ -331,6 +332,7 @@ class PrefixedListSource extends ChangeNotifier implements ListSource {
       isLoading: rows.isLoading,
       error: rows.error,
       errorMessage: rows.errorMessage,
+      canRetry: rows.canRetry,
     );
   }
 

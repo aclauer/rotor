@@ -13,7 +13,7 @@ The rules a source follows:
 
 - Its rows never include hidden items.
 - When loading fails, it sets `error` and clears `isLoading`, keeping the rows it had.
-- A `request` after an error, for more rows than it has, tries again, unless trying again can't help (such as a playlist Spotify won't share). The screen never asks after an error by itself: only a turn past the last row retries, once per `ListRows` value.
+- A `request` after an error, for more rows than it has, tries again, unless trying again can't help (such as a playlist Spotify won't share). The screen never asks after an error by itself: a turn past the last row retries, once per `ListRows` value, and so does the center button on a list with no rows.
 - It may ignore requests for a short while after a failure, so a list that fails fast doesn't send a request on every step (the Spotify lists wait 2 seconds). A source that ignores a retry gives the screen a new value with the same rows and notifies its listeners, so a later turn can try again.
 - It may notify its listeners at any time, including from inside `request`.
 
@@ -21,8 +21,8 @@ What the screen shows:
 
 - **Loading the first rows:** a "Loading…" line in the first row's place, as on every list, until the first rows arrive. Steps and the center button do nothing.
 - **Loading more:** the rows so far, then a "Loading…" line, scrolled into view along with the last row when it's highlighted. A turn past the last loaded row asks the source for more and doesn't tick, since the highlight didn't move. Once the rows arrive, the next turn moves on. The screen asks for a screenful ahead, so this is rare.
-- **Failed with no rows:** the `errorMessage` centered on the screen, or "Couldn't load this list" if there's none.
-- **Failed after some rows:** those rows stay, followed by the message on its own line, which can't be highlighted and comes into view with the last row. A turn past the last row retries once; if loading fails again, the next turn past the end retries once more.
+- **Failed with no rows:** the `errorMessage` centered on the screen, or "Couldn't load this list" if there's none. If trying again can help (`ListRows.canRetry`), "Press the center button to try again." shows below it, and the center button does; so does a turn. Each press asks, though a source may ignore it for a short while after a failure. A screen reader reads both lines as the wheel's value. An error that stays, such as a playlist Spotify won't share, sets `canRetry` to false and offers nothing.
+- **Failed after some rows:** those rows stay, followed by the message on its own line, which can't be highlighted and comes into view with the last row. A turn past the last row retries once; if loading fails again, the next turn past the end retries once more. The center button still selects the highlighted row.
 - **An empty list:** nothing, or the list's empty message (`ListRows.emptyMessage`) centered on the screen, such as History's or Speakers'. Steps and the center button do nothing.
 
 ## List screen
