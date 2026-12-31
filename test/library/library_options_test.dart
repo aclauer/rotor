@@ -8,13 +8,16 @@ import 'package:rotor/src/art/list_art_panel.dart';
 import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_options.dart';
+import 'package:rotor/src/library/permission_prompt.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
+import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
+import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_stats.dart';
 import 'package:rotor/src/stats/stats_menu.dart';
@@ -82,6 +85,8 @@ FakeSpotifyLibrary _library() => FakeSpotifyLibrary(
     'alb2': <SpotifyTrack>[fakeTrack('Unsaved')],
   },
   artistList: <SpotifyArtist>[_artist],
+  // Can be added again after a removal.
+  otherArtists: <SpotifyArtist>[_artist],
   artistAlbumLists: <String, List<SpotifyAlbum>>{
     'art1': <SpotifyAlbum>[_saved, _unsaved],
   },
@@ -673,6 +678,107 @@ void main() {
     expect(_status(tester), const SpotifyApiForbidden().message);
   });
 
+  group('an artist', () {
+    /// Logs in with every permission and opens Music → Artists.
+    Future<void> openArtists(WidgetTester tester) async {
+      await start(tester);
+      auth.scopes = <String>{SpotifyLibrary.followModifyScope};
+      await open(tester, 0);
+      await open(tester, artists);
+      expect(_titles(tester), <String>['The Fakes']);
+    }
+
+    testWidgets('is removed after a question, and leaves Artists at once', (
+      WidgetTester tester,
+    ) async {
+      await openArtists(tester);
+      await holdCenter(tester);
+      expect(_title(tester), 'The Fakes');
+      expect(_selected(tester), 0);
+      expect(_titles(tester), <String>[
+        GetInfo.title,
+        LibraryOptions.removeTitle,
+      ]);
+
+      await change(tester);
+      expect(library.libraryChanges, isEmpty);
+      await confirmRemove(tester);
+      expect(library.libraryChanges, <String>['-spotify:artist:art1']);
+      expect(_titles(tester), <String>[LibraryOptions.removedTitle]);
+
+      await confirm(tester);
+      expect(_title(tester), 'Artists');
+      expect(_titles(tester), isEmpty);
+    });
+
+    testWidgets('is added from their own menu, and Followed says so', (
+      WidgetTester tester,
+    ) async {
+      await openArtists(tester);
+      await open(tester, 0);
+      // Removed elsewhere meanwhile.
+      library.artistList.clear();
+      await highlight(tester, 2);
+      await holdCenter(tester);
+      expect(_title(tester), 'The Fakes');
+      expect(_titles(tester), <String>[GetInfo.title, LibraryOptions.addTitle]);
+
+      await change(tester);
+      expect(library.libraryChanges, <String>['+spotify:artist:art1']);
+      expect(_titles(tester), <String>[LibraryOptions.addedTitle]);
+      await confirm(tester);
+      expect(_titles(tester), contains(SpotifyMenus.allAlbumsTitle));
+
+      await holdCenter(tester);
+      await pressCenter(tester);
+      expect(
+        tester
+            .widgetList<ListRow>(find.byType(ListRow))
+            .singleWhere(
+              (ListRow row) => row.item.title == GetInfo.followedLabel,
+            )
+            .item
+            .detail,
+        'Yes',
+      );
+    });
+
+    testWidgets('a login without the permission is asked for a new one, and '
+        'nothing changes by itself', (WidgetTester tester) async {
+      await openArtists(tester);
+      auth
+        ..scopes = <String>{'user-library-modify'}
+        ..newScopes = <String>{SpotifyLibrary.followModifyScope};
+      await holdCenter(tester);
+
+      await change(tester);
+      expect(_title(tester), LibraryOptions.artistPermissionTitle);
+      expect(_titles(tester), <String>[
+        PermissionPrompt.logInAgainTitle,
+        PermissionPrompt.notNowTitle,
+      ]);
+      expect(find.text(LibraryOptions.artistPermissionReason), findsOneWidget);
+
+      // Not Now changes nothing.
+      await open(tester, 1);
+      expect(_title(tester), 'The Fakes');
+      expect(auth.logInCalls, 0);
+
+      // The new login checks the artist again, and the user chooses.
+      final int checks = library.calls['isInLibrary']!;
+      await change(tester);
+      await pressCenter(tester);
+      expect(auth.logInCalls, 1);
+      expect(_title(tester), 'The Fakes');
+      expect(library.calls['isInLibrary'], checks + 1);
+      expect(library.libraryChanges, isEmpty);
+
+      await change(tester);
+      await confirmRemove(tester);
+      expect(library.libraryChanges, <String>['-spotify:artist:art1']);
+    });
+  });
+
   test('an episode has no options, so holding it is a press', () {
     expect(SpotifyMenus.trackRow(_episode).onHold, isNull);
   });
@@ -692,6 +798,8 @@ void main() {
     expect(LibraryOptions.canSave(local.uri), isFalse);
     expect(LibraryOptions.canSave('spotify:track:t'), isTrue);
     expect(LibraryOptions.canSave('spotify:album:a'), isTrue);
+    expect(LibraryOptions.canSave('spotify:artist:a'), isTrue);
+    expect(LibraryOptions.canSave('spotify:playlist:p'), isFalse);
   });
 
   test('every song, album and artist row has the options', () {
@@ -710,8 +818,10 @@ void main() {
       ).onHold,
       isNotNull,
     );
-    // An artist's options have only Get Info.
     expect(SpotifyMenus.artistRow(spotify)(_artist).onHold, isNotNull);
+    for (final ListItem row in SpotifyMenus.artistMenu(spotify, _artist)) {
+      expect(row.onHold, isNotNull, reason: row.title);
+    }
     expect(
       StatsMenu.artistRow(spotify)(SpotifyRanked<SpotifyArtist>(1, _artist))
           .onHold,

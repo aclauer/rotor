@@ -153,7 +153,8 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
     List<SpotifyTrack> savedTrackList = const <SpotifyTrack>[],
     List<SpotifyAlbum> savedAlbumList = const <SpotifyAlbum>[],
     this.albumTrackLists = const <String, List<SpotifyTrack>>{},
-    this.artistList = const <SpotifyArtist>[],
+    List<SpotifyArtist> artistList = const <SpotifyArtist>[],
+    this.otherArtists = const <SpotifyArtist>[],
     this.showList = const <SpotifyShow>[],
     this.artistAlbumLists = const <String, List<SpotifyAlbum>>{},
     this.artistSingleLists = const <String, List<SpotifyAlbum>>{},
@@ -161,7 +162,8 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
     this.showEpisodeLists = const <String, List<SpotifyTrack>>{},
     this.pageSize = 50,
   }) : savedTrackList = List<SpotifyTrack>.of(savedTrackList),
-       savedAlbumList = List<SpotifyAlbum>.of(savedAlbumList);
+       savedAlbumList = List<SpotifyAlbum>.of(savedAlbumList),
+       artistList = List<SpotifyArtist>.of(artistList);
 
   final List<SpotifyPlaylist> playlistList;
   final Map<String, List<SpotifyTrack>> playlistItems;
@@ -174,7 +176,13 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
   /// [removeFromLibrary] change it.
   final List<SpotifyAlbum> savedAlbumList;
   final Map<String, List<SpotifyTrack>> albumTrackLists;
+
+  /// The followed artists. [addToLibrary] and [removeFromLibrary] change
+  /// it.
   final List<SpotifyArtist> artistList;
+
+  /// Artists that aren't followed, which [addToLibrary] can follow.
+  final List<SpotifyArtist> otherArtists;
   final List<SpotifyShow> showList;
 
   /// An artist's albums, singles and EPs, and the releases they appear
@@ -327,6 +335,10 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
     if (albums.isNotEmpty) {
       savedAlbumList.insert(0, albums.first);
     }
+    artistList.insertAll(
+      0,
+      otherArtists.where((SpotifyArtist artist) => artist.uri == uri),
+    );
   }
 
   @override
@@ -335,6 +347,7 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
     libraryChanges.add('-$uri');
     savedTrackList.removeWhere((SpotifyTrack track) => track.uri == uri);
     savedAlbumList.removeWhere((SpotifyAlbum album) => album.uri == uri);
+    artistList.removeWhere((SpotifyArtist artist) => artist.uri == uri);
   }
 }
 

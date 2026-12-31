@@ -225,13 +225,14 @@ class RotorSpotify {
         onError: loadFailed,
       );
 
-  /// Whether the song or album with Spotify URI [uri] is in the library.
+  /// Whether the song, album or artist with Spotify URI [uri] is in the
+  /// library.
   Future<bool> isInLibrary(String uri) =>
       _reportingErrors(() => library.isInLibrary(uri));
 
-  /// Adds the song or album with Spotify URI [uri] to the library, or
-  /// removes it, unless [saved] is true. Then Songs and Liked Songs, or
-  /// Albums, load again, so they show the change.
+  /// Adds the song, album or artist with Spotify URI [uri] to the library
+  /// if [saved] is true, else removes it. Then Songs and Liked Songs,
+  /// Albums, or Artists load again, so they show the change.
   Future<void> setInLibrary(String uri, {required bool saved}) async {
     await _reportingErrors(
       () => saved ? library.addToLibrary(uri) : library.removeFromLibrary(uri),
@@ -240,6 +241,7 @@ class RotorSpotify {
     final String? key = switch (uri.split(':')) {
       [_, 'track', _] => 'savedTracks',
       [_, 'album', _] => 'savedAlbums',
+      [_, 'artist', _] => 'followedArtists',
       _ => null,
     };
     if (key != null) {
@@ -977,8 +979,8 @@ abstract final class SpotifyMenus {
         ),
       );
 
-  /// What holding the center button on [artist]'s row does: opens its
-  /// options, which have only [GetInfo], as an artist can't be saved.
+  /// What holding the center button on [artist]'s row, or on any row of
+  /// their own menu, does: opens the artist's [LibraryOptions].
   static void Function(BuildContext context) artistOptions(
     SpotifyArtist artist,
   ) => LibraryOptions.onHold(
@@ -1015,6 +1017,7 @@ abstract final class SpotifyMenus {
     ListItem row(String title, ListSource Function() source) => ListItem(
       title: title,
       art: SpotifyArt(artist.images),
+      onHold: artistOptions(artist),
       opens: ListSpec.source(
         title: title,
         longTitle: artistListTitle(artist, title),

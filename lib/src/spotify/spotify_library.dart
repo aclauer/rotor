@@ -119,6 +119,9 @@ enum SpotifyAlbumGroup {
 /// The real implementation is [SpotifyWebLibrary]; tests use a fake.
 /// Methods throw `SpotifyApiException`s and `SpotifyAuthException`s.
 abstract interface class SpotifyLibrary {
+  /// The permission for adding artists to the library and removing them.
+  static const String followModifyScope = 'user-follow-modify';
+
   /// Playlists the user owns or follows, in the order of the Spotify app.
   Future<SpotifyPage<SpotifyPlaylist>> playlists();
 
@@ -154,15 +157,16 @@ abstract interface class SpotifyLibrary {
   /// name as its artist.
   Future<SpotifyPage<SpotifyTrack>> showEpisodes(SpotifyShow show);
 
-  /// Whether the song or album with Spotify URI [uri] is in the library.
+  /// Whether the song, album or artist with Spotify URI [uri] is in the library.
   /// Throws [SpotifyPermissionMissing] when the login may not read it.
   Future<bool> isInLibrary(String uri);
 
-  /// Adds the song or album with Spotify URI [uri] to the library. Throws
+  /// Adds the song, album or artist with Spotify URI [uri] to the library:
+  /// an artist in the library is one the user follows. Throws
   /// [SpotifyPermissionMissing] when the login may not change it.
   Future<void> addToLibrary(String uri);
 
-  /// Removes the song or album with Spotify URI [uri] from the library.
+  /// Removes the song, album or artist with Spotify URI [uri] from it.
   /// Throws [SpotifyPermissionMissing] when the login may not change it.
   Future<void> removeFromLibrary(String uri);
 }
@@ -332,7 +336,7 @@ class SpotifyWebLibrary implements SpotifyLibrary {
   @override
   Future<bool> isInLibrary(String uri) async {
     final Object? json = await _library(
-      'user-library-read',
+      _isArtist(uri) ? 'user-follow-read' : 'user-library-read',
       () => api.getJsonValue(_libraryUrl('me/library/contains', uri)),
     );
     // One flag per URI asked about, in order.
@@ -344,15 +348,22 @@ class SpotifyWebLibrary implements SpotifyLibrary {
 
   @override
   Future<void> addToLibrary(String uri) => _library(
-    'user-library-modify',
+    _changeScope(uri),
     () => api.send('PUT', _libraryUrl('me/library', uri)),
   );
 
   @override
   Future<void> removeFromLibrary(String uri) => _library(
-    'user-library-modify',
+    _changeScope(uri),
     () => api.send('DELETE', _libraryUrl('me/library', uri)),
   );
+
+  static bool _isArtist(String uri) => uri.startsWith('spotify:artist:');
+
+  /// The permission that changing the item with [uri] needs: an artist in
+  /// the library is one the user follows, which has permissions of its own.
+  static String _changeScope(String uri) =>
+      _isArtist(uri) ? SpotifyLibrary.followModifyScope : 'user-library-modify';
 
   Uri _libraryUrl(String path, String uri) =>
       api.endpoint(path, <String, String>{'uris': uri});
