@@ -33,6 +33,7 @@ final class ListSpec extends ScreenSpec {
     required super.title,
     required List<ListItem> this.items,
     this.art,
+    this.longTitle,
   }) : _source = null;
 
   /// A list whose rows come from the source [source] makes.
@@ -40,7 +41,12 @@ final class ListSpec extends ScreenSpec {
     required super.title,
     required ListSource Function(BuildContext context) this._source,
     this.art,
+    this.longTitle,
   }) : items = null;
+
+  /// A fuller title, such as the title with the artist it belongs to, that
+  /// the title bar shows in place of [title] when it fits whole, or null.
+  final String? longTitle;
 
   /// The image the art panel shows for the whole list, whatever row is
   /// highlighted and while it has no rows, such as the song an options
@@ -117,6 +123,7 @@ class ListItem {
     this.checked = false,
     this.startsPlayback = false,
     this.speaksDetail = false,
+    this.explicit = false,
   }) : assert(
          !startsPlayback ||
              (opens == null && _showsChevron != true && !checked),
@@ -164,6 +171,7 @@ class ListItem {
     chooses: chooses,
     checked: checked,
     startsPlayback: startsPlayback,
+    explicit: explicit,
   );
 
   /// Optional short text on the right of the row, such as a count or a
@@ -225,6 +233,15 @@ class ListItem {
   /// "Title, Detail", for a row whose detail is its value, such as a
   /// label and value row. Other rows are read by their title alone.
   final bool speaksDetail;
+
+  /// Whether the row is an explicit song, marked with a small "E" badge
+  /// after its title, as iTunes marks one, so an explicit and a clean
+  /// version tell apart. A screen reader hears [explicitLabel] after the
+  /// title.
+  final bool explicit;
+
+  /// What a screen reader hears after the title of an [explicit] row.
+  static const String explicitLabel = 'Explicit';
 
   /// What a screen reader hears after the title of a row that
   /// [startsPlayback].

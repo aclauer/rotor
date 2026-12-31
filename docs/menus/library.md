@@ -33,7 +33,7 @@ The Spotify parts of the menus live in `lib/src/library/`.
 
 ## An artist's discography
 
-Music → Artists → an artist (also a top artist in Stats, or an artist in Search) opens five rows (`SpotifyMenus.artistMenu`):
+Music → Artists → an artist (also a top artist in Stats, or an artist in Search) opens five rows (`SpotifyMenus.artistMenu`), each with the artist's photo in the art panel, as on the artist's own row. Each list they open is titled with the artist as well, "Queen · All Albums" (`SpotifyMenus.artistListTitle`), when that fits the title bar whole; otherwise it's titled with the row alone, such as "All Albums":
 
 | Row | Rows it lists | Detail |
 |---|---|---|
@@ -41,7 +41,7 @@ Music → Artists → an artist (also a top artist in Stats, or an artist in Sea
 | All Albums | the artist's albums (`GET /artists/{id}/albums`, `include_groups=album`) | year |
 | Singles & EPs | the same with `include_groups=single` | year |
 | Appears On | the same with `include_groups=appears_on`: other artists' releases they're on, in Spotify's order | year |
-| All Songs | every song of All Albums and Singles & EPs, album by album, newest first, each album in track order | artist |
+| All Songs | every song of All Albums and Singles & EPs, album by album, newest first, each album in track order | album (every row is the artist's, and the album tells versions of a song apart) |
 
 - **Loading.** Nothing loads until a row opens. Albums in Library is worked out from the saved albums Music → Albums shows (a `DerivedListSource`), so it loads every saved album once and shares that list; it shows once they're all in, since the artist's albums can be anywhere in it. Each group is its own cached list (`artistAlbums:<group>:<artist id>`), loaded a page at a time as the screen scrolls. Spotify sends at most 10 albums per page (`SpotifyWebLibrary.maxArtistAlbumsPageSize`). Every group shows in Spotify's order, a page at a time, so none has to load in full before it shows. Spotify sends the albums and the singles newest first; it sends Appears On in an order of its own, not by date, which Rotor keeps rather than loading every page to sort it.
 - **All Songs** (`ArtistSongs` in `lib/src/library/artist_songs.dart`) is one cached list (`artistSongs:<artist id>`) whose pages are the albums' pages of songs, so it loads, retries, caches and fails like any other list. The Web API no longer looks up several albums at once, so each page is at most one request for songs: the next page of the current album's songs, or the first page of the next album, picked newest first from the albums and the singles, whose own pages load only when needed (the first of each at the same time). It reads the same cached lists as All Albums, Singles & EPs and the album screens (`artistAlbums:<group>:<artist id>`, `album:<id>`, through `CachedList.loadAtLeast`), so a page one of them already loaded isn't asked for again, and an album opened after All Songs reached it opens at once. A screenful of songs takes a few albums; scrolling further loads more, one album at a time. A failed request is tried again for the same album, so none is skipped, except an album Spotify can't find. Releases the artist only appears on aren't in it. Spotify no longer shares an artist's top tracks, so there is no Top Songs.

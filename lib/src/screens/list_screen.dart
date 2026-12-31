@@ -497,19 +497,20 @@ class ListScreenState extends State<ListScreen> {
         : null;
     final RotorSettings? settings = RotorSettings.maybeOf(context);
     String spokenText(ListItem item) {
+      final String title = ListRow.spokenTitle(item);
       final String? detail = item.detailFor(settings);
       if (detail == null) {
-        return item.title;
+        return title;
       }
       if (item.chooses != null) {
-        return '${item.title}, Selected';
+        return '$title, Selected';
       }
       if (item.speaksDetail) {
-        return '${item.title}, ${item.spokenDetail ?? detail}';
+        return '$title, ${item.spokenDetail ?? detail}';
       }
       return item.toggles != null || item.showsChoiceOf != null
-          ? '${item.title}, $detail'
-          : item.title;
+          ? '$title, $detail'
+          : title;
     }
 
     // A row that plays says so after its title.
@@ -534,6 +535,7 @@ class ListScreenState extends State<ListScreen> {
           : null,
       child: ScreenPage(
         title: widget.spec.title,
+        longTitle: widget.spec.longTitle,
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
             final double rowHeight = theme.listRowHeight;
@@ -738,6 +740,14 @@ class ListRow extends StatelessWidget {
   /// The key of a row's play marker, for tests.
   static const Key playMarkerKey = Key('list-row-play-marker');
 
+  /// The key of a row's explicit badge, for tests.
+  static const Key explicitBadgeKey = Key('list-row-explicit');
+
+  /// The row's title as a screen reader hears it: with
+  /// [ListItem.explicitLabel] after it on an explicit row.
+  static String spokenTitle(ListItem item) =>
+      item.explicit ? '${item.title}, ${ListItem.explicitLabel}' : item.title;
+
   /// The widest the detail text gets, as a share of the row's width. Longer
   /// detail text, such as a long artist name, ends with an ellipsis, so the
   /// title always has room.
@@ -779,15 +789,41 @@ class ListRow extends StatelessWidget {
             children: <Widget>[
               const SizedBox(width: padding),
               Expanded(
-                child: Text(
-                  item.title,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  // Rows have a fixed height, so the text doesn't grow with
-                  // the text size setting, like the title bar.
-                  textScaler: TextScaler.noScaling,
-                  style: titleStyle,
+                child: Row(
+                  children: <Widget>[
+                    Flexible(
+                      child: Text(
+                        item.title,
+                        semanticsLabel: item.explicit
+                            ? spokenTitle(item)
+                            : null,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        // Rows have a fixed height, so the text doesn't grow
+                        // with the text size setting, like the title bar.
+                        textScaler: TextScaler.noScaling,
+                        style: titleStyle,
+                      ),
+                    ),
+                    // After the title, which ellipsizes before it, so the
+                    // badge always shows.
+                    if (item.explicit)
+                      Padding(
+                        padding: EdgeInsets.only(left: 4 * scale),
+                        child: ExplicitBadge(
+                          key: ListRow.explicitBadgeKey,
+                          color: selected
+                              ? foreground
+                              : detailStyle.color ?? foreground,
+                          letterColor: selected
+                              ? _firstColor(theme.selectionGradient) ??
+                                    theme.screenBackground
+                              : theme.screenBackground,
+                          scale: scale,
+                        ),
+                      ),
+                  ],
                 ),
               ),
               if (detail != null)
@@ -839,6 +875,61 @@ class ListRow extends StatelessWidget {
               else
                 const SizedBox(width: padding),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Color? _firstColor(Gradient gradient) =>
+    gradient.colors.isEmpty ? null : gradient.colors.first;
+
+/// The mark of an explicit song, after its title: a small rounded square
+/// in [color] with an "E" cut out in [letterColor], 11 pt on a side at the
+/// Classic row height, grown by [scale] for taller rows, so it stays
+/// legible with Large Text. Screen readers hear the row's
+/// [ListItem.explicitLabel] instead.
+class ExplicitBadge extends StatelessWidget {
+  const ExplicitBadge({
+    required this.color,
+    required this.letterColor,
+    this.scale = 1,
+    super.key,
+  });
+
+  /// The side of the badge at the Classic row height.
+  static const double size = 11;
+
+  final Color color;
+  final Color letterColor;
+
+  /// How much larger than at the Classic row height to draw it.
+  final double scale;
+
+  @override
+  Widget build(BuildContext context) {
+    final double side = (size * scale).roundToDouble();
+    return ExcludeSemantics(
+      child: Container(
+        width: side,
+        height: side,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(2 * scale),
+        ),
+        child: Text(
+          'E',
+          maxLines: 1,
+          textScaler: TextScaler.noScaling,
+          // The list's font, so the letter matches the titles.
+          style: RotorTheme.of(context).listTextStyle.copyWith(
+            fontSize: side * 0.78,
+            height: 1,
+            fontWeight: FontWeight.w700,
+            color: letterColor,
+            letterSpacing: 0,
           ),
         ),
       ),

@@ -240,9 +240,10 @@ class _BacklightSetting implements ChoiceSetting {
 
 /// How fast podcast episodes play, chosen in Settings → Podcasts → Speed.
 /// It applies to episodes only: songs always play at their own speed.
-/// [spotify], the default, leaves the speed to Spotify.
+/// [spotify], the default, leaves the speed to Spotify. A choice is saved
+/// by [saved], never by its label, so a label can change.
 enum PodcastSpeed implements SettingChoice {
-  spotify(null, 'Spotify'),
+  spotify(null, "Spotify's Setting"),
   half(0.5, '0.5×'),
   slow(0.8, '0.8×'),
   normal(1, '1×'),

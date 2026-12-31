@@ -599,7 +599,7 @@ void main() {
             .map((ListRow row) => row.item.title),
         <String>['Speed'],
       );
-      expect(_detail(tester, 'Speed'), 'Spotify');
+      expect(_detail(tester, 'Speed'), "Spotify's Setting");
       expect(
         tester.widget<ListRow>(find.byType(ListRow)).item.showsChevron,
         isTrue,
@@ -616,9 +616,17 @@ void main() {
         tester
             .widgetList<ListRow>(find.byType(ListRow))
             .map((ListRow row) => row.item.title),
-        <String>['Spotify', '0.5×', '0.8×', '1×', '1.2×', '1.5×', '2×'],
+        <String>[
+          "Spotify's Setting",
+          '0.5×',
+          '0.8×',
+          '1×',
+          '1.2×',
+          '1.5×',
+          '2×',
+        ],
       );
-      expect(_detail(tester, 'Spotify'), ListItem.checkMark);
+      expect(_detail(tester, "Spotify's Setting"), ListItem.checkMark);
       expect(_detail(tester, '1×'), isNull);
       expect(_detail(tester, '2×'), isNull);
       expect(_selected(tester), 0);
@@ -641,7 +649,7 @@ void main() {
 
       expect(_title(tester), 'Speed');
       expect(_detail(tester, '1.5×'), ListItem.checkMark);
-      expect(_detail(tester, 'Spotify'), isNull);
+      expect(_detail(tester, "Spotify's Setting"), isNull);
       expect(haptics.ticks, ticks + 1);
       expect(store.strings['podcast_speed'], '1.5');
 
@@ -650,8 +658,8 @@ void main() {
 
       // Spotify again leaves the speed to Spotify.
       await choose(tester, 'Speed');
-      await choose(tester, 'Spotify');
-      expect(_detail(tester, 'Spotify'), ListItem.checkMark);
+      await choose(tester, "Spotify's Setting");
+      expect(_detail(tester, "Spotify's Setting"), ListItem.checkMark);
       expect(store.strings['podcast_speed'], 'spotify');
     });
 
@@ -671,7 +679,7 @@ void main() {
 
       expect(_selected(tester), 6);
       expect(_detail(tester, '2×'), ListItem.checkMark);
-      expect(_detail(tester, 'Spotify'), isNull);
+      expect(_detail(tester, "Spotify's Setting"), isNull);
     });
 
     testWidgets('a screen reader hears which speed is chosen', (
@@ -682,7 +690,10 @@ void main() {
 
       expect(
         tester.widget<ClickWheel>(find.byType(ClickWheel)).semanticsValue,
-        const WheelSemanticsValue('Spotify, Selected', increased: '0.5×'),
+        const WheelSemanticsValue(
+          "Spotify's Setting, Selected",
+          increased: '0.5×',
+        ),
       );
     });
   });
