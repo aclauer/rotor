@@ -93,6 +93,9 @@ class HistoryPlay {
       for (final String artist in artists)
         SpotifyArtist(id: '', uri: '', name: artist),
     ],
+    album: (album?.isEmpty ?? true)
+        ? null
+        : SpotifyAlbum(id: '', uri: '', name: album!),
     images: <SpotifyImage>[?image],
     explicit: explicit,
   );

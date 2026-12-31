@@ -271,6 +271,22 @@ void main() {
       playedAt: DateTime.utc(2026, 12, 1, 9),
     );
 
+    test('a play keeps the name of its album', () {
+      final HistoryPlay play = HistoryPlay.fromSpotify(
+        SpotifyPlay(
+          track: SpotifyTrack(
+            id: 'a',
+            uri: 'spotify:track:a',
+            name: 'A',
+            duration: const Duration(minutes: 3),
+            album: SpotifyAlbum(id: 'b', uri: 'spotify:album:b', name: 'B'),
+          ),
+          playedAt: DateTime.utc(2026, 12, 1, 9),
+        ),
+      );
+      expect(play.toTrack().album?.name, 'B');
+    });
+
     test('keeps the smallest cover as wide as the art panel', () {
       final HistoryPlay play = HistoryPlay.fromSpotify(withCover());
       expect(play.image?.url, 'https://i.example.test/640');
