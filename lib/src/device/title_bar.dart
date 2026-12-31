@@ -5,6 +5,7 @@ import 'package:rotor/src/battery/battery.dart';
 import 'package:rotor/src/device/status_icons.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
+import 'package:rotor/src/theme/text_direction.dart';
 
 /// The bar across the top of the screen, with the screen's title centered,
 /// the play indicator on the left and the battery on the right.
@@ -90,31 +91,32 @@ class TitleBar extends StatelessWidget {
             ),
             Expanded(
               child: LayoutBuilder(
-                builder: (BuildContext context, BoxConstraints constraints) =>
-                    Center(
-                      child: Text(
-                        _shownTitle(
-                          title,
-                          longTitle,
-                          DefaultTextStyle.of(context).style
-                              .merge(theme.titleTextStyle)
-                              .merge(
-                                MediaQuery.boldTextOf(context)
-                                    ? const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                      )
-                                    : null,
-                              ),
-                          constraints.maxWidth,
+                builder: (BuildContext context, BoxConstraints constraints) {
+                  final String shown = _shownTitle(
+                    title,
+                    longTitle,
+                    DefaultTextStyle.of(context).style
+                        .merge(theme.titleTextStyle)
+                        .merge(
+                          MediaQuery.boldTextOf(context)
+                              ? const TextStyle(fontWeight: FontWeight.bold)
+                              : null,
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        // The bar has a fixed height, so its text doesn't
-                        // grow with the text size setting.
-                        textScaler: TextScaler.noScaling,
-                        style: theme.titleTextStyle,
-                      ),
+                    constraints.maxWidth,
+                  );
+                  return Center(
+                    child: Text(
+                      shown,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textDirection: directionOf(shown),
+                      // The bar has a fixed height, so its text doesn't
+                      // grow with the text size setting.
+                      textScaler: TextScaler.noScaling,
+                      style: theme.titleTextStyle,
                     ),
+                  );
+                },
               ),
             ),
             SizedBox(
