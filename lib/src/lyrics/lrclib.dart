@@ -77,7 +77,13 @@ enum LyricsKind { synced, plain, instrumental, none }
 /// Lyrics as the service sent them, before they're parsed.
 @immutable
 class LyricsText {
-  const LyricsText(this.kind, [this.text = '']);
+  const LyricsText(this.kind, [this.text = '']) : isProvisional = false;
+
+  /// Words without times from a lookup that failed before it could look
+  /// for better ones.
+  const LyricsText.provisional(this.text)
+    : kind = LyricsKind.plain,
+      isProvisional = true;
 
   /// The best lyrics in [synced] (LRC) and [plain]: times when they can be
   /// used, otherwise only the words.
@@ -97,6 +103,9 @@ class LyricsText {
 
   /// The LRC file or the plain words, or empty without any.
   final String text;
+
+  /// Whether another lookup may soon find better lyrics.
+  final bool isProvisional;
 
   /// The lyrics to show.
   Lyrics parse() => switch (kind) {
@@ -189,7 +198,7 @@ class LrclibSource implements LyricsSource {
       });
     } on LyricsFailure {
       if (words != null) {
-        return words;
+        return LyricsText.provisional(words.text);
       }
       rethrow;
     }
@@ -244,7 +253,8 @@ class LrclibSource implements LyricsSource {
   }
 
   /// GETs [url], reading at most [maxBytes] and nothing once [done]
-  /// completes. Only the body of a 200 or a 404 is read.
+  /// completes. Only the body of a 200 or a 404 is read. Any other is
+  /// dropped, which lets go of its connection.
   Future<({int status, String? retryAfter, Uint8List body})> _fetch(
     Uri url,
     Completer<void> done,
@@ -254,8 +264,14 @@ class LrclibSource implements LyricsSource {
         ..headers['User-Agent'] = userAgent,
     );
     final BytesBuilder body = BytesBuilder(copy: false);
-    if (response.statusCode == 200 || response.statusCode == 404) {
-      if ((response.contentLength ?? 0) > maxBytes) {
+    final bool isTooLarge = (response.contentLength ?? 0) > maxBytes;
+    final bool isRead =
+        response.statusCode == 200 || response.statusCode == 404;
+    if (!isRead || isTooLarge) {
+      unawaited(response.stream.listen(null, onError: (Object _) {}).cancel());
+    }
+    if (isRead) {
+      if (isTooLarge) {
         throw LyricsFailure.failed;
       }
       await for (final List<int> chunk in response.stream) {

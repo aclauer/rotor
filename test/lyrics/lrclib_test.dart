@@ -129,35 +129,41 @@ void main() {
   group('a match without times', () {
     final Map<String, Object?> words = _record(synced: null);
 
-    Future<LyricsKind> then(FutureOr<http.Response> Function() second) async {
+    Future<LyricsText> then(FutureOr<http.Response> Function() second) async {
       final LyricsText found = await source(
         <FutureOr<http.Response> Function()>[() => _json(words), second],
       ).find(_song);
       expect(requests, hasLength(2));
       expect(requests.last.url.queryParameters, isNot(contains('album_name')));
-      return found.kind;
+      return found;
     }
 
     test('gives way to one with times', () async {
-      expect(await then(() => _json(_record())), LyricsKind.synced);
+      expect((await then(() => _json(_record()))).kind, LyricsKind.synced);
     });
 
-    test('is kept when there is nothing better', () async {
-      expect(await then(() => _notFound), LyricsKind.plain);
-      expect(await then(() => _json(words)), LyricsKind.plain);
-      expect(
-        await then(() => _json(_record(artist: 'Somebody Else'))),
-        LyricsKind.plain,
-      );
+    test('is the answer when there is nothing better', () async {
+      for (final http.Response second in <http.Response>[
+        _notFound,
+        _json(words),
+        _json(_record(artist: 'Somebody Else')),
+      ]) {
+        final LyricsText found = await then(() => second);
+        expect(found.kind, LyricsKind.plain);
+        expect(found.isProvisional, isFalse);
+      }
     });
 
-    test('is kept when the second request fails', () async {
-      expect(await then(() => http.Response('', 500)), LyricsKind.plain);
-      expect(await then(() => http.Response('', 429)), LyricsKind.plain);
-      expect(
-        await then(() => throw http.ClientException('offline')),
-        LyricsKind.plain,
-      );
+    test('is provisional when the second request fails', () async {
+      for (final http.Response Function() second in <http.Response Function()>[
+        () => http.Response('', 500),
+        () => http.Response('', 429),
+        () => throw http.ClientException('offline'),
+      ]) {
+        final LyricsText found = await then(second);
+        expect(found.kind, LyricsKind.plain);
+        expect(found.isProvisional, isTrue);
+      }
     });
   });
 
@@ -302,6 +308,33 @@ void main() {
         await endless(LrclibSource.maxBytes ~/ 2, LyricsFailure.failed),
         3,
       );
+    });
+
+    test('lets go of an answer it does not read', () async {
+      for (final (int status, int? length, LyricsFailure failure)
+          in <(int, int?, LyricsFailure)>[
+            (429, null, LyricsFailure.busy),
+            (503, null, LyricsFailure.busy),
+            (500, null, LyricsFailure.failed),
+            (200, LrclibSource.maxBytes + 1, LyricsFailure.failed),
+          ]) {
+        bool isDropped = false;
+        final StreamController<List<int>> body = StreamController<List<int>>(
+          onCancel: () => isDropped = true,
+        );
+        final LrclibSource lrclib = LrclibSource(
+          MockClient.streaming(
+            (http.BaseRequest request, http.ByteStream _) async =>
+                http.StreamedResponse(
+                  body.stream,
+                  status,
+                  contentLength: length,
+                ),
+          ),
+        );
+        await expectLater(lrclib.find(_song), throwsA(failure));
+        expect(isDropped, isTrue, reason: '$status');
+      }
     });
 
     test('stops reading at the timeout', () async {

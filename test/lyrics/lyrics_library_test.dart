@@ -77,7 +77,7 @@ void main() {
       await library.load('a', _song('A'));
       await library.load('none', _song('None'));
 
-      now = start.add(LyricsLibrary.keepMissesFor);
+      now = start.add(LyricsLibrary.keepUnsureFor);
       expect(await library.kept('none'), isA<NoLyrics>());
       now = now.add(const Duration(seconds: 1));
       expect(await library.kept('none'), isNull);
@@ -85,6 +85,29 @@ void main() {
 
       now = start.add(LyricsLibrary.keepFor + const Duration(seconds: 1));
       expect(await library.kept('a'), isNull);
+    });
+  });
+
+  test('provisional lyrics are kept a day, also after a relaunch', () async {
+    source.answers['Unsure'] = const LyricsText.provisional('made up');
+    DateTime now = DateTime(2030);
+    await withClock(Clock(() => now), () async {
+      expect(await library.load('unsure', _song('Unsure')), isA<PlainLyrics>());
+      await library.load('sure', _song('Sure'));
+      library = open();
+
+      now = now.add(LyricsLibrary.keepUnsureFor);
+      expect(await library.kept('unsure'), isA<PlainLyrics>());
+      now = now.add(const Duration(seconds: 1));
+      expect(await library.kept('unsure'), isNull);
+      expect(await library.kept('sure'), isA<PlainLyrics>());
+
+      // The next lookup can find better ones.
+      source.answers['Unsure'] = LyricsText(LyricsKind.synced, fakeLrc(3));
+      expect(
+        await library.load('unsure', _song('Unsure')),
+        isA<SyncedLyrics>(),
+      );
     });
   });
 
@@ -172,7 +195,7 @@ void main() {
       'not json',
       '[]',
       '{"songs": [1, {"uri": "a"}, '
-          '{"uri": "a", "at": 0, "kind": "?", "text": ""}]}',
+          '{"uri": "a", "until": 0, "kind": "?", "text": ""}]}',
     ]) {
       store = MemoryLyricsStore(document);
       expect(await open().kept('a'), isNull);

@@ -57,15 +57,15 @@ class SharedPreferencesLyricsStore implements LyricsStore {
 }
 
 // Whether [saved] or only kept in memory.
-typedef _Kept = ({LyricsText lyrics, DateTime at, bool saved});
+typedef _Kept = ({LyricsText lyrics, DateTime until, bool saved});
 
 /// The lyrics of songs, looked up in a [LyricsSource] once each and kept on
 /// the phone.
 ///
 /// The most recently shown are kept, up to [maxSongs] songs and
 /// [maxCharacters] characters in all. Lyrics are kept for [keepFor], so
-/// corrections arrive, and a song without any only for [keepMissesFor],
-/// since someone may add them. A failed lookup isn't kept, and neither is
+/// corrections arrive. A song without any, and [LyricsText.isProvisional]
+/// ones, are kept only for [keepUnsureFor], since better may be found soon. A failed lookup isn't kept, and neither is
 /// one song larger than [maxSongCharacters], which would push out many.
 ///
 /// The lyrics kept tell what the user listened to, so logging out, when
@@ -92,7 +92,7 @@ class LyricsLibrary {
   static const int maxCharacters = 200000;
   static const int maxSongCharacters = 50000;
   static const Duration keepFor = Duration(days: 30);
-  static const Duration keepMissesFor = Duration(days: 1);
+  static const Duration keepUnsureFor = Duration(days: 1);
 
   final LyricsSource _source;
   final LyricsStore _store;
@@ -143,7 +143,12 @@ class LyricsLibrary {
     }
     final LyricsText found = await _source.find(song);
     if (session == _session && found.text.length <= maxSongCharacters) {
-      _songs[uri] = (lyrics: found, at: clock.now(), saved: saved);
+      final bool isSure = found.kind != LyricsKind.none && !found.isProvisional;
+      _songs[uri] = (
+        lyrics: found,
+        until: clock.now().add(isSure ? keepFor : keepUnsureFor),
+        saved: saved,
+      );
       _trim();
       if (saved) {
         await _save();
@@ -164,12 +169,10 @@ class LyricsLibrary {
   }
 
   bool _isStale(_Kept song) {
-    final Duration age = clock.now().difference(song.at);
-    final Duration limit = song.lyrics.kind == LyricsKind.none
-        ? keepMissesFor
-        : keepFor;
-    // A time in the future means the phone's clock was moved.
-    return age.isNegative || age > limit;
+    final Duration left = song.until.difference(clock.now());
+    // More left than lyrics are ever kept for means the phone's clock was
+    // moved back.
+    return left.isNegative || left > keepFor;
   }
 
   void _trim() {
@@ -198,7 +201,7 @@ class LyricsLibrary {
       for (final Object? song in songs) {
         if (song case <String, Object?>{
           'uri': final String uri,
-          'at': final int at,
+          'until': final int until,
           'kind': final String kind,
           'text': final String text,
         }) {
@@ -206,7 +209,7 @@ class LyricsLibrary {
           if (known != null) {
             _songs[uri] = (
               lyrics: LyricsText(known, text),
-              at: DateTime.fromMillisecondsSinceEpoch(at),
+              until: DateTime.fromMillisecondsSinceEpoch(until),
               saved: true,
             );
           }
@@ -236,7 +239,7 @@ class LyricsLibrary {
                       in songs)
                     <String, Object?>{
                       'uri': uri,
-                      'at': song.at.millisecondsSinceEpoch,
+                      'until': song.until.millisecondsSinceEpoch,
                       'kind': song.lyrics.kind.name,
                       'text': song.lyrics.text,
                     },

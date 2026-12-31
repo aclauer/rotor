@@ -60,7 +60,7 @@ A new song shows its own lyrics from the top. If they aren't kept on the phone, 
 
 ## Kept on the phone
 
-`LyricsLibrary` keeps up to 50 songs (and 200,000 characters), the most recently shown, as one document in `shared_preferences`. A single song over 50,000 characters isn't kept. The document is written when a song is looked up, not each time one is shown, so after a relaunch the order can be slightly out of date. Lyrics are kept for 30 days, so corrections arrive, and "no lyrics" for one day, since someone may add them. Failures aren't kept. Logging out deletes them all, since they tell what the user listened to, and lyrics opened while logged out stay in memory only.
+`LyricsLibrary` keeps up to 50 songs (and 200,000 characters), the most recently shown, as one document in `shared_preferences`. A single song over 50,000 characters isn't kept. The document is written when a song is looked up, not each time one is shown, so after a relaunch the order can be slightly out of date. Lyrics are kept for 30 days, so corrections arrive, and "no lyrics" for one day, since someone may add them. The words of a first match are also kept for one day when the second request failed, since it may have found times. Failures aren't kept. Logging out deletes them all, since they tell what the user listened to, and lyrics opened while logged out stay in memory only.
 
 **Lyrics are copyrighted.** They are never logged, and none are in this repo: tests and screenshots use made-up lines.
 
