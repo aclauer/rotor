@@ -7,15 +7,20 @@ import 'package:rotor/src/spotify/spotify_search.dart';
 
 /// The kinds of search results, in the order the search screen lists them.
 enum SearchKind {
-  songs('Songs'),
-  albums('Albums'),
-  artists('Artists'),
-  playlists('Playlists');
+  songs('All Songs', firstShown: 3),
+  albums('All Albums', firstShown: 2),
+  artists('All Artists', firstShown: 2),
+  playlists('All Playlists', firstShown: 2);
 
-  const SearchKind(this.title);
+  const SearchKind(this.allTitle, {required this.firstShown});
 
-  /// The row's and the result list's title.
-  final String title;
+  /// The title of the row that opens every result of the kind.
+  final String allTitle;
+
+  /// How many results of the kind the search screen shows itself, when
+  /// there are more. Few enough that the songs and [allTitle] fit above the
+  /// keyboard on every phone.
+  final int firstShown;
 }
 
 /// The results of one search: a [CachedList] per [SearchKind].
