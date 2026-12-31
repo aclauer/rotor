@@ -1526,7 +1526,7 @@ void main() {
       final FakeLrclib lrclib = rotor.spotify.lrclib;
       await rotor.showPanel(NowPlayingPanel.upNext);
       rotor.spotify.online = false;
-      await rotor.center();
+      await rotor.showPanel(NowPlayingPanel.lyrics);
       await rotor.see(LyricsFailure.unreachable.message);
       rotor.spotify.online = true;
       lrclib.failWith = 500;
@@ -2072,11 +2072,17 @@ void main() {
     testWidgets('offline, a press says why, and a later one opens it', (
       WidgetTester tester,
     ) async {
-      final RotorRobot rotor = await RotorRobot.install(tester);
-      // Not among the liked songs that load ahead, so it has to be looked up.
-      final Json song = rotor.spotify.catalog.albumSongs['album3']!.firstWhere(
-        (Json song) => !likedSongs(rotor.spotify).contains(nameOf(song)),
+      final RotorRobot rotor = await RotorRobot.install(
+        tester,
+        // Not among the liked songs, so it has to be looked up.
+        prepare: (FakeSpotify spotify) =>
+            spotify.catalog.savedSongs.removeWhere(
+              (Json saved) =>
+                  nameOf(saved['track']) ==
+                  nameOf(spotify.catalog.albumSongs['album3']!.first),
+            ),
       );
+      final Json song = rotor.spotify.catalog.albumSongs['album3']!.first;
       await rotor.go(<String>[
         'Music',
         'Albums',
