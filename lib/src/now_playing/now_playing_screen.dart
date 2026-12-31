@@ -31,8 +31,8 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// button goes through them.
 enum NowPlayingPanel {
   none(value: 'none', label: 'Panel closed'),
-  lyrics(value: 'lyrics', label: 'Lyrics', share: 1 / 3),
-  upNext(value: 'up_next', label: 'Up Next');
+  upNext(value: 'up_next', label: 'Up Next'),
+  lyrics(value: 'lyrics', label: 'Lyrics', share: 1 / 3);
 
   const NowPlayingPanel({required this.value, required this.label, this.share});
 
@@ -67,8 +67,8 @@ enum NowPlayingPanel {
 /// has no volume control, so the wheel doesn't set the volume.
 ///
 /// **The center button** ends a scrub, or without one switches what the
-/// [NowPlayingPanel] under the bar shows: nothing, the lyrics
-/// ([LyricsPanel]), or what plays next ([UpNextPanel]). The cover, the
+/// [NowPlayingPanel] under the bar shows: nothing, what plays next
+/// ([UpNextPanel]), or the lyrics ([LyricsPanel]). The cover, the
 /// details and the bar stay, higher up and with a cover sized to leave the
 /// panel its room. Dots at the bottom show that there is more. The choice is
 /// kept in the settings, for the next song and the next time.
@@ -229,8 +229,8 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
 
   List<NowPlayingPanel> get _panels => <NowPlayingPanel>[
     NowPlayingPanel.none,
-    if (LyricsScope.maybeOf(context) != null) NowPlayingPanel.lyrics,
     if (_playback != null && _queue != null) NowPlayingPanel.upNext,
+    if (LyricsScope.maybeOf(context) != null) NowPlayingPanel.lyrics,
   ];
 
   /// Spotify's queue, or null while logged out or without one.
