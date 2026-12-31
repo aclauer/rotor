@@ -134,6 +134,37 @@ void main() {
       expect(pages.expand((SpotifyPage<SpotifyTrack> p) => p.items).length, 3);
     });
 
+    test('loads one song, also one that can\'t play here', () async {
+      final SpotifyLibrary lib = library(<String, http.Response Function()>{
+        'tracks/t1': () => http.Response(
+          jsonEncode(<String, Object?>{
+            'type': 'track',
+            'id': 't1',
+            'uri': 'spotify:track:t1',
+            'name': 'Song',
+            'artists': <Object?>[
+              <String, Object?>{
+                'id': 'a1',
+                'uri': 'spotify:artist:a1',
+                'name': 'One',
+              },
+            ],
+            'album': <String, Object?>{
+              'id': 'b1',
+              'uri': 'spotify:album:b1',
+              'name': 'Album',
+            },
+          }),
+          200,
+        ),
+      });
+
+      final SpotifyTrack track = await lib.track('t1');
+
+      expect(track.album?.uri, 'spotify:album:b1');
+      expect(track.artists.single.uri, 'spotify:artist:a1');
+    });
+
     test('an empty library has one empty page', () async {
       final SpotifyLibrary lib = library(<String, http.Response Function()>{
         'me/tracks?market=from_token&limit=50': () => fixture('empty'),
