@@ -553,7 +553,7 @@ void main() {
       // Clock
       expect(
         classic.clockTimeTextStyle,
-        _text(45, FontWeight.w600, text).copyWith(
+        _text(44, FontWeight.w600, text).copyWith(
           fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
         ),
       );
