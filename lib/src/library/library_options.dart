@@ -223,8 +223,12 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
       _stage = _Stage.infoOnly;
     }
     if (info case SongInfo(:final SpotifyTrack track)) {
-      _artist = SongArtistRow(spotify, track, openedFrom: openedFrom)
-        ..addListener(_artistChanged);
+      _artist = SongArtistRow(
+        spotify,
+        track,
+        onStart: _artistStarts,
+        openedFrom: openedFrom,
+      )..addListener(_artistChanged);
     }
     _value = _rows();
     if (_stage == _Stage.checking) {
@@ -234,6 +238,15 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
 
   // The row for a song's artist, or null for another item.
   SongArtistRow? _artist;
+
+  // The messages from before don't stay, nor hide a new one.
+  void _artistStarts() {
+    _linkError = null;
+    if (_stage == _Stage.failed && !_checkFailed) {
+      _stage = _Stage.ready;
+      _error = null;
+    }
+  }
 
   void _artistChanged() => _set(_stage, error: _error);
 
@@ -363,6 +376,7 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
       return;
     }
     final int session = _session;
+    _linkError = null;
     _set(_Stage.changing);
     try {
       await spotify.setInLibrary(uri, saved: save, item: info);

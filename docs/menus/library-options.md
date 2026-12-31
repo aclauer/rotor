@@ -26,7 +26,7 @@ A song's options end with a row that adds its artist to the library or removes t
 
 - **The rules** are the same as in the artist's own options: adding happens at once, removing asks "Remove Artist?" with Cancel highlighted and says what it does in Spotify, and a login without the permission is asked for a new one first. Afterwards the row says Artist Added or Artist Removed for a second, and the screen goes back. The song and its artist never change at the same time.
 - **Finding out.** The row says "Checking Artist…" and does nothing until Rotor knows who the artist is and whether they're in the library: from the followed artists when they're loaded and up to date, else from one `GET /me/library/contains`. A song that only has names, such as the one on Now Playing, is looked up when the options open, once for this row and the two above.
-- **Several artists.** The row is "Artists…". It opens a list to pick from, and then the options of the artist picked. Only that artist is checked, once picked.
+- **Several artists.** The row is "Add Artists…". It opens a list to pick from, titled "Add or Remove", unlike the one of Go to Artist, and then the options of the artist picked. Only that artist is checked, once picked.
 - **When finding out fails,** the row is Try Again, with the message below the rows. When the song's own check failed too, only that row says Try Again, for both, and this one says Artist and does nothing. A turn past the end tries again as well. The row is there from the start, so no row moves.
 - An artist's own All Songs doesn't offer that artist again: holding any row of their menu does.
 

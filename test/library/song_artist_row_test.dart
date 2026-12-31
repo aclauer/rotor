@@ -171,7 +171,8 @@ void main() {
 
     await choose(tester, SongArtistRow.artistsTitle);
     expect(library.calls['isInLibrary'], 1);
-    expect(_title(tester), SongLinks.artistsListTitle);
+    expect(_title(tester), SongArtistRow.pickTitle);
+    expect(SongArtistRow.pickTitle, isNot(SongLinks.artistsListTitle));
     expect(_titles(tester), <String>['Ann', 'Bob']);
     await choose(tester, 'Bob');
     expect(_title(tester), 'Bob');
@@ -352,6 +353,46 @@ void main() {
       await tester.pump(LibraryOptions.confirmationDuration);
       await tester.pumpAndSettle();
       expect(_title(tester), NowPlayingScreen.title);
+    });
+
+    testWidgets('a failed Go to message goes once Try Again works, and does '
+        'not hide a new one', (WidgetTester tester) async {
+      library = FakeSpotifyLibrary(otherArtists: <SpotifyArtist>[_ann])
+        ..tracks['s'] = _song(<SpotifyArtist>[_ann])
+        ..errors['track'] = const SpotifyApiUnreachable('offline');
+      await openOnNowPlaying(tester);
+      await choose(tester, SongLinks.artistTitle);
+      expect(find.text('offline'), findsOneWidget);
+
+      library.errors.clear();
+      await choose(tester, LibraryOptions.tryAgainTitle);
+      expect(find.text('offline'), findsNothing);
+      expect(_titles(tester).last, SongArtistRow.addTitle);
+
+      library.errors['addToLibrary'] = const SpotifyApiFailed(500);
+      await choose(tester, SongArtistRow.addTitle);
+      expect(find.text(const SpotifyApiFailed(500).message), findsOneWidget);
+      library.errors['addToLibrary'] = const SpotifyApiUnreachable('gone');
+      await choose(tester, LibraryOptions.addTitle);
+      expect(find.text('gone'), findsOneWidget);
+      library.errors['addToLibrary'] = const SpotifyApiFailed(500);
+      await choose(tester, SongArtistRow.addTitle);
+      expect(find.text('gone'), findsNothing);
+      expect(find.text(const SpotifyApiFailed(500).message), findsOneWidget);
+    });
+
+    testWidgets('a failed Go to message does not hide why a change failed', (
+      WidgetTester tester,
+    ) async {
+      library = FakeSpotifyLibrary()
+        ..errors['track'] = const SpotifyApiUnreachable('offline');
+      await openOnNowPlaying(tester);
+      await choose(tester, SongLinks.artistTitle);
+      expect(find.text('offline'), findsOneWidget);
+      library.errors['addToLibrary'] = const SpotifyApiUnreachable('gone');
+      await choose(tester, LibraryOptions.addTitle);
+      expect(find.text('gone'), findsOneWidget);
+      expect(find.text('offline'), findsNothing);
     });
 
     testWidgets('a failed lookup says why, and the row tries again', (

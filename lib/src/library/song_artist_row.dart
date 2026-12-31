@@ -27,7 +27,12 @@ import 'package:rotor/src/spotify/spotify_models.dart';
 /// The rules are the ones for every item: adding happens at once, removing
 /// asks first, and the login must have the permission.
 class SongArtistRow extends ChangeNotifier {
-  SongArtistRow(this.spotify, this.song, {this.openedFrom}) {
+  SongArtistRow(
+    this.spotify,
+    this.song, {
+    required this.onStart,
+    this.openedFrom,
+  }) {
     unawaited(_find());
   }
 
@@ -41,10 +46,19 @@ class SongArtistRow extends ChangeNotifier {
   /// The row after finding out failed, while another row tries again for
   /// both. Selecting it does nothing.
   static const String unknownTitle = 'Artist';
-  static const String artistsTitle = 'Artists…';
+  static const String artistsTitle = 'Add Artists…';
+
+  /// The title of the list [artistsTitle] opens. It's not that of the list
+  /// that leads to the artists ([SongLinks.artistsListTitle]), which looks
+  /// the same otherwise.
+  static const String pickTitle = 'Add or Remove';
 
   final RotorSpotify spotify;
   final SpotifyTrack song;
+
+  /// Called when finding out starts again or a change starts, so an older
+  /// error doesn't stay or hide a new one.
+  final VoidCallback onStart;
 
   /// The Spotify URI of the artist or album the options were opened from,
   /// if any. An artist's own songs don't offer that artist again.
@@ -76,6 +90,7 @@ class SongArtistRow extends ChangeNotifier {
 
   /// Finds out again, such as with a new login.
   void restart() {
+    onStart();
     _full = null;
     _artists = null;
     _saved = null;
@@ -196,7 +211,7 @@ class SongArtistRow extends ChangeNotifier {
             onPick(
               context,
               ListSpec(
-                title: SongLinks.artistsListTitle,
+                title: pickTitle,
                 items: <ListItem>[
                   for (final SpotifyArtist artist in artists)
                     ListItem(
@@ -261,6 +276,7 @@ class SongArtistRow extends ChangeNotifier {
       if (!ready() || _saved == save) {
         return;
       }
+      onStart();
       _changing = true;
       _error = null;
       _changed();
