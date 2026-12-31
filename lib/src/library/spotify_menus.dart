@@ -15,6 +15,7 @@ import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/library_sort.dart';
 import 'package:rotor/src/library/library_sources.dart';
 import 'package:rotor/src/library/smart_playlists.dart';
+import 'package:rotor/src/library/song_links.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/now_playing/now_playing_menu.dart';
@@ -230,6 +231,24 @@ class RotorSpotify {
         () => library.showEpisodes(show),
         onError: loadFailed,
       );
+
+  /// [track] with its album and every artist, also when it only has their
+  /// names: from the liked songs loaded so far, if it's one, else from
+  /// Spotify, in one request.
+  Future<SpotifyTrack> fullSong(SpotifyTrack track) async {
+    bool isFull(SpotifyTrack track) =>
+        SongLinks.albumOf(track) != null &&
+        SongLinks.artistsOf(track).isNotEmpty;
+    for (final SpotifyTrack known in <SpotifyTrack>[
+      track,
+      ...savedTracks.items,
+    ]) {
+      if (known.uri == track.uri && isFull(known)) {
+        return known;
+      }
+    }
+    return _reportingErrors(() => library.track(track.uri.split(':').last));
+  }
 
   /// Whether the song or album with Spotify URI [uri] is in the library.
   Future<bool> isInLibrary(String uri) =>
@@ -606,6 +625,7 @@ abstract final class SpotifyMenus {
     PlayRequest Function()? play,
     List<SpotifyImage>? images,
     String? Function(SpotifyTrack track)? detail,
+    String? openedFrom,
   }) => ListItem(
     title: track.name,
     art: SpotifyArt(images ?? track.images),
@@ -619,7 +639,7 @@ abstract final class SpotifyMenus {
       play?.call() ??
           PlayRequest.track(track.uri, resumeAt: track.resumePoint?.resumeAt),
     ),
-    onHold: libraryOptions(track, images: images),
+    onHold: libraryOptions(track, images: images, openedFrom: openedFrom),
     explicit: track.explicit && !track.isEpisode,
   );
 
@@ -656,15 +676,18 @@ abstract final class SpotifyMenus {
   /// [LibraryOptions] for a Spotify song, with [images] (or the track's
   /// own) in the art panel, as on its row, and its [GetInfo]; nothing for
   /// an episode or a local file, which can't be saved to the library.
+  /// [openedFrom] is the album or artist whose songs the list shows, if any.
   static void Function(BuildContext context)? libraryOptions(
     SpotifyTrack track, {
     List<SpotifyImage>? images,
+    String? openedFrom,
   }) => LibraryOptions.canSave(track.uri) && !track.isEpisode
       ? LibraryOptions.onHold(
           uri: track.uri,
           title: track.name,
           art: SpotifyArt(images ?? track.images),
           info: SongInfo(track),
+          openedFrom: openedFrom,
         )
       : null;
 
@@ -834,6 +857,7 @@ abstract final class SpotifyMenus {
       track,
       play: () => playFrom(contextUri, track, loaded: list.items),
       detail: detail,
+      openedFrom: contextUri,
     ),
   );
 
@@ -1090,6 +1114,7 @@ abstract final class SpotifyMenus {
         images: song.album.images,
         // Every row is the artist's: the album tells versions apart.
         detail: (_) => _nonEmpty(song.album.name),
+        openedFrom: artist.uri,
         play: () => playFrom(
           song.album.uri,
           song.track,
