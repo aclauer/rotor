@@ -95,6 +95,7 @@ typedef _Link = ({String song, int? artist});
 ///
 /// It keeps the last song it found, asks once at a time for a song, however
 /// often it's called, and after Spotify asked to wait, asks nothing until then.
+/// A song that needs no request ([RotorSpotify.knownSong]) is found meanwhile.
 class SongLookup {
   SpotifyTrack? _found;
 
@@ -121,14 +122,11 @@ class SongLookup {
   }
 
   Future<SpotifyTrack> _ask(RotorSpotify spotify, SpotifyTrack song) async {
+    // Lets the caller keep this as the one running.
+    await null;
     try {
-      if (_wait case (:final Exception error, :final DateTime until)
-          when clock.now().isBefore(until)) {
-        // Lets the caller keep this as the one running.
-        await null;
-        throw error;
-      }
-      final SpotifyTrack full = await spotify.fullSong(song);
+      final SpotifyTrack full =
+          spotify.knownSong(song) ?? await _request(spotify, song);
       // The player may know the song by another URI than Spotify answers.
       return _found = SpotifyTrack(
         id: song.id,
@@ -138,18 +136,29 @@ class SongLookup {
         artists: full.artists,
         album: full.album,
       );
+    } finally {
+      if (_running?.uri == song.uri) {
+        _running = null;
+      }
+    }
+  }
+
+  /// Asks Spotify, or fails as before while it wants no requests.
+  Future<SpotifyTrack> _request(RotorSpotify spotify, SpotifyTrack song) async {
+    if (_wait case (:final Exception error, :final DateTime until)
+        when clock.now().isBefore(until)) {
+      throw error;
+    }
+    try {
+      return await spotify.fullSong(song);
     } on Exception catch (error) {
-      if (asksToWait(error) && error != _wait?.error) {
+      if (asksToWait(error)) {
         _wait = (
           error: error,
           until: clock.now().add(CachedList.waitAfter(error)),
         );
       }
       rethrow;
-    } finally {
-      if (_running?.uri == song.uri) {
-        _running = null;
-      }
     }
   }
 }
