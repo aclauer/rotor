@@ -7,6 +7,7 @@ import 'package:rotor/src/feedback/click_sound.dart';
 import 'package:rotor/src/feedback/wheel_feedback.dart';
 import 'package:rotor/src/haptics/haptics.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
+import 'package:rotor/src/lyrics/lyrics_library.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/menu/menu_tree.dart';
 import 'package:rotor/src/navigation/device_shell.dart';
@@ -34,6 +35,7 @@ class RotorApp extends StatefulWidget {
     this.spotify,
     this.playback,
     this.battery,
+    this.lyrics,
     this.stopwatch,
     super.key,
   });
@@ -71,6 +73,10 @@ class RotorApp extends StatefulWidget {
   /// The phone's battery, shown in the title bar. Without it, the title bar
   /// shows no battery.
   final BatterySource? battery;
+
+  /// Finds and keeps the lyrics Now Playing shows. Without it, the center
+  /// button shows none there.
+  final LyricsLibrary? lyrics;
 
   /// The stopwatch in Extras. Defaults to one the app makes, which keeps
   /// its logs in [settings]. Read once, like [settings].
@@ -200,6 +206,10 @@ class _RotorAppState extends State<RotorApp> {
     final BatteryMonitor? battery = _battery;
     if (battery != null) {
       app = BatteryScope(battery: battery, child: app);
+    }
+    final LyricsLibrary? lyrics = widget.lyrics;
+    if (lyrics != null) {
+      app = LyricsScope(lyrics: lyrics, child: app);
     }
     if (playback != null) {
       app = PlaybackScope(playback: playback, child: app);
