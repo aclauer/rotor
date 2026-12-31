@@ -10,7 +10,7 @@ const TextStyle _redText = TextStyle(color: _red);
 
 /// The number of tokens in [RotorTheme]. Update it, and add a case to
 /// [_fieldChanges], when adding a token.
-const int _tokenCount = 44;
+const int _tokenCount = 45;
 
 typedef _FieldChange = ({
   String name,
@@ -553,7 +553,7 @@ void main() {
       // Clock
       expect(
         classic.clockTimeTextStyle,
-        _text(44, FontWeight.w600, text).copyWith(
+        _text(45, FontWeight.w600, text).copyWith(
           fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
         ),
       );
