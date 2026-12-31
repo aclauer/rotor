@@ -75,7 +75,7 @@ The Web API's `GET /tracks/{id}` could also give a cover URL, but it needs Rotor
 
 Now Playing has up to three pages (`NowPlayingPage`): the cover and the bar, the [lyrics](lyrics.md), and [Up Next](up-next.md), the songs that play next.
 
-- **The center button** goes on to the next page, and from the last back to the cover. A press while scrubbing ends the scrub instead, as above. A page can use the button for something first: the lyrics go back to the line being sung or try again, and Up Next plays the highlighted song, which also ends on the cover.
+- **The center button** goes on to the next page, and from the last back to the cover. A press while scrubbing ends the scrub instead, as above. The lyrics can use the button for something first: to go back to the line being sung, or to try again.
 - **Dots** at the bottom (`PageDots`) show how many pages there are and which one is open, as on the phone's Home Screen, so the others can be found. They take a strip of 14 pt from every page, so nothing moves between pages. A screen reader hears "Page 2 of 3".
 - **MENU** goes from another page to the cover, and from the cover to the screen before.
 - **The wheel** scrubs only on the cover.

@@ -10,7 +10,6 @@ import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/now_playing/track_progress.dart';
 import 'package:rotor/src/playback/playback.dart';
-import 'package:rotor/src/playback/skip_ahead.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_queue.dart';
@@ -30,7 +29,7 @@ class UpNextSource extends ChangeNotifier implements ListSource {
   UpNextSource({
     required this.queue,
     required this.playback,
-    required this.onChosen,
+    required this.onSelect,
     this.onError,
   }) : _player = playback.state.value.player {
     playback.state.addListener(_stateChanged);
@@ -40,15 +39,8 @@ class UpNextSource extends ChangeNotifier implements ListSource {
   final SpotifyQueue queue;
   final Playback playback;
 
-  /// Called when the center button is pressed on the row of entry `index`
-  /// of `entries`, with the source, which waits until [resume] once it's
-  /// told to [showStarting].
-  final void Function(
-    UpNextSource source,
-    List<SpotifyTrack?> entries,
-    int index,
-  )
-  onChosen;
+  /// Called when the center button is pressed on a row.
+  final VoidCallback onSelect;
 
   /// Hears about each failed request.
   final void Function(Object error)? onError;
@@ -66,9 +58,6 @@ class UpNextSource extends ChangeNotifier implements ListSource {
   static const String outOfDateMessage =
       "Spotify's list doesn't match this song yet.";
 
-  /// The detail of the row chosen until it plays.
-  static const String startingDetail = 'Starting…';
-
   PlayerState? _player;
   List<SpotifyTrack?> _entries = const <SpotifyTrack?>[];
   Object? _error;
@@ -80,8 +69,6 @@ class UpNextSource extends ChangeNotifier implements ListSource {
   Timer? _timer;
   DateTime? _retryFrom;
 
-  bool _isDisposed = false;
-  int? _startingIndex;
   int _order = 0;
   int _removed = 0;
   late ListRows _value;
@@ -107,46 +94,28 @@ class UpNextSource extends ChangeNotifier implements ListSource {
     }
   }
 
-  /// Shows that entry [index] is about to play, and leaves the rows alone
-  /// until [resume].
-  void showStarting(int index) {
-    _startingIndex = index;
-    _cancel();
-    _update();
-  }
-
-  /// Reads the queue again, after [showStarting]. Does nothing once the
-  /// list has closed.
-  void resume() {
-    if (_isDisposed) {
-      return;
-    }
-    _startingIndex = null;
-    _player = playback.state.value.player;
-    _replace();
-    _isLoading = true;
-    _error = null;
-    _update();
-    _read();
-  }
-
   void _stateChanged() {
     final PlayerState? old = _player;
     final PlayerState? player = playback.state.value.player;
-    if (_startingIndex != null || player == old) {
+    if (player == old) {
       return;
     }
     _player = player;
-    if (old != null && player != null && !_isNewSong(old, player)) {
+    if (!_asked) {
       return;
     }
-    if (!_asked) {
+    if (old != null && player != null && old.trackUri == player.trackUri) {
+      if (_mayRepeat(old, player)) {
+        // The rows stay until the answer tells.
+        _cancel();
+        _timer = Timer(settleDelay, _read);
+      }
       return;
     }
     _cancel();
     _error = null;
     final SpotifyTrack? next = _entries.firstOrNull;
-    if (next != null && isPlaying(player, next.uri, next.name)) {
+    if (next != null && _isPlaying(player, next.uri, next.name)) {
       _entries = _entries.sublist(1);
       _removed++;
     } else {
@@ -157,19 +126,24 @@ class UpNextSource extends ChangeNotifier implements ListSource {
     _timer = Timer(settleDelay, _read);
   }
 
-  /// Whether [player] is another song than [old], or the same one played
-  /// again from the start.
-  static bool _isNewSong(PlayerState old, PlayerState player) {
-    if (old.trackUri != player.trackUri) {
-      return true;
-    }
-    const Duration start = Duration(seconds: 3);
-    final Duration before = TrackProgress.positionAt(
-      old,
-      player.reportedAt ?? clock.now(),
-    );
-    return player.position < start && before > player.position + start;
+  /// Whether [player] may be the first row's song, played after itself: the
+  /// song starts over, and is also the one that follows it. Without that, a
+  /// song that starts over is still the same one, such as after ⏮.
+  bool _mayRepeat(PlayerState old, PlayerState player) {
+    final SpotifyTrack? next = _entries.firstOrNull;
+    return next != null &&
+        _isPlaying(player, next.uri, next.name) &&
+        player.position <
+            TrackProgress.positionAt(old, player.reportedAt ?? clock.now());
   }
+
+  /// Whether [player] plays the song or episode [uri], called [name].
+  /// Spotify can play a song under another URI than the one listed, so the
+  /// same name counts too.
+  static bool _isPlaying(PlayerState? player, String uri, String name) =>
+      player != null &&
+      player.hasTrack &&
+      (player.trackUri == uri || (name.isNotEmpty && player.trackName == name));
 
   void _cancel() {
     _request++;
@@ -201,7 +175,7 @@ class UpNextSource extends ChangeNotifier implements ListSource {
     }
     final bool isLastTry = attempt == retryDelays.length;
     final bool counts = switch (answer.current) {
-      (:final String uri, :final String name) => isPlaying(_player, uri, name),
+      (:final String uri, :final String name) => _isPlaying(_player, uri, name),
       // Nothing is loaded on any device, unless Spotify is only late.
       null => isLastTry && answer.entries.isEmpty,
     };
@@ -259,7 +233,7 @@ class UpNextSource extends ChangeNotifier implements ListSource {
     return ListRows(
       items: List<ListItem>.unmodifiable(<ListItem>[
         for (int i = 0; i < _entries.length; i++)
-          if (_entries[i] case final SpotifyTrack track) _row(track, i),
+          if (_entries[i] case final SpotifyTrack track) _row(track),
       ]),
       isLoading: _isLoading,
       error: error,
@@ -274,29 +248,20 @@ class UpNextSource extends ChangeNotifier implements ListSource {
     );
   }
 
-  ListItem _row(SpotifyTrack track, int index) {
+  ListItem _row(SpotifyTrack track) {
     final String artists = track.artistNames;
     return ListItem(
       title: track.name,
-      detail: index == _startingIndex
-          ? startingDetail
-          : artists.isEmpty
-          ? null
-          : artists,
+      detail: artists.isEmpty ? null : artists,
       art: SpotifyArt(track.images),
       explicit: track.explicit && !track.isEpisode,
-      onSelect: (_) {
-        if (_startingIndex == null) {
-          onChosen(this, _entries, index);
-        }
-      },
+      onSelect: (_) => onSelect(),
       onHold: SpotifyMenus.libraryOptions(track),
     );
   }
 
   @override
   void dispose() {
-    _isDisposed = true;
     _cancel();
     playback.state.removeListener(_stateChanged);
     super.dispose();

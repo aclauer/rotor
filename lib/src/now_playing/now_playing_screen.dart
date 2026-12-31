@@ -21,10 +21,8 @@ import 'package:rotor/src/now_playing/progress_bar.dart';
 import 'package:rotor/src/now_playing/track_progress.dart';
 import 'package:rotor/src/now_playing/up_next.dart';
 import 'package:rotor/src/playback/playback.dart';
-import 'package:rotor/src/playback/skip_ahead.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/screens/screen_page.dart';
-import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
 /// The pages of [NowPlayingScreen], in order.
@@ -53,10 +51,6 @@ enum NowPlayingPage { cover, lyrics, upNext }
 /// Dots at the bottom show the pages. On the others, the wheel scrolls, ⏯ ⏮
 /// ⏭ work as here, and MENU comes back to the cover. A page without what it
 /// needs, a [LyricsScope] or a login with a queue, is left out.
-///
-/// **On Up Next**, the center button plays from the highlighted song
-/// ([skipAhead]), and then the cover shows. With no songs there, it goes to
-/// the cover.
 ///
 /// **Holding the center button** opens the [LibraryOptions] of the song
 /// playing, to add it to the library or remove it. An episode or a local
@@ -175,10 +169,8 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   bool _scrubbing = false;
   NowPlayingPage _page = NowPlayingPage.cover;
 
-  // The Up Next list while its page is open, and whether a song chosen in it
-  // is still starting.
+  // The Up Next list while its page is open.
   ListSpec? _upNext;
-  bool _jumping = false;
   Timer? _seekTimer;
   Timer? _idleTimer;
   Timer? _settleTimer;
@@ -523,45 +515,15 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
       return UpNextSource(
         queue: spotify.queue!,
         playback: _playback!,
-        onChosen: (
-          UpNextSource source,
-          List<SpotifyTrack?> entries,
-          int index,
-        ) => unawaited(_playUpNext(source, entries, index)),
+        onSelect: _nextPage,
         onError: spotify.loadFailed,
       );
     },
   );
 
-  Future<void> _playUpNext(
-    UpNextSource source,
-    List<SpotifyTrack?> entries,
-    int index,
-  ) async {
-    final Playback? playback = _playback;
-    final ListSpec? list = _upNext;
-    if (playback == null || _jumping) {
-      return;
-    }
-    _jumping = true;
-    source.showStarting(index);
-    final bool started = await skipAhead(playback, entries, index);
-    _jumping = false;
-    // The user may have left the list meanwhile.
-    if (!mounted || !identical(_upNext, list)) {
-      return;
-    }
-    if (started) {
-      _show(NowPlayingPage.cover);
-    } else {
-      source.resume();
-    }
-  }
+  bool _previous() => _skip(-TrackProgress.skipBack);
 
-  // A skip while a song further ahead starts would end up at another one.
-  bool _previous() => _jumping || _skip(-TrackProgress.skipBack);
-
-  bool _next() => _jumping || _skip(TrackProgress.skipForward);
+  bool _next() => _skip(TrackProgress.skipForward);
 
   @override
   Widget build(BuildContext context) {
