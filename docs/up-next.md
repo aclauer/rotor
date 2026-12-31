@@ -13,7 +13,7 @@ Up Next shows the songs Spotify plays after the current one, in the [panel](now-
 ## The wheel
 
 - **Nothing is highlighted** when it opens, so the center button goes on to the next choice of the panel.
-- **Turning the wheel** highlights the first row and then moves the highlight, with a tick, and none at either end. While a row is highlighted, holding the center button opens that song's [library options](menus/library-options.md) rather than those of the song playing.
+- **Turning the wheel** highlights the first row and then moves the highlight, with a tick, and none at either end. While a row is highlighted, holding the center button opens that song's [library options](menus/library-options.md) rather than those of the song playing. [The hint](menus/library-options.md#the-hint) about holding it stays away meanwhile.
 - **5 seconds after the last turn** (`highlightDelay`) the highlight goes, and the list goes back to its top. With a screen reader on, it stays.
 - With no rows, the wheel scrubs as ever.
 
