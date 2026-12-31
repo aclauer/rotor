@@ -10,11 +10,13 @@ import 'package:rotor/src/device/backlight.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/navigation/wheel_router.dart';
+import 'package:rotor/src/screens/hold_hint.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/screens/screen_page.dart';
 import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/search/search_cache.dart';
 import 'package:rotor/src/search/search_source.dart';
+import 'package:rotor/src/settings/hold_hint_place.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
 /// Music → Search: a text field typed with the phone keyboard, above the
@@ -377,6 +379,7 @@ class SearchScreenState extends State<SearchScreen>
       return false;
     }
     _focus.unfocus();
+    HoldHint.end(context, HoldHintPlace.lists);
     onHold(context);
     return true;
   }
@@ -499,6 +502,14 @@ class SearchScreenState extends State<SearchScreen>
             : null,
         child: ScreenPage(
           title: SearchScreen.title,
+          // Not while typing: the keyboard covers the wheel.
+          holdHint:
+              !_focus.hasFocus &&
+                  _selected < items.length &&
+                  items[_selected].onHold != null
+              ? HoldHintPlace.lists
+              : null,
+          holdHintFor: _selected,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
