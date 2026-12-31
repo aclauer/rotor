@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 
+import 'package:rotor/src/art/art_cache.dart';
 import 'package:rotor/src/now_playing/track_progress.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
@@ -140,8 +141,7 @@ class ConnectPlayback implements Playback {
     required this._api,
     required this._playOn,
     required this.inForeground,
-    this.pollInterval = const Duration(seconds: 5),
-    this.pausedPollInterval = const Duration(seconds: 15),
+    required this._covers,
   }) {
     inForeground.addListener(_foregroundChanged);
   }
@@ -157,8 +157,14 @@ class ConnectPlayback implements Playback {
   /// Whether the app is in the foreground.
   final ValueListenable<bool> inForeground;
 
-  final Duration pollInterval;
-  final Duration pausedPollInterval;
+  /// The app's images, also shown by the lists.
+  final ArtCache _covers;
+
+  /// How often it reads while the device plays.
+  static const Duration pollInterval = Duration(seconds: 5);
+
+  /// How often it reads while the device is paused.
+  static const Duration pausedPollInterval = Duration(seconds: 15);
 
   /// The longest wait between reads after failures, unless Spotify asks for
   /// a longer one.
@@ -213,7 +219,6 @@ class ConnectPlayback implements Playback {
   int _failures = 0;
   DateTime? _notBefore;
   Future<void> _tail = Future<void>.value();
-  (String, Future<Uint8List?>)? _image;
 
   @override
   ValueListenable<PlaybackState> get state => _state;
@@ -500,6 +505,32 @@ class ConnectPlayback implements Playback {
     }
   }
 
+  /// The device, after reading the player when none is known: it started just
+  /// now, or nothing was active at the last read. Null when it's no longer
+  /// [isWanted] by then. Throws [DeviceUnavailable] when no device is active.
+  Future<SpotifyDevice?> _knownDevice(bool Function() isWanted) async {
+    if (_device.value == null) {
+      final ConnectSnapshot? snapshot = await read();
+      if (!isWanted()) {
+        return null;
+      }
+      _show(snapshot);
+    }
+    return _device.value ?? (throw const DeviceUnavailable());
+  }
+
+  /// Runs [command], which depends on what plays now, once that is known.
+  Future<void> _runKnowing(
+    Future<bool Function(ConnectSnapshot snapshot)?> Function() command,
+  ) {
+    final int session = _session;
+    return _run(
+      () async => await _knownDevice(() => session == _session) == null
+          ? null
+          : await command(),
+    );
+  }
+
   @override
   Future<void> play(PlayRequest request) {
     final int selection = ++_selections;
@@ -507,17 +538,9 @@ class ConnectPlayback implements Playback {
     bool isWanted() =>
         _following && session == _session && selection == _selections;
     return _run(() async {
-      if (_device.value == null) {
-        // Started just now, or nothing was active at the last read.
-        final ConnectSnapshot? snapshot = await read();
-        if (!isWanted()) {
-          return null;
-        }
-        _show(snapshot);
-      }
-      final SpotifyDevice? device = _device.value;
+      final SpotifyDevice? device = await _knownDevice(isWanted);
       if (device == null) {
-        throw const DeviceUnavailable();
+        return null;
       }
       final bool Function(ConnectSnapshot snapshot) playedOn = _playedOn();
       final String? deviceId = device.id;
@@ -530,7 +553,7 @@ class ConnectPlayback implements Playback {
   }
 
   @override
-  Future<void> togglePlayPause() => _run(() async {
+  Future<void> togglePlayPause() => _runKnowing(() async {
     final int session = _session;
     final bool resumes = !_isPlaying;
     await _send('PUT', resumes ? 'play' : 'pause');
@@ -549,7 +572,7 @@ class ConnectPlayback implements Playback {
   Future<void> skipNext() => _run(() => _skip('next'));
 
   @override
-  Future<void> skipPrevious() => _run(() {
+  Future<void> skipPrevious() => _runKnowing(() {
     final PlayerState? player = _state.value.player;
     return player != null && _positionOf(player) >= restartAfter
         ? _seek(Duration.zero)
@@ -586,39 +609,10 @@ class ConnectPlayback implements Playback {
     };
   }
 
-  /// Loads the cover at the web address [imageRef]. The last one is kept.
+  /// The cover at the web address [imageRef], from the app's images.
   @override
-  Future<Uint8List?> fetchImage(String imageRef) {
-    final (String, Future<Uint8List?>)? last = _image;
-    if (last != null && last.$1 == imageRef) {
-      return last.$2;
-    }
-    final Future<Uint8List?> image = _load(imageRef);
-    _image = (imageRef, image);
-    unawaited(
-      image.then((Uint8List? bytes) {
-        // Not kept, so a later call tries again.
-        if (bytes == null && identical(_image?.$2, image)) {
-          _image = null;
-        }
-      }),
-    );
-    return image;
-  }
-
-  Future<Uint8List?> _load(String address) async {
-    try {
-      final Uri url = Uri.parse(address);
-      if (!url.isScheme('https')) {
-        return null;
-      }
-      // Covers are public, so this sends no token.
-      final response = await _api.httpClient
-          .get(url)
-          .timeout(_api.requestTimeout);
-      return response.statusCode == 200 ? response.bodyBytes : null;
-    } on Object {
-      return null;
-    }
-  }
+  Future<Uint8List?> fetchImage(String imageRef) async =>
+      (Uri.tryParse(imageRef)?.isScheme('https') ?? false)
+      ? await _covers.load(imageRef)
+      : null;
 }
