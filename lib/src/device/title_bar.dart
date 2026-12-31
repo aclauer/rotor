@@ -24,7 +24,8 @@ import 'package:rotor/src/theme/text_direction.dart';
 /// shows, so the bar never cuts the context into the screen's own name.
 ///
 /// While [showsHoldHint], the hint about holding the center button stands
-/// in the title's place, and a screen reader reads it out.
+/// in the title's place, in a lighter style so it isn't taken for one, and
+/// a screen reader reads it out.
 class TitleBar extends StatelessWidget {
   const TitleBar({
     required this.title,
@@ -104,11 +105,14 @@ class TitleBar extends StatelessWidget {
             Expanded(
               child: LayoutBuilder(
                 builder: (BuildContext context, BoxConstraints constraints) {
+                  final TextStyle style = showsHoldHint
+                      ? theme.titleHintTextStyle
+                      : theme.titleTextStyle;
                   final String shown = _shownTitle(
                     showsHoldHint ? HoldHint.shortText : title,
                     showsHoldHint ? HoldHint.text : longTitle,
                     DefaultTextStyle.of(context).style
-                        .merge(theme.titleTextStyle)
+                        .merge(style)
                         .merge(
                           MediaQuery.boldTextOf(context)
                               ? const TextStyle(fontWeight: FontWeight.bold)
@@ -125,7 +129,7 @@ class TitleBar extends StatelessWidget {
                       // The bar has a fixed height, so its text doesn't
                       // grow with the text size setting.
                       textScaler: TextScaler.noScaling,
-                      style: theme.titleTextStyle,
+                      style: style,
                     ),
                   );
                   return showsHoldHint
