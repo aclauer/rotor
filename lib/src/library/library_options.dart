@@ -10,6 +10,8 @@ import 'package:rotor/src/library/song_links.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/now_playing/now_playing_menu.dart';
+import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
@@ -201,6 +203,9 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
   bool _linking = false;
   Object? _linkError;
 
+  // Whether a shuffle of the item is starting.
+  bool _shuffling = false;
+
   late ListRows _value;
   _Stage _stage = _Stage.checking;
   bool _saved = false;
@@ -243,7 +248,36 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
 
   // Whether the add or remove row can make its change now.
   bool get _canChange =>
-      _stage == _Stage.ready || (_stage == _Stage.failed && !_checkFailed);
+      !_shuffling &&
+      (_stage == _Stage.ready || (_stage == _Stage.failed && !_checkFailed));
+
+  bool get _canShuffle =>
+      ShuffleList.canShuffle(uri) &&
+      spotify.account.isLoggedIn &&
+      switch (info) {
+        AlbumInfo(album: SpotifyAlbum(:final int totalTracks)) =>
+          totalTracks > 1,
+        _ => true,
+      };
+
+  /// Shuffles the item, with Now Playing in place of the options, so MENU
+  /// goes back to where they were opened. It does nothing while the library
+  /// changes, so that shows how it ends, and no change starts meanwhile.
+  Future<void> _shuffle(BuildContext context) async {
+    if (_shuffling || _stage == _Stage.changing) {
+      return;
+    }
+    _shuffling = true;
+    try {
+      await playAndOpenNowPlaying(
+        context,
+        PlayRequest.shuffle(uri),
+        closesScreen: true,
+      );
+    } finally {
+      _shuffling = false;
+    }
+  }
 
   /// What selecting the add or remove row does: adds at once, or asks
   /// before removing.
@@ -349,11 +383,15 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
   );
 
   /// The rows that change nothing: [GetInfo], if there is one, and
-  /// [ShuffleList] for an artist or an album.
+  /// [ShuffleList] for an artist, or for an album not known to have fewer
+  /// than two songs.
   List<ListItem> get _topRows => <ListItem>[
     if (info case final InfoSubject info) GetInfo.row(info, art: art),
-    if (ShuffleList.canShuffle(uri) && spotify.account.isLoggedIn)
-      ShuffleList.row(uri, closesScreen: true),
+    if (_canShuffle)
+      ShuffleList.row(
+        uri,
+        onSelect: (BuildContext context) => unawaited(_shuffle(context)),
+      ),
   ];
 
   /// The rows that lead to the song's album and artists, or none for

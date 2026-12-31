@@ -10,7 +10,7 @@ Holding the center button on a song, an album or an artist opens its options (`L
 
 ## Shuffle
 
-The options of an artist or an album have a Shuffle row after Get Info, which does what the [first row of its screen](library.md#shuffling-an-artist-a-playlist-or-an-album) does. It shows at once, without waiting for the check. Now Playing takes the place of the options, so MENU goes back to the list the item is in. If the play fails, the options stay and the error shows in the error bar.
+The options of an artist or an album have a Shuffle row after Get Info, which does what the [first row of its screen](library.md#shuffling-an-artist-a-playlist-or-an-album) does. It shows at once, without waiting for the check, but not for an album known to have a single song. While the library changes, it does nothing, so the options still say how the change ended. Now Playing takes the place of the options, so MENU goes back to the list the item is in. If the play fails, the options stay and the error shows in the error bar.
 
 ## Go to Album and Go to Artist
 

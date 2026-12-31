@@ -24,21 +24,20 @@ abstract final class ShuffleList {
       uri.startsWith('spotify:album:');
 
   /// The row that plays [uri] shuffled and opens Now Playing, with [art] in
-  /// the art panel. With [closesScreen], Now Playing takes the place of the
-  /// row's screen, so MENU goes back to where that was opened.
-  static ListItem row(String uri, {ItemArt? art, bool closesScreen = false}) =>
-      ListItem(
-        title: title,
-        art: art,
-        onSelect: (BuildContext context) => unawaited(
-          playAndOpenNowPlaying(
-            context,
-            PlayRequest.shuffle(uri),
-            closesScreen: closesScreen,
-          ),
-        ),
-        startsPlayback: true,
-      );
+  /// the art panel, or runs [onSelect] instead.
+  static ListItem row(
+    String uri, {
+    ItemArt? art,
+    void Function(BuildContext context)? onSelect,
+  }) => ListItem(
+    title: title,
+    art: art,
+    onSelect:
+        onSelect ??
+        (BuildContext context) =>
+            unawaited(playAndOpenNowPlaying(context, PlayRequest.shuffle(uri))),
+    startsPlayback: true,
+  );
 }
 
 /// The rows of [source] with [row] above them, for the list of an artist, a

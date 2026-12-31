@@ -31,6 +31,9 @@ class FakePlayback implements Playback {
   /// Makes every command fail with it, if set.
   PlaybackError? error;
 
+  /// Ends every [play] only when completed, if set.
+  Completer<void>? playGate;
+
   /// The bytes [fetchImage] returns for each image reference. Others give
   /// null.
   final Map<String, Uint8List> images = <String, Uint8List>{};
@@ -75,7 +78,10 @@ class FakePlayback implements Playback {
   }
 
   @override
-  Future<void> play(PlayRequest request) => _run(request);
+  Future<void> play(PlayRequest request) async {
+    await _run(request);
+    await playGate?.future;
+  }
 
   @override
   Future<void> togglePlayPause() => _run('playPause');
