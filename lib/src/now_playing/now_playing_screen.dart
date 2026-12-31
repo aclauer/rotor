@@ -777,7 +777,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
           artist: 1,
           album: 1,
         );
-        if (share != null && art > theme.listRowHeight * 5) {
+        if (share != null && art > theme.listRowHeight * 3.4) {
           // Beside a large cover, names have less width and more height. The
           // first of these that fits it.
           const List<_NameLines> choices = <_NameLines>[
@@ -793,7 +793,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
                   (labels.album, theme.nowPlayingAlbumStyle, lines.album),
                 ], width - art - 12) <=
                 art,
-            orElse: () => (title: 3, artist: 1, album: 1),
+            orElse: () => (title: 2, artist: 1, album: 1),
           );
         }
         final Widget about = details(nameLines);
