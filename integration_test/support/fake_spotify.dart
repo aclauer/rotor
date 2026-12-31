@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:rotor/src/playback/spotify_remote.dart';
 
 import 'fake_catalog.dart';
+import 'fake_lrclib.dart';
 import 'fake_player.dart';
 
 /// A made-up Spotify: the Web API ([client]) and the Spotify app behind
@@ -46,6 +47,9 @@ class FakeSpotify {
 
   /// Every command sent to the Spotify app, such as `play spotify:track:x`.
   final List<String> remoteCalls = <String>[];
+
+  /// The lyrics service, behind the same network.
+  final FakeLrclib lrclib = FakeLrclib();
 
   // The Web API.
 
@@ -331,6 +335,9 @@ class FakeSpotify {
         200,
       );
     }
+    if (url.host == 'lrclib.net') {
+      return lrclib.answer(request);
+    }
     if (url.host == 'accounts.spotify.com') {
       return _json(<String, Object?>{
         'access_token': accessToken,
@@ -494,6 +501,21 @@ class FakeSpotify {
                     ? null
                     : <String, Object?>{'uri': player.contextUri},
               });
+      case ('GET', ['me', 'player', 'queue']):
+        // Spotify always sends this many, and repeats a shorter queue, or
+        // the song playing when nothing follows it.
+        const int length = 20;
+        final Json? current = player.current;
+        final List<String> next = player.upcoming.skip(1).toList();
+        final List<Object?> queue = <Object?>[
+          if (current != null)
+            for (int i = 0; i < length; i++)
+              next.isEmpty ? current : catalog.tracks[next[i % next.length]],
+        ];
+        return _json(<String, Object?>{
+          'currently_playing': current,
+          'queue': queue,
+        });
       case ('GET', ['me', 'player', 'devices']):
         return _json(<String, Object?>{'devices': _devices()});
       case ('PUT', ['me', 'player']):
