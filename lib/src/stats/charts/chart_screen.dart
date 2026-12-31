@@ -9,6 +9,7 @@ import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/navigation/wheel_router.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/screens/screen_page.dart';
+import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_stats.dart';
 import 'package:rotor/src/stats/charts/chart_data.dart';
@@ -26,7 +27,8 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// [StatsChart.usesRange], the center button moves to the next time range,
 /// from 1 Year back to 4 Weeks, with a tick; the range stays as the wheel
 /// moves between charts, and charts open on the last range chosen, kept in
-/// the [RotorSettings] across launches. MENU goes back.
+/// the [RotorSettings] across launches. MENU goes back, to the Charts row
+/// of the chart shown last.
 ///
 /// The data loads from the [RotorSpotify] above the screen. Each chart and
 /// range gets a new [ChartSource], and the old one is disposed; the lists
@@ -129,6 +131,11 @@ class ChartScreenState extends State<ChartScreen> {
       _index = next;
       _replaceSource();
     });
+    // The list that opened the chart highlights the chart shown last.
+    final ModalRoute<Object?>? route = ModalRoute.of(context);
+    if (route is ScreenRoute<int>) {
+      route.result = next;
+    }
     return true;
   }
 

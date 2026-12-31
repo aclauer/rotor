@@ -1032,6 +1032,62 @@ void main() {
     );
   });
 
+  testWidgets('a label and value row shrinks to show both whole, or not at '
+      'all when that is not enough', (WidgetTester tester) async {
+    usePhone(tester, narrowPhone);
+    final String tooLong = List<String>.filled(12, 'Long Value').join(' ');
+    await tester.pumpWidget(
+      RotorApp(
+        root: ListSpec(
+          title: 'Info',
+          items: <ListItem>[
+            const ListItem(
+              title: 'Last Played',
+              detail: 'Yesterday 10:14 PM',
+              shrinksToFit: true,
+            ),
+            ListItem(title: 'Album', detail: tooLong, shrinksToFit: true),
+            const ListItem(title: 'Year', detail: '2004', shrinksToFit: true),
+          ],
+        ),
+        haptics: FakeHaptics(),
+        settings: _largeText(),
+      ),
+    );
+
+    double scaleOf(String text) => _paragraph(tester, text).textScaler.scale(1);
+    for (final String text in <String>['Last Played', 'Yesterday 10:14 PM']) {
+      expect(_paragraph(tester, text).didExceedMaxLines, isFalse);
+      expect(scaleOf(text), lessThan(1));
+      expect(scaleOf(text), greaterThanOrEqualTo(ListRow.minTextScale));
+    }
+    expect(_paragraph(tester, tooLong).didExceedMaxLines, isTrue);
+    expect(scaleOf(tooLong), 1);
+    expect(_paragraph(tester, 'Album').didExceedMaxLines, isFalse);
+    expect(scaleOf('2004'), 1);
+  });
+
+  testWidgets('a short title stays whole with bold text on', (
+    WidgetTester tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(boldText: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final String artists = List<String>.filled(12, 'Long Artist').join(', ');
+    await tester.pumpWidget(
+      RotorApp(
+        root: ListSpec(
+          title: 'Songs',
+          items: <ListItem>[ListItem(title: 'Last Played', detail: artists)],
+        ),
+        haptics: FakeHaptics(),
+      ),
+    );
+
+    expect(_paragraph(tester, 'Last Played').didExceedMaxLines, isFalse);
+    expect(_paragraph(tester, artists).didExceedMaxLines, isTrue);
+  });
+
   testWidgets('the center button runs a row\'s onSelect', (
     WidgetTester tester,
   ) async {

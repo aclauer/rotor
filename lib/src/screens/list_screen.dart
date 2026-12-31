@@ -394,7 +394,19 @@ class ListScreenState extends State<ListScreen> {
     if (spec == null) {
       return;
     }
-    unawaited(Navigator.of(context).push(ScreenRoute<void>(spec)));
+    unawaited(_push(spec));
+  }
+
+  // Opens [spec]. A screen that closes with a row's index highlights that
+  // row, so the list shows where the user ended up.
+  Future<void> _push(ScreenSpec spec) async {
+    final int? row = await Navigator.of(context).push(ScreenRoute<int>(spec));
+    if (row == null || !mounted || row < 0 || row >= _items.length) {
+      return;
+    }
+    setState(() => _selected = row);
+    _reveal();
+    _requestRows();
   }
 
   /// Runs the highlighted row's [ListItem.onHold], and returns whether it
@@ -760,6 +772,11 @@ class ListRow extends StatelessWidget {
   /// past that, so the title always has room.
   static const double detailMaxFraction = 0.45;
 
+  /// The smallest an [ListItem.shrinksToFit] row draws its text, as a share
+  /// of its usual size. Text that needs to be smaller than that stays at its
+  /// usual size and ends with an ellipsis.
+  static const double minTextScale = 0.7;
+
   /// The width [text] takes when none of it is cut off, drawn as a [Text]
   /// with [style] at [context] draws it, in whole points.
   static double _textWidth(BuildContext context, String text, TextStyle style) {
@@ -779,10 +796,10 @@ class ListRow extends StatelessWidget {
   }
 
   /// How a row [rowWidth] wide shares its width between the title, with
-  /// [badgeWidth] after it, and [detail]: the detail text to draw,
-  /// [shortDetail] when there is one and [detail] doesn't fit whole, and
-  /// the widest it gets.
-  ({String detail, double detailWidth}) _fit(
+  /// [badgeWidth] after it, and [detail]: the scale to draw both at, the
+  /// detail text to draw, [shortDetail] when there is one and [detail]
+  /// doesn't fit whole, and the widest it gets.
+  ({double scale, String detail, double detailWidth}) _fit(
     BuildContext context,
     String detail, {
     required String? shortDetail,
@@ -792,17 +809,24 @@ class ListRow extends StatelessWidget {
     required TextStyle titleStyle,
     required TextStyle detailStyle,
   }) {
-    final double room = rowWidth - padding - detailGap - endWidth;
-    final double title =
-        _textWidth(context, item.title, titleStyle) + badgeWidth;
+    final double room = rowWidth - padding - badgeWidth - detailGap - endWidth;
+    final double title = _textWidth(context, item.title, titleStyle);
+    double scale = 1;
+    if (item.shrinksToFit) {
+      final double needed = title + _textWidth(context, detail, detailStyle);
+      if (needed > room && room >= needed * minTextScale) {
+        scale = room / needed;
+      }
+    }
     final double detailWidth = math.max(
       rowWidth * detailMaxFraction,
-      room - title,
+      room - title * scale,
     );
     return (
+      scale: scale,
       detail:
           shortDetail != null &&
-              _textWidth(context, detail, detailStyle) > detailWidth
+              _textWidth(context, detail, detailStyle) * scale > detailWidth
           ? shortDetail
           : detail,
       detailWidth: detailWidth,
@@ -852,7 +876,8 @@ class ListRow extends StatelessWidget {
         ),
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
-            final ({String detail, double detailWidth})? fit = detail == null
+            final ({double scale, String detail, double detailWidth})? fit =
+                detail == null
                 ? null
                 : _fit(
                     context,
@@ -864,6 +889,11 @@ class ListRow extends StatelessWidget {
                     titleStyle: titleStyle,
                     detailStyle: detailStyle,
                   );
+            // Rows have a fixed height, so the text doesn't grow with the
+            // text size setting, like the title bar.
+            final TextScaler textScaler = fit == null || fit.scale == 1
+                ? TextScaler.noScaling
+                : TextScaler.linear(fit.scale);
             return Row(
               children: <Widget>[
                 const SizedBox(width: padding),
@@ -879,9 +909,7 @@ class ListRow extends StatelessWidget {
                           maxLines: 1,
                           softWrap: false,
                           overflow: TextOverflow.ellipsis,
-                          // Rows have a fixed height, so the text doesn't grow
-                          // with the text size setting, like the title bar.
-                          textScaler: TextScaler.noScaling,
+                          textScaler: textScaler,
                           style: titleStyle,
                         ),
                       ),
@@ -919,7 +947,7 @@ class ListRow extends StatelessWidget {
                         maxLines: 1,
                         softWrap: false,
                         overflow: TextOverflow.ellipsis,
-                        textScaler: TextScaler.noScaling,
+                        textScaler: textScaler,
                         style: detailStyle,
                       ),
                     ),
