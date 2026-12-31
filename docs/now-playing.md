@@ -7,11 +7,11 @@ The Now Playing screen lives in `lib/src/now_playing/`. It shows what Spotify pl
 - The title bar says "Now Playing".
 - The cover on the left, `NowPlayingScreen.artFraction` (0.42) of the content's width, square, only when `DeviceLayout.showsArtPanel` is on. On a short screen it shrinks so the progress bar still fits.
 - The title (up to two lines), artist and album on the right, in `nowPlayingTitleStyle`, `nowPlayingArtistStyle` and `nowPlayingAlbumStyle`. Without the art panel they're centered across the screen. An empty line isn't shown.
-- **Long names scroll** (`ScrollingNames`, `lib/src/now_playing/scrolling_names.dart`), as on the iPod. A title longer than two lines, or an artist or album longer than one, is a single line. After 2 seconds it scrolls to the left at 30 pt a second, once, until it's back where it started.
+- **Long names scroll** (`ScrollingNames`, `lib/src/now_playing/scrolling_names.dart`), as on the iPod. A title longer than two lines, or an artist or album longer than one, is a single line. After 2 seconds it scrolls to the left at 30 pt a second, once, until it's back where it started. A name written from right to left starts at the right and moves to the right.
   - Only one name moves at a time: the next long one follows 1.5 seconds later, and after the last one all rest for 6 seconds. A new track starts over.
   - Nothing scrolls while another screen covers Now Playing, the screen is dimmed or the app is in the background. Between scrolls only a timer waits, and when every name fits there's none.
-  - With iOS's Reduce Motion on, nothing scrolls: the title keeps its two lines, and long names end with an ellipsis.
-  - A screen reader reads each name once and whole, moving or not.
+  - With iOS's Reduce Motion or a screen reader on, nothing scrolls: the title keeps its two lines, and long names end with an ellipsis.
+  - A screen reader reads each name once and whole.
 - **An episode** shows the show in place of the artist (`NowPlayingScreen.labelsOf`). App Remote names the show as the episode's artist; if it doesn't, the album's name stands in. The album line shows only what isn't the show, such as a publisher if App Remote names one; the Web API no longer has a show's publisher. The cover is the episode's image from App Remote, as for a song.
 - The progress bar below, in `progressBarHeight`, `progressBarRadius`, `progressTrackColor`, `progressTrackBorderColor` and `progressFillGradient`, with the elapsed time on the left (`1:24`) and the remaining time on the right (`-1:58`) in `progressTimeTextStyle`. Past an hour, times show hours (`1:02:03`).
 - The content is centered vertically in the screen, `NowPlayingScreen.margin` (14 pt) from the sides.

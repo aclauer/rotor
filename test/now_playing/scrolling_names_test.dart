@@ -16,6 +16,28 @@ const TextStyle _style = TextStyle(fontSize: 10);
 const String _title = 'A Title That Goes On and On Past the End of the Line';
 const String _artist = 'An Orchestra With a Very Long Name Indeed';
 
+class _Above extends StatelessWidget {
+  const _Above({required this.child, this.below});
+
+  final Widget child;
+  final Widget? below;
+
+  @override
+  Widget build(BuildContext context) =>
+      Column(mainAxisSize: MainAxisSize.min, children: <Widget>[child, ?below]);
+}
+
+/// Counts how often it paints.
+class _PaintCounter extends CustomPainter {
+  int paints = 0;
+
+  @override
+  void paint(Canvas canvas, Size size) => paints++;
+
+  @override
+  bool shouldRepaint(_PaintCounter oldDelegate) => false;
+}
+
 ScrollingNamesState _state(WidgetTester tester) =>
     tester.state(find.byType(ScrollingNames));
 
@@ -25,13 +47,16 @@ void main() {
   setUp(() => backlight = Backlight());
   tearDown(() => backlight.dispose());
 
-  /// Shows [names] in a box 200 points wide.
+  /// Shows [names] in a box [width] points wide, with [below] under them.
   Future<void> show(
     WidgetTester tester,
     List<String> names, {
     MediaQueryData media = const MediaQueryData(),
     bool visible = true,
     int titleLines = 1,
+    double width = 200,
+    TextStyle style = _style,
+    Widget? below,
   }) => tester.pumpWidget(
     MediaQuery(
       data: media,
@@ -44,16 +69,19 @@ void main() {
             child: Align(
               alignment: Alignment.topLeft,
               child: SizedBox(
-                width: 200,
-                child: ScrollingNames(
-                  names: <ScrollingName>[
-                    for (final (int i, String name) in names.indexed)
-                      ScrollingName(
-                        name,
-                        _style,
-                        maxLines: i == 0 ? titleLines : 1,
-                      ),
-                  ],
+                width: width,
+                child: _Above(
+                  below: below,
+                  child: ScrollingNames(
+                    names: <ScrollingName>[
+                      for (final (int i, String name) in names.indexed)
+                        ScrollingName(
+                          name,
+                          style,
+                          maxLines: i == 0 ? titleLines : 1,
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -212,6 +240,10 @@ void main() {
         in <(String, MediaQueryData)>[
           ('Reduce Motion is on', const MediaQueryData(reduceMotion: true)),
           ('animations are off', const MediaQueryData(disableAnimations: true)),
+          (
+            'a screen reader is on',
+            const MediaQueryData(accessibleNavigation: true),
+          ),
         ]) {
       testWidgets(name, (WidgetTester tester) async {
         await show(tester, <String>[_title], media: media, titleLines: 2);
@@ -223,6 +255,90 @@ void main() {
         expect(text.maxLines, 2);
       });
     }
+  });
+
+  testWidgets('a name written from right to left moves to the right', (
+    WidgetTester tester,
+  ) async {
+    const String name = 'اسم طويل جدا لا يتسع له السطر الواحد في الشاشة أبدا';
+    await show(tester, <String>[name]);
+    // It rests from its right edge on.
+    expect(
+      tester.widget<Text>(find.text(name)).textDirection,
+      TextDirection.rtl,
+    );
+    await tester.pump(ScrollingNames.startDelay);
+    await tester.pump();
+    expect(_state(tester).scrolling, name);
+
+    Rect shown() => tester.getRect(find.text(name).at(1));
+    expect(shown().right, closeTo(200, 0.5));
+    final double before = shown().right;
+    await tester.pump(const Duration(seconds: 1));
+    expect(shown().right - before, closeTo(ScrollingNames.speed, 1));
+    // The name comes round from the left.
+    expect(
+      tester.getRect(find.text(name).at(2)).right,
+      closeTo(shown().left - ScrollingNames.loopGap, 0.5),
+    );
+  });
+
+  testWidgets('an emoji late in a name moves no line', (
+    WidgetTester tester,
+  ) async {
+    const String name = 'A Title That Goes On and On Past the End 🎸';
+    await show(tester, <String>[name, 'Short']);
+    final Offset below = tester.getTopLeft(find.text('Short'));
+
+    await tester.pump(ScrollingNames.startDelay);
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(_state(tester).scrolling, name);
+    expect(tester.getTopLeft(find.text('Short')), below);
+    // The height comes from the style alone, whatever the characters need.
+    for (final Text text in tester.widgetList<Text>(find.text(name))) {
+      expect(text.strutStyle?.forceStrutHeight, isTrue);
+    }
+  });
+
+  testWidgets('a new width or a larger text is measured again', (
+    WidgetTester tester,
+  ) async {
+    await show(tester, <String>[_artist], width: 600);
+    expect(_state(tester).isWaiting, isFalse);
+
+    await show(tester, <String>[_artist]);
+    expect(_state(tester).isWaiting, isTrue);
+    await tester.pump(ScrollingNames.startDelay);
+    expect(_state(tester).scrolling, _artist);
+    await show(tester, <String>[_artist], width: 600);
+    expect(_state(tester).scrolling, isNull);
+    expect(_state(tester).isWaiting, isFalse);
+
+    await show(
+      tester,
+      <String>[_artist],
+      width: 600,
+      style: _style.copyWith(fontSize: 20),
+    );
+    expect(_state(tester).isWaiting, isTrue);
+  });
+
+  testWidgets('only the name that moves paints', (WidgetTester tester) async {
+    final _PaintCounter counter = _PaintCounter();
+    await show(tester, <String>[
+      _title,
+    ], below: CustomPaint(painter: counter, size: const Size(10, 10)));
+    await tester.pump(ScrollingNames.startDelay);
+    await tester.pump();
+    final int before = counter.paints;
+
+    for (int i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(_state(tester).scrolling, _title);
+    expect(counter.paints, before);
   });
 
   testWidgets('a screen reader reads the whole name once, still or moving', (

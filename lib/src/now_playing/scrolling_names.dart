@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:intl/intl.dart' show Bidi;
 
 import 'package:rotor/src/device/backlight.dart';
 
@@ -40,15 +41,17 @@ class ScrollingName {
 /// iPod.
 ///
 /// A name that fits is plain text. One that doesn't is a single line ending
-/// with an ellipsis. After [startDelay], it scrolls to the left at [speed],
-/// once, until it's back where it started. Only one name moves at a time:
+/// with an ellipsis. After [startDelay], it scrolls towards its start at
+/// [speed], once, until it's back where it started: to the left, or for a
+/// name written from right to left, to the right. Only one name moves at a time:
 /// the next one that doesn't fit follows [betweenNames] later, and after the
 /// last one, all rest for [rest] before the first starts again.
 ///
 /// Nothing scrolls while another screen covers this one, the screen is
 /// dimmed ([Backlight]) or the app is in the background; afterwards it starts
 /// from the beginning. With Reduce Motion on, or animations off, nothing
-/// ever does, and names keep their ellipsis. Between scrolls only a timer
+/// ever does, and names keep their ellipsis. Nor with a screen reader, which
+/// could lose its place on a line that changes. Between scrolls only a timer
 /// waits, and when every name fits, not even that.
 ///
 /// A screen reader always reads each name once and whole.
@@ -133,7 +136,8 @@ class ScrollingNamesState extends State<ScrollingNames>
       visible: TickerMode.valuesOf(context).enabled,
       still:
           MediaQuery.maybeReduceMotionOf(context) == true ||
-          MediaQuery.maybeDisableAnimationsOf(context) == true,
+          MediaQuery.maybeDisableAnimationsOf(context) == true ||
+          MediaQuery.maybeAccessibleNavigationOf(context) == true,
     );
   }
 
@@ -269,7 +273,7 @@ class ScrollingNamesState extends State<ScrollingNames>
   Widget _line(int index, ScrollingName name) {
     final double? width = _tooLong[index];
     if (index == _scrolling && width != null) {
-      return _moving(name, width);
+      return _moving(name);
     }
     return Text(
       name.text,
@@ -278,17 +282,34 @@ class ScrollingNamesState extends State<ScrollingNames>
       maxLines: width == null || _still ? name.maxLines : 1,
       overflow: TextOverflow.ellipsis,
       textAlign: width == null ? widget.textAlign : TextAlign.start,
+      textDirection: width == null ? null : _directionOf(name),
+      strutStyle: width == null || _still ? null : _strutOf(name),
       // Laid out to fit the screen, like the list rows.
       textScaler: TextScaler.noScaling,
       style: name.style,
     );
   }
 
-  Widget _moving(ScrollingName name, double width) {
-    Widget text() => Text(
+  static TextDirection _directionOf(ScrollingName name) =>
+      Bidi.detectRtlDirectionality(name.text)
+      ? TextDirection.rtl
+      : TextDirection.ltr;
+
+  /// Keeps a line as high whatever is written on it, as the part of a name
+  /// that only shows while it scrolls may hold taller characters.
+  static StrutStyle _strutOf(ScrollingName name) =>
+      StrutStyle.fromTextStyle(name.style, forceStrutHeight: true);
+
+  Widget _moving(ScrollingName name) {
+    final TextDirection direction = _directionOf(name);
+    final bool isRtl = direction == TextDirection.rtl;
+    Widget text({TextOverflow? overflow}) => Text(
       name.text,
       maxLines: 1,
       softWrap: false,
+      overflow: overflow,
+      textDirection: direction,
+      strutStyle: _strutOf(name),
       textScaler: TextScaler.noScaling,
       style: name.style,
     );
@@ -297,33 +318,20 @@ class ScrollingNamesState extends State<ScrollingNames>
       child: ExcludeSemantics(
         child: RepaintBoundary(
           child: ClipRect(
+            clipper: const _SidesClipper(),
             child: Stack(
+              clipBehavior: Clip.none,
               children: <Widget>[
                 // Gives the line its height.
-                Visibility.maintain(visible: false, child: text()),
+                Visibility.maintain(
+                  visible: false,
+                  child: text(overflow: TextOverflow.ellipsis),
+                ),
                 Positioned.fill(
-                  child: OverflowBox(
-                    alignment: Alignment.centerLeft,
-                    maxWidth: double.infinity,
-                    child: AnimatedBuilder(
-                      animation: _scroll,
-                      builder: (BuildContext context, Widget? names) =>
-                          Transform.translate(
-                            offset: Offset(
-                              -_scroll.value * (width + ScrollingNames.loopGap),
-                              0,
-                            ),
-                            child: names,
-                          ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          SizedBox(width: width, child: text()),
-                          const SizedBox(width: ScrollingNames.loopGap),
-                          text(),
-                        ],
-                      ),
-                    ),
+                  child: Flow(
+                    delegate: _LoopDelegate(_scroll, isRtl: isRtl),
+                    clipBehavior: Clip.none,
+                    children: <Widget>[text(), text()],
                   ),
                 ),
               ],
@@ -333,6 +341,59 @@ class ScrollingNamesState extends State<ScrollingNames>
       ),
     );
   }
+}
+
+/// Moves a name, and the same name coming round after it, along a line.
+///
+/// It paints them elsewhere on each frame and builds nothing: a rebuild below
+/// a [LayoutBuilder] lays out and paints everything around it too.
+class _LoopDelegate extends FlowDelegate {
+  _LoopDelegate(this.progress, {required this.isRtl})
+    : super(repaint: progress);
+
+  /// From 0, at the start, to 1, back at it.
+  final Animation<double> progress;
+
+  /// Whether the name starts at the right and moves to the right.
+  final bool isRtl;
+
+  @override
+  BoxConstraints getConstraintsForChild(int i, BoxConstraints constraints) =>
+      const BoxConstraints();
+
+  @override
+  void paintChildren(FlowPaintingContext context) {
+    final Size name = context.getChildSize(0)!;
+    final double loop = name.width + ScrollingNames.loopGap;
+    for (int i = 0; i < context.childCount; i++) {
+      final double moved = loop * (i - progress.value);
+      context.paintChild(
+        i,
+        transform: Matrix4.translationValues(
+          isRtl ? context.size.width - name.width - moved : moved,
+          (context.size.height - name.height) / 2,
+          0,
+        ),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LoopDelegate oldDelegate) =>
+      progress != oldDelegate.progress || isRtl != oldDelegate.isRtl;
+}
+
+/// Cuts a line off at its sides only, so characters taller than the line
+/// show whole.
+class _SidesClipper extends CustomClipper<Rect> {
+  const _SidesClipper();
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(0, -size.height, size.width, size.height * 2);
+
+  @override
+  bool shouldReclip(_SidesClipper oldClipper) => false;
 }
 
 /// Names compared one by one.
