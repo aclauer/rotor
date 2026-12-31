@@ -298,6 +298,7 @@ class ListRows {
     this.error,
     this.errorMessage,
     this.emptyMessage,
+    this.note,
     this.order = 0,
     this.letters,
   }) : assert(
@@ -337,6 +338,12 @@ class ListRows {
   /// null to show nothing.
   final String? emptyMessage;
 
+  /// Text below the rows, wrapped, such as why a screen asks something, or
+  /// null. Text too long for the space left is drawn smaller, never cut off.
+  /// For a short list that leaves room for it: it doesn't scroll with the
+  /// rows.
+  final String? note;
+
   /// Which order the rows are in. A source that puts its rows in a new
   /// order changes it, and the list screen then goes back to the first
   /// row, so the highlight never lands on a different item.
@@ -356,6 +363,7 @@ class ListRows {
           error: error,
           errorMessage: errorMessage,
           emptyMessage: emptyMessage,
+          note: note,
           order: order,
           letters: letters,
         );

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:rotor/src/spotify/auth_browser.dart';
@@ -69,6 +70,9 @@ class SpotifyAuthService implements SpotifyAuth {
   bool _loaded = false;
   Future<SpotifyTokens>? _refreshing;
 
+  /// Ends when the last change to the tokens does. See [_exclusive].
+  Future<void> _lastChange = Future<void>.value();
+
   /// Changes on every login and logout, so a refresh that started in an
   /// earlier session never writes or clears the tokens of a newer one.
   int _session = 0;
@@ -127,14 +131,19 @@ class SpotifyAuthService implements SpotifyAuth {
         'redirect_uri': redirectUri.toString(),
         'client_id': clientId,
         'code_verifier': verifier,
-      });
+      }, knownScope: scopes.join(' '));
     } on _InvalidGrant {
       throw const SpotifyAuthFailed(
         'Spotify rejected the login code. Please try again.',
       );
     }
-    _startSession();
-    await _save(tokens);
+    await _exclusive(() async {
+      // Stored first: if that fails, the login before stays in use.
+      await _store.write(tokens);
+      _startSession();
+      _tokens = tokens;
+      _loaded = true;
+    });
   }
 
   @override
@@ -159,11 +168,21 @@ class SpotifyAuthService implements SpotifyAuth {
   }
 
   @override
-  Future<void> logOut() async {
+  Future<void> logOut() => _exclusive(_forget);
+
+  Future<void> _forget() async {
     _startSession();
     _tokens = null;
     _loaded = true;
     await _store.clear();
+  }
+
+  /// Runs [change] once every earlier change to the tokens has ended, so the
+  /// stored tokens and those in memory always belong to the same login.
+  Future<T> _exclusive<T>(Future<T> Function() change) {
+    final Future<T> result = _lastChange.then((_) => change());
+    _lastChange = result.then<void>((_) {}, onError: (_) {});
+    return result;
   }
 
   void _startSession() {
@@ -199,22 +218,30 @@ class SpotifyAuthService implements SpotifyAuth {
     _requireClientId();
     final int session = _session;
     try {
-      final SpotifyTokens refreshed = await _requestTokens(<String, String>{
-        'grant_type': 'refresh_token',
-        'refresh_token': tokens.refreshToken,
-        'client_id': clientId,
-      }, previousRefreshToken: tokens.refreshToken);
-      if (session != _session) {
-        return _tokensOfNewerSession();
-      }
-      await _save(refreshed);
-      return refreshed;
+      final SpotifyTokens refreshed = await _requestTokens(
+        <String, String>{
+          'grant_type': 'refresh_token',
+          'refresh_token': tokens.refreshToken,
+          'client_id': clientId,
+        },
+        previousRefreshToken: tokens.refreshToken,
+        knownScope: tokens.scope,
+      );
+      return await _exclusive(() async {
+        if (session != _session) {
+          return _tokensOfNewerSession();
+        }
+        await _save(refreshed);
+        return refreshed;
+      });
     } on _InvalidGrant {
-      if (session != _session) {
-        return _tokensOfNewerSession();
-      }
-      await logOut();
-      throw const SpotifySessionExpired();
+      return _exclusive(() async {
+        if (session != _session) {
+          return _tokensOfNewerSession();
+        }
+        await _forget();
+        throw const SpotifySessionExpired();
+      });
     }
   }
 
@@ -228,15 +255,23 @@ class SpotifyAuthService implements SpotifyAuth {
     return current;
   }
 
+  /// Keeps refreshed [tokens]. They count from here on even if storing them
+  /// fails, as Spotify may no longer take the refresh token before them; the
+  /// next refresh stores its own.
   Future<void> _save(SpotifyTokens tokens) async {
     _tokens = tokens;
     _loaded = true;
-    await _store.write(tokens);
+    try {
+      await _store.write(tokens);
+    } on Exception catch (error) {
+      debugPrint("Spotify login: couldn't store it: ${error.runtimeType}");
+    }
   }
 
   Future<SpotifyTokens> _requestTokens(
     Map<String, String> body, {
     String? previousRefreshToken,
+    required String knownScope,
   }) async {
     final http.Response response;
     try {
@@ -270,6 +305,7 @@ class SpotifyAuthService implements SpotifyAuth {
         json,
         now: _clock(),
         previousRefreshToken: previousRefreshToken,
+        knownScope: knownScope,
       );
     } on FormatException {
       throw const SpotifyAuthFailed('Unexpected response from Spotify.');
