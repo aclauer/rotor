@@ -71,6 +71,23 @@ BatteryPainter _batteryPainter(WidgetTester tester) =>
 
 void main() {
   group('play indicator', () {
+    testWidgets('a title goes by its first letter', (
+      WidgetTester tester,
+    ) async {
+      usePhone(tester, iPhone17Pro);
+      for (final (String title, String? long, TextDirection direction)
+          in <(String, String?, TextDirection)>[
+            ('Habibi (حبيبي)', null, TextDirection.ltr),
+            ('ليلة (Live at Cairo Opera House)', null, TextDirection.rtl),
+            ('Album', 'Album · فرقة', TextDirection.ltr),
+          ]) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(_app(title: title, longTitle: long));
+        final Text shown = tester.widget(find.text(long ?? title));
+        expect(shown.textDirection, direction, reason: title);
+      }
+    });
+
     testWidgets('follows the player state', (WidgetTester tester) async {
       final FakePlayback playback = FakePlayback();
       await tester.pumpWidget(_app(playback: playback));
