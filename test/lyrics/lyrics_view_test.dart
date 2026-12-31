@@ -622,6 +622,25 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('the first turn moves a line in lyrics without times', (
+      WidgetTester tester,
+    ) async {
+      source.answer = const LyricsText(LyricsKind.plain, 'One\nTwo\n\nThree');
+      await start(tester);
+      await tester.pumpAndSettle();
+      expect(wheelValue(tester)?.value, 'One');
+      expect(wheelValue(tester)?.increased, 'Two');
+
+      final ClickWheel wheel = tester.widget(find.byType(ClickWheel));
+      expect(wheel.onAdjust!(1), isTrue);
+      await tester.pumpAndSettle();
+      expect(wheelValue(tester)?.value, 'Two');
+      wheel.onAdjust!(1);
+      await tester.pumpAndSettle();
+      expect(wheelValue(tester)?.value, 'Three');
+      expect(wheel.onAdjust!(1), isFalse);
+    });
+
     testWidgets('with animations off, the lines jump', (
       WidgetTester tester,
     ) async {

@@ -327,11 +327,16 @@ class LyricsViewState extends State<LyricsView>
   }
 
   /// The line a screen reader's turn starts from: the last it read, the one
-  /// in the middle after the wheel scrolled, or the one being sung.
+  /// in the middle after the wheel scrolled, the one being sung, or without
+  /// times, the first, which is the value read before any turn.
   int get _lineRead {
     final _Rows? rows = _rows;
     return _readLine ??
-        (_reading && rows != null ? rows.lineInView(_to) : _current);
+        (_reading && rows != null
+            ? rows.lineInView(_to)
+            : _lyrics is SyncedLyrics
+            ? _current
+            : 0);
   }
 
   /// The next line with words in [direction], or null.

@@ -45,22 +45,22 @@ A new song shows its own lyrics from the top. If they aren't kept on the phone, 
 
 `LrclibSource` asks [LRCLIB](https://lrclib.net/docs), a free community service without a key.
 
-**What is sent:** the song's title, artist, album and length in whole seconds, and `Rotor v… (https://github.com/aclauer/rotor)` as the `User-Agent`, which LRCLIB requires. Nothing about the user, the Spotify account or the phone, and no track URI. As with any request, LRCLIB sees the network address it comes from.
+**What is sent:** the song's title, artist, album and length in whole seconds, and a generic client name, `MusicPlayer/1.0`, as the `User-Agent`. Nothing about the user, the Spotify account, the phone or this repo, and no track URI. LRCLIB's docs ask for a link or an email address in the `User-Agent` too, which Rotor leaves out. As with any request, LRCLIB sees the network address it comes from.
 
 **When:** only while the lyrics are open, for the song playing. Nothing is loaded ahead. Episodes, ads, local files, and songs with no known length or over an hour (LRCLIB's limit) are never looked up.
 
-**A lookup** is one `GET /api/get` with all four facts. LRCLIB answers it only from a record with that album name, and records often spell albums differently, so after a miss a second request goes out 300 ms later without the album, and without the parts of a title that name the same recording: a guest ("(feat. …)") and a remaster ("- 2011 Remaster").
+**A lookup** is one `GET /api/get` with all four facts. LRCLIB answers it only from a record with that album name, and records often spell albums differently, so after a miss, or a match without times, a second request goes out 300 ms later without the album, and without the parts of a title that name the same recording: a guest ("(feat. …)") and a remaster ("- 2011 Remaster"). Lyrics with times win; otherwise the words of the first match are used, also when the second request fails.
 
 **Matching** (`LrclibSource.matches`). Wrong lyrics are worse than none, so Rotor checks the answer again:
 
 - The title and the artist must be the same, ignoring case, accents, punctuation, a leading article, and the guest and remaster parts. "Live", "Remix", "Acoustic" and the like count, so another version never matches.
 - The length must be within 2.5 s when the album matched (LRCLIB's 2 s, and half a second for rounding), and within 1.5 s when it didn't.
 
-**Limits.** A request fails after 10 seconds. Nothing is retried by itself. After a 429 or a 503, no request goes out until `Retry-After` has passed, plus up to 30% more, as LRCLIB's docs ask; trying again before then shows that the service is busy.
+**Limits.** A request fails after 10 seconds, and an answer over 512 KB fails; reading stops at once in both cases. Nothing is retried by itself. After a 429 or a 503, no request goes out until `Retry-After` has passed, plus up to 30% more, as LRCLIB's docs ask; trying again before then shows that the service is busy.
 
 ## Kept on the phone
 
-`LyricsLibrary` keeps up to 50 songs (and 200,000 characters), the most recently shown, as one document in `shared_preferences`. Lyrics are kept for 30 days, so corrections arrive, and "no lyrics" for one day, since someone may add them. Failures aren't kept. Logging out deletes them all, since they tell what the user listened to.
+`LyricsLibrary` keeps up to 50 songs (and 200,000 characters), the most recently shown, as one document in `shared_preferences`. A single song over 50,000 characters isn't kept. The document is written when a song is looked up, not each time one is shown, so after a relaunch the order can be slightly out of date. Lyrics are kept for 30 days, so corrections arrive, and "no lyrics" for one day, since someone may add them. Failures aren't kept. Logging out deletes them all, since they tell what the user listened to, and lyrics opened while logged out stay in memory only.
 
 **Lyrics are copyrighted.** They are never logged, and none are in this repo: tests and screenshots use made-up lines.
 
@@ -73,6 +73,8 @@ A new song shows its own lyrics from the top. If they aren't kept on the phone, 
 - lines out of order, which are sorted; lines at the same time, which become one
 - empty lines as breaks, one in a row
 - other tags and word times (`<mm:ss.xx>`), which are left out, as are broken times and lines without one
+
+It reads and returns at most 500 lines, of at most 500 characters each, so a broken record can't freeze the app.
 
 If most lines have no time, or every line has the same one, the lyrics count as having no times.
 
