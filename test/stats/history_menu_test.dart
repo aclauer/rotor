@@ -284,7 +284,7 @@ void main() {
     stats.error = null;
 
     await pressCenter(tester);
-    await tester.pump(BriefLoading.briefly);
+    await tester.pump(RetryOffer.briefly);
     expect(stats.loads, hasLength(1));
 
     now = now.add(const Duration(seconds: 2));

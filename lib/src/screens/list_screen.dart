@@ -8,11 +8,13 @@ import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/click_wheel/wheel_acceleration.dart';
 import 'package:rotor/src/device/device_layout.dart';
 import 'package:rotor/src/feedback/wheel_feedback.dart';
+import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/navigation/wheel_router.dart';
 import 'package:rotor/src/screens/screen_page.dart';
 import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/spotify/spotify_retry.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
 /// A list screen: the title bar, then one row per item, with the
@@ -94,13 +96,8 @@ class ListScreen extends StatefulWidget {
   /// The key of [retryHint], for tests.
   static const Key retryHintKey = Key('list-retry-hint');
 
-  /// Whether the center button tries [rows] again: they failed with no row
-  /// to select, and trying again can help.
-  static bool retriesOnSelect(ListRows rows) =>
-      rows.items.isEmpty && rows.error != null && rows.canRetry;
-
   /// What a screen reader reads as the wheel's value while
-  /// [retriesOnSelect]: the error, and how to try again.
+  /// [RetryOffer.offersRetryOf]: the error, and how to try again.
   static WheelSemanticsValue retrySemantics(ListRows rows) {
     final String message = rows.errorMessage ?? ListRows.defaultErrorMessage;
     // A sentence end makes the screen reader pause before the hint.
@@ -137,13 +134,49 @@ class ListScreen extends StatefulWidget {
   State<ListScreen> createState() => ListScreenState();
 }
 
-/// Answers a retry that the source ignores, as it failed moments ago: the
-/// screen shows "Loading…" for [briefly], so the press doesn't seem lost.
-mixin BriefLoading<T extends StatefulWidget> on State<T> {
+/// When a list with no rows offers to try again after an error, and what a
+/// press shows.
+///
+/// While Spotify asks Rotor to wait, it offers it only once the wait is over.
+/// A retry that the source ignores, as it failed moments ago, shows
+/// "Loading…" for [briefly], so the press doesn't seem lost.
+mixin RetryOffer<T extends StatefulWidget> on State<T> {
   /// How long "Loading…" shows.
   static const Duration briefly = Duration(milliseconds: 400);
 
   Timer? _brief;
+
+  // The error whose wait runs or is over.
+  Object? _waitingFor;
+  Timer? _wait;
+
+  /// Whether the center button tries [rows] again: they failed with no row
+  /// to select, and trying again can help now.
+  bool offersRetryOf(ListRows rows) {
+    if (showsBriefLoading) {
+      return false;
+    }
+    final Object? error = rows.error;
+    if (!identical(error, _waitingFor)) {
+      _wait?.cancel();
+      _wait = null;
+      _waitingFor = null;
+    }
+    if (error == null || rows.items.isNotEmpty) {
+      return false;
+    }
+    if (!asksToWait(error)) {
+      return rows.canRetry;
+    }
+    if (_waitingFor == null) {
+      _waitingFor = error;
+      _wait = Timer(
+        CachedList.waitAfter(error),
+        () => setState(() => _wait = null),
+      );
+    }
+    return _wait == null;
+  }
 
   /// Whether to show the list as loading.
   bool get showsBriefLoading => _brief != null;
@@ -165,12 +198,13 @@ mixin BriefLoading<T extends StatefulWidget> on State<T> {
   @override
   void dispose() {
     _brief?.cancel();
+    _wait?.cancel();
     super.dispose();
   }
 }
 
 /// The state of a [ListScreen]. Public so tests can read the highlight.
-class ListScreenState extends State<ListScreen> with BriefLoading<ListScreen> {
+class ListScreenState extends State<ListScreen> with RetryOffer<ListScreen> {
   late ListSource _source = widget.spec.createSource(context);
   final ScrollController _scroll = ScrollController();
   int _selected = 0;
@@ -427,7 +461,7 @@ class ListScreenState extends State<ListScreen> with BriefLoading<ListScreen> {
   }
 
   void _open() {
-    if (ListScreen.retriesOnSelect(_source.value)) {
+    if (offersRetryOf(_source.value)) {
       retry(_source, _visibleRows);
       return;
     }
@@ -606,7 +640,7 @@ class ListScreenState extends State<ListScreen> with BriefLoading<ListScreen> {
                   : null,
               decreased: _selected > 0 ? spoken(items[_selected - 1]) : null,
             )
-          : ListScreen.retriesOnSelect(rows)
+          : offersRetryOf(rows)
           ? ListScreen.retrySemantics(rows)
           : null,
       child: ScreenPage(
@@ -668,7 +702,7 @@ class ListScreenState extends State<ListScreen> with BriefLoading<ListScreen> {
                         textScaler: TextScaler.noScaling,
                         style: theme.listDetailTextStyle,
                       ),
-                      if (ListScreen.retriesOnSelect(rows))
+                      if (offersRetryOf(rows))
                         Padding(
                           padding: const EdgeInsets.only(top: 6),
                           child: Text(

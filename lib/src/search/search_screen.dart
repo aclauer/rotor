@@ -88,7 +88,7 @@ class SearchRoute extends PageRouteBuilder<void> {
 
 /// The state of a [SearchScreen]. Public so tests can read it.
 class SearchScreenState extends State<SearchScreen>
-    with BriefLoading<SearchScreen> {
+    with RetryOffer<SearchScreen> {
   final TextEditingController _text = TextEditingController();
   final FocusNode _focus = FocusNode(debugLabel: 'Search field');
   final ValueNotifier<String> _query = ValueNotifier<String>('');
@@ -313,9 +313,7 @@ class SearchScreenState extends State<SearchScreen>
   // Whether the center button tries the search again: it failed with no
   // rows, and no new text waits to be searched.
   bool get _retriesOnSelect =>
-      !_waiting &&
-      !showsBriefLoading &&
-      ListScreen.retriesOnSelect(_source.value);
+      !_waiting && !showsBriefLoading && offersRetryOf(_source.value);
 
   void _open() {
     if (_retriesOnSelect) {

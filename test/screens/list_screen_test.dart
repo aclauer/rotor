@@ -875,6 +875,43 @@ void main() {
       });
     }
 
+    testWidgets('is offered after a rate limit once the wait is over', (
+      WidgetTester tester,
+    ) async {
+      final FakeListSource source = FakeListSource();
+      final WheelRouter router = WheelRouter();
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        _bare(
+          ListSpec.source(title: 'Busy', source: (_) => source),
+          router: router,
+        ),
+      );
+      const SpotifyRateLimited error = SpotifyRateLimited(
+        retryAfter: Duration(seconds: 30),
+      );
+      source.rows = const ListRows(error: error);
+      await tester.pump();
+      source.requests.clear();
+
+      await tester.pump(const Duration(seconds: 29));
+      expect(find.text(ListScreen.retryHint), findsNothing);
+      router.select();
+      expect(source.requests, isEmpty);
+
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text(ListScreen.retryHint), findsOneWidget);
+      router.select();
+      expect(source.requests, hasLength(1));
+
+      // It fails the same way again: a new wait.
+      source.rows = ListRows.loading;
+      await tester.pump();
+      source.rows = const ListRows(error: error);
+      await tester.pump();
+      expect(find.text(ListScreen.retryHint), findsNothing);
+    });
+
     testWidgets('shows Loading… briefly when the source ignores it', (
       WidgetTester tester,
     ) async {
@@ -899,7 +936,7 @@ void main() {
       expect(find.text(ListScreen.loadingMessage), findsOneWidget);
       expect(find.text(ListScreen.retryHint), findsNothing);
 
-      await tester.pump(BriefLoading.briefly);
+      await tester.pump(RetryOffer.briefly);
       expect(find.text(ListScreen.loadingMessage), findsNothing);
       expect(find.text(ListScreen.retryHint), findsOneWidget);
     });

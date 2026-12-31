@@ -405,7 +405,7 @@ void main() {
 
       for (int press = 0; press < 3; press++) {
         await pressCenter(tester);
-        await tester.pump(BriefLoading.briefly);
+        await tester.pump(RetryOffer.briefly);
       }
       expect(devices.loads, 1);
       expect(_status(tester), 'Could not reach Spotify.');
