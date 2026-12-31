@@ -10,12 +10,14 @@ import 'package:rotor/src/lyrics/lyrics_library.dart';
 import 'package:rotor/src/lyrics/lyrics_panel.dart';
 import 'package:rotor/src/now_playing/album_art.dart';
 import 'package:rotor/src/now_playing/now_playing_screen.dart';
+import 'package:rotor/src/now_playing/scrolling_names.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/search/search_screen.dart';
 import 'package:rotor/src/stats/charts/chart_screen.dart';
 import 'package:rotor/src/stats/charts/chart_views.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../test/support/phones.dart';
 import 'support/fake_catalog.dart';
 import 'support/fake_lrclib.dart';
 import 'support/fake_spotify.dart';
@@ -1082,6 +1084,170 @@ void main() {
       expect(find.text(ListScreen.retryHint), findsNothing);
     });
   }
+
+  group('long names on Now Playing', () {
+    const String title =
+        'The Night We Counted Every Streetlight Between the Harbour and Home, '
+        'Then Counted Them Again';
+    const String artist = 'The Extraordinarily Patient Lighthouse Orchestra';
+    const String album = 'Letters Never Sent From the Far End of the Pier';
+
+    ScrollingNamesState names(WidgetTester tester) =>
+        tester.state(find.byType(ScrollingNames));
+
+    /// Plays a song with these names and opens Now Playing.
+    Future<RotorRobot> playSong(
+      WidgetTester tester, {
+      String title = title,
+      String artist = artist,
+      String album = album,
+      bool synced = true,
+      Future<void> Function(RotorRobot rotor)? before,
+    }) async {
+      final RotorRobot rotor = await RotorRobot.install(
+        tester,
+        prepare: (FakeSpotify spotify) {
+          final Json song = spotify.catalog.albumSongs['album1']!.first;
+          song['name'] = title;
+          (song['album']! as Json)['name'] = album;
+          song['artists'] = <Json>[
+            <String, Object?>{
+              ...spotify.catalog.artists['artist1']!,
+              'name': artist,
+            },
+          ];
+          spotify.lrclib.add(song, synced: synced);
+        },
+      );
+      await before?.call(rotor);
+      await rotor.go(<String>['Music', 'Albums', album]);
+      await rotor.choose(title);
+      await rotor.seeNowPlaying(title);
+      return rotor;
+    }
+
+    /// Waits until [name] scrolls, then until it's back.
+    Future<void> scrollsBy(
+      WidgetTester tester,
+      RotorRobot rotor,
+      String name,
+    ) async {
+      await rotor.waitUntil(
+        '"$name" to scroll',
+        () => names(tester).scrolling == name,
+      );
+      final Rect line = tester.getRect(find.byType(ScrollingNames));
+      final Rect screen = tester.getRect(find.byType(NowPlayingScreen));
+      expect(line.top, greaterThanOrEqualTo(screen.top));
+      expect(line.bottom, lessThanOrEqualTo(screen.bottom));
+      await rotor.waitUntil(
+        '"$name" to stop',
+        () => names(tester).scrolling != name,
+        patience: const Duration(seconds: 40),
+      );
+      expect(tester.getRect(find.byType(ScrollingNames)), line);
+      // The others wait their turn.
+      expect(names(tester).scrolling, isNull);
+    }
+
+    testWidgets('scroll by, one after the other', (WidgetTester tester) async {
+      final RotorRobot rotor = await playSong(tester);
+      await scrollsBy(tester, rotor, title);
+      await scrollsBy(tester, rotor, artist);
+      await scrollsBy(tester, rotor, album);
+
+      // Back on Now Playing, they start over.
+      await rotor.menu();
+      expect(find.byType(ScrollingNames), findsNothing);
+      await rotor.home();
+      await rotor.choose('Now Playing');
+      await rotor.waitUntil(
+        'the title to scroll',
+        () => names(tester).scrolling == title,
+      );
+    });
+
+    testWidgets('scroll on a small screen with Large Text', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await playSong(
+        tester,
+        before: (RotorRobot rotor) async {
+          await rotor.go(<String>['Settings', 'Large Text']);
+          await rotor.home();
+          usePhone(tester, narrowPhone);
+          await tester.pump(const Duration(milliseconds: 200));
+        },
+      );
+      await scrollsBy(tester, rotor, title);
+      await scrollsBy(tester, rotor, artist);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('scroll in Arabic, and with an emoji', (
+      WidgetTester tester,
+    ) async {
+      const String arabic =
+          'الليلة التي عددنا فيها كل مصابيح الشارع بين الميناء والبيت ثم '
+          'عددناها مرة أخرى حتى الصباح';
+      const String emoji =
+          'An Orchestra of Lighthouses, Foghorns and One Guitar 🎸';
+      final RotorRobot rotor = await playSong(
+        tester,
+        title: arabic,
+        artist: emoji,
+        album: 'Pier',
+      );
+      await scrollsBy(tester, rotor, arabic);
+      await scrollsBy(tester, rotor, emoji);
+    });
+
+    testWidgets('stand still while synced lyrics show', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await playSong(tester);
+      await rotor.waitUntil(
+        'the title to scroll',
+        () => names(tester).scrolling == title,
+      );
+      await rotor.center();
+      await rotor.see(FakeLrclib.line(title, 1));
+
+      // Longer than the names would wait to scroll.
+      final Stopwatch watch = Stopwatch()..start();
+      while (watch.elapsed < ScrollingNames.startDelay * 2) {
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(names(tester).scrolling, isNull);
+        expect(names(tester).isWaiting, isFalse);
+      }
+
+      await rotor.center();
+      expect(find.byType(LyricsPanel), findsNothing);
+      await scrollsBy(tester, rotor, title);
+    });
+
+    testWidgets('scroll over lyrics without times, on a small screen', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await playSong(
+        tester,
+        synced: false,
+        before: (RotorRobot rotor) async {
+          usePhone(tester, narrowPhone);
+          await tester.pump(const Duration(milliseconds: 200));
+        },
+      );
+      await rotor.center();
+      await rotor.see(LyricsPanel.unsyncedLabel);
+      await scrollsBy(tester, rotor, title);
+      await scrollsBy(tester, rotor, artist);
+      expect(
+        tester.getRect(find.byType(ScrollingNames)).bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(LyricsPanel)).top),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  });
 
   group('lyrics:', () {
     /// The songs of the album the journeys play.
