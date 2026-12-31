@@ -24,11 +24,13 @@ abstract final class ShuffleList {
       uri.startsWith('spotify:album:');
 
   /// The row that plays [uri] shuffled and opens Now Playing, with [art] in
-  /// the art panel, or runs [onSelect] instead.
+  /// the art panel, or runs [onSelect] instead. Holding the center button on
+  /// it runs [onHold], or without one does nothing: it never starts music.
   static ListItem row(
     String uri, {
     ItemArt? art,
     void Function(BuildContext context)? onSelect,
+    void Function(BuildContext context)? onHold,
   }) => ListItem(
     title: title,
     art: art,
@@ -36,6 +38,8 @@ abstract final class ShuffleList {
         onSelect ??
         (BuildContext context) =>
             unawaited(playAndOpenNowPlaying(context, PlayRequest.shuffle(uri))),
+    onHold: onHold,
+    ignoresHold: true,
     startsPlayback: true,
   );
 }

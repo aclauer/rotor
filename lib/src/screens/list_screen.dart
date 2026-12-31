@@ -507,15 +507,15 @@ class ListScreenState extends State<ListScreen> with RetryOffer<ListScreen> {
   }
 
   /// Runs the highlighted row's [ListItem.onHold], and returns whether it
-  /// has one.
+  /// has one, or ignores a hold ([ListItem.ignoresHold]).
   bool _hold() {
     if (_selected >= _items.length) {
       return false;
     }
-    final void Function(BuildContext context)? onHold =
-        _items[_selected].onHold;
+    final ListItem item = _items[_selected];
+    final void Function(BuildContext context)? onHold = item.onHold;
     if (onHold == null) {
-      return false;
+      return item.ignoresHold;
     }
     HoldHint.end(context, HoldHintPlace.lists);
     onHold(context);

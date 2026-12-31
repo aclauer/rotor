@@ -16,6 +16,7 @@ import 'package:rotor/src/now_playing/now_playing_screen.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/playback/playback_message.dart';
 import 'package:rotor/src/rotor_app.dart';
+import 'package:rotor/src/screens/hold_hint.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
@@ -92,9 +93,14 @@ FakeSpotifyLibrary _library({int pageSize = 50}) => FakeSpotifyLibrary(
     _playlist('mine', 'Mine'),
     _playlist('theirs', 'Theirs', owner: 'someone'),
     _playlist('short', 'Short', songs: 1),
+    // It has more songs than when the playlists loaded.
+    _playlist('grown', 'Grown', songs: 1),
     _playlist('empty', 'Their Empty', owner: 'someone', songs: 0),
   ],
-  playlistItems: <String, List<SpotifyTrack>>{'mine': _songs(3)},
+  playlistItems: <String, List<SpotifyTrack>>{
+    'mine': _songs(3),
+    'grown': _songs(3),
+  },
   showList: <SpotifyShow>[
     SpotifyShow(id: 'show', uri: 'spotify:show:show', name: 'A Show'),
   ],
@@ -306,6 +312,58 @@ void main() {
     await holdCenter(tester);
     expect(_title(tester), SmartPlaylists.recentlyAddedTitle);
     expect(_titles(tester), isEmpty);
+  });
+
+  for (final (List<String> path, String uri) in <(List<String>, String)>[
+    kinds['an artist']!,
+    kinds['an album']!,
+    kinds['a playlist']!,
+  ]) {
+    testWidgets('holding Shuffle on ${path.last} opens its options, as the '
+        'hint says', (WidgetTester tester) async {
+      await start(tester, settings: RotorSettings.inMemory());
+      await go(tester, path);
+      expect(_titles(tester)[_selected(tester)], ShuffleList.title);
+      await tester.pump(HoldHint.rest);
+      expect(find.text(HoldHint.text), findsOneWidget);
+
+      await holdCenter(tester);
+      expect(_title(tester), path.last);
+      expect(_titles(tester).take(2), <String>[
+        if (uri != 'spotify:playlist:mine') GetInfo.title,
+        ShuffleList.title,
+      ]);
+      expect(playback.requests, isEmpty);
+
+      // On the options' own row, too, a hold starts nothing.
+      await highlight(tester, ShuffleList.title);
+      await holdCenter(tester);
+      expect(playback.requests, isEmpty);
+
+      await pressCenter(tester);
+      expect(playback.requests, <PlayRequest>[PlayRequest.shuffle(uri)]);
+      await finish(tester);
+      await pressMenu(tester);
+      expect(_titles(tester).first, ShuffleList.title);
+    });
+  }
+
+  testWidgets('holding Shuffle does nothing where there are no options', (
+    WidgetTester tester,
+  ) async {
+    await start(tester, settings: RotorSettings.inMemory());
+    await go(tester, <String>['Music', 'Playlists', 'Grown']);
+    await tester.pump(HoldHint.rest);
+    expect(find.text(HoldHint.text), findsNothing);
+
+    await holdCenter(tester);
+    expect(_title(tester), 'Grown');
+    expect(_titles(tester).first, ShuffleList.title);
+    expect(playback.requests, isEmpty);
+    // A press still shuffles.
+    await pressCenter(tester);
+    expect(playback.requests, hasLength(1));
+    await finish(tester);
   });
 
   testWidgets('a failure stays on the options and shows the error', (

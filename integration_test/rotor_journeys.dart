@@ -528,6 +528,18 @@ void main() {
         await rotor.menu();
         await rotor.seeScreen('Playlists');
         expect(rotor.highlighted, name);
+
+        if (name == 'Rainy Commute') {
+          // Holding Shuffle on its own screen opens the same options.
+          await rotor.center();
+          await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 2);
+          await rotor.holdCenter();
+          await rotor.waitUntil(
+            'the options',
+            () => rotor.rowTitles.length == 1,
+          );
+          expect(rotor.player.currentName, second);
+        }
       });
     }
 
@@ -548,7 +560,16 @@ void main() {
       final List<String> songs = names(
         rotor.spotify.catalog.albumSongs['album3']!,
       );
-      await rotor.go(<String>['Kitchen Radio', songs[2]]);
+      await rotor.choose('Kitchen Radio');
+      await rotor.waitUntil('Shuffle', () => rotor.highlighted == 'Shuffle');
+
+      // Holding Shuffle there opens the same options and plays nothing.
+      final String playing = rotor.player.currentName!;
+      await rotor.holdCenter();
+      await rotor.see('Get Info');
+      expect(rotor.player.currentName, playing);
+      await rotor.menu();
+      await rotor.choose(songs[2]);
       await rotor.seeNowPlaying(songs[2]);
       expect(rotor.player.shuffle, isFalse);
       await followsWith(rotor, songs[3]);

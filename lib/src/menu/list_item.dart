@@ -130,6 +130,7 @@ class ListItem {
     this.dropsDetail = false,
     this.titleFirst = false,
     this.explicit = false,
+    this.ignoresHold = false,
   }) : assert(
          !startsPlayback ||
              (opens == null && _showsChevron != true && !checked),
@@ -181,6 +182,7 @@ class ListItem {
     checked: checked,
     startsPlayback: startsPlayback,
     explicit: explicit,
+    ignoresHold: ignoresHold,
   );
 
   /// Optional short text on the right of the row, such as a count or a
@@ -202,8 +204,14 @@ class ListItem {
 
   /// Called with the list screen's context when the center button is held
   /// on the row, such as to open options for it. Without it, holding the
-  /// button and letting go is an ordinary press.
+  /// button and letting go is an ordinary press, unless the row
+  /// [ignoresHold].
   final void Function(BuildContext context)? onHold;
+
+  /// Whether holding the center button does nothing on a row without an
+  /// [onHold], rather than being an ordinary press. For a row that starts
+  /// music, which someone looking for options doesn't ask for.
+  final bool ignoresHold;
 
   final bool? _showsChevron;
 
