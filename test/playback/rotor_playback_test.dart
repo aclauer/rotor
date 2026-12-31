@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart' hide test;
 import 'package:http/http.dart' as http;
@@ -622,6 +623,19 @@ void main() {
       expect(errors, isEmpty);
     });
 
+    test('that failed for good does not load later', () async {
+      page.readyAs = null;
+      final Future<void> played = playback.play(a);
+      await pass();
+      page
+        ..report(const WebPlayerFailed(WebPlayerError.start))
+        ..report(const WebPlayerFailed(WebPlayerError.account));
+      await played;
+      await pass(const Duration(minutes: 1));
+      expect(errors.single, isA<PremiumRequired>());
+      expect(loads(), 1);
+    });
+
     test('that was slow to fail is not tried again', () async {
       page.readyAs = null;
       final Future<void> played = playback.play(a);
@@ -871,6 +885,15 @@ void main() {
       await pass(const Duration(minutes: 1));
       expect(page.calls, <String>['load', 'unload']);
       expect(errors, isEmpty);
+    });
+
+    test('a selection does not wait long for Spotify to answer', () async {
+      await goOffline();
+      refuse = (_) => Completer<http.Response?>().future;
+      final Stopwatch waited = clock.stopwatch()..start();
+      await playback.play(b);
+      expect(waited.elapsed, RotorPlayback.onlineTimeout * 2);
+      expect(errors.single, isA<ConnectionFailed>());
     });
 
     test('that the page missed the end of, a press loads another', () async {

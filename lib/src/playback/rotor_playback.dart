@@ -85,7 +85,8 @@ class RotorPlayback implements Playback {
   /// a failure before this.
   static const Duration loadLimit = Duration(minutes: 1);
 
-  /// How long a command waits for the player to be back online.
+  /// How long a command waits for the player to be back online, and then for
+  /// Spotify to say whether it can be reached.
   static const Duration onlineTimeout = Duration(seconds: 3);
 
   /// How long music must have played before the player may be loaded again by
@@ -660,8 +661,10 @@ class RotorPlayback implements Playback {
   /// Whether Spotify can be reached, whatever it answers.
   Future<bool> _isOnline() async {
     try {
-      await _devices.devices();
+      await _devices.devices().timeout(onlineTimeout);
       return true;
+    } on TimeoutException {
+      return false;
     } on SpotifyApiUnreachable {
       return false;
     } on SpotifyAuthFailed {
@@ -719,6 +722,7 @@ class RotorPlayback implements Playback {
       _reloadTimer = Timer(reloadDelay, () => unawaited(_loadPage()));
       return;
     }
+    _reloadTimer?.cancel();
     _loadError = error;
     _isLoading = false;
     _setConnection(PlaybackConnection.disconnected);
