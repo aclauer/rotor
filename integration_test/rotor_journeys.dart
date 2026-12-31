@@ -941,10 +941,6 @@ void main() {
         at: const Duration(seconds: 40),
       );
       then?.call(spotify);
-      // Quitting Rotor ends both.
-      rotor
-        ..activity = null
-        ..keepaliveRuns = false;
       spotify.remoteCalls.clear();
       await rotor.relaunch();
       await rotor.waitUntil(
