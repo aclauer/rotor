@@ -42,11 +42,9 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// Only whole rows show. While there are none, a message says why; next to
 /// rows, an error takes the place of the last one. After a failure, the list
 /// is read once more by itself, [retryDelay] later, and again whenever the
-/// panel opens. With no rows, and if it can help, [ListScreen.retryHint] shows
-/// too, and the center button tries again ([tryAgain]). If that fails as well,
-/// the center button goes on to the next panel, so an error never keeps the
-/// panel open. The list isn't read while another screen covers this one or the
-/// app isn't in front.
+/// panel opens. The center button doesn't try again, so an error never stands
+/// between it and the next panel. The list isn't read while another screen
+/// covers this one or the app isn't in front.
 class UpNextPanel extends StatefulWidget {
   const UpNextPanel({
     required this.queue,
@@ -92,7 +90,7 @@ class UpNextPanel extends StatefulWidget {
 
 /// The state of an [UpNextPanel]. Public so the screen can send it the wheel,
 /// and tests can read what it shows.
-class UpNextPanelState extends State<UpNextPanel> with RetryOffer<UpNextPanel> {
+class UpNextPanelState extends State<UpNextPanel> {
   late final UpNextSource _source = UpNextSource(
     queue: widget.queue,
     playback: widget.playback,
@@ -128,9 +126,6 @@ class UpNextPanelState extends State<UpNextPanel> with RetryOffer<UpNextPanel> {
   // has ended.
   UpNextJump? _jump;
   Future<void> _jumpEnd = Future<void>.value();
-
-  // Whether the user has tried again since the list last loaded.
-  bool _hasTriedAgain = false;
 
   bool _isCovered = false;
   bool _isAppHidden = false;
@@ -192,19 +187,6 @@ class UpNextPanelState extends State<UpNextPanel> with RetryOffer<UpNextPanel> {
 
   /// Whether there are rows for the wheel to move through.
   bool get hasRows => _items.isNotEmpty;
-
-  bool get _offersRetry => !_hasTriedAgain && offersRetryOf(_source.value);
-
-  /// Reads the list again after an error, and returns whether it was offered.
-  bool tryAgain() {
-    if (!_offersRetry) {
-      return false;
-    }
-    retry(_source, 1);
-    // One moments after the failure is ignored, and offered again.
-    _hasTriedAgain = _source.value.isLoading;
-    return true;
-  }
 
   @override
   void initState() {
@@ -276,7 +258,6 @@ class UpNextPanelState extends State<UpNextPanel> with RetryOffer<UpNextPanel> {
     });
     _retryTimer?.cancel();
     if (_source.value.error == null) {
-      _hasTriedAgain = _hasTriedAgain && _source.value.isLoading;
       _hasRetried = _hasRetried && _source.value.isLoading;
     } else if (!_hasRetried) {
       _retryTimer = Timer(UpNextPanel.retryDelay, () {
@@ -439,9 +420,7 @@ class UpNextPanelState extends State<UpNextPanel> with RetryOffer<UpNextPanel> {
   Widget build(BuildContext context) {
     final RotorTheme theme = RotorTheme.of(context);
     final ListRows rows = _source.value;
-    final String? status = showsBriefLoading
-        ? ListScreen.loadingMessage
-        : rows.error != null
+    final String? status = rows.error != null
         ? rows.errorMessage ?? ListRows.defaultErrorMessage
         : rows.isLoading
         ? ListScreen.loadingMessage
@@ -454,27 +433,11 @@ class UpNextPanelState extends State<UpNextPanel> with RetryOffer<UpNextPanel> {
           padding: const EdgeInsets.symmetric(horizontal: 14),
           child: Semantics(
             liveRegion: true,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Text(
-                  status ?? '',
-                  textAlign: TextAlign.center,
-                  textScaler: TextScaler.noScaling,
-                  style: theme.listDetailTextStyle,
-                ),
-                if (_offersRetry)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      ListScreen.retryHint,
-                      key: ListScreen.retryHintKey,
-                      textAlign: TextAlign.center,
-                      textScaler: TextScaler.noScaling,
-                      style: theme.listDetailTextStyle,
-                    ),
-                  ),
-              ],
+            child: Text(
+              status ?? '',
+              textAlign: TextAlign.center,
+              textScaler: TextScaler.noScaling,
+              style: theme.listDetailTextStyle,
             ),
           ),
         ),

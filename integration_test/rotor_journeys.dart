@@ -1722,27 +1722,26 @@ void main() {
       await seeFollowing(rotor);
     });
 
-    testWidgets('a failure shows, and the center button tries again', (
-      WidgetTester tester,
-    ) async {
-      final RotorRobot rotor = await RotorRobot.install(tester);
-      await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio']);
-      await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 1);
-      await rotor.center();
-      await rotor.seeScreen(NowPlayingScreen.title);
-      // The first is tried again by itself.
-      rotor.spotify.failNext(read, 500, times: 2);
-      await rotor.showPanel(NowPlayingPanel.upNext);
-      await rotor.waitUntil(
-        'the message',
-        () => rotor.screenText().contains('HTTP 500'),
-      );
-      await rotor.see(ListScreen.retryHint);
-      // Moments after the failure, a press asks nothing.
-      await tester.pump(const Duration(seconds: 2));
-      await rotor.center();
-      await seeFollowing(rotor);
-    });
+    testWidgets(
+      'a failure shows, center goes on, and opening it again tries again',
+      (WidgetTester tester) async {
+        final RotorRobot rotor = await RotorRobot.install(tester);
+        await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio']);
+        await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 1);
+        await rotor.center();
+        await rotor.seeScreen(NowPlayingScreen.title);
+        // The first is tried again by itself.
+        rotor.spotify.failNext(read, 500, times: 2);
+        await rotor.showPanel(NowPlayingPanel.upNext);
+        await rotor.waitUntil(
+          'the message',
+          () => rotor.screenText().contains('HTTP 500'),
+        );
+        await rotor.showPanel(NowPlayingPanel.lyrics);
+        await rotor.showPanel(NowPlayingPanel.upNext);
+        await seeFollowing(rotor);
+      },
+    );
 
     testWidgets('quick presses go through every panel while it loads', (
       WidgetTester tester,
