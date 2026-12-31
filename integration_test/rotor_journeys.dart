@@ -1,13 +1,16 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/status_icons.dart';
 import 'package:rotor/src/lyrics/lrclib.dart';
 import 'package:rotor/src/lyrics/lyrics_library.dart';
 import 'package:rotor/src/lyrics/lyrics_panel.dart';
 import 'package:rotor/src/now_playing/album_art.dart';
 import 'package:rotor/src/now_playing/now_playing_screen.dart';
+import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/search/search_screen.dart';
 import 'package:rotor/src/stats/charts/chart_screen.dart';
 import 'package:rotor/src/stats/charts/chart_views.dart';
@@ -16,6 +19,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'support/fake_catalog.dart';
 import 'support/fake_lrclib.dart';
 import 'support/fake_spotify.dart';
+import 'support/frame_keeper.dart';
 import 'support/rotor_robot.dart';
 
 /// Journeys through the whole app, against a made-up Spotify.
@@ -26,6 +30,7 @@ void main() {
       IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   // The app draws and moves on by itself, as it does for a person.
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+  FrameKeeper.start(binding);
 
   String nameOf(Object? track) => FakeCatalog.nameOf(track! as Json);
 
@@ -45,6 +50,26 @@ void main() {
     await rotor.center();
     await rotor.seeScreen('Now Playing');
     await rotor.home();
+  }
+
+  /// Waits for the keyboard of the focused field. A simulator with a hardware
+  /// keyboard shows none: then the app is told that one covers the bottom of
+  /// the screen.
+  Future<void> keyboardUp(WidgetTester tester) async {
+    final Stopwatch waited = Stopwatch()..start();
+    while (tester.view.viewInsets.bottom == 0 &&
+        waited.elapsed < const Duration(seconds: 3)) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    if (tester.view.viewInsets.bottom == 0) {
+      debugPrint('No keyboard in this simulator: using a made-up one.');
+      tester.view.viewInsets = FakeViewPadding(
+        bottom: 336 * tester.view.devicePixelRatio,
+      );
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(tester.view.viewInsets.bottom, greaterThan(0));
   }
 
   /// Lets the song end, and checks that [song] follows.
@@ -922,6 +947,141 @@ void main() {
     expect(rotor.spotify.activeDevice, FakeSpotify.speakerId);
     await followsWith(rotor, songs[1]);
   });
+
+  group('holding MENU goes straight to the main menu', () {
+    testWidgets('from deep in the menus', (WidgetTester tester) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      await rotor.go(<String>[
+        'Music',
+        'Artists',
+        'The Paper Lanterns',
+        'All Albums',
+        'Slow Tide',
+      ]);
+      await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 1);
+
+      await rotor.holdMenu();
+
+      await rotor.seeScreen('Rotor');
+      // Nothing is left behind it: MENU has nowhere to go.
+      await rotor.menu();
+      expect(rotor.title, 'Rotor');
+      expect(rotor.highlighted, 'Music');
+    });
+
+    testWidgets('from a question, which changes nothing', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      await rotor.go(<String>['Settings', 'Spotify', 'Log Out']);
+      await rotor.seeScreen('Log Out?');
+      await rotor.highlight('Log Out');
+
+      await rotor.holdMenu();
+
+      await rotor.seeScreen('Rotor');
+      await rotor.go(<String>['Settings', 'Spotify']);
+      expect(rotor.rowTitles, contains('Log Out'));
+    });
+
+    testWidgets('from Now Playing, and the song plays on', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio']);
+      await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 1);
+      await rotor.center();
+      await rotor.seeScreen('Now Playing');
+
+      await rotor.holdMenu();
+
+      await rotor.seeScreen('Rotor');
+      await rotor.seePlayIndicator(PlayIndicator.playing);
+    });
+
+    testWidgets('from Search with the keyboard up', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      await rotor.go(<String>['Music', 'Search']);
+      await rotor.seeScreen('Search');
+      await tester.enterText(find.byType(EditableText), 'ra');
+      await keyboardUp(tester);
+
+      await rotor.holdMenu();
+
+      await rotor.seeScreen('Rotor');
+    });
+  });
+
+  testWidgets('offline, the center button tries again, but not at once', (
+    WidgetTester tester,
+  ) async {
+    final RotorRobot rotor = await RotorRobot.install(
+      tester,
+      prepare: (FakeSpotify spotify) => spotify.online = false,
+    );
+    int loads() => rotor.spotify.requests
+        .where((String request) => request.startsWith('GET me/tracks'))
+        .length;
+    await rotor.go(<String>['Music', 'Songs']);
+    await rotor.see('Could not reach Spotify.');
+    rotor.spotify.online = true;
+
+    // Moments after the failure, it says "Loading…" briefly and asks nothing.
+    await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
+    await rotor.see('Loading…');
+    await rotor.see(ListScreen.retryHint);
+    expect(loads(), 0);
+
+    await tester.pump(const Duration(seconds: 2));
+    await rotor.center();
+    await rotor.waitUntil('the songs', () => rotor.highlighted != null);
+    expect(loads(), greaterThan(0));
+    expect(find.text(ListScreen.retryHint), findsNothing);
+  });
+
+  for (final bool keyboard in <bool>[true, false]) {
+    testWidgets('offline, the center button tries a search again with the '
+        'keyboard ${keyboard ? 'up' : 'down'}', (WidgetTester tester) async {
+      final RotorRobot rotor = await RotorRobot.install(
+        tester,
+        prepare: (FakeSpotify spotify) => spotify.online = false,
+      );
+      await rotor.go(<String>['Music', 'Search']);
+      await rotor.seeScreen('Search');
+      await tester.enterText(find.byType(EditableText), 'marlow');
+      if (keyboard) {
+        await keyboardUp(tester);
+      } else {
+        FocusManager.instance.primaryFocus?.unfocus();
+      }
+      await rotor.see('Could not reach Spotify.');
+      await rotor.see(ListScreen.retryHint);
+
+      // Both lines show whole, above the keyboard.
+      final double bottom =
+          (tester.view.physicalSize.height - tester.view.viewInsets.bottom) /
+          tester.view.devicePixelRatio;
+      for (final Key line in <Key>[
+        SearchScreen.statusKey,
+        ListScreen.retryHintKey,
+      ]) {
+        final RenderParagraph text = tester.renderObject(find.byKey(line));
+        expect(
+          text.getMaxIntrinsicWidth(double.infinity),
+          lessThanOrEqualTo(text.size.width + 1),
+        );
+        expect(tester.getRect(find.byKey(line)).bottom, lessThan(bottom));
+      }
+
+      rotor.spotify.online = true;
+      await tester.pump(const Duration(seconds: 2));
+      await rotor.center();
+      await rotor.see('Songs');
+      expect(find.text(ListScreen.retryHint), findsNothing);
+    });
+  }
 
   group('lyrics:', () {
     /// The songs of the album the journeys play.
