@@ -183,6 +183,9 @@ class AboutSource extends ChangeNotifier implements ListSource {
           title: 'Serial',
           detail: serial,
           onSelect: DeviceBackScreen.open,
+          // It opens the back of the device, so it reads as a row that
+          // opens a screen.
+          showsChevron: true,
         ),
       ],
     );
