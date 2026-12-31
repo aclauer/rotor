@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rotor/src/device/status_icons.dart';
 import 'package:rotor/src/library/permission_prompt.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
+import 'package:rotor/src/search/search_screen.dart';
 import 'package:rotor/src/settings/play_in_rotor.dart';
 import 'package:rotor/src/spotify/spotify_config.dart';
 
@@ -196,8 +197,9 @@ void playInRotorJourneys() {
       await rotor.go(<String>['Music', 'Search']);
       await rotor.seeScreen('Search');
       await rotor.tester.enterText(find.byType(EditableText), 'marlow');
-      await rotor.see('Songs');
-      await rotor.choose('Songs');
+      await rotor.see('All Songs');
+      await rotor.tester.pump(SearchScreen.replacedPause);
+      await rotor.choose('All Songs');
       await rotor.waitUntil(
         'the songs',
         () => rotor.title != 'Search' && rotor.rowTitles.length > 2,
