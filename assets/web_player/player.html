@@ -16,7 +16,9 @@
     var tokenRequestCount = 0;
 
     function post(type, data) {
-      window.webkit.messageHandlers.rotor.postMessage({ type: type, data: data || {} });
+      // Gone once the app unloads the page, which still has to disconnect.
+      var app = window.webkit?.messageHandlers?.rotor;
+      if (app) app.postMessage({ type: type, data: data || {} });
     }
 
     // The widest cover. Spotify promises neither the order of the covers nor
@@ -79,8 +81,11 @@
       // it has done either, so the page has to stay a little longer.
       disconnect: async function () {
         if (!player) return;
-        await player.pause();
-        await player.disconnect();
+        try {
+          await player.pause();
+        } finally {
+          await player.disconnect();
+        }
       },
 
       scriptFailed: function () {
