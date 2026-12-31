@@ -900,7 +900,12 @@ void main() {
           SongLinks.albumTitle,
           SongLinks.artistTitle,
         ]) {
-          final RenderParagraph text = tester.renderObject(find.text(title));
+          final RenderParagraph text = tester.renderObject(
+            find.descendant(
+              of: find.text(title),
+              matching: find.byType(RichText),
+            ),
+          );
           expect(
             text.size.width,
             greaterThanOrEqualTo(
@@ -911,6 +916,12 @@ void main() {
         }
         // The long name is what gives way, but a screen reader hears it.
         expect(find.textContaining('An Orchestra'), findsNothing);
+        expect(
+          find.bySemanticsLabel(
+            'Go to Artist, An Orchestra With a Very Long Name Indeed',
+          ),
+          findsOneWidget,
+        );
         await highlight(tester, 3);
         expect(
           tester
