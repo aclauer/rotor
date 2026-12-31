@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/library/get_info.dart';
+import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/library_sources.dart';
 import 'package:rotor/src/library/permission_prompt.dart';
 import 'package:rotor/src/library/song_artist_row.dart';
@@ -11,11 +12,13 @@ import 'package:rotor/src/library/song_links.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
+import 'package:rotor/src/spotify/spotify_retry.dart';
 
 /// The options screen for a song, an album or an artist, opened by holding
 /// the center button on its row: [GetInfo], and a row that adds it to the
@@ -295,8 +298,36 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     }
   }
 
-  /// Checks again whatever couldn't be checked.
+  // When the song's check failed.
+  DateTime? _failedAt;
+
+  // Shows "Loading…" after a press that has to wait, so it doesn't seem lost.
+  Timer? _brief;
+
+  /// Whether Spotify asked Rotor to wait and the wait isn't over. It's about
+  /// every request, so either check's failure holds both back.
+  bool get _mustWait {
+    bool waits(Object? error, DateTime? failedAt) =>
+        error != null &&
+        failedAt != null &&
+        asksToWait(error) &&
+        spotify.clock().difference(failedAt) < CachedList.waitAfter(error);
+    return (_checkFailed && waits(_error, _failedAt)) ||
+        waits(_artist?.findError, _artist?.failedAt);
+  }
+
+  /// Checks again whatever couldn't be checked, unless Spotify asked to wait
+  /// first.
   void _retry() {
+    if (_mustWait) {
+      _brief?.cancel();
+      _brief = Timer(RetryOffer.briefly, () {
+        _brief = null;
+        _set(_stage, error: _error);
+      });
+      _set(_stage, error: _error);
+      return;
+    }
     if (_stage == _Stage.failed && _checkFailed) {
       unawaited(_check());
     }
@@ -316,6 +347,7 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     } on Exception catch (error) {
       if (session == _session && _stage == _Stage.checking) {
         _checkFailed = true;
+        _failedAt = spotify.clock();
         _set(_Stage.failed, error: error);
       }
     }
@@ -587,7 +619,11 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     bool isLoading = false,
     Object? error,
   }) {
-    final bool loads = isLoading || _linking || (_artist?.isChanging ?? false);
+    final bool loads =
+        isLoading ||
+        _brief != null ||
+        _linking ||
+        (_artist?.isChanging ?? false);
     final Object? shown = loads ? null : _linkError ?? error ?? _artist?.error;
     return ListRows(
       items: <ListItem>[...items, ..._linkRows, ?_artistRow],
@@ -642,6 +678,7 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
   void dispose() {
     _disposed = true;
     _confirmation?.cancel();
+    _brief?.cancel();
     spotify.account.removeListener(_accountChanged);
     _artist?.dispose();
     super.dispose();

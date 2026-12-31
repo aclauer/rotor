@@ -81,6 +81,13 @@ class SongArtistRow extends ChangeNotifier {
   /// Why finding out about the artist, or changing them, failed, or null.
   Object? get error => _error;
 
+  /// Why finding out about the artist failed, or null.
+  Object? get findError => _findFailed ? _error : null;
+
+  /// When that was.
+  DateTime? get failedAt => _failedAt;
+  DateTime? _failedAt;
+
   /// Tries again after finding out about the artist failed.
   void retry() {
     if (_findFailed) {
@@ -149,6 +156,7 @@ class SongArtistRow extends ChangeNotifier {
         return;
       }
       _findFailed = true;
+      _failedAt = spotify.clock();
       _error = error;
     }
     _changed();
