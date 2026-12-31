@@ -71,6 +71,10 @@ The Web API's `GET /tracks/{id}` could also give a cover URL, but it needs Rotor
 - **Shuffle Songs** on the main menu opens it the same way once the liked songs start; if they don't, the main menu stays. See [Menus](menus/library.md#shuffle-songs).
 - A play of one track, a whole playlist or a shuffle can end before Spotify reports it, so the screen is opened with its URIs (`NowPlayingSpec.startingUris`: for a shuffle, both collection names, the fallback track and any random songs drawn for the Web API) and shows nothing until Spotify reports one of them as the track or context, for up to `startWait` (2 s), rather than the track before. A song in a context was already checked to start.
 
+## Lyrics
+
+The center button shows the song's lyrics in place of the cover and the bar; see [Lyrics](lyrics.md). A press while scrubbing ends the scrub instead, as above, and the next one shows the lyrics. MENU goes from the lyrics back to Now Playing. The wheel still scrubs on Now Playing itself.
+
 ## Holding the center button
 
 Holding the center button opens the [library options](menus/library-options.md) of the song playing, titled with the song, to add it to the library or remove it, or to open its [Get Info](menus/library-options.md#get-info). MENU, or the confirmation, goes back to Now Playing. The hold ends a scrub first, as a press does. An episode, a local file, no track, the moment before a new selection is reported, or being logged out (Spotify may still play after a logout) has no options: holding is then a normal press.
