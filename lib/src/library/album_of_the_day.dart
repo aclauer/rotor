@@ -306,10 +306,10 @@ abstract final class AlbumOfTheDayRules {
   /// first song started, so an album played late into the night still
   /// counts for its day, and each play for that one day only.
   ///
-  /// The last song counts when it played from the album. A play that
-  /// doesn't say where it played from counts when the session also played
-  /// more than half of the album's songs; a play from somewhere else, such
-  /// as the album's closer shuffled in from the liked songs, never does.
+  /// The last song counts when it played from the album, or doesn't say where
+  /// it played from, and the session also played more than half of the
+  /// album's songs: shuffled, the last song may come first. A play from
+  /// somewhere else, such as the liked songs, never does.
   static Set<DateTime> finishedDays(
     Map<DateTime, DayPick> picks,
     Iterable<HistoryPlay> plays, {
@@ -333,8 +333,8 @@ abstract final class AlbumOfTheDayRules {
           continue;
         }
         final String? context = play.contextUri;
-        if (context == pick.albumUri ||
-            (context == null && _mostOfAlbum(session, pick))) {
+        if ((context == null || context == pick.albumUri) &&
+            _mostOfAlbum(session, pick)) {
           finished.add(day);
         }
       }
@@ -343,7 +343,7 @@ abstract final class AlbumOfTheDayRules {
   }
 
   // Whether [session] played more than half of [pick]'s songs, counted by
-  // the plays from an album of its name.
+  // the plays from the album, or from an album of its name.
   static bool _mostOfAlbum(HistorySession session, DayPick pick) {
     final int? count = pick.trackCount;
     if (count == null || count == 0) {
@@ -351,7 +351,8 @@ abstract final class AlbumOfTheDayRules {
     }
     final Set<String> songs = <String>{
       for (final HistoryPlay play in session.plays)
-        if (play.album == pick.album.name) play.trackUri,
+        if (play.contextUri == pick.albumUri || play.album == pick.album.name)
+          play.trackUri,
     };
     return songs.length * 2 > count;
   }

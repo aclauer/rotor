@@ -974,7 +974,8 @@ abstract final class SpotifyMenus {
         title: playlist.name,
         art: SpotifyArt(playlist.images),
         detail: count?.toString(),
-        onHold: playlistOptions(playlist),
+        // One song or none is nothing to shuffle.
+        onHold: (count ?? 2) > 1 ? playlistOptions(playlist) : null,
         opens: ListSpec.source(
           title: playlist.name,
           source: (_) => _inContext(
@@ -1081,8 +1082,8 @@ abstract final class SpotifyMenus {
   /// What a list of songs with none in it says.
   static const String noSongsMessage = 'No songs';
 
-  /// The rows of an artist's screen, below Shuffle: the saved albums by them, their
-  /// albums, singles and EPs, the releases they appear on, and all of
+  /// The rows of an artist's screen, below Shuffle: the saved albums by them,
+  /// their albums, singles and EPs, the releases they appear on, and all of
   /// their songs. Each row has the artist's photo for the art panel, and
   /// each list it opens is titled with the artist as well when that fits
   /// the title bar ([artistListTitle]).

@@ -248,6 +248,51 @@ void main() {
       );
     });
 
+    test('a shuffled album counts once most of it played', () {
+      final Map<DateTime, DayPick> five = <DateTime, DayPick>{
+        monday: _pick('a', tracks: 5),
+      };
+      // The last song comes first.
+      final List<HistoryPlay> shuffled = <HistoryPlay>[
+        for (final (int i, String song) in <String>[
+          'a-last',
+          'a-3',
+          'a-1',
+          'a-2',
+        ].indexed)
+          _play(
+            song,
+            DateTime(2026, 12, 7, 20, i * 3),
+            context: 'spotify:album:a',
+          ),
+      ];
+      expect(AlbumOfTheDayRules.finishedDays(five, shuffled.take(1)), isEmpty);
+      expect(AlbumOfTheDayRules.finishedDays(five, shuffled.take(2)), isEmpty);
+      expect(
+        AlbumOfTheDayRules.finishedDays(five, shuffled.take(3)),
+        <DateTime>{monday},
+      );
+      // Without the last song it isn't finished.
+      expect(AlbumOfTheDayRules.finishedDays(five, shuffled.skip(1)), isEmpty);
+    });
+
+    test('an album started in its second half doesn\'t count', () {
+      expect(
+        AlbumOfTheDayRules.finishedDays(
+          <DateTime, DayPick>{monday: _pick('a', tracks: 4)},
+          <HistoryPlay>[
+            _play('a-3', DateTime(2026, 12, 7, 20), context: 'spotify:album:a'),
+            _play(
+              'a-last',
+              DateTime(2026, 12, 7, 20, 3),
+              context: 'spotify:album:a',
+            ),
+          ],
+        ),
+        isEmpty,
+      );
+    });
+
     test('without a context, most of the album in one session counts', () {
       expect(
         AlbumOfTheDayRules.finishedDays(
@@ -294,13 +339,16 @@ void main() {
       // A session whose first song started just before midnight counts for
       // that day, though the song was recorded after it.
       expect(
-        AlbumOfTheDayRules.finishedDays(picks, <HistoryPlay>[
-          _play(
-            'b-last',
-            DateTime(2026, 12, 9, 0, 1),
-            context: 'spotify:album:b',
-          ),
-        ]),
+        AlbumOfTheDayRules.finishedDays(
+          <DateTime, DayPick>{tuesday: _pick('b', tracks: 1)},
+          <HistoryPlay>[
+            _play(
+              'b-last',
+              DateTime(2026, 12, 9, 0, 1),
+              context: 'spotify:album:b',
+            ),
+          ],
+        ),
         <DateTime>{tuesday},
       );
       // After a long gap, past midnight is the next day, whose album this

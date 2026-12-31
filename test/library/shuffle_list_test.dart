@@ -1,12 +1,13 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/library/get_info.dart';
+import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/shuffle_list.dart';
 import 'package:rotor/src/library/smart_playlists.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
@@ -16,6 +17,7 @@ import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/playback/playback_message.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 
@@ -44,20 +46,26 @@ final SpotifyArtist _artist = SpotifyArtist(
   name: 'The Fakes',
 );
 
-SpotifyAlbum _album(String id, String name) => SpotifyAlbum(
+SpotifyAlbum _album(String id, String name, {int? songs}) => SpotifyAlbum(
   id: id,
   uri: 'spotify:album:$id',
   name: name,
   artists: <SpotifyArtist>[_artist],
+  totalTracks: songs,
 );
 
-SpotifyPlaylist _playlist(String id, String name, {String owner = 'me'}) =>
-    SpotifyPlaylist(
-      id: id,
-      uri: 'spotify:playlist:$id',
-      name: name,
-      ownerId: owner,
-    );
+SpotifyPlaylist _playlist(
+  String id,
+  String name, {
+  String owner = 'me',
+  int? songs,
+}) => SpotifyPlaylist(
+  totalItems: songs,
+  id: id,
+  uri: 'spotify:playlist:$id',
+  name: name,
+  ownerId: owner,
+);
 
 List<SpotifyTrack> _songs(int count) => <SpotifyTrack>[
   for (int i = 1; i <= count; i++) fakeTrack('Song $i', artist: 'The Fakes'),
@@ -67,7 +75,7 @@ FakeSpotifyLibrary _library({int pageSize = 50}) => FakeSpotifyLibrary(
   pageSize: pageSize,
   savedAlbumList: <SpotifyAlbum>[
     _album('three', 'Three Songs'),
-    _album('one', 'One Song'),
+    _album('one', 'One Song', songs: 1),
     _album('none', 'No Song'),
   ],
   albumTrackLists: <String, List<SpotifyTrack>>{
@@ -76,9 +84,13 @@ FakeSpotifyLibrary _library({int pageSize = 50}) => FakeSpotifyLibrary(
     'none': const <SpotifyTrack>[],
   },
   artistList: <SpotifyArtist>[_artist],
+  artistAlbumLists: <String, List<SpotifyAlbum>>{
+    'art1': <SpotifyAlbum>[_album('unsaved', 'Unsaved', songs: 9)],
+  },
   playlistList: <SpotifyPlaylist>[
     _playlist('mine', 'Mine'),
     _playlist('theirs', 'Theirs', owner: 'someone'),
+    _playlist('short', 'Short', songs: 1),
   ],
   playlistItems: <String, List<SpotifyTrack>>{'mine': _songs(3)},
   showList: <SpotifyShow>[
@@ -112,13 +124,19 @@ void main() {
     WidgetTester tester, {
     FakeSpotifyLibrary? from,
     double devicePixelRatio = 3,
+    RotorSettings? settings,
   }) async {
     usePhone(tester, iPhone17Pro, devicePixelRatio: devicePixelRatio);
     playback = FakePlayback();
     library = from ?? _library();
     spotify = fakeSpotify(library: library, clock: () => now);
     await tester.pumpWidget(
-      RotorApp(haptics: FakeHaptics(), playback: playback, spotify: spotify),
+      RotorApp(
+        haptics: FakeHaptics(),
+        playback: playback,
+        settings: settings,
+        spotify: spotify,
+      ),
     );
     await tester.pumpAndSettle();
   }
@@ -238,6 +256,17 @@ void main() {
     });
   }
 
+  testWidgets('holding a playlist known to have one song opens it', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await go(tester, <String>['Music', 'Playlists']);
+    await highlight(tester, 'Short');
+    await holdCenter(tester);
+    expect(_title(tester), 'Short');
+    expect(_titles(tester), isNot(contains(ShuffleList.title)));
+  });
+
   testWidgets('holding a smart playlist opens it, as a press does', (
     WidgetTester tester,
   ) async {
@@ -260,6 +289,169 @@ void main() {
     expect(_title(tester), 'The Fakes');
     expect(find.text('Playing needs Spotify Premium.'), findsOneWidget);
     await tester.pump(PlaybackMessage.defaultDuration);
+  });
+
+  testWidgets('a failure stays on the list and shows the error', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await go(tester, kinds['an album']!.$1);
+    playback.error = const PlayRefused();
+    await pressCenter(tester);
+
+    expect(_title(tester), 'Three Songs');
+    expect(_selected(tester), 0);
+    expect(find.text(const PlayRefused().message), findsOneWidget);
+    await tester.pump(PlaybackMessage.defaultDuration);
+  });
+
+  testWidgets('logging out takes the row off an open list', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await go(tester, kinds['an artist']!.$1);
+    await highlight(tester, SpotifyMenus.allSongsTitle);
+    await spotify.account.logOut();
+    await tester.pumpAndSettle();
+
+    expect(_title(tester), 'The Fakes');
+    expect(_titles(tester).first, SpotifyMenus.albumsInLibraryTitle);
+    expect(_selected(tester), 0);
+  });
+
+  testWidgets('narrow phone with Large Text: the row shows whole, and a '
+      'screen reader hears that it plays', (WidgetTester tester) async {
+    final SemanticsHandle semantics = tester.ensureSemantics();
+    await start(
+      tester,
+      settings: RotorSettings.inMemory()..set(BoolSetting.largeText, true),
+    );
+    usePhone(tester, narrowPhone);
+    await tester.pumpAndSettle();
+    await go(tester, kinds['an album']!.$1);
+
+    expect(tester.takeException(), isNull);
+    final RenderParagraph drawn = tester.renderObject(
+      find.descendant(
+        of: find.text(ShuffleList.title),
+        matching: find.byType(RichText),
+      ),
+    );
+    expect(drawn.didExceedMaxLines, isFalse);
+    final Rect row = tester.getRect(find.byType(ListRow).first);
+    final Rect marker = tester.getRect(find.byKey(ListRow.playMarkerKey));
+    expect(marker.right, lessThanOrEqualTo(row.right));
+    expect(marker.height, lessThanOrEqualTo(row.height));
+    expect(
+      tester.widget<ClickWheel>(find.byType(ClickWheel)).semanticsValue,
+      const WheelSemanticsValue(
+        '${ShuffleList.title}, ${ListItem.playsHint}',
+        increased: 'Song 1',
+      ),
+    );
+    semantics.dispose();
+  });
+
+  testWidgets('a second press while it starts doesn\'t start it again', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await go(tester, kinds['an album']!.$1);
+    playback.playGate = Completer<void>();
+    await pressCenter(tester);
+    await pressCenter(tester);
+    expect(playback.requests, hasLength(1));
+    expect(_title(tester), 'Three Songs');
+
+    playback.playGate!.complete();
+    await tester.pumpAndSettle();
+    expect(_title(tester), 'Now Playing');
+    await finish(tester);
+    await pressMenu(tester);
+    // It opened once, and can start again afterwards.
+    expect(_title(tester), 'Three Songs');
+    await pressCenter(tester);
+    expect(playback.requests, hasLength(2));
+    await finish(tester);
+  });
+
+  testWidgets('something chosen in between lets it start again', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await go(tester, kinds['an album']!.$1);
+    playback.playGate = Completer<void>();
+    await pressCenter(tester);
+    await go(tester, <String>['Song 2', ShuffleList.title]);
+    expect(playback.requests, hasLength(3));
+    expect(playback.requests.last, isA<PlayShuffled>());
+    playback.playGate!.complete();
+    await tester.pumpAndSettle();
+    await finish(tester);
+  });
+
+  group('beside a change to the library', () {
+    /// Opens the options of the album, which isn't saved, from its artist.
+    Future<void> openOptions(WidgetTester tester) async {
+      await start(tester);
+      await go(tester, <String>[
+        ...kinds['an artist']!.$1,
+        SpotifyMenus.allAlbumsTitle,
+      ]);
+      await highlight(tester, 'Unsaved');
+      await holdCenter(tester);
+      expect(_titles(tester), <String>[
+        GetInfo.title,
+        ShuffleList.title,
+        LibraryOptions.addTitle,
+      ]);
+    }
+
+    testWidgets('it does nothing, and a failed change says so', (
+      WidgetTester tester,
+    ) async {
+      await openOptions(tester);
+      final Completer<void> gate = library.gate = Completer<void>();
+      library.errors['addToLibrary'] = const SpotifyApiFailed(500);
+      await go(tester, <String>[LibraryOptions.addTitle, ShuffleList.title]);
+      expect(playback.requests, isEmpty);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(_title(tester), 'Unsaved');
+      expect(find.byKey(ListScreen.statusKey), findsOneWidget);
+
+      await go(tester, <String>[ShuffleList.title]);
+      expect(_title(tester), 'Now Playing');
+      await finish(tester);
+    });
+
+    testWidgets('no change starts while it starts', (
+      WidgetTester tester,
+    ) async {
+      await openOptions(tester);
+      playback.playGate = Completer<void>();
+      await go(tester, <String>[ShuffleList.title, LibraryOptions.addTitle]);
+      expect(library.libraryChanges, isEmpty);
+
+      playback.playGate!.complete();
+      await tester.pumpAndSettle();
+      expect(_title(tester), 'Now Playing');
+      await finish(tester);
+    });
+  });
+
+  testWidgets('an album known to have one song doesn\'t offer it', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await go(tester, <String>['Music', 'Albums']);
+    await highlight(tester, 'One Song');
+    await holdCenter(tester);
+    expect(_titles(tester), <String>[
+      GetInfo.title,
+      LibraryOptions.removeTitle,
+    ]);
   });
 
   for (final String kind in <String>['a playlist', 'an album']) {
