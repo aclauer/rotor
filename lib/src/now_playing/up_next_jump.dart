@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/widgets.dart';
+
 import 'package:rotor/src/now_playing/up_next.dart';
 import 'package:rotor/src/playback/counted_playback.dart';
 import 'package:rotor/src/playback/playback.dart';
@@ -27,7 +29,8 @@ class UpNextJump {
     required this.mayGoOn,
     required this.inContext,
     this.pausesFirst = false,
-  });
+  }) : _commands = playback.commands,
+       _playCommands = playback.playCommands;
 
   final CountedPlayback playback;
   final UpNextSource source;
@@ -48,21 +51,32 @@ class UpNextJump {
   static const Duration startTimeout = Duration(seconds: 4);
   static const Duration settle = Duration(milliseconds: 700);
 
+  /// How long [inContext] may take before it skips instead.
+  static const Duration contextTimeout = Duration(seconds: 1);
+
+  /// How long a song plays before a skip to the same song again, so that one
+  /// can be told from it: only its position says that it started over.
+  static const Duration repeatDelay = Duration(milliseconds: 1500);
+
   bool _isStopped = false;
-  late int _commands;
+  final int _commands;
+  final int _playCommands;
 
   /// Sends no more commands.
   void stop() => _isStopped = true;
 
-  bool get _isWanted =>
+  /// Whether it may send another command.
+  bool get isWanted =>
       !_isStopped && playback.commands == _commands && mayGoOn();
+
+  bool get _hasArrived =>
+      source.starting != null && source.current == source.starting;
 
   bool get _isPaused => playback.state.value.player?.isPaused ?? false;
 
   /// Plays the song [UpNextSource.starting] names, also when that changes on
   /// the way, and returns whether it does.
   Future<bool> run() async {
-    _commands = playback.commands;
     final Playback inner = playback.inner;
     final bool wasPaused = _isPaused;
     bool failed = false;
@@ -72,45 +86,69 @@ class UpNextJump {
     try {
       final int? id = source.starting;
       final List<SpotifyTrack?>? path = source.pathToStarting;
-      final PlayRequest? request = path == null ? null : await inContext(path);
-      if (request != null && _isWanted && source.starting == id) {
+      final PlayRequest? request = path == null
+          ? null
+          : await inContext(path)
+                .timeout(contextTimeout, onTimeout: () => null);
+      if (request != null && isWanted && source.starting == id) {
         final int songs = source.songs;
         await inner.play(request);
-        if (failed || !_isWanted || !await _nextSong(songs, startTimeout)) {
+        if (failed || !isWanted || !await _nextSong(songs, startTimeout)) {
           return false;
         }
         if (source.current != id) {
           return false;
         }
-      } else if (pausesFirst && !wasPaused && _isWanted) {
+      } else if (pausesFirst && !wasPaused && isWanted) {
         await inner.togglePlayPause();
         await _until(() => _isPaused, stepTimeout);
       }
-      while (source.current != source.starting) {
-        if (failed || !_isWanted || source.pathToStarting == null) {
+      while (!_hasArrived) {
+        final List<SpotifyTrack?>? path = source.pathToStarting;
+        if (failed || !isWanted || path == null) {
           return false;
+        }
+        if (path.first?.uri == playback.state.value.player?.trackUri) {
+          await Future<void>.delayed(repeatDelay);
+          if (!isWanted) {
+            return false;
+          }
         }
         final int songs = source.songs;
         await inner.skipNext();
-        if (failed || !_isWanted || !await _nextSong(songs, stepTimeout)) {
+        if (failed || !isWanted || !await _nextSong(songs, stepTimeout)) {
           return false;
         }
       }
       await Future<void>.delayed(settle);
-      return source.current == source.starting;
+      return _hasArrived;
     } finally {
-      // Music paused before, or by this, plays now. Paused states can also
-      // come while a song loads, so this reads the state only after a rest,
-      // and leaves alone what the user decided meanwhile.
-      if (!failed && _isPaused && playback.commands == _commands) {
-        final bool arrived = source.current == source.starting;
-        if ((arrived && _isWanted) || (pausesFirst && !wasPaused)) {
-          await inner.togglePlayPause();
-        }
+      // Music paused before plays once the song is there, and music paused by
+      // this plays however it ended. Paused states can also come while a song
+      // loads, so this reads the state only after a rest, and leaves alone
+      // what the user decided meanwhile.
+      final bool pausedByThis = pausesFirst && !wasPaused;
+      if (pausedByThis && !_hasArrived) {
+        await Future<void>.delayed(settle);
+      }
+      if (_isPaused &&
+          playback.playCommands == _playCommands &&
+          (pausedByThis || (!failed && _hasArrived && isWanted)) &&
+          !_isInBackground) {
+        await inner.togglePlayPause();
       }
       unawaited(errors.cancel());
     }
   }
+
+  /// From there, playing could open the Spotify app.
+  static bool get _isInBackground =>
+      switch (WidgetsBinding.instance.lifecycleState) {
+        AppLifecycleState.hidden ||
+        AppLifecycleState.paused ||
+        AppLifecycleState.detached => true,
+        _ => false,
+      };
 
   Future<bool> _nextSong(int before, Duration timeout) =>
       _until(() => source.songs != before, timeout);

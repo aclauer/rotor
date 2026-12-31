@@ -16,6 +16,10 @@ class CountedPlayback implements Playback {
   int get commands => _commands;
   int _commands = 0;
 
+  /// How many of them decide whether music plays: ⏯ and playing something.
+  int get playCommands => _playCommands;
+  int _playCommands = 0;
+
   Future<void> _count(Future<void> Function() command) {
     _commands++;
     return command();
@@ -31,10 +35,16 @@ class CountedPlayback implements Playback {
   Stream<PlaybackError> get errors => inner.errors;
 
   @override
-  Future<void> play(PlayRequest request) => _count(() => inner.play(request));
+  Future<void> play(PlayRequest request) {
+    _playCommands++;
+    return _count(() => inner.play(request));
+  }
 
   @override
-  Future<void> togglePlayPause() => _count(inner.togglePlayPause);
+  Future<void> togglePlayPause() {
+    _playCommands++;
+    return _count(inner.togglePlayPause);
+  }
 
   @override
   Future<void> skipNext() => _count(inner.skipNext);

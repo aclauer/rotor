@@ -114,8 +114,14 @@ class FakeQueuePlayer extends FakePlayback implements SpotifyQueue {
   /// What [contextInOrder] answers.
   String? orderedContext;
 
+  /// [contextInOrder] waits for it, if set.
+  Completer<void>? orderGate;
+
   @override
-  Future<String?> contextInOrder() async => orderedContext;
+  Future<String?> contextInOrder() async {
+    await orderGate?.future;
+    return orderedContext;
+  }
 
   @override
   Future<void> add(String uri) async {

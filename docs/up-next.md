@@ -25,10 +25,10 @@ The center button plays the highlighted song, and what follows it still does. Th
 
 Neither the Web API nor App Remote can jump to a place in the queue, so `UpNextJump` does one of two things:
 
-- **Start the playlist or album at the song,** in one command, when the outcome is certain: at least 4 rows up to the song (`minContextPath`) are exactly what follows the current song in the list Rotor has loaded, both songs are in it once, and `GET /me/player` says it plays in order.
+- **Start the playlist or album at the song,** in one command, when the outcome is certain: at least 4 rows up to the song (`minContextPath`) are exactly what follows the current song in the list Rotor has loaded, both songs are in it once, and `GET /me/player` says within a second (`contextTimeout`) that it plays in order.
 - **Skip forward a song at a time** otherwise. That keeps a shuffled order and the songs the user queued. The songs passed leave the queue, as with ⏭, and each may sound for a moment. How fast real skips are hasn't been tried.
 
-**Each skip is waited for.** The rows leave the list as their songs start, which shows the progress. The next skip goes out as soon as another song is reported, whichever row it is, so a song Spotify passes by itself isn't counted twice. A report of the song before the skip doesn't count. An entry without a row counts once anything else plays. If nothing new is reported for 2 s (`stepTimeout`), it gives up.
+**Each skip is waited for.** The rows leave the list as their songs start, which shows the progress. The next skip goes out as soon as another song is reported, whichever row it is, so a song Spotify passes by itself isn't counted twice. A report of the song before the skip doesn't count. An entry without a row counts once anything else plays. Before a skip to the same song again, it lets the song play for 1.5 s (`repeatDelay`), since only the position then shows that it started over. If nothing new is reported for 2 s (`stepTimeout`), it gives up.
 
 **It can be stopped.** Right before every command, it checks that it's still wanted. These end it:
 
@@ -36,11 +36,11 @@ Neither the Web API nor App Remote can jump to a place in the queue, so `UpNextJ
 - MENU, opening a song's options, or anything else that leaves the page
 - leaving Rotor
 
-Choosing another row on the way goes there instead.
+Choosing another row on the way goes there instead. Choosing one right after it was stopped starts anew, once the skip already sent has shown or timed out.
 
 **At the end,** the song has to stay for 700 ms (`settle`). If it doesn't, or something went wrong, the page stays and the list is read again. Music that was paused then plays. The rest comes first because Spotify can report a pause while a song only loads.
 
-**An experiment.** In Rotor Dev, holding the center button on Settings → About → Version opens Experiments, where Pause to Skip pauses the music first and plays it at the end, to hear whether that hides the songs passed. It's off by default, and Rotor doesn't offer it.
+**An experiment.** In Rotor Dev, holding the center button on Settings → About → Version opens Experiments, where Pause to Skip pauses the music first and plays it at the end, however it ends unless the user left Rotor, to hear whether that hides the songs passed. It's off by default, and Rotor doesn't offer it.
 
 ## Adding a song
 

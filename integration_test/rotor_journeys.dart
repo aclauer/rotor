@@ -1488,5 +1488,67 @@ void main() {
       await play(rotor, 5);
       expect(skips(rotor), 6);
     });
+
+    /// Opens Up Next in a shuffled list, with a slow player and a row further
+    /// down highlighted, and presses center.
+    Future<(RotorRobot, String, List<String>)> startSlowly(
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      await rotor.go(<String>['Shuffle Songs']);
+      await rotor.seeScreen(NowPlayingScreen.title);
+      await rotor.waitUntil('a song', () => !rotor.player.paused);
+      await rotor.see(rotor.player.currentName!);
+      await rotor.center();
+      await rotor.center();
+      await seeFollowing(rotor);
+      await rotor.turn(6);
+      final String song = rotor.highlighted!;
+      final List<String> after = following(rotor).sublist(7);
+      rotor.spotify.reportDelay = const Duration(milliseconds: 600);
+      await rotor.center();
+      await rotor.waitUntil('two skips', () => skips(rotor) >= 2);
+      return (rotor, song, after);
+    }
+
+    testWidgets('⏯ stops the way to a song, and center goes on at once', (
+      WidgetTester tester,
+    ) async {
+      final (RotorRobot rotor, String song, List<String> after) =
+          await startSlowly(tester);
+      await rotor.playPause();
+      final int sent = skips(rotor);
+      await tester.pump(const Duration(seconds: 3));
+      expect(skips(rotor), sent);
+      expect(rotor.player.paused, isTrue);
+
+      await rotor.center();
+      await rotor.waitUntil('a skip', () => skips(rotor) > sent);
+      await rotor.playPause();
+      await rotor.center();
+      await rotor.seeNowPlaying(song);
+      expect(following(rotor), after);
+      await rotor.waitUntil('music', () => !rotor.player.paused);
+    });
+
+    testWidgets('leaving the app stops the way to a song', (
+      WidgetTester tester,
+    ) async {
+      final (RotorRobot rotor, String song, List<String> after) =
+          await startSlowly(tester);
+      await rotor.leave();
+      final int sent = skips(rotor);
+      await Future<void>.delayed(const Duration(seconds: 3));
+      expect(skips(rotor), sent);
+      await rotor.comeBack();
+      expect(rotor.title, NowPlayingScreen.upNextTitle);
+      await rotor.seeNoMore(UpNextSource.startingDetail);
+      await tester.pump(const Duration(seconds: 2));
+      expect(skips(rotor), sent);
+
+      await rotor.choose(song);
+      await rotor.seeNowPlaying(song);
+      expect(following(rotor), after);
+    });
   });
 }

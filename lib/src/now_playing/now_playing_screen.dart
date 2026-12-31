@@ -551,7 +551,9 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
       return;
     }
     source.starting = id;
-    if (_jump == null) {
+    // One that was stopped can't be sent elsewhere: another takes over.
+    if (!(_jump?.isWanted ?? false)) {
+      _stopJump();
       final ListSpec? list = _upNext;
       final ModalRoute<Object?>? route = ModalRoute.of(context);
       final RotorSpotify spotify = SpotifyScope.maybeOf(context)!;
@@ -579,9 +581,11 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     // One at a time: a stopped one may still wait for its last skip.
     await after;
     final bool started = await jump.run();
-    if (identical(_jump, jump)) {
-      _jump = null;
+    // Another may have taken over, whose song is starting now.
+    if (_jump != null && !identical(_jump, jump)) {
+      return;
     }
+    _jump = null;
     source.starting = null;
     // The user may have gone elsewhere meanwhile.
     if (started && mounted && identical(_upNext, list)) {

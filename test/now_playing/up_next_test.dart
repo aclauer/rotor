@@ -328,6 +328,132 @@ void main() {
       await stop(tester);
     });
 
+    testWidgets('choosing again right after it was stopped plays that', (
+      WidgetTester tester,
+    ) async {
+      final Map<String, Future<void> Function()> ways =
+          <String, Future<void> Function()>{
+            'play/pause': () => tester.tapAt(wheelPoint(tester, 90)),
+            'the background': () async {
+              for (final AppLifecycleState state in <AppLifecycleState>[
+                AppLifecycleState.inactive,
+                AppLifecycleState.hidden,
+                AppLifecycleState.inactive,
+                AppLifecycleState.resumed,
+              ]) {
+                tester.binding.handleAppLifecycleStateChanged(state);
+              }
+            },
+            'leaving the page': () async {
+              await tester.tapAt(wheelPoint(tester, -90));
+              // The skip already sent shows, so the list matches again.
+              player.reportCurrent();
+              await tester.pump();
+              await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
+              await tester.pump();
+              await tester.pump();
+              await turnWheel(tester, 1, settle: false);
+            },
+          };
+      for (final MapEntry<String, Future<void> Function()> way
+          in ways.entries) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        player = FakeQueuePlayer(
+          fakeTrack('Midnight Drive'),
+          songs(<String>['Amber', 'Bridges', 'Copper', 'Dial Tone']),
+        );
+        await openPlaying(tester, row: 2);
+        player.reportsSkips = false;
+        await choose(tester);
+        await way.value();
+        await tester.pump();
+        await choose(tester);
+        await tester.pump();
+        expect(
+          find.text(UpNextSource.startingDetail),
+          findsOneWidget,
+          reason: way.key,
+        );
+        expect(page(tester), NowPlayingPage.upNext, reason: way.key);
+
+        // The stopped one's skip shows, or not, and then the new one goes on.
+        player
+          ..reportsSkips = true
+          ..reportCurrent();
+        await tester.pump(UpNextJump.stepTimeout);
+        await tester.pump();
+        await settle(tester);
+        await settle(tester);
+        expect(player.current.name, 'Copper', reason: way.key);
+        expect(page(tester), NowPlayingPage.cover, reason: way.key);
+        expect(player.isPaused, isFalse, reason: way.key);
+        await stop(tester);
+      }
+    });
+
+    testWidgets('a slow check for the album doesn\'t hold it up', (
+      WidgetTester tester,
+    ) async {
+      final List<SpotifyTrack> album = <SpotifyTrack>[
+        fakeTrack('Midnight Drive').atPosition(0),
+        for (int i = 0; i < 4; i++)
+          fakeTrack(<String>['Amber', 'Bridges', 'Copper', 'Dial Tone'][i])
+              .atPosition(i + 1),
+      ];
+      player
+        ..contextUri = 'spotify:album:night'
+        ..orderGate = Completer<void>();
+      await open(tester);
+      SpotifyScope.maybeOf(tester.element(find.byType(NowPlayingScreen)))!.cache
+          .list<SpotifyTrack>(
+            'album:night',
+            () async => throw StateError('Loaded already'),
+            first: SpotifyPage<SpotifyTrack>(items: album, total: album.length),
+          );
+      await turnWheel(tester, 3);
+      player
+        ..isPaused = false
+        ..reportCurrent(position: const Duration(minutes: 1));
+      await tester.pump();
+      await choose(tester);
+      expect(skips(), 0);
+      await tester.pump(UpNextJump.contextTimeout);
+      await tester.pump();
+      await settle(tester);
+      expect(skips(), 4);
+      expect(player.current.name, 'Dial Tone');
+      await stop(tester);
+    });
+
+    testWidgets('the last song leaves no message while it starts', (
+      WidgetTester tester,
+    ) async {
+      player.upcoming = songs(<String>['Amber']);
+      await openPlaying(tester);
+      await choose(tester);
+      await tester.pump();
+      expect(rows(tester), isEmpty);
+      expect(find.text(UpNextSource.emptyMessage), findsNothing);
+      await settle(tester);
+      expect(page(tester), NowPlayingPage.cover);
+      await stop(tester);
+    });
+
+    testWidgets('the same song twice in a row is two skips', (
+      WidgetTester tester,
+    ) async {
+      player.upcoming = songs(<String>['Amber', 'Amber', 'Bridges']);
+      await openPlaying(tester, row: 2);
+      await choose(tester);
+      expect(skips(), 1);
+      await tester.pump(UpNextJump.repeatDelay);
+      await tester.pump();
+      await settle(tester);
+      expect(player.current.name, 'Bridges');
+      expect(skips(), 3);
+      await stop(tester);
+    });
+
     testWidgets('stops at the song when Spotify passes others by itself', (
       WidgetTester tester,
     ) async {
@@ -474,6 +600,40 @@ void main() {
       expect(rows(tester), hasLength(4));
       await tester.pump(const Duration(seconds: 5));
       await stop(tester);
+    });
+
+    testWidgets('the experiment plays again however it ends', (
+      WidgetTester tester,
+    ) async {
+      for (final double? button in <double?>[null, 0]) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        player = FakeQueuePlayer(
+          fakeTrack('Midnight Drive'),
+          songs(<String>['Amber', 'Bridges']),
+        );
+        final RotorSettings settings = RotorSettings.inMemory()
+          ..toggle(BoolSetting.pausesToSkip);
+        addTearDown(settings.dispose);
+        await start(tester, withLyrics: false, settings: settings);
+        await pressCenter(tester);
+        await turnWheel(tester, 1);
+        player
+          ..isPaused = false
+          ..reportCurrent(position: const Duration(minutes: 1))
+          ..reportsSkips = false;
+        await tester.pump();
+        await choose(tester);
+        expect(player.isPaused, isTrue);
+        if (button != null) {
+          await tester.tapAt(wheelPoint(tester, button));
+        }
+        await tester.pump(UpNextJump.stepTimeout);
+        await tester.pump();
+        await settle(tester);
+        await settle(tester);
+        expect(player.isPaused, isFalse);
+        await stop(tester);
+      }
     });
 
     testWidgets('the experiment pauses first and plays at the end', (

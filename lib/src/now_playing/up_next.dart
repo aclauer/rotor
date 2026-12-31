@@ -372,7 +372,8 @@ class UpNextSource extends ChangeNotifier implements ListSource {
         UpNextOutOfDate() => outOfDateMessage,
         _ => libraryErrorMessage(error),
       },
-      emptyMessage: emptyMessage,
+      // Once its last song starts, there's nothing to say yet.
+      emptyMessage: _starting == null ? emptyMessage : null,
       order: _order,
       ids: <Object>[
         for (int i = 0; i < _entries.length; i++)
