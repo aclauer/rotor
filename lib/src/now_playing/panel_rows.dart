@@ -88,7 +88,6 @@ mixin PanelRows<T extends StatefulWidget> on State<T> {
   }
 
   /// The highlighted row, or null while none is.
-  @visibleForTesting
   ListItem? get highlighted => switch (_selected) {
     final int index when index < items.length => items[index],
     _ => null,

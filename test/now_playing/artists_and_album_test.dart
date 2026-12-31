@@ -17,6 +17,7 @@ import 'package:rotor/src/now_playing/page_dots.dart';
 import 'package:rotor/src/now_playing/panel_rows.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
+import 'package:rotor/src/screens/hold_hint.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
@@ -433,6 +434,24 @@ void main() {
         await tester.pump(PanelRows.pressRest);
       }
       expect(lookups(), 1);
+    });
+
+    testWidgets('isn\'t hinted to be held while a row is highlighted', (
+      WidgetTester tester,
+    ) async {
+      final Finder hint = find.text(HoldHint.text);
+      await open(tester);
+      await turnWheel(tester, 1);
+      await tester.pump(HoldHint.rest);
+      await tester.pump();
+      expect(highlighted(tester), 'The Placeholders');
+      expect(hint, findsNothing);
+      await tester.pump(PanelRows.highlightDelay);
+      await tester.pump(HoldHint.rest);
+      await tester.pump();
+      expect(highlighted(tester), isNull);
+      expect(hint, findsOneWidget);
+      await turnWheel(tester, 1);
     });
 
     testWidgets('switches the panel once the highlight has gone', (
