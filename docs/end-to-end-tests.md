@@ -46,6 +46,7 @@ A release build can't include any of this: it's only reachable from `integration
 - Start with `RotorRobot.install`, which clears the app's data and opens it. `prepare` changes the made-up Spotify before the launch.
 - `go`, `choose` and `highlight` find rows by their title, at a turning speed that doesn't accelerate.
 - Never use `pumpAndSettle`: a playing song always draws another frame, so it never settles. Wait for what should show, with `seeScreen`, `see`, `seeNowPlaying` or `waitUntil`.
+- The simulator sometimes stops drawing, as when nothing shows its screen. The run goes on, since `FrameKeeper` then draws the frames, and the log says so. Its last line counts them, "drew 0 frames" when all was well.
 - To see what follows a song, use `FakePlayer.skipToEnd` rather than waiting it out.
 
 ## The web player's page
