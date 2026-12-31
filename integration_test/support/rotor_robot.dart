@@ -1,6 +1,3 @@
-import 'dart:async';
-
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -59,20 +56,18 @@ class RotorRobot {
         ? FakeSpotifyHost.saveLogin()
         : FakeSpotifyHost.clearLogin());
     final RotorRobot rotor = RotorRobot._(tester);
-    rotor._frames.start();
     addTearDown(rotor._close);
     prepare?.call(rotor.spotify);
     await rotor._open();
     return rotor;
   }
 
-  void _close() {
-    _frames.dispose();
+  Future<void> _close() async {
+    await host.settle();
     host.close();
   }
 
   final WidgetTester tester;
-  late final _FrameKeeper _frames = _FrameKeeper(tester.binding);
   late final FakeSpotifyHost host;
 
   /// The Live Activity's last content, or null while none shows.
@@ -107,7 +102,7 @@ class RotorRobot {
   /// Quits the app and opens it again. Spotify keeps playing.
   Future<void> relaunch() async {
     await tester.pumpWidget(const SizedBox.shrink());
-    spotify.connected = false;
+    await host.settle();
     await _open();
   }
 
@@ -359,59 +354,5 @@ class RotorRobot {
       await menu();
     }
     await seeScreen('Rotor');
-  }
-}
-
-/// Draws the frames the app asks for when the simulator doesn't, as when
-/// nothing shows its screen, so waiting for a frame never hangs.
-class _FrameKeeper {
-  _FrameKeeper(this._binding);
-
-  final WidgetsBinding _binding;
-  final Stopwatch _sinceFrame = Stopwatch();
-  Timer? _timer;
-  bool _drawing = false;
-
-  // Whether the last frame was drawn here, so the next is due sooner.
-  bool _stalled = false;
-  bool _disposed = false;
-
-  static const Duration _patience = Duration(seconds: 1);
-
-  void start() {
-    _sinceFrame.start();
-    _binding.addPersistentFrameCallback((_) {
-      if (!_disposed) {
-        _stalled = _drawing;
-        _sinceFrame.reset();
-      }
-    });
-    _timer = Timer.periodic(const Duration(milliseconds: 50), (_) {
-      if (_binding.hasScheduledFrame &&
-          !_drawing &&
-          _binding.schedulerPhase == SchedulerPhase.idle &&
-          (_stalled || _sinceFrame.elapsed > _patience)) {
-        unawaited(_draw());
-      }
-    });
-  }
-
-  Future<void> _draw() async {
-    _drawing = true;
-    // Time moves on by as much as really passed, so animations finish.
-    _binding.handleBeginFrame(
-      _binding.currentSystemFrameTimeStamp + _sinceFrame.elapsed,
-    );
-    // The engine lets microtasks run between the two halves of a frame.
-    await Future<void>.delayed(Duration.zero);
-    if (_binding.schedulerPhase == SchedulerPhase.midFrameMicrotasks) {
-      _binding.handleDrawFrame();
-    }
-    _drawing = false;
-  }
-
-  void dispose() {
-    _disposed = true;
-    _timer?.cancel();
   }
 }

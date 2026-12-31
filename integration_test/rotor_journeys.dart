@@ -13,6 +13,7 @@ import 'package:rotor/src/stats/charts/chart_views.dart';
 
 import 'support/fake_catalog.dart';
 import 'support/fake_spotify.dart';
+import 'support/frame_keeper.dart';
 import 'support/rotor_robot.dart';
 
 /// Journeys through the whole app, against a made-up Spotify.
@@ -23,6 +24,7 @@ void main() {
       IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   // The app draws and moves on by itself, as it does for a person.
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+  FrameKeeper.start(binding);
 
   String nameOf(Object? track) => FakeCatalog.nameOf(track! as Json);
 
