@@ -27,6 +27,7 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_devices.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
+import 'package:rotor/src/spotify/spotify_queue.dart';
 import 'package:rotor/src/spotify/spotify_search.dart';
 import 'package:rotor/src/spotify/spotify_stats.dart';
 
@@ -42,6 +43,7 @@ class RotorSpotify {
     this.devices,
     this.search,
     this.art,
+    this.queue,
     HistoryStore? historyStore,
     AlbumOfTheDayStore? albumOfTheDayStore,
     DateTime Function()? clock,
@@ -62,6 +64,10 @@ class RotorSpotify {
   /// The Spotify Connect devices behind Settings → Speakers, or null where
   /// they aren't set up.
   final SpotifyDevices? devices;
+
+  /// What plays next, behind Up Next on Now Playing, or null where it isn't
+  /// set up.
+  final SpotifyQueue? queue;
 
   /// The current time, for Recently Played times.
   final DateTime Function() clock;

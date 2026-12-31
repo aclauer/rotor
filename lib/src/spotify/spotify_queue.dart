@@ -1,0 +1,94 @@
+import 'package:rotor/src/spotify/spotify_api_exception.dart';
+import 'package:rotor/src/spotify/spotify_models.dart';
+import 'package:rotor/src/spotify/spotify_web_api.dart';
+
+/// What Spotify plays now and what it plays next, at one moment.
+class SpotifyUpNext {
+  const SpotifyUpNext({this.current, this.entries = const <SpotifyTrack?>[]});
+
+  /// The song or episode loaded, or null when nothing is, on any device.
+  final ({String uri, String name})? current;
+
+  /// What plays after it, in order: a skip forward goes to the first. An
+  /// entry that can't be shown, such as a local file, is null, so every
+  /// other one keeps its place.
+  final List<SpotifyTrack?> entries;
+}
+
+/// Reads the queue of whichever device plays the user's Spotify. The real
+/// implementation is [SpotifyWebQueue]; tests use a fake.
+///
+/// Methods throw `SpotifyApiException`s and `SpotifyAuthException`s.
+abstract interface class SpotifyQueue {
+  Future<SpotifyUpNext> upNext();
+}
+
+/// [SpotifyQueue] backed by the Web API.
+///
+/// Spotify sends at most [pageLength] entries, and no way to get more. When
+/// fewer are left, it fills the list up by repeating them, without saying
+/// so. Such a list is cut to what it repeats, and to nothing when that's
+/// only the song playing.
+class SpotifyWebQueue implements SpotifyQueue {
+  const SpotifyWebQueue(this.api);
+
+  final SpotifyWebApi api;
+
+  /// How many entries Spotify sends. Its docs don't say.
+  static const int pageLength = 20;
+
+  /// How many entries have to repeat before they count as filling, since a
+  /// list can hold a song twice.
+  static const int _minRepeats = 3;
+
+  @override
+  Future<SpotifyUpNext> upNext() async {
+    // No Content means nothing is loaded anywhere.
+    final Map<String, Object?>? body = await api.send(
+      'GET',
+      api.endpoint('me/player/queue'),
+    );
+    if (body == null) {
+      return const SpotifyUpNext();
+    }
+    final Object? queue = body['queue'];
+    if (queue is! List<Object?>) {
+      throw const SpotifyUnexpectedResponse();
+    }
+    final ({String uri, String name})? current =
+        switch (body['currently_playing']) {
+          {'uri': final String uri, 'name': final String name} => (
+            uri: uri,
+            name: name,
+          ),
+          _ => null,
+        };
+    return SpotifyUpNext(
+      current: current,
+      entries: List<SpotifyTrack?>.unmodifiable(
+        queue.take(_lengthOf(queue, current?.uri)).map(SpotifyTrack.tryParse),
+      ),
+    );
+  }
+
+  /// How many of [queue]'s entries come before Spotify fills it up.
+  static int _lengthOf(List<Object?> queue, String? current) {
+    if (queue.length < pageLength) {
+      return queue.length;
+    }
+    final List<Object?> uris = <Object?>[
+      for (final Object? entry in queue)
+        entry is Map<String, Object?> ? entry['uri'] : null,
+    ];
+    for (int length = 1; length <= uris.length - _minRepeats; length++) {
+      bool repeats = true;
+      for (int i = length; repeats && i < uris.length; i++) {
+        repeats = uris[i] != null && uris[i] == uris[i - length];
+      }
+      if (repeats) {
+        return length == 1 && uris.first == current ? 0 : length;
+      }
+    }
+    return queue.length;
+  }
+}
