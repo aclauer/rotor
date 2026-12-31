@@ -572,8 +572,6 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
       // The highlighted song plays, or the press came too late for it.
     } else if (_links.currentState?.select() ?? false) {
       // The highlighted artist or album opens, or the press came too late.
-    } else if (_upNext.currentState?.tryAgain() ?? false) {
-      // The press was for the error Up Next shows.
     } else if (_hasPanels && _panels.length > 1) {
       final List<NowPlayingPanel> panels = _panels;
       setState(
@@ -726,6 +724,32 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     );
   }
 
+  /// How high [names] are below each other in [width], each in its style and
+  /// with its most lines, and with the gaps between them.
+  static double _namesHeight(
+    BuildContext context,
+    List<(String, TextStyle, int)> names,
+    double width,
+  ) {
+    final bool isBold = MediaQuery.boldTextOf(context);
+    double height = 4 + 3;
+    for (final (String text, TextStyle style, int lines) in names) {
+      final TextPainter painter = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: isBold ? style.copyWith(fontWeight: FontWeight.bold) : style,
+        ),
+        textDirection: Directionality.of(context),
+        locale: Localizations.maybeLocaleOf(context),
+        maxLines: lines,
+        ellipsis: '…',
+      )..layout(maxWidth: math.max(0, width));
+      height += text.isEmpty ? 0 : painter.height;
+      painter.dispose();
+    }
+    return height;
+  }
+
   Widget _content(BuildContext context, PlayerState player) {
     final RotorTheme theme = RotorTheme.of(context);
     final bool showsArt = DeviceLayout.of(context).showsArtPanel;
@@ -749,22 +773,26 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     );
     final NowPlayingPanel panel = this.panel;
     final List<NowPlayingPanel> panels = _panels;
-    Widget details({required int titleLines}) => Column(
+    Widget details(_NameLines lines) => Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: textAlignment,
       children: <Widget>[
         line(
           player.trackName,
           theme.nowPlayingTitleStyle,
-          maxLines: titleLines,
+          maxLines: lines.title,
         ),
         if (labels.artist.isNotEmpty) ...<Widget>[
           const SizedBox(height: 4),
-          line(labels.artist, theme.nowPlayingArtistStyle),
+          line(
+            labels.artist,
+            theme.nowPlayingArtistStyle,
+            maxLines: lines.artist,
+          ),
         ],
         if (labels.album.isNotEmpty) ...<Widget>[
           const SizedBox(height: 3),
-          line(labels.album, theme.nowPlayingAlbumStyle),
+          line(labels.album, theme.nowPlayingAlbumStyle, maxLines: lines.album),
         ],
       ],
     );
@@ -834,15 +862,31 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
           spare = (room - art).clamp(0, 24);
         }
         art = math.max(0, art);
-        final Widget about = details(
-          titleLines: !isOpen
-              ? 2
-              : art < theme.listRowHeight * 3.4
-              ? 1
-              : share != null && art > theme.listRowHeight * 5
-              ? 3
-              : 2,
+        _NameLines nameLines = (
+          title: isOpen && art < theme.listRowHeight * 3.4 ? 1 : 2,
+          artist: 1,
+          album: 1,
         );
+        if (share != null && art > theme.listRowHeight * 5) {
+          // Beside a large cover, names have less width and more height. The
+          // first of these that fits it.
+          const List<_NameLines> choices = <_NameLines>[
+            (title: 3, artist: 2, album: 2),
+            (title: 3, artist: 2, album: 1),
+            (title: 2, artist: 2, album: 1),
+          ];
+          nameLines = choices.firstWhere(
+            (_NameLines lines) =>
+                _namesHeight(context, <(String, TextStyle, int)>[
+                  (player.trackName, theme.nowPlayingTitleStyle, lines.title),
+                  (labels.artist, theme.nowPlayingArtistStyle, lines.artist),
+                  (labels.album, theme.nowPlayingAlbumStyle, lines.album),
+                ], width - art - 12) <=
+                art,
+            orElse: () => (title: 3, artist: 1, album: 1),
+          );
+        }
+        final Widget about = details(nameLines);
         final Widget track = Padding(
           padding: EdgeInsets.fromLTRB(
             NowPlayingScreen.margin,
@@ -939,6 +983,9 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     );
   }
 }
+
+/// The most lines each name gets beside the cover.
+typedef _NameLines = ({int title, int artist, int album});
 
 class _Empty extends StatelessWidget {
   const _Empty();
