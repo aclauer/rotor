@@ -21,16 +21,28 @@ A little iPod for the iPhone's home screen: its screen shows the track, and its 
 
 ⏮ ⏯ ⏭ run without opening Rotor, through the same `Playback` as the wheel in the app, so they control whichever player Rotor uses. Each icon on the wheel is inside its own touch area; on the small widget, the areas reach out to the edges.
 
+The answer to a button waits until its result is saved, for up to 1.5 seconds (`resultWait`), since iOS redraws the widget as soon as it has the answer. A cover that still loads comes with a later redraw.
+
 They need Rotor connected to the player. In the background it only stays connected while the [keepalive](now-playing.md#background-keepalive) runs, so with Settings → Background Updates off, or 5 minutes after a pause, the widget says "Last Played" and has no buttons.
 
-If a button is pressed and Rotor can't do it, such as when iOS closed Rotor and starts it just for the button, nothing plays. The widget then changes to "Last Played", and the next tap opens Rotor. It doesn't connect by itself, since that may switch to the Spotify app. On a locked phone, iOS asks to unlock first.
+If a button is pressed and Rotor can't do it, such as when iOS closed Rotor and starts it just for the button, nothing plays. The widget then changes to "Last Played", and the next tap opens Rotor. It never connects for a button pressed in the background, not even when the connection turns out to be gone, since that may switch to the Spotify app (`SpotifyPlayback._press`). On a locked phone, iOS asks to unlock first.
 
 ## How fresh it stays
 
 Rotor tells iOS to redraw the widget when something visible changes: a new track, a pause, a resume, a seek or a lost connection. The progress moves by itself in between.
 
-- **iOS decides when.** It gives a widget that's looked at often about 40 to 70 redraws a day. Redraws don't count while the app is open, for a button's own result, or while the app has an active audio session. The keepalive has one, but Apple doesn't say whether silence that mixes with other audio counts. If it doesn't, changes may show late once the day's redraws are used up.
-- **Without news**, the widget stops saying a track plays 10 seconds after it should have ended, or 15 minutes after Rotor last confirmed it (`confirmedLimit`). Rotor confirms a long track every 10 minutes (`confirmEvery`). So if Rotor crashes or iOS closes it, the widget can be wrong for up to that long. Closing Rotor by hand while it's running changes the widget at once, if iOS tells Rotor in time.
+- **iOS decides when.** It gives a widget that's looked at often about 40 to 70 redraws a day. Apple says redraws don't count while the app is open, for a button's own result, or while the app has an active audio session. The keepalive's session may not qualify, as it only plays silence that mixes with other audio, and Apple doesn't say. So don't count on free redraws in the background: once the day's are used up, changes may show late.
+- **Without news**, the widget stops saying a track plays 10 seconds after it should have ended, or 15 minutes after Spotify last said what plays (`confirmedLimit`). During a long track, Rotor asks Spotify again every 10 minutes (`confirmEvery`), and only an answer counts: being connected isn't enough. A player that can't be asked, and says nothing by itself, becomes "Last Played". If Rotor crashes or iOS closes it, the widget can be wrong for up to those 15 minutes. Closing Rotor by hand while it's running changes the widget at once, if iOS tells Rotor in time.
+- **While no widget is added**, Rotor saves nothing and loads no covers for it. A widget just added shows what plays at once if Rotor is awake, since the extension tells it so (`emptyNotification`), and otherwise the next time Rotor hears what plays.
+
+## How long the track is kept
+
+One track at a time is saved, on this device only, and each new one replaces it. It's removed:
+
+- when logging out
+- when Spotify has nothing loaded
+- 8 hours after the last news (`lastPlayedLimit`), the next time iOS lets the widget look, which can be later
+- when the song changes after the widget was taken off the home screen. If Rotor isn't used after that, the track stays until it is.
 
 ## Layers
 
@@ -45,6 +57,7 @@ PodProvider, HomeWidget    the timeline and the widget          ios/NowPlayingAc
 PodFace                    the drawing                          ios/NowPlayingActivity/PodFace.swift
 ```
 
+- **The bridge** decodes and saves off the main thread, in order, and answers `show` once the track is saved. A failed save is logged by its keychain code only, without the track.
 - **The controller** follows `Playback.state` like the Live Activity's does. A new track waits up to a second for its cover (`coverWait`), so both take one redraw.
 - **The intents** (`HomeWidgetIntents.swift`) are `LiveActivityIntent`s, which iOS runs in Rotor's process, not the widget's. They go to Dart as `command`.
 - **`PodFace`** takes plain values and the buttons' intents, so something else in the extension can use it too.
@@ -61,5 +74,6 @@ The app and the extension share a keychain group, `com.andrewlauer.rotor.dev.now
 
 - `test/playback/home_widget_test.dart` covers what the widget is told and when, the buttons, and the channel, with a fake widget and `FakePlayback` in fake time.
 - `test/rotor_app_test.dart` covers a tap opening Now Playing.
-- The Swift side is only checked by hand: the look in the simulator, and the rest on a phone.
+- `test/playback/spotify_playback_test.dart` covers a button in the background that finds the connection gone.
+- The Swift side has no tests, as the Xcode project has no test target. It's checked by hand: the look in the simulator, and the rest on a phone. The rules for what is known when are in `PodProvider.entries`, which only uses Foundation.
 - In the iOS 26.5 simulator, the widget gallery's Add Widget button crashes the home screen, also with Apple's own widgets. Hold the app's icon instead, and choose a widget size.
