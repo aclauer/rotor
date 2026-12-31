@@ -15,7 +15,7 @@ A song's options have Add to Up Next as their third row, on every song row and o
 - **It works at once,** without waiting for the library check, and it never moves while the screen is open.
 - **While Spotify answers,** "Loading…" shows below the rows, and the other rows that change or look something up do nothing. Then the screen says Added to Up Next for a second and goes back, as after a library change.
 - **Once only.** A song that is still being added isn't added again by another press, or by leaving and opening the options again (`RotorSpotify.addToUpNext`).
-- **Errors** show below the rows, and the row tries again: "Nothing is playing. Play something first.", "This needs Spotify Premium.", or that the device doesn't take songs. A slow answer or a rate limit fails within seconds, so a song is never added long after the user left (`playbackApi` in `lib/main.dart`). When Spotify doesn't answer in time, fails on its side, or the connection breaks, the song may have been added all the same. Rotor never sends it again by itself, and says "Spotify didn't confirm it. Check Up Next before trying again."
+- **Errors** show below the rows, and the row tries again: "Nothing is playing. Play something first.", "This needs Spotify Premium.", or that the device doesn't take songs. A request fails after 5 seconds, and at once on a rate limit, so a song is never added long after the user left. When Spotify doesn't answer in time, fails on its side, or the connection breaks, the song may have been added all the same. Rotor never sends it again by itself, and says "Spotify didn't confirm it. Check Up Next before trying again."
 
 ## Go to Album and Go to Artist
 

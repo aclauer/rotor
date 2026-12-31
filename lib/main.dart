@@ -52,15 +52,6 @@ Future<void> main() async {
     ).fetchMe,
   );
   final SpotifyWebApi api = SpotifyWebApi(auth: auth, httpClient: httpClient);
-  // For commands to the player: a slow answer or a rate limit fails fast
-  // instead of waiting, so nothing plays or changes long after it was asked
-  // for, and playback can fall back to the Spotify app.
-  final SpotifyWebApi playbackApi = SpotifyWebApi(
-    auth: auth,
-    httpClient: httpClient,
-    requestTimeout: const Duration(milliseconds: 1500),
-    maxRateLimitRetries: 0,
-  );
   final RotorSpotify spotify = RotorSpotify(
     account: account,
     library: SpotifyWebLibrary(api),
@@ -68,7 +59,18 @@ Future<void> main() async {
     stats: SpotifyWebStats(api),
     art: ArtCache.http(httpClient),
     devices: SpotifyWebDevices(api),
-    queue: SpotifyWebQueue(api, commands: playbackApi),
+    queue: SpotifyWebQueue(
+      api,
+      // Its own client: it never waits after a rate limit, so a song isn't
+      // added long after it was asked for, but it leaves a weak signal time
+      // to answer, since an unanswered song may have been added or not.
+      commands: SpotifyWebApi(
+        auth: auth,
+        httpClient: httpClient,
+        requestTimeout: const Duration(seconds: 5),
+        maxRateLimitRetries: 0,
+      ),
+    ),
     historyStore: SharedPreferencesHistoryStore(),
     albumOfTheDayStore: SharedPreferencesAlbumOfTheDayStore(),
   );
@@ -85,7 +87,17 @@ Future<void> main() async {
     appLifecycle: SpotifyPlayback.appLifecycleStates(),
     // The bridge stays connected in the background while the keepalive runs.
     staysConnectedInBackground: () => activityController.isKeepaliveRunning,
-    webPlayer: SpotifyWebPlayer(api: playbackApi, devices: phoneDevice),
+    webPlayer: SpotifyWebPlayer(
+      // Its own client, so a slow answer or a rate limit fails fast and
+      // playback falls back to the Spotify app instead of waiting.
+      api: SpotifyWebApi(
+        auth: auth,
+        httpClient: httpClient,
+        requestTimeout: const Duration(milliseconds: 1500),
+        maxRateLimitRetries: 0,
+      ),
+      devices: phoneDevice,
+    ),
   );
   // Spotify plays episodes at the speed chosen in Settings, from the start
   // and whenever it changes.
