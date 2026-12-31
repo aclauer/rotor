@@ -16,8 +16,8 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// the end of a list can return `false` and stay silent.
 typedef WheelStepCallback = bool Function(int direction);
 
-/// Called when the center button is held. Returns whether the hold did
-/// something; if not, letting go counts as an ordinary center press.
+/// Called when a button is held. Returns whether the hold did something; if
+/// not, letting go counts as an ordinary press.
 typedef WheelHoldCallback = bool Function();
 
 /// What a screen reader reads as the click wheel's value: [value] now, and
@@ -62,7 +62,9 @@ class WheelSemanticsValue {
 /// [onCenterHold]. When it returns true, the wheel plays one tick and
 /// letting go does nothing more, so a hold is never also a press. When it
 /// returns false, or there is no [onCenterHold], letting go calls [onCenter]
-/// as for a tap, however long the button was held.
+/// as for a tap, however long the button was held. Holding MENU does the same
+/// with [onMenuHold] and [onMenu]. After a hold did something, turning the
+/// same finger around the ring does nothing.
 ///
 /// The wheel is square and only responds inside its circle; touches in the
 /// corners pass through to whatever is behind it.
@@ -82,6 +84,8 @@ class ClickWheel extends StatefulWidget {
     this.onPlayPause,
     this.onCenter,
     this.onCenterHold,
+    this.onMenuHold,
+    this.menuHoldLabel = 'Main Menu',
     this.holdDuration = defaultHoldDuration,
     this.haptics = const SystemHaptics(),
     this.degreesPerStep = 15,
@@ -109,7 +113,15 @@ class ClickWheel extends StatefulWidget {
   /// [WheelHoldCallback].
   final WheelHoldCallback? onCenterHold;
 
-  /// How long the center button is held before [onCenterHold] is called.
+  /// Called when MENU has been held for [holdDuration]. See
+  /// [WheelHoldCallback].
+  final WheelHoldCallback? onMenuHold;
+
+  /// What a screen reader calls [onMenuHold] among MENU's actions.
+  final String menuHoldLabel;
+
+  /// How long a button is held before [onCenterHold] or [onMenuHold] is
+  /// called.
   final Duration holdDuration;
 
   /// The default [holdDuration]: long enough that a deliberate press is
@@ -217,17 +229,25 @@ class _ClickWheelState extends State<ClickWheel> {
     _isTap = true;
     if (_downZone != _Zone.center) {
       _stepper.start(fromCenter.dx, fromCenter.dy);
-    } else if (widget.onCenterHold != null) {
+    }
+    if (_holdCallback != null) {
       _holdTimer = Timer(widget.holdDuration, _hold);
     }
   }
 
+  /// What holding the button touched does, or null.
+  WheelHoldCallback? get _holdCallback => switch (_downZone) {
+    _Zone.center => widget.onCenterHold,
+    _Zone.menu => widget.onMenuHold,
+    _ => null,
+  };
+
   void _hold() {
     _holdTimer = null;
-    if (!_isTap || _downZone != _Zone.center) {
+    if (!_isTap) {
       return;
     }
-    final bool handled = widget.onCenterHold?.call() ?? false;
+    final bool handled = _holdCallback?.call() ?? false;
     if (handled) {
       _held = true;
       unawaited(widget.haptics.tick());
@@ -235,7 +255,7 @@ class _ClickWheelState extends State<ClickWheel> {
   }
 
   void _handleMove(PointerMoveEvent event) {
-    if (event.pointer != _pointer) {
+    if (event.pointer != _pointer || _held) {
       return;
     }
     // Until the touch leaves the slop it may still be a tap, so it doesn't
@@ -374,6 +394,8 @@ class _ClickWheelState extends State<ClickWheel> {
                   onPlayPause: widget.onPlayPause,
                   onCenter: widget.onCenter,
                   onCenterHold: widget.onCenterHold,
+                  onMenuHold: widget.onMenuHold,
+                  menuHoldLabel: widget.menuHoldLabel,
                   previousLabel: widget.previousLabel,
                   nextLabel: widget.nextLabel,
                 ),
@@ -407,6 +429,8 @@ class _ButtonSemantics extends StatelessWidget {
     required this.onPlayPause,
     required this.onCenter,
     required this.onCenterHold,
+    required this.onMenuHold,
+    required this.menuHoldLabel,
     required this.previousLabel,
     required this.nextLabel,
   });
@@ -420,20 +444,22 @@ class _ButtonSemantics extends StatelessWidget {
   final VoidCallback? onPlayPause;
   final VoidCallback? onCenter;
   final WheelHoldCallback? onCenterHold;
+  final WheelHoldCallback? onMenuHold;
+  final String menuHoldLabel;
 
-  /// The center button's long press: [onCenterHold], then [onCenter] if
-  /// the hold did nothing.
-  VoidCallback? get _longPress {
-    final WheelHoldCallback? hold = onCenterHold;
-    if (hold == null) {
-      return null;
-    }
-    return () {
-      if (!hold()) {
-        onCenter?.call();
-      }
-    };
-  }
+  /// A button's long press: [hold], then [press] if the hold did nothing, as
+  /// letting go of the button is. Like a screen reader's tap, it plays no
+  /// tick.
+  static VoidCallback? _longPress(
+    WheelHoldCallback? hold,
+    VoidCallback? press,
+  ) => hold == null
+      ? null
+      : () {
+          if (!hold()) {
+            press?.call();
+          }
+        };
 
   @override
   Widget build(BuildContext context) {
@@ -457,6 +483,7 @@ class _ButtonSemantics extends StatelessWidget {
           String label,
           VoidCallback? onTap, {
           VoidCallback? onLongPress,
+          Map<CustomSemanticsAction, VoidCallback>? actions,
         }) {
           return Positioned.fromRect(
             rect: rect,
@@ -467,6 +494,7 @@ class _ButtonSemantics extends StatelessWidget {
               label: label,
               onTap: onTap,
               onLongPress: onLongPress,
+              customSemanticsActions: actions,
               child: const SizedBox.expand(),
             ),
           );
@@ -474,7 +502,19 @@ class _ButtonSemantics extends StatelessWidget {
 
         return Stack(
           children: <Widget>[
-            button(ringButton(const Offset(0, -1)), 'Menu', onMenu),
+            button(
+              ringButton(const Offset(0, -1)),
+              'Menu',
+              onMenu,
+              onLongPress: _longPress(onMenuHold, onMenu),
+              // Named, so it's found without knowing about the hold.
+              actions: onMenuHold == null
+                  ? null
+                  : <CustomSemanticsAction, VoidCallback>{
+                      CustomSemanticsAction(label: menuHoldLabel): () =>
+                          onMenuHold?.call(),
+                    },
+            ),
             button(ringButton(const Offset(-1, 0)), previousLabel, onPrevious),
             button(ringButton(const Offset(1, 0)), nextLabel, onNext),
             button(ringButton(const Offset(0, 1)), 'Play/Pause', onPlayPause),
@@ -482,10 +522,7 @@ class _ButtonSemantics extends StatelessWidget {
               Rect.fromCircle(center: center, radius: centerRadius),
               'Select',
               onCenter,
-              // A screen reader's long press is a hold, and a press when the
-              // hold does nothing, as letting go of the button is. Like its
-              // tap, it plays no tick.
-              onLongPress: _longPress,
+              onLongPress: _longPress(onCenterHold, onCenter),
             ),
           ],
         );

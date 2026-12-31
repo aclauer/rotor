@@ -331,6 +331,16 @@ void main() {
 
       expect(title(tester), 'Rotor');
       expect(haptics.ticks, 0);
+
+      // MENU too, a screen down.
+      await pressCenter(tester);
+      final String opened = title(tester);
+      expect(opened, isNot('Rotor'));
+      await dim(tester);
+      final int ticks = haptics.ticks;
+      await holdMenu(tester);
+      expect(title(tester), opened);
+      expect(haptics.ticks, ticks);
       await tester.pumpWidget(const SizedBox());
     });
 
