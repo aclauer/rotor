@@ -190,6 +190,9 @@ class SpotifyPlayback implements Playback {
   /// is dropped.
   int _failedConnections = 0;
 
+  // Counts each [release], so a command that was running then stops.
+  int _releases = 0;
+
   /// How many commands were queued so far.
   int _queuedCommands = 0;
 
@@ -277,6 +280,7 @@ class SpotifyPlayback implements Playback {
   }
 
   Future<void> _playPending(_PendingPlay pending) async {
+    final int releases = _releases;
     // Every player state from here on. An episode to resume decides only
     // from the states after its play was sent (see [_resume]).
     final List<PlayerState> reported = <PlayerState>[];
@@ -297,10 +301,14 @@ class SpotifyPlayback implements Playback {
         // Spotify plays now, such as a speaker the phone casts to.
         final WebPlayPath? path = await webPlayer.play(
           request,
-          isWanted: () => identical(pending.request, request),
+          isWanted: () =>
+              identical(pending.request, request) && releases == _releases,
           onActiveDevice:
               _state.value.connection == PlaybackConnection.connected,
         );
+        if (releases != _releases) {
+          throw const _LetGo();
+        }
         if (path == null) {
           if (identical(pending.request, request)) {
             break;
@@ -676,26 +684,36 @@ class SpotifyPlayback implements Playback {
   }
 
   /// Lets go of the Spotify app, without pausing it, as something else plays
-  /// from now on: ends the connection, if any, and doesn't make it again
-  /// until the next command.
-  Future<void> release() async {
+  /// from now on. Commands and selections that wait or run are dropped
+  /// without an error, so none of them opens Spotify or plays later, and the
+  /// connection, if any, ends. The next command connects as usual.
+  void release() {
+    _releases++;
+    // Drops the commands that wait, as after a failed connection.
+    _failedConnections++;
+    _replaceablePlay = null;
+    _webPlayer?.supersede();
     _connectedWhenLeft = false;
     _resumeReconnect?.cancel();
     _resumeReconnect = null;
     if (_authorizing) {
-      await _remote.cancelAuthorization().catchError((Object _) {});
+      unawaited(_remote.cancelAuthorization().catchError((Object _) {}));
     }
-    await _enqueue(() async {
-      final PlayerState? player = _state.value.player;
-      if (player != null && !player.isPaused) {
-        // What it plays is no longer known, so nothing waits for it.
-        _setPlayer(player.pausedAt(player.position));
-      }
-      if (_state.value.connection != PlaybackConnection.disconnected) {
-        await _remote.disconnect().catchError((Object _) {});
-        _setConnection(PlaybackConnection.disconnected);
-      }
-    });
+    final PlayerState? player = _state.value.player;
+    if (player != null && !player.isPaused) {
+      // What it plays is no longer known.
+      _setPlayer(player.pausedAt(player.position));
+    }
+    final int releases = _releases;
+    unawaited(
+      _enqueue(() async {
+        if (_releases == releases &&
+            _state.value.connection != PlaybackConnection.disconnected) {
+          await _remote.disconnect().catchError((Object _) {});
+          _setConnection(PlaybackConnection.disconnected);
+        }
+      }),
+    );
   }
 
   /// Runs [command] after the ones before it. Never fails: a
@@ -713,10 +731,15 @@ class SpotifyPlayback implements Playback {
       if (_disposed || _failedConnections != failedConnections) {
         return;
       }
+      final int releases = _releases;
       try {
         await command();
+      } on _LetGo {
+        // Something else plays.
       } on PlaybackError catch (error) {
-        _report(error);
+        if (releases == _releases) {
+          _report(error);
+        }
       } on Object catch (error, stack) {
         debugPrint('Playback command failed: $error\n$stack');
         _report(const PlayRefused());
@@ -741,8 +764,12 @@ class SpotifyPlayback implements Playback {
     String Function() startUri,
     Future<void> Function(String? started) command,
   ) async {
+    final int releases = _releases;
     for (int attempt = 0; ; attempt++) {
       final String? started = await _ensureConnected(startUri);
+      if (releases != _releases) {
+        throw const _LetGo();
+      }
       try {
         await command(started);
         return;
@@ -952,6 +979,7 @@ class SpotifyPlayback implements Playback {
     if (clientId.isEmpty) {
       throw PlaybackNotSetUp(const SpotifyConfigMissing().message);
     }
+    final int releases = _releases;
     _events ??= _remote.events.listen(_onEvent);
     final bool installed;
     try {
@@ -989,6 +1017,9 @@ class SpotifyPlayback implements Playback {
     }
     if (_disposed) {
       throw const ConnectionFailed();
+    }
+    if (releases != _releases) {
+      throw const _LetGo();
     }
     final String uri = startUri();
     final bool switched = await _authorize(uri);
@@ -1249,4 +1280,9 @@ class _PendingPlay {
   int queuedAt = 0;
 
   late final Future<void> done;
+}
+
+/// Ends a command that was running when [SpotifyPlayback.release] was called.
+class _LetGo implements Exception {
+  const _LetGo();
 }

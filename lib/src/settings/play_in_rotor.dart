@@ -6,6 +6,7 @@ import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/playback/playback.dart';
+import 'package:rotor/src/playback/playback_message.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 
 /// Settings → Play in Rotor: songs play in Rotor instead of the Spotify app.
@@ -61,14 +62,19 @@ abstract final class PlayInRotor {
     final SpotifyAccount? account = SpotifyScope.maybeOf(context)?.account;
     return account == null ||
         !account.isLoggedIn ||
-        await _prompt(context, account);
+        (await _ask(context, account) ?? false);
   }
 
+  /// Shown when a song was chosen from the library of the account before.
+  static const String otherAccountMessage = 'New account. Choose again.';
+
   /// Before [request] plays: asks for a new login if the setting is on and
-  /// this one lacks a permission, once per launch and login. Answers whether
-  /// to go on. After Not Now it plays in the Spotify app; after a login with
-  /// another account it doesn't play, as it was chosen from the library of
-  /// the one before.
+  /// this one lacks a permission. Answers whether to go on.
+  ///
+  /// After Not Now it goes on, in the Spotify app, and isn't asked again
+  /// before the next launch or login. Going back plays nothing. After a login
+  /// with another account it doesn't play either, and says so, as it was
+  /// chosen from the library of the one before.
   static Future<bool> beforePlay(
     BuildContext context,
     PlayRequest request,
@@ -85,19 +91,28 @@ abstract final class PlayInRotor {
     }
     final int session = account.session;
     final String? user = account.profile?.id;
-    if (!await _prompt(context, account)) {
-      _declined[account] = session;
-      return true;
+    final bool? isAllowed = await _ask(context, account);
+    if (isAllowed != true) {
+      if (isAllowed == false) {
+        _declined[account] = session;
+      }
+      return isAllowed == false;
     }
     if (account.session == session) {
       return true;
     }
     await account.loadProfile();
-    return user != null && account.profile?.id == user;
+    if (user != null && account.profile?.id == user) {
+      return true;
+    }
+    if (context.mounted) {
+      PlaybackMessage.show(context, otherAccountMessage);
+    }
+    return false;
   }
 
-  static Future<bool> _prompt(BuildContext context, SpotifyAccount account) =>
-      PermissionPrompt.ensure(
+  static Future<bool?> _ask(BuildContext context, SpotifyAccount account) =>
+      PermissionPrompt.ask(
         context,
         account: account,
         scopes: scopes,
