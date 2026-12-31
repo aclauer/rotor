@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
@@ -109,7 +108,7 @@ void main() {
   late ConnectPlayback playback;
   late List<PlayerState> states;
   late List<PlaybackError> errors;
-  late List<(PlayRequest, String?)> selections;
+  late List<(PlayRequest, String)> selections;
   late bool plays;
 
   setUpInFakeTime(() {
@@ -117,7 +116,7 @@ void main() {
     foreground = ValueNotifier<bool>(true);
     states = <PlayerState>[];
     errors = <PlaybackError>[];
-    selections = <(PlayRequest, String?)>[];
+    selections = <(PlayRequest, String)>[];
     plays = true;
     playback = ConnectPlayback(
       api: SpotifyWebApi(
@@ -126,7 +125,7 @@ void main() {
         maxRateLimitRetries: 0,
         maxServerErrorRetries: 0,
       ),
-      playOn: (PlayRequest request, String? deviceId) async {
+      playOn: (PlayRequest request, String deviceId) async {
         selections.add((request, deviceId));
         return plays;
       },
@@ -312,12 +311,12 @@ void main() {
     await follow();
 
     await playback.togglePlayPause();
-    expect(states.last.isPaused, isTrue);
+    expect(playback.state.value.player?.isPaused, isTrue);
     await playback.togglePlayPause();
-    expect(states.last.isPaused, isFalse);
+    expect(playback.state.value.player?.isPaused, isFalse);
     await playback.skipNext();
     await playback.seek(const Duration(seconds: 30));
-    expect(states.last.position, const Duration(seconds: 30));
+    expect(playback.state.value.player?.position, const Duration(seconds: 30));
     expect(speaker.calls, <String>[
       'PUT /v1/me/player/pause',
       'PUT /v1/me/player/play',
@@ -361,10 +360,22 @@ void main() {
     await follow();
     const PlayRequest song = PlayRequest.track('spotify:track:z');
     await playback.play(song);
-    expect(selections, <(PlayRequest, String?)>[(song, 'speaker-1')]);
+    expect(selections, <(PlayRequest, String)>[(song, 'speaker-1')]);
 
     plays = false;
     await playback.play(song);
+    await pumpEventQueue();
+    expect(errors, <PlaybackError>[const PlayRefused()]);
+  });
+
+  test('a selection is refused on a device without an ID', () async {
+    speaker.id = null;
+    await follow();
+
+    await playback.play(const PlayRequest.track('spotify:track:z'));
+    await pumpEventQueue();
+
+    expect(selections, isEmpty);
     expect(errors, <PlaybackError>[const PlayRefused()]);
   });
 
