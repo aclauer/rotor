@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/status_icons.dart';
 import 'package:rotor/src/device/title_bar.dart';
+import 'package:rotor/src/library/spotify_account.dart';
+import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/now_playing/now_playing_screen.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -94,6 +96,17 @@ class RotorRobot {
     await tester.pumpWidget(const SizedBox.shrink());
     spotify.connected = false;
     await _open();
+  }
+
+  /// Ends the login and logs in again, wherever the app is, as when Spotify
+  /// ends it while a screen is open.
+  Future<void> logInAgain() async {
+    final SpotifyAccount account = SpotifyScope.maybeOf(
+      tester.element(find.byType(TitleBar)),
+    )!.account;
+    await account.logOut();
+    await account.logIn();
+    await tester.pump();
   }
 
   /// Leaves the app, as to the Home Screen.

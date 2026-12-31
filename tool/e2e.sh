@@ -21,7 +21,9 @@ xcrun simctl bootstatus "$device" -b >/dev/null
 if [ "${1:-}" = play ]; then
   shift
   exec flutter run -d "$device" -t integration_test/play_by_hand.dart \
-    --dart-define=SPOTIFY_CLIENT_ID=made-up "$@"
+    --dart-define=SPOTIFY_CLIENT_ID=made-up \
+    --dart-define=E2E_SIMULATOR="$device" "$@"
 fi
 exec flutter test integration_test/rotor_test.dart -d "$device" \
-  --dart-define=SPOTIFY_CLIENT_ID=made-up "$@"
+  --dart-define=SPOTIFY_CLIENT_ID=made-up \
+  --dart-define=E2E_SIMULATOR="$device" "$@"

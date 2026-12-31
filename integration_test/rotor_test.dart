@@ -439,58 +439,129 @@ void main() {
   });
 
   group('holding the center button', () {
-    testWidgets('likes the song playing, says so and goes back', (
-      WidgetTester tester,
-    ) async {
-      final RotorRobot rotor = await RotorRobot.install(
-        tester,
-        prepare: (FakeSpotify spotify) =>
-            spotify.catalog.savedSongs.removeWhere(
-              (Json saved) =>
-                  (saved['track']! as Json)['uri'] ==
-                  spotify.catalog.albumSongs['album3']!.first['uri'],
-            ),
-      );
-      final Json song = rotor.spotify.catalog.albumSongs['album3']!.first;
-      final String uri = FakeCatalog.uriOf(song);
-      await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio']);
-      await rotor.choose(nameOf(song));
-      await rotor.seeNowPlaying(nameOf(song));
+    /// Opens the options of the song or album highlighted or playing, and
+    /// answers Remove from Library's question with [answer].
+    Future<void> remove(RotorRobot rotor, {required String answer}) async {
+      await rotor.holdCenter();
+      await rotor.choose('Remove from Library');
+      await rotor.seeScreen('Remove from Library?');
+      expect(rotor.highlighted, 'Cancel');
+      await rotor.choose(answer);
+    }
 
+    /// Checks cancelling, removing and adding again, starting on [screen].
+    Future<void> changeLibrary(RotorRobot rotor, Json song) async {
+      final String screen = rotor.title;
+      final String uri = FakeCatalog.uriOf(song);
+      expect(rotor.spotify.isSaved(uri), isTrue);
+
+      await remove(rotor, answer: 'Cancel');
+      await rotor.seeScreen(nameOf(song));
+      expect(rotor.spotify.isSaved(uri), isTrue);
+      await rotor.menu();
+      await rotor.seeScreen(screen);
+
+      await remove(rotor, answer: 'Remove from Library');
+      await rotor.see('Removed from Library');
+      await rotor.seeScreen(screen);
+      expect(rotor.spotify.isSaved(uri), isFalse);
+
+      // Adding asks nothing.
       await rotor.holdCenter();
       await rotor.choose('Add to Library');
       await rotor.see('Added to Library');
-      await rotor.seeScreen('Now Playing');
+      await rotor.seeScreen(screen);
       expect(rotor.spotify.isSaved(uri), isTrue);
+      expect(
+        rotor.spotify.requests.where(
+          (String line) => line == 'DELETE me/library',
+        ),
+        hasLength(1),
+      );
+      expect(
+        rotor.spotify.requests.where((String line) => line == 'PUT me/library'),
+        hasLength(1),
+      );
+    }
 
+    testWidgets('on a song row removes it, if sure, and adds it again', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      final Json song = rotor.spotify.catalog.albumSongs['album3']![2];
+      await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio']);
+      await rotor.highlight(nameOf(song));
+      await changeLibrary(rotor, song);
+
+      // Added last, so it leads the liked songs.
       await rotor.home();
       await rotor.go(<String>['Music', 'Liked Songs']);
       await rotor.waitUntil(
-        'the new liked song first',
+        'the song first',
         () => rotor.rowTitles.firstOrNull == nameOf(song),
       );
-      await rotor.holdCenter();
-      await rotor.choose('Remove from Library');
-      await rotor.see('Removed from Library');
-      await rotor.seeScreen('Liked Songs');
-      await rotor.waitUntil(
-        'the song to go from the list',
-        () => rotor.rowTitles.firstOrNull != nameOf(song),
-      );
-      expect(rotor.spotify.isSaved(uri), isFalse);
     });
 
-    testWidgets('a like Spotify refuses says so and can be tried again', (
+    testWidgets('on Now Playing does the same for the song playing', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      final Json song = rotor.spotify.catalog.albumSongs['album3']![2];
+      await rotor.go(<String>[
+        'Music',
+        'Albums',
+        'Kitchen Radio',
+        nameOf(song),
+      ]);
+      await rotor.seeNowPlaying(nameOf(song));
+      await changeLibrary(rotor, song);
+      await rotor.seeNowPlaying(nameOf(song));
+    });
+
+    testWidgets('a song removed elsewhere is not added by a confirmed remove', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      final Json song = rotor.spotify.catalog.albumSongs['album3']![2];
+      final String uri = FakeCatalog.uriOf(song);
+      await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio']);
+      await rotor.highlight(nameOf(song));
+      await rotor.holdCenter();
+      await rotor.choose('Remove from Library');
+      await rotor.seeScreen('Remove from Library?');
+
+      rotor.spotify.removeElsewhere(uri);
+      // The options check the song again after a new login.
+      final int checks = rotor.spotify.libraryChecks;
+      await rotor.logInAgain();
+      await rotor.waitUntil(
+        'the song to be checked again',
+        () => rotor.spotify.libraryChecks > checks,
+      );
+      expect(rotor.title, 'Remove from Library?');
+      await rotor.choose('Remove from Library');
+      await rotor.seeScreen(nameOf(song));
+      await rotor.see('Add to Library');
+      await tester.pump(const Duration(seconds: 1));
+      expect(rotor.spotify.isSaved(uri), isFalse);
+      expect(
+        rotor.spotify.requests.where(
+          (String line) =>
+              line == 'PUT me/library' || line == 'DELETE me/library',
+        ),
+        isEmpty,
+      );
+    });
+
+    testWidgets('a change Spotify refuses can be tried again', (
       WidgetTester tester,
     ) async {
       final RotorRobot rotor = await RotorRobot.install(tester);
       await rotor.go(<String>['Music', 'Albums']);
-      await rotor.see('Kitchen Radio');
       await rotor.highlight('Kitchen Radio');
-      await rotor.holdCenter();
       // The app retries a server error once by itself.
       rotor.spotify.failNext('DELETE me/library', 500, times: 2);
-      await rotor.choose('Remove from Library');
+      await remove(rotor, answer: 'Remove from Library');
       await rotor.waitUntil(
         'both tries to fail',
         () =>
@@ -500,11 +571,10 @@ void main() {
             2,
       );
       expect(rotor.spotify.isSaved('spotify:album:album3'), isTrue);
-      await rotor.waitUntil(
-        'the error',
-        () => rotor.highlighted == 'Remove from Library',
-      );
-      await rotor.center();
+      await rotor.seeScreen('Kitchen Radio');
+      await rotor.choose('Remove from Library');
+      await rotor.seeScreen('Remove from Library?');
+      await rotor.choose('Remove from Library');
       await rotor.see('Removed from Library');
       expect(rotor.spotify.isSaved('spotify:album:album3'), isFalse);
     });

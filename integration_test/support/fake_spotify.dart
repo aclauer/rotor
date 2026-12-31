@@ -517,6 +517,13 @@ class FakeSpotify {
   bool isSaved(String uri) =>
       _savedList(uri).any((Json saved) => _savedUri(saved) == uri);
 
+  /// How often Rotor asked whether something is in the library.
+  int get libraryChecks =>
+      requests.where((String line) => line == 'GET me/library/contains').length;
+
+  /// Removes the song or album at [uri], as from another device.
+  void removeElsewhere(String uri) => _unsave(uri);
+
   List<Json> _savedList(String uri) => uri.startsWith('spotify:album:')
       ? catalog.savedAlbums
       : catalog.savedSongs;

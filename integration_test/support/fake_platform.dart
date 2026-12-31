@@ -58,22 +58,18 @@ class FakeSpotifyHost {
         (_) {},
       );
 
-  /// The name of the simulator this may run in.
-  static const String simulatorName = 'Rotor E2E';
+  /// The ID of the simulator this may run in, from `tool/e2e.sh`.
+  static const String _simulator = String.fromEnvironment('E2E_SIMULATOR');
 
   /// Fails anywhere but in the simulator kept for this, since it replaces
-  /// the app's login and settings, and without a made-up Client ID.
+  /// the app's login and settings.
   static void checkDevice() {
-    final String? name = Platform.environment['SIMULATOR_DEVICE_NAME'];
-    if (name != simulatorName) {
+    // A simulator keeps its apps' files in a folder named by its ID.
+    if (_simulator.isEmpty ||
+        !Directory.systemTemp.path.contains('/Devices/$_simulator/')) {
       throw StateError(
-        'The made-up Spotify only runs in the simulator "$simulatorName", '
-        'not on ${name ?? 'this device'}. See docs/end-to-end-tests.md.',
-      );
-    }
-    if (SpotifyConfig.clientId.isEmpty) {
-      throw StateError(
-        'Pass any Client ID: --dart-define=SPOTIFY_CLIENT_ID=made-up',
+        'The made-up Spotify only runs in its own simulator. Start it with '
+        'tool/e2e.sh. See docs/end-to-end-tests.md.',
       );
     }
   }

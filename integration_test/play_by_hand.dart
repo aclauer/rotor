@@ -12,8 +12,7 @@ import 'support/fake_spotify.dart';
 /// Opens the app on a made-up Spotify, to use by hand in a simulator:
 ///
 /// ```sh
-/// flutter run -t integration_test/play_by_hand.dart \
-///   --dart-define=SPOTIFY_CLIENT_ID=made-up
+/// tool/e2e.sh play
 /// ```
 ///
 /// The Live Activity is the real one. The VM service extension
