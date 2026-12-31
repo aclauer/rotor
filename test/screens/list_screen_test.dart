@@ -1275,10 +1275,63 @@ void main() {
     expect(find.bySemanticsLabel('$title, $artists'), findsOneWidget);
 
     // A short detail always shows.
-    await show(title, '3:07');
-    expect(_paragraph(tester, '3:07').didExceedMaxLines, isFalse);
+    await show(title, 'Abba');
+    expect(_paragraph(tester, 'Abba').didExceedMaxLines, isFalse);
     semantics.dispose();
   });
+
+  for (final bool largeText in <bool>[false, true]) {
+    testWidgets('narrow phone${largeText ? ' with Large Text' : ''}: an '
+        'album\'s long titles win over names, not over lengths', (
+      WidgetTester tester,
+    ) async {
+      usePhone(tester, narrowPhone);
+      const String title = 'A Very Long Song Title That Does Not Fit Here';
+      const String artists = 'An Artist, A Guest With A Long Name';
+      await tester.pumpWidget(
+        RotorApp(
+          root: const ListSpec(
+            title: 'Album',
+            items: <ListItem>[
+              ListItem(
+                title: title,
+                detail: artists,
+                titleFirst: true,
+                explicit: true,
+              ),
+              ListItem(title: title, detail: '1:02:03', explicit: true),
+              ListItem(
+                title: 'Hi',
+                detail: artists,
+                titleFirst: true,
+                explicit: true,
+              ),
+            ],
+          ),
+          haptics: FakeHaptics(),
+          settings: largeText ? _largeText() : null,
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
+      double titleWidth(int row) =>
+          tester.getSize(find.text(title).at(row)).width;
+      expect(titleWidth(0), greaterThan(titleWidth(1)));
+      expect(_paragraph(tester, '1:02:03').didExceedMaxLines, isFalse);
+      // Only the short title leaves room for the names.
+      expect(find.text(artists), findsOneWidget);
+      expect(_paragraph(tester, 'Hi').didExceedMaxLines, isFalse);
+      final Finder badges = find.byKey(ListRow.explicitBadgeKey);
+      expect(badges, findsNWidgets(3));
+      for (int row = 0; row < 3; row++) {
+        final Rect rowRect = tester.getRect(find.byType(ListRow).at(row));
+        expect(
+          tester.getRect(badges.at(row)).right,
+          lessThanOrEqualTo(rowRect.right - ListRow.padding),
+        );
+      }
+    });
+  }
 
   testWidgets('text written from right to left loses its end, in its place', (
     WidgetTester tester,
@@ -1312,6 +1365,34 @@ void main() {
     final double left = tester.getTopLeft(find.text('Song')).dx;
     expect(tester.getTopLeft(find.text(short)).dx, left);
     expect(tester.getTopLeft(find.text(long)).dx, left);
+  });
+
+  testWidgets('mixed text goes by its first letter, in titles and details', (
+    WidgetTester tester,
+  ) async {
+    const Map<String, TextDirection> texts = <String, TextDirection>{
+      'Habibi (حبيبي)': TextDirection.ltr,
+      'ليلة (Live at Cairo Opera House)': TextDirection.rtl,
+      'Album · فرقة المصابيح': TextDirection.ltr,
+    };
+    for (final MapEntry<String, TextDirection>(key: text, value: direction)
+        in texts.entries) {
+      await tester.pumpWidget(
+        _bare(
+          ListSpec(
+            title: 'Songs',
+            items: <ListItem>[
+              ListItem(title: text),
+              ListItem(title: 'Song', detail: text),
+            ],
+          ),
+        ),
+      );
+      expect(find.text(text), findsNWidgets(2));
+      for (final Text shown in tester.widgetList<Text>(find.text(text))) {
+        expect(shown.textDirection, direction, reason: text);
+      }
+    }
   });
 
   testWidgets('a label and value row shrinks to show both whole, or not at '

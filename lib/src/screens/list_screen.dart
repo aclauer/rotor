@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
-import 'package:intl/intl.dart' show Bidi;
 
 import 'package:rotor/src/art/list_art_panel.dart';
 import 'package:rotor/src/click_wheel/click_wheel.dart';
@@ -17,6 +16,7 @@ import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_retry.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
+import 'package:rotor/src/theme/text_direction.dart';
 
 /// A list screen: the title bar, then one row per item, with the
 /// highlighted row filled with the theme's selection gradient.
@@ -916,13 +916,6 @@ class ListRow extends StatelessWidget {
     return width;
   }
 
-  /// The direction [text] is written in, so one that's cut off loses its end
-  /// rather than its start.
-  static TextDirection _directionOf(String text) =>
-      Bidi.detectRtlDirectionality(text)
-      ? TextDirection.rtl
-      : TextDirection.ltr;
-
   /// How a row [rowWidth] wide shares its width between the title, with
   /// [badgeWidth] after it, and [detail]: the scale to draw both at, the
   /// detail text to draw, [shortDetail] when there is one and [detail]
@@ -1058,7 +1051,7 @@ class ListRow extends StatelessWidget {
                           maxLines: 1,
                           softWrap: false,
                           overflow: TextOverflow.ellipsis,
-                          textDirection: _directionOf(item.title),
+                          textDirection: directionOf(item.title),
                           textScaler: textScaler,
                           style: titleStyle,
                         ),
@@ -1097,7 +1090,7 @@ class ListRow extends StatelessWidget {
                         maxLines: 1,
                         softWrap: false,
                         overflow: TextOverflow.ellipsis,
-                        textDirection: _directionOf(shown),
+                        textDirection: directionOf(shown),
                         textScaler: textScaler,
                         style: detailStyle,
                       ),

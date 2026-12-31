@@ -431,7 +431,14 @@ void main() {
         'The Fakes',
         '1:02:03',
       ]);
-      expect(_rows(tester).every((ListRow row) => row.item.titleFirst), isTrue);
+      // Long names give way to the title, and a length never does.
+      expect(_rows(tester).map((ListRow row) => row.item.titleFirst), <bool>[
+        false,
+        true,
+        true,
+        true,
+        false,
+      ]);
     });
 
     testWidgets('a saved album opens with the songs it came with', (
