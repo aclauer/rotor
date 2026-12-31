@@ -25,6 +25,8 @@ import 'package:rotor/src/spotify/spotify_devices.dart';
 ///   device without saying so.
 /// - **It was offline** and nothing plays from the buffer, since Spotify may
 ///   have dropped the device meanwhile.
+/// - **Spotify no longer lists it** when the app comes back to the front
+///   after a while, with nothing playing. The page can't tell.
 ///
 /// It does so once. Only after music has played for [provenAfter] may it do
 /// so again, so nothing can make it load over and over. A command always
@@ -73,6 +75,10 @@ class RotorPlayback implements Playback {
     Duration(seconds: 1),
     Duration(seconds: 2),
   ];
+
+  /// How long the app has to be away before a player that is silent is
+  /// checked on the return, as Spotify drops an idle device after a while.
+  static const Duration checksAfter = Duration(seconds: 30);
 
   /// How long to wait before loading a player that didn't start once more.
   static const Duration reloadDelay = Duration(seconds: 2);
@@ -159,6 +165,10 @@ class RotorPlayback implements Playback {
   // The loaded page.
   bool _isOffline = false;
 
+  /// Whether Spotify has known the page's device, so if it doesn't any more,
+  /// waiting doesn't help.
+  bool _wasKnown = false;
+
   /// Whether Spotify may have dropped the device while it was offline.
   bool _mayBeLost = false;
 
@@ -177,6 +187,10 @@ class RotorPlayback implements Playback {
   Timer? _stuckTimer;
   DateTime? _stuckAt;
   DateTime? _foregroundSince;
+  DateTime? _awaySince;
+
+  /// The check whether Spotify still lists the player, while it runs.
+  Future<void>? _checking;
 
   /// What was last selected, to play on after a new load.
   PlayRequest? _request;
@@ -355,6 +369,7 @@ class RotorPlayback implements Playback {
   Future<void> _press(Future<void> Function() command) async {
     _presses++;
     final int life = _life;
+    await _checking;
     await _starting;
     if (life == _life && !_disposed) {
       _pressedAt = clock.now();
@@ -470,6 +485,9 @@ class RotorPlayback implements Playback {
   }
 
   Future<void> _startNewest() async {
+    // Shared by all selections of this run, so a newer one doesn't make a
+    // device that isn't found take longer.
+    final _Tries tries = _Tries();
     try {
       while (_next != null) {
         final PlayRequest? request = _next!.request;
@@ -478,6 +496,7 @@ class RotorPlayback implements Playback {
         final PlaybackError? error = await _tryStart(
           request,
           () => _selection == selection,
+          tries,
         );
         if (request is PlayShuffled && error != null) {
           await _web.undoShuffle();
@@ -503,6 +522,7 @@ class RotorPlayback implements Playback {
   Future<PlaybackError?> _tryStart(
     PlayRequest? request,
     bool Function() isWanted,
+    _Tries tries,
   ) async {
     final _Watch watch = _watch = _Watch(
       request,
@@ -510,8 +530,6 @@ class RotorPlayback implements Playback {
       replaced: List<PlayRequest>.of(_replaced),
       onLater: _changed,
     );
-    bool loadedAgain = false;
-    int tries = 0;
     while (true) {
       final String? device = await _readyDevice(isWanted);
       if (!isWanted()) {
@@ -529,8 +547,13 @@ class RotorPlayback implements Playback {
         isWanted,
         watch,
       );
+      final bool isDropped =
+          failure == WebPlayFailure.deviceNotFound &&
+          _wasKnown &&
+          !tries.loadedAgain;
       switch (failure) {
         case null:
+          _wasKnown = true;
           watch.taken();
           await _until(
             () => hasNews() || watch.isWrong,
@@ -540,8 +563,8 @@ class RotorPlayback implements Playback {
           // It may have worked all the same.
           await _until(hasNews, unansweredTimeout);
         case WebPlayFailure.deviceNotFound || WebPlayFailure.serverError
-            when tries < deviceRetries.length:
-          await _until(hasNews, deviceRetries[tries]);
+            when !isDropped && tries.count < deviceRetries.length:
+          await _until(hasNews, tries.wait(deviceRetries[tries.count]));
         case _:
           break;
       }
@@ -560,6 +583,7 @@ class RotorPlayback implements Playback {
         if (!_takeSpare()) {
           return const ConnectionFailed();
         }
+        tries.waitEnds = null;
         continue;
       }
       switch (failure) {
@@ -570,11 +594,18 @@ class RotorPlayback implements Playback {
         case null:
           return null;
         case WebPlayFailure.deviceNotFound || WebPlayFailure.serverError
-            when tries < deviceRetries.length:
-          tries++;
-        case WebPlayFailure.deviceNotFound when !loadedAgain:
-          // The player says it's ready, but Spotify doesn't know it.
-          loadedAgain = true;
+            when !isDropped && tries.count < deviceRetries.length:
+          tries
+            ..count += 1
+            ..waitEnds = null;
+        case WebPlayFailure.deviceNotFound when !tries.loadedAgain:
+          // The player says it's ready, but Spotify doesn't know it. The
+          // new one may take a moment too.
+          debugPrint("Playback: Spotify doesn't know the web player any more");
+          tries
+            ..loadedAgain = true
+            ..count = 0
+            ..waitEnds = null;
           _isLost = true;
         case _:
           return SpotifyWebPlayer.errorOf(failure);
@@ -742,6 +773,7 @@ class RotorPlayback implements Playback {
   void _forgetPage() {
     _hasItem = false;
     _isOffline = false;
+    _wasKnown = false;
     _mayBeLost = false;
     _isLost = false;
     _takeoverTimer?.cancel();
@@ -854,9 +886,41 @@ class RotorPlayback implements Playback {
 
   void _foregroundChanged() {
     final bool isFront = _inForeground.value;
-    _foregroundSince = isFront ? clock.now() : null;
+    final DateTime now = clock.now();
+    final DateTime? awaySince = _awaySince;
+    _foregroundSince = isFront ? now : null;
+    _awaySince = isFront ? null : now;
     if (isFront && _wanted) {
       _startLoad();
+      if (awaySince != null && now.difference(awaySince) >= checksAfter) {
+        _checking ??= _checkDevice().whenComplete(() => _checking = null);
+      }
+    }
+  }
+
+  /// Replaces a silent player that Spotify no longer lists, so the next
+  /// command doesn't have to find out. It starts no music and moves none from
+  /// another device. Without an answer, the player stays.
+  Future<void> _checkDevice() async {
+    final String? device = deviceId;
+    bool isIdle() =>
+        device != null &&
+        device == deviceId &&
+        _starting == null &&
+        !(_hasItem && !(_last?.isPaused ?? true));
+    if (!isIdle()) {
+      return;
+    }
+    final List<SpotifyDevice> listed;
+    try {
+      listed = await _devices.devices().timeout(onlineTimeout);
+    } on Object {
+      return;
+    }
+    if (isIdle() && !listed.any((SpotifyDevice other) => other.id == device)) {
+      debugPrint('Playback: Spotify no longer lists the web player');
+      _mayBeLost = true;
+      _replaceIfPaused();
     }
   }
 
@@ -933,6 +997,7 @@ class RotorPlayback implements Playback {
     }
     _takeoverTimer?.cancel();
     _hasItem = true;
+    _wasKnown = true;
     _last = state;
     if (!state.isPaused && !state.isLoading) {
       // It works after all, such as when resumed from the lock screen.
@@ -1056,6 +1121,24 @@ class RotorPlayback implements Playback {
     if (!_errors.isClosed) {
       _errors.add(error);
     }
+  }
+}
+
+/// How often a device wasn't found while selections start.
+class _Tries {
+  /// How many of [RotorPlayback.deviceRetries] were waited for.
+  int count = 0;
+
+  /// When the wait that runs, or that a newer selection cut short, ends.
+  DateTime? waitEnds;
+
+  /// Whether the player was loaded again for it.
+  bool loadedAgain = false;
+
+  /// What is left of a wait of [time] that starts now, unless it had started.
+  Duration wait(Duration time) {
+    final DateTime now = clock.now();
+    return (waitEnds ??= now.add(time)).difference(now);
   }
 }
 
