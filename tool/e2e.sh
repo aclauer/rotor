@@ -75,9 +75,12 @@ rm -f "$end_pages"
   while sleep 0.5; do
     [ -e "$end_pages" ] || continue
     rm -f "$end_pages"
-    xcrun simctl spawn "$device" launchctl list |
-      awk '/WebKit.WebContent/ && $1 ~ /^[0-9]+$/ { print $1 }' |
-      while read -r pid; do kill -9 "$pid" || true; done
+    # They run under the simulator's own launchd, whose command has its ID.
+    pgrep -f "launchd_sim .*$device" | while read -r launchd; do
+      pgrep -P "$launchd" -f Extensions/WebContent | while read -r pid; do
+        kill -9 "$pid" || true
+      done
+    done
   done
 ) &
 watcher=$!
