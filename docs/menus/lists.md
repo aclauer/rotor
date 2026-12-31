@@ -30,7 +30,7 @@ What the screen shows:
 `ListScreen` (`lib/src/screens/list_screen.dart`) shows:
 
 - the title bar with the spec's title
-- one row per item, `listRowHeight` tall (taller with Large Text, see [Feedback and settings](../feedback-and-settings.md#large-text)), with the title on the left in `listTextStyle`, and the detail text in `listDetailTextStyle` and the chevron on the right
+- one row per item, `listRowHeight` tall (taller with Large Text, see [Feedback and settings](../feedback-and-settings.md#large-text)), with the title on the left in `listTextStyle`, and the detail text in `listDetailTextStyle` and the chevron on the right. The detail can take up to 45% of the row's width (`ListRow.detailMaxFraction`), or all the space the title leaves free when that's more; past that, it ends with an ellipsis. A row whose title and detail are a label and its value, as in Get Info (`ListItem.shrinksToFit`), draws both smaller instead, down to 70% (`ListRow.minTextScale`), so both show whole on a narrow phone
 - the highlighted row filled with `selectionGradient`, its title in `listSelectedTextStyle`, and its detail, chevron and check mark in `selectionForegroundColor`
 - on the chosen row of a set of choices (`ListItem.isCurrentChoice`: a `checked` row, or a `chooses` row while its value is current), a drawn check mark (`CheckMarkPainter`) in the chevron's place, never a font glyph: a short and a long stroke, 9 x 7 pt at the Classic row height, in a box `ListRow.chevronWidth` wide; both grow with the row height under Large Text, so the check always fits. A screen reader hears the row as checked. When the rows first arrive, the highlight starts on that row, as on the iPod, so pressing the center button right away keeps the choice
 
