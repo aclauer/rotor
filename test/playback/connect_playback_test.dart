@@ -380,6 +380,15 @@ void main() {
     expect(errors, <PlaybackError>[const PlayRefused()]);
   });
 
+  test('an error arrives before the command ends', () async {
+    await follow();
+    plays = false;
+
+    await playback.play(const PlayRequest.track('spotify:track:z'));
+
+    expect(errors, <PlaybackError>[const PlayRefused()]);
+  });
+
   test('a selection is refused on a device without an ID', () async {
     speaker.id = null;
     await follow();
