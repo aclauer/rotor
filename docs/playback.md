@@ -174,8 +174,8 @@ Now Playing opens once the command ends, so it opens on the resumed position.
 
 - **Following.** `read()` asks once what plays where. `start` follows it, from that answer or from a new read, and `stop` ends it: no more requests, and late answers are dropped. `device` is the device the music plays on, which may change. The caller decides which devices to follow.
 - **Reading the player.** It reads `GET /me/player` every 5 seconds, sooner when the track is about to end, and every 15 seconds while paused. It reads only while the app is in the foreground, and at once when it comes back. After a failure it waits twice as long each time, up to a minute, and after a rate limit at least as long as Spotify asked. `playerStates` gets only what's new: another track, a pause, or a position more than a second off.
-- **Commands** run one at a time on the active device, and it reads the player a second after each. A pause, a resume and a seek show at once. ⏮ starts the track again from 3 seconds on. A selection plays on the followed device, through a function it's given.
-- **Failures.** A refused command shows "Spotify couldn't play that." or that Premium is needed, and anything else "Couldn't connect to Spotify." It goes on following.
+- **Commands** run one at a time on the active device, and it reads the player a second after each. If Spotify still says what was before the command, it reads again, up to 3 more times, before it believes that. A pause, a resume and a seek show at once. ⏮ starts the track again from 3 seconds on. A selection plays on the followed device, through a function it's given; a newer one replaces those before it.
+- **Failures.** A selection that doesn't play shows "Spotify couldn't play that.", and a refused button "The device didn't accept that." Others say that Premium is needed, that the device isn't available any more, or "Couldn't connect to Spotify." It goes on following.
 
 ## Shuffle Songs
 

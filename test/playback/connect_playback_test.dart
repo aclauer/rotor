@@ -110,6 +110,8 @@ void main() {
   late List<PlaybackError> errors;
   late List<(PlayRequest, String)> selections;
   late bool plays;
+  late bool Function() wanted;
+  Completer<void>? playGate;
 
   setUpInFakeTime(() {
     speaker = _Speaker();
@@ -118,6 +120,7 @@ void main() {
     errors = <PlaybackError>[];
     selections = <(PlayRequest, String)>[];
     plays = true;
+    playGate = null;
     playback = ConnectPlayback(
       api: SpotifyWebApi(
         auth: FakeSpotifyAuth(loggedIn: true),
@@ -125,10 +128,17 @@ void main() {
         maxRateLimitRetries: 0,
         maxServerErrorRetries: 0,
       ),
-      playOn: (PlayRequest request, String deviceId) async {
-        selections.add((request, deviceId));
-        return plays;
-      },
+      playOn:
+          (
+            PlayRequest request,
+            String deviceId, {
+            required bool Function() isWanted,
+          }) async {
+            selections.add((request, deviceId));
+            wanted = isWanted;
+            await playGate?.future;
+            return plays;
+          },
       inForeground: foreground,
     );
     playback.playerStates.listen(states.add);
@@ -379,6 +389,146 @@ void main() {
     expect(errors, <PlaybackError>[const PlayRefused()]);
   });
 
+  test('a selection before the first read asks where to play', () async {
+    playback.start();
+    await playback.play(const PlayRequest.track('spotify:track:z'));
+    expect(selections.single.$2, 'speaker-1');
+
+    speaker.gone = true;
+    playback
+      ..stop()
+      ..start();
+    await playback.play(const PlayRequest.track('spotify:track:z'));
+    await pumpEventQueue();
+    expect(selections, hasLength(1));
+    expect(errors, <PlaybackError>[const DeviceUnavailable()]);
+  });
+
+  test('only the newest of quick selections plays', () async {
+    await follow();
+    playGate = Completer<void>();
+    plays = false;
+    PlayRequest song(String id) => PlayRequest.track('spotify:track:$id');
+
+    final Future<void> first = playback.play(song('1'));
+    await pumpEventQueue();
+    expect(wanted(), isTrue);
+    final Future<void> second = playback.play(song('2'));
+    final Future<void> third = playback.play(song('3'));
+    // The one that runs is no longer wanted, and the next never starts.
+    expect(wanted(), isFalse);
+    playGate!.complete();
+    playGate = null;
+    await first;
+    plays = true;
+    await Future.wait(<Future<void>>[second, third]);
+    await pumpEventQueue();
+
+    expect(selections.map(((PlayRequest, String) s) => s.$1), <PlayRequest>[
+      song('1'),
+      song('3'),
+    ]);
+    expect(errors, isEmpty);
+  });
+
+  test('stop during a selection ends it without an error', () async {
+    await follow();
+    playGate = Completer<void>();
+    plays = false;
+    final Future<void> played = playback.play(
+      const PlayRequest.track('spotify:track:z'),
+    );
+    await pumpEventQueue();
+
+    playback.stop();
+    expect(wanted(), isFalse);
+    playGate!.complete();
+    await played;
+    await wait(60000);
+
+    expect(errors, isEmpty);
+    expect(speaker.reads, 0);
+  });
+
+  group('an answer that still says what was before', () {
+    test('a pause or a resume is read again, and not shown', () async {
+      await follow();
+      await playback.togglePlayPause();
+      await wait(2010);
+      // Still playing, says Spotify.
+      expect(speaker.reads, 2);
+      expect(playback.state.value.player?.isPaused, isTrue);
+
+      speaker.playing = false;
+      await wait(1000);
+      expect(speaker.reads, 3);
+      await wait(10000);
+      expect(speaker.reads, 3);
+
+      speaker.calls.clear();
+      await playback.togglePlayPause();
+      await wait(1010);
+      expect(playback.state.value.player?.isPaused, isFalse);
+      speaker.playing = true;
+      await wait(1000);
+      expect(speaker.reads, 2);
+      expect(playback.state.value.player?.isPaused, isFalse);
+    });
+
+    test('a skip is read again until the track changes', () async {
+      await follow();
+      await playback.skipNext();
+      speaker.progress = 11000;
+      await wait(1000);
+      expect(speaker.reads, 1);
+
+      speaker
+        ..item = <String, Object?>{..._song, 'uri': 'spotify:track:b'}
+        ..progress = 500;
+      await wait(1000);
+      expect(speaker.reads, 2);
+      expect(playback.state.value.player?.trackUri, 'spotify:track:b');
+      await wait(4000);
+      expect(speaker.reads, 2);
+    });
+
+    test('is believed after a few tries', () async {
+      await follow();
+      await playback.togglePlayPause();
+
+      await wait(4010);
+
+      expect(speaker.reads, 1 + ConnectPlayback.maxRechecks);
+      expect(playback.state.value.player?.isPaused, isFalse);
+    });
+  });
+
+  test('plays on with nothing to describe, such as an ad', () async {
+    speaker.item = null;
+    await follow();
+    expect(playback.state.value.player, isNull);
+
+    // Read as often as a song, and ⏯ pauses it.
+    await wait(5000);
+    expect(speaker.reads, 1);
+    speaker.calls.clear();
+    await playback.togglePlayPause();
+    expect(speaker.calls, <String>['PUT /v1/me/player/pause']);
+  });
+
+  test('without widths, the first cover is the widest', () async {
+    speaker.item = <String, Object?>{
+      ..._song,
+      'album': <String, Object?>{
+        'images': <Object?>[
+          <String, Object?>{'url': 'https://img.test/1'},
+          <String, Object?>{'url': 'https://img.test/2'},
+        ],
+      },
+    };
+    expect((await playback.read())!.player!.imageRef, 'https://img.test/1');
+  });
+
   test('nothing is sent while stopped', () async {
     await playback.togglePlayPause();
     await playback.play(const PlayRequest.track('spotify:track:z'));
@@ -389,8 +539,13 @@ void main() {
 
   for (final (int status, String body, Type error) in <(int, String, Type)>[
     (403, '{"error":{"reason":"PREMIUM_REQUIRED"}}', PremiumRequired),
-    (403, '', PlayRefused),
-    (404, '', PlayRefused),
+    (
+      403,
+      '{"error":{"message":"Player command failed: Premium required"}}',
+      PremiumRequired,
+    ),
+    (403, '', CommandRefused),
+    (404, '', DeviceUnavailable),
     (500, '', ConnectionFailed),
   ]) {
     test('a $status $body reports $error and goes on following', () async {

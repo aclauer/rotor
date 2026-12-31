@@ -87,7 +87,9 @@ class ConnectSnapshot {
     if (images is List<Object?>) {
       for (final Object? json in images) {
         final SpotifyImage? image = SpotifyImage.tryParse(json);
-        if (image != null && (image.width ?? 0) >= (widest?.width ?? 0)) {
+        // Spotify lists the widest first, so without widths that one stays.
+        if (image != null &&
+            (widest == null || (image.width ?? 0) > (widest.width ?? 0))) {
           widest = image;
         }
       }
@@ -120,9 +122,19 @@ class ConnectSnapshot {
 /// and at least as long as Spotify asked after a rate limit.
 ///
 /// **Commands** run one at a time, on the active device, and are followed by
-/// one read after [commandSettle], as Spotify reports a change late. A pause,
-/// a resume and a seek show at once. Selections play through the function
-/// it's given, on [device], which answers whether it plays.
+/// a read after [commandSettle], as Spotify reports a change late. An answer
+/// that still says what was before the command is read again, at most
+/// [maxRechecks] times. A pause, a resume and a seek show at once.
+///
+/// **Selections** play on [device] through the function it's given, which
+/// answers whether it plays, or throws a [PlaybackError] that says why not.
+/// A newer selection replaces the ones before it: those still waiting are
+/// dropped, and the function's `isWanted` answers false for the one that
+/// runs, as it does after [stop].
+///
+/// Give it a [SpotifyWebApi] for playback, with a short timeout and no wait
+/// after a rate limit: with a patient one, a late answer holds up the
+/// commands after it.
 class ConnectPlayback implements Playback {
   ConnectPlayback({
     required this._api,
@@ -135,7 +147,12 @@ class ConnectPlayback implements Playback {
   }
 
   final SpotifyWebApi _api;
-  final Future<bool> Function(PlayRequest request, String deviceId) _playOn;
+  final Future<bool> Function(
+    PlayRequest request,
+    String deviceId, {
+    required bool Function() isWanted,
+  })
+  _playOn;
 
   /// Whether the app is in the foreground.
   final ValueListenable<bool> inForeground;
@@ -149,6 +166,9 @@ class ConnectPlayback implements Playback {
 
   /// How long after a command it reads the player.
   static const Duration commandSettle = Duration(seconds: 1);
+
+  /// How often it reads again when an answer doesn't show a command yet.
+  static const int maxRechecks = 3;
 
   /// How far into a track ⏮ starts it again rather than going back.
   static const Duration restartAfter = Duration(seconds: 3);
@@ -177,6 +197,17 @@ class ConnectPlayback implements Playback {
   // Changes with every read and command, so an answer from before the last
   // one is dropped.
   int _changes = 0;
+
+  // Counts selections, so only the newest one plays.
+  int _selections = 0;
+
+  // Whether the device plays, also when Spotify doesn't say what.
+  bool _isPlaying = false;
+
+  // Whether an answer still says what was before the last command, or null
+  // once one showed the command.
+  bool Function(ConnectSnapshot snapshot)? _isStale;
+  int _rechecks = 0;
 
   Timer? _timer;
   int _failures = 0;
@@ -218,6 +249,8 @@ class ConnectPlayback implements Playback {
     _changes++;
     _following = true;
     _failures = 0;
+    _isPlaying = false;
+    _isStale = null;
     _state.value = _state.value.copyWith(
       connection: PlaybackConnection.connected,
     );
@@ -281,6 +314,14 @@ class ConnectPlayback implements Playback {
         return;
       }
       _failures = 0;
+      if (snapshot != null &&
+          (_isStale?.call(snapshot) ?? false) &&
+          _rechecks < maxRechecks) {
+        _rechecks++;
+        _pollIn(commandSettle);
+        return;
+      }
+      _isStale = null;
       _show(snapshot);
     } on Object catch (error) {
       _noteRateLimit(error);
@@ -301,9 +342,12 @@ class ConnectPlayback implements Playback {
 
   /// How long until the next read, after one that worked.
   Duration get _nextPoll {
-    final PlayerState? player = _state.value.player;
-    if (_device.value == null || player == null || player.isPaused) {
+    if (_device.value == null || !_isPlaying) {
       return pausedPollInterval;
+    }
+    final PlayerState? player = _state.value.player;
+    if (player == null) {
+      return pollInterval;
     }
     final Duration left = player.duration - _positionOf(player) + commandSettle;
     return left > commandSettle && left < pollInterval ? left : pollInterval;
@@ -327,6 +371,7 @@ class ConnectPlayback implements Playback {
 
   void _show(ConnectSnapshot? snapshot) {
     _device.value = snapshot?.device;
+    _isPlaying = snapshot?.isPlaying ?? false;
     final PlayerState? old = _state.value.player;
     if (snapshot == null) {
       // No device is active: what played last is loaded nowhere.
@@ -380,18 +425,25 @@ class ConnectPlayback implements Playback {
     reportedAt: at ?? clock.now(),
   );
 
-  /// Runs [command] after the ones before it, unless it was stopped
-  /// meanwhile, and reports its failure.
-  Future<void> _run(Future<void> Function() command) {
+  /// Runs [command] after the ones before it, unless it was stopped or is
+  /// no longer [isWanted] by then, and reports its failure. [command] answers
+  /// which reads don't show it yet, or null for none.
+  Future<void> _run(
+    Future<bool Function(ConnectSnapshot snapshot)?> Function() command, {
+    bool Function()? isWanted,
+  }) {
     final int session = _session;
+    bool isCurrent() =>
+        _following && session == _session && (isWanted?.call() ?? true);
     return _tail = _tail.then((_) async {
-      if (!_following || session != _session) {
+      if (!isCurrent()) {
         return;
       }
       _changes++;
       PlaybackError? failure;
+      bool Function(ConnectSnapshot snapshot)? isStale;
       try {
-        await command();
+        isStale = await command();
       } on PlaybackError catch (error) {
         failure = error;
       } on Object catch (error) {
@@ -403,7 +455,9 @@ class ConnectPlayback implements Playback {
       }
       // An answer read while the command ran may be from before it.
       _changes++;
-      if (failure != null) {
+      _isStale = isStale;
+      _rechecks = 0;
+      if (failure != null && isCurrent()) {
         _errors.add(failure);
       }
       _pollIn(commandSettle);
@@ -411,14 +465,27 @@ class ConnectPlayback implements Playback {
   }
 
   static PlaybackError _failure(Object error) => switch (error) {
-    SpotifyApiForbidden(:final String? reason)
-        when reason == SpotifyWebDevices.premiumRequiredReason =>
+    SpotifyApiForbidden(:final String? reason, :final String? detail)
+        when reason == SpotifyWebDevices.premiumRequiredReason ||
+            (detail?.toLowerCase().contains('premium') ?? false) =>
       const PremiumRequired(),
+    SpotifyApiNotFound() => const DeviceUnavailable(),
     SpotifyApiForbidden() ||
-    SpotifyApiNotFound() ||
-    SpotifyApiFailed(statusCode: < 500) => const PlayRefused(),
+    SpotifyApiFailed(statusCode: < 500) => const CommandRefused(),
     _ => const ConnectionFailed(),
   };
+
+  /// Answers whether a read says that what plays now simply played on.
+  bool Function(ConnectSnapshot snapshot) _playedOn() {
+    final PlayerState? before = _state.value.player;
+    return (ConnectSnapshot snapshot) {
+      final PlayerState? now = snapshot.player;
+      return before != null &&
+          now != null &&
+          now.trackUri == before.trackUri &&
+          (_positionOf(now) - _positionOf(before)).abs() < restartAfter;
+    };
+  }
 
   Future<void> _send(
     String method,
@@ -426,56 +493,97 @@ class ConnectPlayback implements Playback {
     Map<String, String>? query,
   ]) => _api.send(method, _api.endpoint('me/player/$path', query));
 
-  /// Shows [change] of the loaded track, if any, once a command worked.
-  void _expect(int session, PlayerState Function(PlayerState player) change) {
-    final PlayerState? player = _state.value.player;
+  /// Shows [player] once a command worked, unless it was stopped meanwhile.
+  void _expect(int session, PlayerState? player) {
     if (session == _session && player != null) {
-      _publish(change(player));
+      _publish(player);
     }
   }
 
   @override
-  Future<void> play(PlayRequest request) => _run(() async {
-    final String? deviceId = _device.value?.id;
-    if (deviceId == null || !await _playOn(request, deviceId)) {
-      throw const PlayRefused();
-    }
-  });
+  Future<void> play(PlayRequest request) {
+    final int selection = ++_selections;
+    final int session = _session;
+    bool isWanted() =>
+        _following && session == _session && selection == _selections;
+    return _run(() async {
+      if (_device.value == null) {
+        // Started just now, or nothing was active at the last read.
+        final ConnectSnapshot? snapshot = await read();
+        if (!isWanted()) {
+          return null;
+        }
+        _show(snapshot);
+      }
+      final SpotifyDevice? device = _device.value;
+      if (device == null) {
+        throw const DeviceUnavailable();
+      }
+      final bool Function(ConnectSnapshot snapshot) playedOn = _playedOn();
+      final String? deviceId = device.id;
+      if (deviceId == null ||
+          !await _playOn(request, deviceId, isWanted: isWanted)) {
+        throw const PlayRefused();
+      }
+      return playedOn;
+    }, isWanted: isWanted);
+  }
 
   @override
   Future<void> togglePlayPause() => _run(() async {
     final int session = _session;
-    final bool resumes = _state.value.player?.isPaused ?? true;
+    final bool resumes = !_isPlaying;
     await _send('PUT', resumes ? 'play' : 'pause');
+    if (session == _session) {
+      _isPlaying = resumes;
+    }
+    final PlayerState? player = _state.value.player;
     _expect(
       session,
-      (PlayerState player) => _moved(player, isPaused: !resumes),
+      player == null ? null : _moved(player, isPaused: !resumes),
     );
+    return (ConnectSnapshot snapshot) => snapshot.isPlaying != resumes;
   });
 
   @override
-  Future<void> skipNext() => _run(() => _send('POST', 'next'));
+  Future<void> skipNext() => _run(() => _skip('next'));
 
   @override
   Future<void> skipPrevious() => _run(() {
     final PlayerState? player = _state.value.player;
     return player != null && _positionOf(player) >= restartAfter
         ? _seek(Duration.zero)
-        : _send('POST', 'previous');
+        : _skip('previous');
   });
+
+  Future<bool Function(ConnectSnapshot snapshot)> _skip(String path) async {
+    final bool Function(ConnectSnapshot snapshot) playedOn = _playedOn();
+    await _send('POST', path);
+    return playedOn;
+  }
 
   @override
   Future<void> seek(Duration position) => _run(() => _seek(position));
 
-  Future<void> _seek(Duration position) async {
+  Future<bool Function(ConnectSnapshot snapshot)> _seek(
+    Duration position,
+  ) async {
     final int session = _session;
     await _send('PUT', 'seek', <String, String>{
       'position_ms': '${math.max(0, position.inMilliseconds)}',
     });
-    _expect(
-      session,
-      (PlayerState player) => _moved(player, position: position),
-    );
+    final PlayerState? player = _state.value.player;
+    final PlayerState? sought = player == null
+        ? null
+        : _moved(player, position: position);
+    _expect(session, sought);
+    return (ConnectSnapshot snapshot) {
+      final PlayerState? now = snapshot.player;
+      return sought != null &&
+          now != null &&
+          now.trackUri == sought.trackUri &&
+          (_positionOf(now) - _positionOf(sought)).abs() > restartAfter;
+    };
   }
 
   /// Loads the cover at the web address [imageRef]. The last one is kept.
