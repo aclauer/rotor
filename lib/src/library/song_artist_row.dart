@@ -180,9 +180,11 @@ class SongArtistRow extends ChangeNotifier {
   /// The row, or null for none. [enabled] is whether it may start a change
   /// now, and [onChanged] runs once Spotify confirmed one, with the title to
   /// show for it. [onPick] opens the list of several artists. With
-  /// [retriedElsewhere], another row offers to try again.
+  /// [retriedElsewhere], another row offers to try again. [onRetry] does,
+  /// once Spotify allows it.
   ListItem? row({
     required bool retriedElsewhere,
+    required VoidCallback onRetry,
     required bool Function() enabled,
     required void Function(BuildContext context, ListSpec list) onPick,
     required void Function(
@@ -201,7 +203,7 @@ class SongArtistRow extends ChangeNotifier {
         detail: names.isEmpty ? null : names,
         dropsDetail: true,
         speaksDetail: true,
-        onSelect: retriedElsewhere ? null : (_) => retry(),
+        onSelect: retriedElsewhere ? null : (_) => onRetry(),
       );
     }
     final List<SpotifyArtist>? artists = _artists;

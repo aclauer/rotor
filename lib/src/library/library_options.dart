@@ -563,6 +563,7 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
   /// The [SongArtistRow], last and away from the song's own row.
   ListItem? get _artistRow => _artist?.row(
     retriedElsewhere: _stage == _Stage.failed && _checkFailed,
+    onRetry: _retry,
     enabled: () => _canLeave && _stage != _Stage.done,
     onPick: (BuildContext context, ListSpec list) => unawaited(
       Navigator.of(context).pushReplacement(ScreenRoute<void>(list)),

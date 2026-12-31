@@ -304,6 +304,40 @@ void main() {
     );
   }
 
+  test("the artist's own Try Again waits too, when only the lookup was "
+      'refused', () async {
+    const Duration wait = Duration(seconds: 30);
+    DateTime now = DateTime.utc(2026, 12, 9, 12);
+    library = FakeSpotifyLibrary()
+      ..tracks['s'] = _song(<SpotifyArtist>[_ann])
+      ..errors['track'] = const SpotifyRateLimited(retryAfter: wait);
+    final LibraryOptionsSource source = LibraryOptionsSource(
+      fakeSpotify(library: library, clock: () => now),
+      'spotify:track:s',
+      info: SongInfo(GetInfo.songOf(_playing)),
+    );
+    addTearDown(source.dispose);
+    await pumpEventQueue();
+    // The song's own check worked.
+    expect(source.value.items[1].title, LibraryOptions.addTitle);
+    expect(source.value.items.last.title, LibraryOptions.tryAgainTitle);
+    expect(library.calls['track'], 1);
+    library.errors.clear();
+
+    now = now.add(wait - const Duration(seconds: 1));
+    source.value.items.last.onSelect!(_NoContext());
+    source.value.items.last.onSelect!(_NoContext());
+    await pumpEventQueue();
+    expect(source.value.isLoading, isTrue);
+    expect(library.calls['track'], 1);
+
+    now = now.add(const Duration(seconds: 1));
+    source.value.items.last.onSelect!(_NoContext());
+    await pumpEventQueue();
+    expect(library.calls['track'], 2);
+    expect(source.value.items.last.title, SongArtistRow.addTitle);
+  });
+
   test('no title is longer than the longest of the song\'s own row', () {
     for (final String title in <String>[
       SongArtistRow.addTitle,
