@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -124,6 +126,21 @@ void main() {
   const int songs = 4;
   const int likedSongs = 5;
 
+  /// Selects the options' add or remove row, after Get Info.
+  Future<void> change(WidgetTester tester) => open(tester, 1);
+
+  /// On the screen that asks before removing, checks that Cancel comes
+  /// first and highlighted, then selects Remove from Library.
+  Future<void> confirmRemove(WidgetTester tester) async {
+    expect(_title(tester), LibraryOptions.confirmRemoveTitle);
+    expect(_titles(tester), <String>[
+      SpotifyMenus.cancelTitle,
+      LibraryOptions.removeTitle,
+    ]);
+    expect(_selected(tester), 0);
+    await open(tester, 1);
+  }
+
   /// Lets the confirmation show and the screen go back.
   Future<void> confirm(WidgetTester tester) async {
     await tester.pump(LibraryOptions.confirmationDuration);
@@ -145,13 +162,14 @@ void main() {
     expect(haptics.ticks, ticks + 1);
     expect(_title(tester), 'apple');
     expect(_titles(tester), <String>[
-      LibraryOptions.removeTitle,
       GetInfo.title,
+      LibraryOptions.removeTitle,
     ]);
     // The hold didn't also play the song.
     expect(playback.requests, isEmpty);
 
-    await pressCenter(tester);
+    await change(tester);
+    await confirmRemove(tester);
     expect(library.libraryChanges, <String>['-spotify:track:apple']);
     expect(_titles(tester), <String>[LibraryOptions.removedTitle]);
 
@@ -183,9 +201,9 @@ void main() {
 
     await holdCenter(tester);
     expect(_title(tester), 'Unsaved');
-    expect(_titles(tester), <String>[LibraryOptions.addTitle, GetInfo.title]);
+    expect(_titles(tester), <String>[GetInfo.title, LibraryOptions.addTitle]);
 
-    await pressCenter(tester);
+    await change(tester);
     expect(_titles(tester), <String>[LibraryOptions.addedTitle]);
     await confirm(tester);
     expect(_title(tester), 'Mocks');
@@ -219,8 +237,8 @@ void main() {
     expect(_titles(tester), <String>['Mocked', 'apple']);
 
     await holdCenter(tester);
-    expect(_titles(tester), <String>[LibraryOptions.addTitle, GetInfo.title]);
-    await pressCenter(tester);
+    expect(_titles(tester), <String>[GetInfo.title, LibraryOptions.addTitle]);
+    await change(tester);
     await confirm(tester);
 
     await pressMenu(tester);
@@ -246,7 +264,8 @@ void main() {
 
     await highlight(tester, 1);
     await holdCenter(tester);
-    await pressCenter(tester);
+    await change(tester);
+    await confirmRemove(tester);
     await confirm(tester);
 
     // The open list shows the new rows in its order without reopening.
@@ -271,17 +290,18 @@ void main() {
     await highlight(tester, 1);
     await holdCenter(tester);
     expect(_title(tester), 'Mocks');
-    expect(_titles(tester), <String>[LibraryOptions.addTitle, GetInfo.title]);
-    await pressCenter(tester);
+    expect(_titles(tester), <String>[GetInfo.title, LibraryOptions.addTitle]);
+    await change(tester);
     await confirm(tester);
 
     await highlight(tester, 0);
     await holdCenter(tester);
     expect(_titles(tester), <String>[
-      LibraryOptions.removeTitle,
       GetInfo.title,
+      LibraryOptions.removeTitle,
     ]);
-    await pressCenter(tester);
+    await change(tester);
+    await confirmRemove(tester);
     await confirm(tester);
 
     expect(library.libraryChanges, <String>[
@@ -357,6 +377,111 @@ void main() {
     expect(panelImages(), albumCover);
   });
 
+  testWidgets('the rows show at once, with Get Info highlighted', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await open(tester, 0);
+    await open(tester, songs);
+    library.gate = Completer<void>();
+
+    await holdCenter(tester);
+
+    // While Spotify is asked, the add or remove row says so and does
+    // nothing, and the highlight is on Get Info.
+    expect(_title(tester), 'apple');
+    expect(_titles(tester), <String>[
+      GetInfo.title,
+      LibraryOptions.checkingTitle,
+    ]);
+    expect(_status(tester), isNull);
+    expect(_selected(tester), 0);
+
+    // A turn moves at once, and selecting the checking row does nothing.
+    await open(tester, 1);
+    expect(_title(tester), 'apple');
+    expect(_titles(tester).last, LibraryOptions.checkingTitle);
+    await highlight(tester, 0);
+
+    library.gate!.complete();
+    library.gate = null;
+    await tester.pumpAndSettle();
+
+    // The highlight stays on Get Info, never on Remove.
+    expect(_titles(tester), <String>[
+      GetInfo.title,
+      LibraryOptions.removeTitle,
+    ]);
+    expect(_selected(tester), 0);
+    await pressCenter(tester);
+    expect(_titles(tester), contains(GetInfo.lengthLabel));
+    expect(library.libraryChanges, isEmpty);
+  });
+
+  testWidgets('Get Info opens while the check is still running', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await open(tester, 0);
+    await open(tester, songs);
+    library.gate = Completer<void>();
+    await holdCenter(tester);
+
+    await pressCenter(tester);
+
+    expect(_titles(tester), contains(GetInfo.lengthLabel));
+    library.gate!.complete();
+    library.gate = null;
+    await tester.pumpAndSettle();
+    expect(library.libraryChanges, isEmpty);
+  });
+
+  testWidgets('Cancel on the removal question changes nothing', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await open(tester, 0);
+    await open(tester, songs);
+    await holdCenter(tester);
+    await change(tester);
+    expect(_title(tester), LibraryOptions.confirmRemoveTitle);
+    expect(_selected(tester), 0);
+
+    // A press right away is Cancel: back to the options.
+    await pressCenter(tester);
+    expect(_title(tester), 'apple');
+    expect(_titles(tester), <String>[
+      GetInfo.title,
+      LibraryOptions.removeTitle,
+    ]);
+
+    // MENU cancels too.
+    await change(tester);
+    await pressMenu(tester);
+    expect(_title(tester), 'apple');
+
+    await pressMenu(tester);
+    expect(_title(tester), 'Songs');
+    expect(library.libraryChanges, isEmpty);
+    expect(_titles(tester), <String>['apple', 'Zebra']);
+  });
+
+  testWidgets('adding needs no confirmation', (WidgetTester tester) async {
+    await start(tester);
+    await open(tester, 0);
+    await open(tester, artists);
+    await open(tester, 0);
+    // All Albums.
+    await open(tester, 1);
+    await highlight(tester, 1);
+    await holdCenter(tester);
+
+    await change(tester);
+
+    expect(_titles(tester), <String>[LibraryOptions.addedTitle]);
+    expect(library.libraryChanges, <String>['+spotify:album:alb2']);
+  });
+
   testWidgets('MENU backs out without changing anything', (
     WidgetTester tester,
   ) async {
@@ -366,8 +491,8 @@ void main() {
 
     await holdCenter(tester);
     expect(_titles(tester), <String>[
-      LibraryOptions.removeTitle,
       GetInfo.title,
+      LibraryOptions.removeTitle,
     ]);
     await pressMenu(tester);
 
@@ -419,8 +544,8 @@ void main() {
     library.errors.remove('isInLibrary');
     await turnWheel(tester, 1);
     expect(_titles(tester), <String>[
-      LibraryOptions.removeTitle,
       GetInfo.title,
+      LibraryOptions.removeTitle,
     ]);
   });
 
@@ -433,15 +558,17 @@ void main() {
     await holdCenter(tester);
     library.errors['removeFromLibrary'] = const SpotifyApiFailed(500);
 
-    await pressCenter(tester);
+    await change(tester);
+    await confirmRemove(tester);
     expect(_titles(tester), <String>[
-      LibraryOptions.removeTitle,
       GetInfo.title,
+      LibraryOptions.removeTitle,
     ]);
     expect(_status(tester), 'Spotify request failed (HTTP 500).');
 
     library.errors.remove('removeFromLibrary');
     await pressCenter(tester);
+    await confirmRemove(tester);
     expect(_titles(tester), <String>[LibraryOptions.removedTitle]);
   });
 
@@ -454,7 +581,8 @@ void main() {
     await holdCenter(tester);
     library.errors['removeFromLibrary'] = const SpotifyPermissionMissing();
 
-    await pressCenter(tester);
+    await change(tester);
+    await confirmRemove(tester);
     expect(_titles(tester), <String>[LibraryOptions.logInAgainTitle]);
     expect(_status(tester), const SpotifyPermissionMissing().message);
     expect(library.libraryChanges, isEmpty);
@@ -467,11 +595,12 @@ void main() {
     expect(library.calls['isInLibrary'], checks + 1);
     expect(_title(tester), 'apple');
     expect(_titles(tester), <String>[
-      LibraryOptions.removeTitle,
       GetInfo.title,
+      LibraryOptions.removeTitle,
     ]);
 
-    await pressCenter(tester);
+    await change(tester);
+    await confirmRemove(tester);
     expect(library.libraryChanges, <String>['-spotify:track:apple']);
   });
 
@@ -501,11 +630,12 @@ void main() {
     await holdCenter(tester);
     library.errors['removeFromLibrary'] = const SpotifyApiForbidden();
 
-    await pressCenter(tester);
+    await change(tester);
+    await confirmRemove(tester);
     // The row stays to try again, with the usual message, not Log In Again.
     expect(_titles(tester), <String>[
-      LibraryOptions.removeTitle,
       GetInfo.title,
+      LibraryOptions.removeTitle,
     ]);
     expect(_status(tester), const SpotifyApiForbidden().message);
   });
