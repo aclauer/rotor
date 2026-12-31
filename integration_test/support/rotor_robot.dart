@@ -284,6 +284,20 @@ class RotorRobot {
 
   Future<void> center() => _press(tester.getCenter(find.byType(ClickWheel)));
 
+  /// Presses the center button on Now Playing until its panel shows [panel].
+  Future<void> showPanel(NowPlayingPanel panel) async {
+    NowPlayingPanel shown() => tester
+        .state<NowPlayingScreenState>(find.byType(NowPlayingScreen))
+        .panel;
+    for (int i = 0; i < NowPlayingPanel.values.length; i++) {
+      if (shown() == panel) {
+        break;
+      }
+      await center();
+    }
+    expect(shown(), panel);
+  }
+
   /// Presses the center button [times] in a row, without waiting for what it
   /// opens.
   Future<void> centerQuickly(int times) async {
