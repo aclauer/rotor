@@ -167,6 +167,8 @@ void main() {
       ]);
       expect(RotorSettings.keys, <String>{
         ...BoolSetting.keys,
+        'hold_hint_lists',
+        'hold_hint_now_playing',
         ...SortedList.keys,
         'backlight',
         PodcastSpeed.key,
