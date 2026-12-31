@@ -175,10 +175,15 @@ void main() {
       ),
       connect: ConnectPlayback(
         api: api,
-        playOn: (PlayRequest request, String deviceId) async {
-          await web.playOrThrow(request, deviceId);
-          return true;
-        },
+        playOn:
+            (
+              PlayRequest request,
+              String deviceId, {
+              required bool Function() isWanted,
+            }) async {
+              await web.playOrThrow(request, deviceId, isWanted: isWanted);
+              return true;
+            },
         inForeground: inForeground,
       ),
       playsInRotor: PlaysInRotor(settings: settings, account: account),

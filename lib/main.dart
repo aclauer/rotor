@@ -133,10 +133,19 @@ Future<void> main() async {
     ),
     connect: ConnectPlayback(
       api: deviceApi,
-      playOn: (PlayRequest request, String deviceId) async {
-        await devicePlayer.playOrThrow(request, deviceId);
-        return true;
-      },
+      playOn:
+          (
+            PlayRequest request,
+            String deviceId, {
+            required bool Function() isWanted,
+          }) async {
+            await devicePlayer.playOrThrow(
+              request,
+              deviceId,
+              isWanted: isWanted,
+            );
+            return true;
+          },
       inForeground: inForeground,
     ),
     playsInRotor: PlaysInRotor(settings: settings, account: account),
