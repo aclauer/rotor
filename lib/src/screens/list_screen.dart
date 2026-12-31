@@ -913,9 +913,13 @@ class ListRow extends StatelessWidget {
                       Flexible(
                         child: Text(
                           item.title,
-                          semanticsLabel: item.explicit
-                              ? spokenTitle(item)
-                              : null,
+                          semanticsLabel: switch (fit?.detail) {
+                            // Left out for the eye, not for the ear.
+                            null when detail != null =>
+                              '${spokenTitle(item)}, '
+                                  '${item.spokenDetail ?? detail}',
+                            _ => item.explicit ? spokenTitle(item) : null,
+                          },
                           maxLines: 1,
                           softWrap: false,
                           overflow: TextOverflow.ellipsis,
