@@ -12,34 +12,39 @@ A newer selection replaces one that is still starting, and both end when the new
 
 | Failure (`WebPlayFailure`) | What happens |
 |---|---|
-| Device not found | Tried again after 0.5, 1 and 2 seconds, since Spotify may not know a new device yet. Then the player is loaded again, once |
-| Server error | Tried again in the same way, then `ConnectionFailed` |
-| No answer | It may have worked, so nothing is sent again: if the track shows within a moment it counts as started, else `ConnectionFailed` |
-| Premium, login, refused | `PremiumRequired`, `LoginNeeded`, `PlayRefused` |
+| Device not found, server error | Tried again after 0.5, 1 and 2 seconds, unless the track shows meanwhile: Spotify may not know a new device yet, and a server error may have worked. A device that stays unknown is replaced by loading the player again, once |
+| No answer | It may have worked, so nothing is sent again: if the track shows within 2 seconds it counts as started |
+| Premium, login, refused, too many requests | `PremiumRequired`, `LoginNeeded`, `PlayRefused`, `SpotifyBusy` |
 
-**Liked Songs.** Spotify doesn't document whether the player endpoints take a collection. `RotorPlayback` tries it (`SpotifyWebPlayer.triesCollections`), so all the songs follow. If Spotify refuses it, or starts another song than the one chosen, only the up to 50 listed songs around it play, for as long as the app runs. The log says which: "the whole collection plays", or "Spotify refused the collection" and "… listed tracks play, not the whole collection".
+Whatever is left over is `ConnectionFailed`.
+
+**Liked Songs.** Spotify doesn't document whether the player endpoints take a collection. `RotorPlayback` tries it (`SpotifyWebPlayer.triesCollections`), so all the songs follow. If Spotify refuses it, plays another song than the one chosen for over a second, or plays nothing within 8 seconds, the up to 50 listed songs around the chosen one play instead. After two such failures in a row, only listed songs play for as long as the app runs. Songs of a selection that was just replaced don't count as wrong. The log says which: "the whole collection plays", or "Spotify refused the collection" or "the collection didn't play what was asked for", then "… listed tracks play, not the whole collection".
 
 **The track shown** is the one asked for (`originalUri`), when Spotify plays another version of it.
 
 ## Buttons
 
 - ⏮ starts the track over from 3 seconds on, or when Spotify allows no skip back. Otherwise it goes back a track.
-- With nothing loaded in the player, a button plays on from the last track and position, in the same playlist, album or list. After a shuffle, the rest plays in order. With no last track, it moves what the account last played to Rotor.
+- ⏯ is decided when it's pressed, from what the screen shows. A pause never starts music.
+- With nothing loaded in the player, ⏯ plays on from the last track and position, in the same playlist, album or list, and ⏭ and ⏮ play the track after or before it. Scrubbing only moves where ⏯ goes on. After a shuffle, the rest plays in order. With no last track, ⏯ moves what the account last played to Rotor.
 - A `playback` failure of the player shows only within 10 seconds of a selection or a button.
+- `unload()` drops every button and selection that still waits.
 
 ## Keeping the player usable
 
-The player stays loaded from `load()`, or the first command, to `unload()`.
+The player stays loaded from `load()`, or the first command, to `unload()`. When it stops working, `_recover` shows the track paused, loads the player again and, if music was playing, plays on. It doesn't if the user pressed anything meanwhile.
 
 | When | Then |
 |---|---|
-| iOS ends its page in the foreground | It loads at once, and plays on if it was playing |
+| iOS ends its page in the foreground | It recovers |
 | iOS ends it in the background, or the news comes within 3 seconds of returning | It loads on the return and stays paused |
-| It doesn't start | It is loaded once more after 2 seconds, unless it took 10 seconds to fail; then by the next command |
+| Music should have moved on 10 seconds ago (`stuckAfter`): the track should have ended, or is still loading | It recovers. Spotify can lose the player's device without saying so, which shows only once the buffer is over |
+| It comes back online while paused, or is paused after that | It loads again, in the background on the return, since Spotify may have dropped the device |
+| It doesn't start | It is loaded once more after 2 seconds, unless it took 10 seconds to fail or gets ready meanwhile |
 | The login is refused | The token is refreshed once and the player loaded again, then `LoginNeeded` |
 | Another device takes over | The track stays, paused, and `takeovers` tells after a second |
 
-**Reconnecting can fail silently.** After being offline, the player gets ready again although Spotify may have dropped its device. `RotorPlayback` then looks for the device in `GET /me/player/devices`, but not while music plays from the buffer: it looks 3 seconds after coming back, when the music is paused, after 10 seconds of loading, or 5 seconds after the track should have ended. If the device is gone, the player is loaded again and plays on if it was playing.
+**Once only.** After one reload by itself, the next needs 30 seconds of music first (`provenAfter`), so a song that ends the page can't load it over and over. A command always loads the player.
 
 ## Tests
 

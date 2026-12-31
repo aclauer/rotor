@@ -17,6 +17,9 @@ class FakeWebPlayer implements WebPlayer {
   /// The device ID [load] gets ready with, or null to not get ready.
   String? readyAs = 'rotor-device';
 
+  /// Whether commands answer as if the player were gone.
+  bool answerNotReady = false;
+
   /// The token provider of the last [load], while loaded.
   AccessTokenProvider? accessToken;
 
@@ -98,7 +101,7 @@ class FakeWebPlayer implements WebPlayer {
 
   Future<WebPlayerCommandResult> _command(String call) async {
     calls.add(call);
-    return !_started
+    return !_started || answerNotReady
         ? WebPlayerCommandResult.notReady
         : state == null
         ? WebPlayerCommandResult.nothingLoaded

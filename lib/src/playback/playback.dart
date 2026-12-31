@@ -558,6 +558,11 @@ final class PlayRefused extends PlaybackError {
   const PlayRefused() : super("Spotify couldn't play that.");
 }
 
+/// Spotify is limiting how often Rotor may ask it for something.
+final class SpotifyBusy extends PlaybackError {
+  const SpotifyBusy() : super('Spotify is busy. Try again in a moment.');
+}
+
 /// The login ended or lacks a permission that playing needs.
 final class LoginNeeded extends PlaybackError {
   const LoginNeeded() : super('Log in to Spotify again in Settings.');

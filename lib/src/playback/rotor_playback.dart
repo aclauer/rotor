@@ -16,16 +16,19 @@ import 'package:rotor/src/spotify/spotify_devices.dart';
 /// Spotify app.
 ///
 /// The player is loaded from [load] to [unload], or from the first command.
-/// In between, this keeps it usable:
+/// When it stops working in between, [_recover] loads it again and, if music
+/// was playing, plays on:
 ///
-/// - **The system ended its page.** In the foreground it loads again at once,
-///   and plays on if it was playing. Otherwise it loads on the return to the
-///   foreground and stays paused, and ⏯ goes on from where it was.
-/// - **It didn't start.** It is loaded once more, then by the next command.
-/// - **It was offline.** Spotify can give up reconnecting without saying so,
-///   and then no longer knows the device. That is found out by a selection,
-///   or by [_checkDevice] when nothing would be cut off, and the player is
-///   loaded again.
+/// - **The system ended its page.** In the background it loads on the return
+///   to the foreground instead, and stays paused.
+/// - **Music should be moving and isn't.** Spotify can lose the player's
+///   device without saying so.
+/// - **It was offline** and nothing plays from the buffer, since Spotify may
+///   have dropped the device meanwhile.
+///
+/// It does so once. Only after music has played for [provenAfter] may it do
+/// so again, so nothing can make it load over and over. A command always
+/// loads the player.
 ///
 /// When another device takes over, the last track stays, paused, and
 /// [takeovers] tells.
@@ -44,15 +47,27 @@ class RotorPlayback implements Playback {
     _inForeground.addListener(_foregroundChanged);
   }
 
+  /// The [SpotifyWebPlayer.timeout] for the one given to this. Nothing else
+  /// is tried if it runs out, so it can be patient.
+  static const Duration playTimeout = Duration(seconds: 6);
+
   /// How long a selection may take to show up in the player once Spotify
   /// took it. After that it counts as started anyway.
   static const Duration startTimeout = Duration(seconds: 5);
 
-  /// The same for one Spotify didn't answer.
+  /// The same for a whole collection, which isn't sure to play: after it, the
+  /// listed tracks do.
+  static const Duration collectionTimeout = Duration(seconds: 8);
+
+  /// The same for a selection Spotify didn't answer.
   static const Duration unansweredTimeout = Duration(seconds: 2);
 
+  /// How long another track than the one asked for may show before it counts
+  /// as wrong.
+  static const Duration wrongAfter = Duration(seconds: 1);
+
   /// How long to wait before each further try to play on a device Spotify
-  /// doesn't know yet, as a new one takes a moment.
+  /// doesn't know or reach yet, as a new one takes a moment.
   static const List<Duration> deviceRetries = <Duration>[
     Duration(milliseconds: 500),
     Duration(seconds: 1),
@@ -66,8 +81,23 @@ class RotorPlayback implements Playback {
   /// command doesn't wait for two.
   static const Duration slowLoad = Duration(seconds: 10);
 
+  /// The longest a command waits for the player to load. The player reports
+  /// a failure before this.
+  static const Duration loadLimit = Duration(minutes: 1);
+
   /// How long a command waits for the player to be back online.
   static const Duration onlineTimeout = Duration(seconds: 3);
+
+  /// How long music must have played before the player may be loaded again by
+  /// itself once more.
+  static const Duration provenAfter = Duration(seconds: 30);
+
+  /// How long after the music should have moved on it counts as stuck.
+  static const Duration stuckAfter = Duration(seconds: 10);
+
+  /// How long after a return to the foreground news still counts as from the
+  /// background, as it arrives late.
+  static const Duration lateNews = Duration(seconds: 3);
 
   /// From here on, ⏮ starts the track over instead of going to the one
   /// before.
@@ -79,18 +109,6 @@ class RotorPlayback implements Playback {
 
   /// How long after a command the player's failures are the user's concern.
   static const Duration reportsFailuresFor = Duration(seconds: 10);
-
-  /// How long after a return to the foreground the end of the page still
-  /// counts as having happened in the background, as it's reported late.
-  static const Duration lateEnd = Duration(seconds: 3);
-
-  /// When [_checkDevice] looks after the player came back online, and how
-  /// long it waits at other times: while loading, after the track should have
-  /// ended, and after a look that failed.
-  static const Duration checkDelay = Duration(seconds: 3);
-  static const Duration stuckLoading = Duration(seconds: 10);
-  static const Duration stuckAtEnd = Duration(seconds: 5);
-  static const Duration checkRetry = Duration(seconds: 30);
 
   final WebPlayer _player;
   final SpotifyWebPlayer _web;
@@ -112,41 +130,65 @@ class RotorPlayback implements Playback {
   final StreamController<void> _takeovers = StreamController<void>.broadcast();
   late final StreamSubscription<WebPlayerEvent> _events;
 
-  /// Whether the player should be loaded: from [load] to [unload].
+  /// Whether the player should be loaded.
   bool _wanted = false;
 
-  /// The load running now, whose result says whether the player got ready.
-  Completer<bool>? _loading;
-  PlaybackError _loadError = const ConnectionFailed();
-  bool _loadedTwice = false;
+  /// Changes on every [unload], which drops all that waited before it.
+  int _life = 0;
+
+  /// Completes, and is replaced, whenever something [_until] may wait for
+  /// changed.
+  Completer<void> _change = Completer<void>();
+
+  // Loading.
+  bool _isLoading = false;
+  int _loads = 0;
   DateTime? _loadedAt;
-  bool _refreshedLogin = false;
   Timer? _reloadTimer;
-  DateTime? _foregroundSince;
+  PlaybackError _loadError = const ConnectionFailed();
+  bool _refreshedLogin = false;
+
+  /// Whether the player may be loaded again by itself.
+  bool _hasSpare = true;
+  Timer? _provenTimer;
+
+  // The loaded page.
+  bool _isOffline = false;
+
+  /// Whether Spotify may have dropped the device while it was offline.
+  bool _mayBeLost = false;
+
+  /// Whether the page is taken for lost, so the next command loads another.
+  bool _isLost = false;
+  int _ends = 0;
 
   /// What the player last had loaded, and whether it still has.
   WebPlayerState? _last;
   bool _hasItem = false;
   Timer? _takeoverTimer;
+  Timer? _stuckTimer;
+  DateTime? _foregroundSince;
 
   /// What was last selected, to play on after a new load.
   PlayRequest? _request;
 
   // The selection to start, with null for what the account last played, the
-  // run that starts it, and what ends a wait of that run for an older one.
+  // run that starts it, and what it waits to see.
   ({PlayRequest? request})? _next;
   int _selection = 0;
   Future<void>? _starting;
-  Completer<void> _replaced = Completer<void>();
+  _Watch? _watch;
 
-  /// Told about each state the player reports while a selection starts.
-  void Function(WebPlayerState state)? _onStarting;
+  /// The selections sent in this run that a newer one replaced, whose tracks
+  /// may still show.
+  final List<PlayRequest> _replaced = <PlayRequest>[];
 
-  DateTime? _commandAt;
+  /// Counts what the user pressed.
+  int _presses = 0;
+  DateTime? _pressedAt;
 
-  /// Whether Spotify may have lost the device while the player was offline.
-  bool _mayBeLost = false;
-  Timer? _checkTimer;
+  /// Whether the last ⏯ paused, until the player reports.
+  bool? _pausing;
   bool _disposed = false;
 
   @override
@@ -166,26 +208,37 @@ class RotorPlayback implements Playback {
   bool get hasItem => _hasItem;
 
   /// The device ID Spotify knows the player by now, if any.
-  String? get deviceId => _player.deviceId;
+  String? get deviceId => _isLost || _isLoading ? null : _player.deviceId;
 
   /// Loads the player ahead of the first command. Fails silently: the next
   /// command tries again.
   Future<void> load() async {
     _wanted = true;
-    await _ensureLoaded();
+    final int life = _life;
+    _startLoad();
+    await _until(() => !_isLoading || life != _life, loadLimit);
   }
 
-  /// Stops the music, removes the player and forgets what it played.
+  /// Stops the music, removes the player and forgets what it played. What
+  /// was pressed before and still waits does nothing any more.
   Future<void> unload() async {
+    _life++;
     _wanted = false;
-    _replace(null);
-    _forgetPlayer();
+    _next = null;
+    _selection++;
+    _forgetPage();
+    _isLoading = false;
+    _loads++;
     _reloadTimer?.cancel();
-    _endLoading(false);
+    _provenTimer?.cancel();
+    _provenTimer = null;
+    _hasSpare = true;
+    _refreshedLogin = false;
     _last = null;
     _request = null;
-    _refreshedLogin = false;
+    _pausing = null;
     _state.value = const PlaybackState();
+    _changed();
     await _player.unload();
   }
 
@@ -203,60 +256,196 @@ class RotorPlayback implements Playback {
     _state.dispose();
   }
 
+  void _changed() {
+    final Completer<void> change = _change;
+    _change = Completer<void>();
+    change.complete();
+  }
+
+  /// Waits until [isDone], checked whenever something changes, for at most
+  /// [limit].
+  Future<void> _until(bool Function() isDone, Duration limit) async {
+    final DateTime end = clock.now().add(limit);
+    while (!isDone()) {
+      final Duration left = end.difference(clock.now());
+      if (left <= Duration.zero) {
+        return;
+      }
+      await _change.future.timeout(left, onTimeout: () {});
+    }
+  }
+
   // The commands.
 
   @override
   Future<void> play(PlayRequest request) {
+    _presses++;
     _request = request;
     return _start(request);
   }
 
   @override
-  Future<void> togglePlayPause() => _command(() async {
-    final bool paused = _state.value.player?.isPaused ?? true;
-    if (!_hasItem) {
-      return WebPlayerCommandResult.nothingLoaded;
+  Future<void> togglePlayPause() {
+    // Decided when it's pressed, from what was pressed last and what the user
+    // sees. A selection that is starting counts as playing.
+    final bool isPaused =
+        _pausing ??
+        (_starting == null && (_state.value.player?.isPaused ?? true));
+    final bool pauses = !isPaused;
+    _pausing = pauses;
+    return _press(() async {
+      if (pauses) {
+        // With nothing loaded any more, it's silent already.
+        await _send(_player.pause);
+      } else if (!_hasItem || !await _send(_player.resume)) {
+        await _playOn();
+        _pausing = null;
+      }
+    });
+  }
+
+  @override
+  Future<void> skipNext() => _press(() async {
+    if (!_hasItem || !await _send(_player.next)) {
+      await _playNeighbour(_last?.nextUri);
     }
-    return paused ? _player.resume() : _player.pause();
   });
 
   @override
-  Future<void> skipNext() => _command(_player.next);
-
-  @override
-  Future<void> skipPrevious() => _command(() {
+  Future<void> skipPrevious() => _press(() async {
     final PlayerState? player = _state.value.player;
     final bool restarts =
         !(_last?.canSkipPrevious ?? true) ||
-        (player != null &&
-            TrackProgress.positionAt(player, clock.now()) >= restartsAfter);
-    return restarts ? _player.seek(Duration.zero) : _player.previous();
+        (player != null && _positionOf(player) >= restartsAfter);
+    if (restarts) {
+      await _seekTo(Duration.zero);
+    } else if (!_hasItem || !await _send(_player.previous)) {
+      await _playNeighbour(_last?.previousUri);
+    }
   });
 
   @override
-  Future<void> seek(Duration position) =>
-      _command(() => _player.seek(position));
+  Future<void> seek(Duration position) => _press(() => _seekTo(position));
 
-  /// Runs [command] after a selection that is still starting. With nothing
-  /// to control, it plays on from where the music was instead.
-  Future<void> _command(
-    Future<WebPlayerCommandResult> Function() command,
-  ) async {
-    await _starting;
-    _commandAt = clock.now();
-    switch (await command()) {
-      case WebPlayerCommandResult.sent:
-        break;
-      case WebPlayerCommandResult.nothingLoaded ||
-          WebPlayerCommandResult.notReady:
-        await _playOn();
-      case WebPlayerCommandResult.failed:
-        _report(const PlayRefused());
+  Future<void> _seekTo(Duration position) async {
+    if (_hasItem && await _send(() => _player.seek(position))) {
+      return;
+    }
+    // Nothing is loaded, so nothing plays: ⏯ goes on from there.
+    final PlayerState? player = _state.value.player;
+    if (player != null && player.hasTrack) {
+      _publish(player.pausedAt(TrackProgress.clamp(position, player.duration)));
     }
   }
 
   @override
   Future<Uint8List?> fetchImage(String imageRef) => _loadImage(imageRef);
+
+  /// Runs [command] after a selection that is still starting, unless the
+  /// player was unloaded meanwhile.
+  Future<void> _press(Future<void> Function() command) async {
+    _presses++;
+    final int life = _life;
+    await _starting;
+    if (life == _life && !_disposed) {
+      _pressedAt = clock.now();
+      await command();
+    }
+  }
+
+  /// Sends [command] to the player, and answers false if it had nothing to
+  /// control.
+  Future<bool> _send(Future<WebPlayerCommandResult> Function() command) async {
+    final int life = _life;
+    final WebPlayerCommandResult result = await command();
+    if (life != _life) {
+      return true;
+    }
+    if (result == WebPlayerCommandResult.failed) {
+      _pausing = null;
+      _report(const PlayRefused());
+    }
+    return result == WebPlayerCommandResult.sent ||
+        result == WebPlayerCommandResult.failed;
+  }
+
+  /// Plays on from where the music was, or with nothing known, what the
+  /// account last played.
+  Future<void> _playOn() {
+    final PlayerState? player = _state.value.player;
+    return _start(
+      player == null || !player.hasTrack
+          ? null
+          : _requestFrom(player, _positionOf(player)),
+    );
+  }
+
+  /// Plays the track before or after the last one, in the same place.
+  Future<void> _playNeighbour(String? uri) async {
+    final PlayerState? player = _state.value.player;
+    if (uri == null || player == null) {
+      _report(const PlayRefused());
+      return;
+    }
+    await _start(_requestFor(uri, player.contextUri));
+  }
+
+  // What to send to play on.
+
+  /// The contexts Spotify can start at a track named by its URI.
+  static final RegExp _startsAtTrack = RegExp(
+    r'^spotify:(album:|playlist:|collection:|user:.*:collection$)',
+  );
+
+  /// Plays [player]'s track from [position], or the next one if it had
+  /// ended.
+  PlayRequest _requestFrom(PlayerState player, Duration position) {
+    final String? next = _last?.nextUri;
+    final bool hasEnded =
+        player.duration > Duration.zero && position >= player.duration;
+    return hasEnded && next != null
+        ? _requestFor(next, player.contextUri)
+        : _requestFor(
+            player.trackUri,
+            player.contextUri,
+            name: player.trackName,
+            resumeAt: hasEnded ? Duration.zero : position,
+          );
+  }
+
+  /// Plays [track], and after it what followed it in what was last selected.
+  PlayRequest _requestFor(
+    String track,
+    String? context, {
+    String? name,
+    Duration? resumeAt,
+  }) {
+    final List<String> listed = switch (_request) {
+      PlayTrackList(:final List<String> uris) => uris,
+      PlayInContext(:final List<String> queueUris) => queueUris,
+      PlayShuffled(:final ShuffleQueue? queue) =>
+        queue?.uris ?? const <String>[],
+      _ => const <String>[],
+    };
+    final int index = listed.indexOf(track);
+    if (context != null && _startsAtTrack.hasMatch(context)) {
+      return PlayRequest.inContext(
+        contextUri: context,
+        trackUri: track,
+        // Where the track is in the context isn't known. A place that can't
+        // be makes Spotify play the track on its own if it refuses the URI,
+        // rather than another track.
+        index: -1,
+        trackName: name,
+        resumeAt: resumeAt,
+        queueUris: index < 0 ? const <String>[] : listed,
+        queueIndex: index < 0 ? 0 : index,
+      );
+    }
+    return index < 0
+        ? PlayRequest.track(track, resumeAt: resumeAt)
+        : PlayRequest.trackList(listed, index: index, resumeAt: resumeAt);
+  }
 
   // Starting a selection.
 
@@ -264,16 +453,11 @@ class RotorPlayback implements Playback {
   /// selection replaces one that is still starting, and both end once the
   /// newest has started.
   Future<void> _start(PlayRequest? request) {
-    _replace((request: request));
-    _wanted = true;
-    return _starting ??= _startNewest();
-  }
-
-  void _replace(({PlayRequest? request})? next) {
-    _next = next;
+    _next = (request: request);
     _selection++;
-    _replaced.complete();
-    _replaced = Completer<void>();
+    _wanted = true;
+    _changed();
+    return _starting ??= _startNewest();
   }
 
   Future<void> _startNewest() async {
@@ -281,7 +465,7 @@ class RotorPlayback implements Playback {
       while (_next != null) {
         final PlayRequest? request = _next!.request;
         final int selection = _selection;
-        _commandAt = clock.now();
+        _pressedAt = clock.now();
         final PlaybackError? error = await _tryStart(
           request,
           () => _selection == selection,
@@ -294,9 +478,13 @@ class RotorPlayback implements Playback {
           if (error != null) {
             _report(error);
           }
+        } else if (request != null) {
+          _replaced.add(request);
         }
       }
     } finally {
+      _replaced.clear();
+      _watch = null;
       _starting = null;
     }
   }
@@ -307,306 +495,290 @@ class RotorPlayback implements Playback {
     PlayRequest? request,
     bool Function() isWanted,
   ) async {
+    final _Watch watch = _watch = _Watch(
+      request,
+      before: _hasItem ? _last?.uri : null,
+      replaced: List<PlayRequest>.of(_replaced),
+      onLater: _changed,
+    );
     bool loadedAgain = false;
     int tries = 0;
     while (true) {
-      final String? device = await _readyDevice();
+      final String? device = await _readyDevice(isWanted);
       if (!isWanted()) {
         return null;
       }
       if (device == null) {
         return _loadError;
       }
-      final (WebPlayFailure? failure, bool started) = await _send(
+      final int ends = _ends;
+      bool hasNews() => !isWanted() || _ends != ends || watch.shows;
+      watch.sent();
+      final WebPlayFailure? failure = await _sendSelection(
         request,
         device,
         isWanted,
+        watch,
       );
-      if (!isWanted() || started) {
+      switch (failure) {
+        case null:
+          watch.taken();
+          await _until(
+            () => hasNews() || watch.isWrong,
+            watch.isCollection ? collectionTimeout : startTimeout,
+          );
+        case WebPlayFailure.unreachable || WebPlayFailure.timedOut:
+          // It may have worked all the same.
+          await _until(hasNews, unansweredTimeout);
+        case WebPlayFailure.deviceNotFound || WebPlayFailure.serverError
+            when tries < deviceRetries.length:
+          await _until(hasNews, deviceRetries[tries]);
+        case _:
+          break;
+      }
+      if (!isWanted()) {
         return null;
       }
+      if (watch.shows) {
+        // Spotify knows the device.
+        _mayBeLost = false;
+        if (watch.isCollection) {
+          _web.collectionPlayed(true);
+        }
+        return null;
+      }
+      if (_ends != ends) {
+        if (!_takeSpare()) {
+          return const ConnectionFailed();
+        }
+        continue;
+      }
       switch (failure) {
-        case WebPlayFailure.replaced:
-          return null;
-        case WebPlayFailure.deviceNotFound || WebPlayFailure.serverError:
-          if (tries < deviceRetries.length) {
-            await _wait(deviceRetries[tries++]);
-          } else if (failure == WebPlayFailure.deviceNotFound && !loadedAgain) {
-            // The player says it's ready, but Spotify doesn't know it.
-            loadedAgain = true;
-            if (!await _loadAgain()) {
-              return isWanted() ? _loadError : null;
-            }
-          } else {
-            return SpotifyWebPlayer.errorOf(failure!);
-          }
-          if (!isWanted()) {
-            return null;
-          }
+        case null when watch.isCollection:
+          // Another song plays, or none.
+          _web.collectionPlayed(false);
+          watch.listedOnly = true;
         case null:
-          // Spotify took it, but the player hasn't shown it yet.
           return null;
+        case WebPlayFailure.deviceNotFound || WebPlayFailure.serverError
+            when tries < deviceRetries.length:
+          tries++;
+        case WebPlayFailure.deviceNotFound when !loadedAgain:
+          // The player says it's ready, but Spotify doesn't know it.
+          loadedAgain = true;
+          _isLost = true;
         case _:
           return SpotifyWebPlayer.errorOf(failure);
       }
     }
   }
 
-  /// Sends [request] to Spotify and waits until the player shows it. Answers
-  /// why Spotify didn't take it, if so, and whether it shows.
-  Future<(WebPlayFailure?, bool)> _send(
+  /// Sends [request] to Spotify, and answers why Spotify didn't take it, or
+  /// null if it did.
+  Future<WebPlayFailure?> _sendSelection(
     PlayRequest? request,
     String device,
     bool Function() isWanted,
+    _Watch watch,
   ) async {
-    final Completer<bool> shown = Completer<bool>();
-    final String? before = _hasItem ? _last?.uri : null;
-    _onStarting = (WebPlayerState state) {
-      final bool? isAsked = _isAsked(request, state, before);
-      if (isAsked != null && !shown.isCompleted) {
-        shown.complete(isAsked);
+    if (request == null) {
+      try {
+        await _devices.transfer(device, play: true);
+        return null;
+      } on SpotifyApiNotFound {
+        return WebPlayFailure.deviceNotFound;
+      } on SpotifyApiFailed catch (error) {
+        return error.statusCode >= 500
+            ? WebPlayFailure.serverError
+            : WebPlayFailure.refused;
+      } on Object catch (error) {
+        return SpotifyWebPlayer.failureOf(error);
       }
-    };
-    try {
-      WebPlayFailure? failure;
-      if (request == null) {
-        failure = await _transfer(device);
-      } else {
-        await _web.play(
-          request,
-          deviceId: device,
-          isWanted: isWanted,
-          onFailure: (WebPlayFailure value) => failure = value,
-        );
-      }
-      // Without an answer, it may have worked all the same.
-      final bool isUnanswered =
-          failure == WebPlayFailure.timedOut ||
-          failure == WebPlayFailure.unreachable;
-      if (failure != null && !isUnanswered) {
-        return (failure, false);
-      }
-      final bool? isAsked =
-          await Future.any(<Future<bool?>>[
-            shown.future,
-            _replaced.future.then((_) => null),
-          ]).timeout(
-            isUnanswered ? unansweredTimeout : startTimeout,
-            onTimeout: () => null,
-          );
-      if (isAsked == false && isWanted()) {
-        // The collection plays from another track than the one asked for.
-        _web.avoidCollections();
-        return await _send(request, device, isWanted);
-      }
-      return (failure, isAsked ?? false);
-    } finally {
-      _onStarting = null;
     }
-  }
-
-  /// Whether [state] shows that [request] started: true if it did, false if
-  /// something else in its collection did, or null if it says neither, such
-  /// as a last state of [before], the track loaded until now.
-  static bool? _isAsked(
-    PlayRequest? request,
-    WebPlayerState state,
-    String? before,
-  ) {
-    bool isTrack(String uri) => state.uri == uri || state.originalUri == uri;
-    bool isContext(String uri, String? other) =>
-        state.contextUri != null &&
-        (state.contextUri == uri || state.contextUri == other);
-    switch (request) {
-      case null:
-        return true;
-      case PlayTrack(:final String uri):
-        return isTrack(uri) ? true : null;
-      case PlayTrackList(:final String trackUri):
-        return isTrack(trackUri) ? true : null;
-      case PlayContext(:final String uri):
-        return isContext(uri, null) ? true : null;
-      case PlayShuffled():
-        return isContext(request.contextUri, request.alternativeContextUri) ||
-                (request.queue?.uris ?? const <String>[]).any(isTrack)
-            ? true
-            : null;
-      case PlayInContext():
-        if (isTrack(request.trackUri) || state.name == request.trackName) {
-          return true;
-        }
-        return state.uri != before &&
-                !state.isLoading &&
-                !state.isPaused &&
-                SpotifyWebPlayer.isQueueOnly(request.contextUri) &&
-                isContext(request.contextUri, request.alternativeContextUri)
-            ? false
-            : null;
-    }
-  }
-
-  /// Moves what the account last played to [device].
-  Future<WebPlayFailure?> _transfer(String device) async {
-    try {
-      await _devices.transfer(device, play: true);
-      return null;
-    } on SpotifyApiNotFound {
-      return WebPlayFailure.deviceNotFound;
-    } on Object catch (error) {
-      return SpotifyWebPlayer.failureOf(error);
-    }
-  }
-
-  /// Waits for [duration], or until a newer selection.
-  Future<void> _wait(Duration duration) => Future.any(<Future<void>>[
-    Future<void>.delayed(duration),
-    _replaced.future,
-  ]);
-
-  /// Plays the last track again from where it was, or without one, what the
-  /// account last played.
-  Future<void> _playOn() async {
-    final PlayerState? player = _state.value.player;
-    await _start(
-      player == null || !player.hasTrack
-          ? null
-          : _resumeRequest(
-              player,
-              TrackProgress.positionAt(player, clock.now()),
-            ),
+    WebPlayFailure? failure;
+    await _web.play(
+      request,
+      deviceId: device,
+      isWanted: isWanted,
+      listedOnly: watch.listedOnly,
+      onCollection: () => watch.isCollection = true,
+      onFailure: (WebPlayFailure value) => failure = value,
     );
-  }
-
-  /// The contexts Spotify can start at a track named by its URI.
-  static final RegExp _startsAtTrack = RegExp(
-    r'^spotify:(album:|playlist:|collection:|user:.*:collection$)',
-  );
-
-  /// The request that plays [player]'s track from [position], and after it
-  /// what came after it.
-  PlayRequest _resumeRequest(PlayerState player, Duration position) {
-    final String track = player.trackUri;
-    final List<String> listed = switch (_request) {
-      PlayTrackList(:final List<String> uris) => uris,
-      PlayInContext(:final List<String> queueUris) => queueUris,
-      PlayShuffled(:final ShuffleQueue? queue) =>
-        queue?.uris ?? const <String>[],
-      _ => const <String>[],
-    };
-    final int index = listed.indexOf(track);
-    final String? context = player.contextUri;
-    if (context != null && _startsAtTrack.hasMatch(context)) {
-      return PlayRequest.inContext(
-        contextUri: context,
-        trackUri: track,
-        // Where the track is in the context isn't known. A place that can't
-        // be makes Spotify play the track on its own if it refuses the URI,
-        // rather than another track.
-        index: -1,
-        trackName: player.trackName,
-        resumeAt: position,
-        queueUris: index < 0 ? const <String>[] : listed,
-        queueIndex: index < 0 ? 0 : index,
-      );
-    }
-    return index < 0
-        ? PlayRequest.track(track, resumeAt: position)
-        : PlayRequest.trackList(listed, index: index, resumeAt: position);
+    return failure;
   }
 
   // Loading the player.
 
   /// The ready player's device ID, loading the player if needed, or null if
   /// it doesn't get ready, for the reason in [_loadError].
-  Future<String?> _readyDevice() async {
-    if (_player.deviceId case final String device) {
+  Future<String?> _readyDevice(bool Function() isWanted) async {
+    if (deviceId case final String device) {
       return device;
     }
     _setConnection(PlaybackConnection.connecting);
     if (_isOffline) {
-      final Future<void> ready = _player.events
-          .firstWhere(
-            (WebPlayerEvent event) => event is WebPlayerReady,
-            orElse: () => const WebPlayerNotReady(),
-          )
-          .then((_) {});
-      await Future.any(<Future<void>>[ready, _wait(onlineTimeout)]);
-      if (_isOffline) {
+      await _until(
+        () => !isWanted() || deviceId != null || !_isOffline,
+        onlineTimeout,
+      );
+      if (_isOffline && isWanted()) {
         _setConnection(PlaybackConnection.connected);
         _loadError = const ConnectionFailed();
+        return null;
       }
-      return _player.deviceId;
     }
-    await Future.any(<Future<void>>[_ensureLoaded(), _replaced.future]);
-    return _player.deviceId;
+    _startLoad();
+    await _until(() => !isWanted() || !_isLoading, loadLimit);
+    return deviceId;
   }
 
-  /// Whether the player was ready before and isn't now.
-  bool _isOffline = false;
-
-  /// Loads the player unless it's ready, and answers whether it got ready.
-  Future<bool> _ensureLoaded() async {
-    if (_player.deviceId != null) {
-      return true;
+  /// Loads the player unless it's loaded and working, or loading.
+  void _startLoad() {
+    if (deviceId == null && !_isLoading && !_isOffline) {
+      _isLoading = true;
+      unawaited(_loadPage());
     }
-    final Completer<bool>? running = _loading;
-    if (running != null) {
-      return running.future;
-    }
-    _loadedTwice = false;
-    return _load();
   }
 
-  Future<bool> _load() async {
-    final Completer<bool> loading = _loading ??= Completer<bool>();
+  /// Loads a page in place of the one before. [_isLoading] is true until it's
+  /// ready, or has failed for good.
+  Future<void> _loadPage() async {
+    final int load = ++_loads;
     _reloadTimer?.cancel();
-    _forgetPlayer();
+    _forgetPage();
     _loadedAt = clock.now();
     await _beforeLoad();
-    if (!_wanted || !identical(_loading, loading)) {
-      return loading.future;
-    }
-    if (!await _player.load(_accessToken) && identical(_loading, loading)) {
-      _loadError = const PlaybackUnavailable();
-      _setConnection(PlaybackConnection.disconnected);
-      _endLoading(false);
-    }
-    return loading.future;
-  }
-
-  /// Loads the player again although it seems ready.
-  Future<bool> _loadAgain() {
-    _loadedTwice = true;
-    return _load();
-  }
-
-  void _endLoading(bool isReady) {
-    final Completer<bool>? loading = _loading;
-    _loading = null;
-    loading?.complete(isReady);
-  }
-
-  /// Forgets what belongs to the page: a new one has nothing loaded.
-  void _forgetPlayer() {
-    _hasItem = false;
-    _isOffline = false;
-    _mayBeLost = false;
-    _takeoverTimer?.cancel();
-    _checkTimer?.cancel();
-  }
-
-  void _loadFailed(PlaybackError error) {
-    if (_loading == null) {
+    if (load != _loads) {
       return;
     }
-    if (!_loadedTwice && clock.now().difference(_loadedAt!) < slowLoad) {
-      _loadedTwice = true;
-      _reloadTimer = Timer(reloadDelay, () => unawaited(_load()));
+    // The page before may have reported until now.
+    _forgetPage();
+    if (!await _player.load(_accessToken) && load == _loads) {
+      _loadFailed(const PlaybackUnavailable());
+    }
+  }
+
+  void _loadFailed(PlaybackError error, {bool canRetry = true}) {
+    if (!_isLoading) {
+      return;
+    }
+    if (canRetry &&
+        clock.now().difference(_loadedAt!) < slowLoad &&
+        _takeSpare()) {
+      _reloadTimer = Timer(reloadDelay, () => unawaited(_loadPage()));
       return;
     }
     _loadError = error;
+    _isLoading = false;
     _setConnection(PlaybackConnection.disconnected);
-    _endLoading(false);
+    _changed();
+  }
+
+  Future<void> _loadWithNewToken() async {
+    final int load = _loads;
+    try {
+      await _accessToken(forceRefresh: true);
+    } on SpotifyAuthException {
+      // Loading again finds out what is wrong.
+    }
+    if (load == _loads && _isLoading) {
+      await _loadPage();
+    }
+  }
+
+  /// Forgets what belongs to the page: a new one has nothing loaded.
+  void _forgetPage() {
+    _hasItem = false;
+    _isOffline = false;
+    _mayBeLost = false;
+    _isLost = false;
+    _takeoverTimer?.cancel();
+    _stuckTimer?.cancel();
+    _provenTimer?.cancel();
+    _provenTimer = null;
+  }
+
+  // Recovering.
+
+  bool _takeSpare() {
+    final bool had = _hasSpare;
+    _hasSpare = false;
+    return had;
+  }
+
+  /// Loads the player again, as it no longer works. With [playsOn], it then
+  /// goes on from where the music was, unless the user pressed anything or
+  /// the player was unloaded meanwhile.
+  Future<void> _recover({required bool playsOn}) async {
+    final PlayerState? player = _state.value.player;
+    final PlayRequest? request = playsOn && player != null && player.hasTrack
+        ? _requestFrom(player, _positionOf(player))
+        : null;
+    final int presses = _presses;
+    final int life = _life;
+    _publishStopped();
+    _hasItem = false;
+    _isLost = true;
+    if (!_takeSpare()) {
+      debugPrint('Playback: the web player stopped again; it waits');
+      _setConnection(PlaybackConnection.disconnected);
+      return;
+    }
+    debugPrint('Playback: loading the web player again');
+    _startLoad();
+    await _until(() => !_isLoading || life != _life, loadLimit);
+    if (request != null &&
+        life == _life &&
+        presses == _presses &&
+        _starting == null &&
+        deviceId != null) {
+      await _start(request);
+    }
+  }
+
+  /// Expects news from the player by when the track should have ended, or
+  /// soon while it loads one. Without any, it's stuck: what was buffered is
+  /// over, or never came.
+  void _watchForNews() {
+    _stuckTimer?.cancel();
+    final WebPlayerState? last = _last;
+    if (last == null || !_hasItem || last.isPaused || _isOffline) {
+      return;
+    }
+    if (last.isLoading) {
+      _stuckTimer = Timer(stuckAfter, _stuck);
+    } else if (last.duration > Duration.zero) {
+      final PlayerState player = _state.value.player!;
+      _stuckTimer = Timer(
+        player.duration - _positionOf(player) + stuckAfter,
+        _stuck,
+      );
+    }
+  }
+
+  void _stuck() {
+    if (_starting != null) {
+      return;
+    }
+    if (_cameBackJustNow) {
+      // The timer ran late, as the app was suspended. News may still come.
+      _stuckTimer = Timer(lateNews, _stuck);
+      return;
+    }
+    unawaited(_recover(playsOn: true));
+  }
+
+  bool get _cameBackJustNow {
+    final DateTime? since = _foregroundSince;
+    return since != null && clock.now().difference(since) < lateNews;
+  }
+
+  void _foregroundChanged() {
+    final bool isFront = _inForeground.value;
+    _foregroundSince = isFront ? clock.now() : null;
+    if (isFront && _wanted) {
+      _startLoad();
+    }
   }
 
   // What the player reports.
@@ -617,40 +789,71 @@ class RotorPlayback implements Playback {
     }
     switch (event) {
       case WebPlayerReady():
-        _refreshedLogin = false;
-        _setConnection(PlaybackConnection.connected);
-        _endLoading(true);
-        if (_isOffline) {
-          _isOffline = false;
-          _mayBeLost = true;
-          _checkIn(checkDelay);
-        }
+        _ready();
       case WebPlayerNotReady():
         _isOffline = true;
-        _checkTimer?.cancel();
+        _stuckTimer?.cancel();
       case WebPlayerStateChanged(:final WebPlayerState? state):
         _stateChanged(state);
       case WebPlayerFailed(:final WebPlayerError error):
-        _failed(error, event);
+        _failed(error);
       case WebPlayerEnded():
         _ended();
     }
+    _changed();
+  }
+
+  void _ready() {
+    if (_reloadTimer?.isActive ?? false) {
+      // It got ready after all.
+      _reloadTimer!.cancel();
+      _hasSpare = true;
+    }
+    _refreshedLogin = false;
+    _isLoading = false;
+    _setConnection(PlaybackConnection.connected);
+    if (_isOffline) {
+      _isOffline = false;
+      _mayBeLost = true;
+      if (!_replaceIfPaused()) {
+        _watchForNews();
+      }
+    }
+  }
+
+  /// Replaces a page whose device Spotify may have dropped, while no music
+  /// would be cut off, and answers whether it did. In the background, the
+  /// return to the foreground loads it.
+  bool _replaceIfPaused() {
+    if (!_mayBeLost ||
+        _isOffline ||
+        _starting != null ||
+        (_hasItem && !(_last?.isPaused ?? true))) {
+      return false;
+    }
+    if (_inForeground.value) {
+      unawaited(_recover(playsOn: false));
+    } else {
+      _hasItem = false;
+      _isLost = true;
+    }
+    return true;
   }
 
   void _stateChanged(WebPlayerState? state) {
+    _pausing = null;
     if (state == null) {
-      if (!_hasItem) {
-        return;
+      if (_hasItem) {
+        _hasItem = false;
+        _stuckTimer?.cancel();
+        _publishStopped();
+        _takeoverTimer = Timer(takeoverDelay, _tellTakeover);
       }
-      _hasItem = false;
-      _publishStopped();
-      _takeoverTimer = Timer(takeoverDelay, () => _takeovers.add(null));
       return;
     }
     _takeoverTimer?.cancel();
     _hasItem = true;
     _last = state;
-    _onStarting?.call(state);
     _publish(
       PlayerState(
         // The row the user chose has the track asked for, not the version
@@ -669,157 +872,84 @@ class RotorPlayback implements Playback {
         canSeek: state.canSeek,
       ),
     );
-    if (_mayBeLost && !_isOffline) {
-      _checkIn(
-        state.isPaused
-            ? Duration.zero
-            : state.isLoading
-            ? stuckLoading
-            : state.duration - state.position + stuckAtEnd,
-      );
+    _watch?.see(state);
+    if (state.isPaused || state.isLoading) {
+      _provenTimer?.cancel();
+      _provenTimer = null;
+    } else {
+      _provenTimer ??= Timer(provenAfter, () => _hasSpare = true);
+    }
+    if (!_replaceIfPaused()) {
+      _watchForNews();
     }
   }
 
-  void _failed(WebPlayerError error, WebPlayerFailed event) {
+  /// Tells of a takeover, but not while a selection starts, as it may be what
+  /// comes next.
+  void _tellTakeover() {
+    if (_starting != null) {
+      _takeoverTimer = Timer(takeoverDelay, _tellTakeover);
+    } else {
+      _takeovers.add(null);
+    }
+  }
+
+  void _failed(WebPlayerError error) {
     debugPrint('Playback: the web player failed: ${error.name}');
     switch (error) {
       case WebPlayerError.login:
         // Spotify may have refused a token that only seemed good.
-        if (!_refreshedLogin && _loading != null) {
+        if (!_refreshedLogin && _isLoading) {
           _refreshedLogin = true;
           unawaited(_loadWithNewToken());
         } else {
-          _loadedTwice = true;
-          _loadFailed(const LoginNeeded());
+          _loadFailed(const LoginNeeded(), canRetry: false);
         }
       case WebPlayerError.account:
-        _loadedTwice = true;
-        _loadFailed(const PremiumRequired());
+        _loadFailed(const PremiumRequired(), canRetry: false);
       case WebPlayerError.start:
         _loadFailed(const ConnectionFailed());
       case WebPlayerError.playback:
-        final DateTime? commandAt = _commandAt;
-        if (commandAt != null &&
-            clock.now().difference(commandAt) < reportsFailuresFor) {
-          _commandAt = null;
+        final DateTime? pressedAt = _pressedAt;
+        if (pressedAt != null &&
+            clock.now().difference(pressedAt) < reportsFailuresFor) {
+          _pressedAt = null;
           _report(const PlayRefused());
         }
     }
   }
 
-  Future<void> _loadWithNewToken() async {
-    final Completer<bool>? loading = _loading;
-    try {
-      await _accessToken(forceRefresh: true);
-    } on SpotifyAuthException {
-      // Loading again finds out what is wrong.
-    }
-    if (_wanted && loading != null && identical(_loading, loading)) {
-      await _load();
-    }
-  }
-
   void _ended() {
+    _ends++;
     final bool wasPlaying = _hasItem && !(_last?.isPaused ?? true);
-    final bool isFront = _inForeground.value;
-    final DateTime? since = _foregroundSince;
-    _forgetPlayer();
+    final bool endedInFront = _inForeground.value && !_cameBackJustNow;
+    _forgetPage();
+    if (_isLoading) {
+      _loadFailed(const ConnectionFailed());
+      return;
+    }
     _publishStopped();
     _setConnection(PlaybackConnection.disconnected);
-    if (_loading != null) {
-      _loadedTwice = _loadedTwice || !isFront;
-      _loadFailed(const ConnectionFailed());
-    } else if (_next != null) {
-      // Starts the selection again, on a new player.
-      _replace(_next);
-    } else if (isFront) {
-      final bool endedInFront =
-          since == null || clock.now().difference(since) >= lateEnd;
-      unawaited(wasPlaying && endedInFront ? _playOn() : _ensureLoaded());
-    }
-    // In the background, [_foregroundChanged] loads it.
-  }
-
-  void _foregroundChanged() {
-    final bool isFront = _inForeground.value;
-    _foregroundSince = isFront ? clock.now() : null;
-    if (!isFront || !_wanted) {
-      return;
-    }
-    if (_mayBeLost && !_isOffline) {
-      _checkIn(Duration.zero);
-    }
-    if (!_isOffline) {
-      unawaited(_ensureLoaded());
-    }
-  }
-
-  // A device Spotify lost.
-
-  void _checkIn(Duration delay) {
-    _checkTimer?.cancel();
-    _checkTimer = Timer(delay, () => unawaited(_checkDevice()));
-  }
-
-  /// Loads the player again if Spotify no longer knows its device. Music
-  /// that still plays, from what is buffered, is left alone until it should
-  /// have ended.
-  Future<void> _checkDevice() async {
-    final String? device = _player.deviceId;
-    final PlayerState? player = _state.value.player;
-    if (!_mayBeLost || _isOffline || device == null || _starting != null) {
-      return;
-    }
-    final bool wasPlaying = _hasItem && !(_last?.isPaused ?? true);
-    if (wasPlaying && player != null && !player.isPaused) {
-      final Duration left =
-          player.duration - TrackProgress.positionAt(player, clock.now());
-      if (left > Duration.zero) {
-        _checkIn(left + stuckAtEnd);
-        return;
+    // A selection that is starting goes on by itself.
+    if (_starting == null && _inForeground.value) {
+      if (endedInFront) {
+        unawaited(_recover(playsOn: wasPlaying));
+      } else {
+        _startLoad();
       }
-    }
-    // In the background, only playing keeps the app running to load.
-    if (!_inForeground.value && !wasPlaying) {
-      return;
-    }
-    final bool isKnown;
-    try {
-      isKnown = (await _devices.devices()).any(
-        (SpotifyDevice other) => other.id == device,
-      );
-    } on Object {
-      _checkIn(checkRetry);
-      return;
-    }
-    if (_player.deviceId != device || _starting != null) {
-      return;
-    }
-    if (isKnown) {
-      _mayBeLost = false;
-      return;
-    }
-    debugPrint('Playback: Spotify lost the web player; loading it again');
-    if (wasPlaying && player != null) {
-      final PlayRequest request = _resumeRequest(
-        player,
-        TrackProgress.positionAt(player, clock.now()),
-      );
-      if (await _loadAgain() && _starting == null) {
-        await _start(request);
-      }
-    } else {
-      await _loadAgain();
     }
   }
 
   // What the app sees.
 
+  static Duration _positionOf(PlayerState player) =>
+      TrackProgress.positionAt(player, clock.now());
+
   /// Shows the last track paused where it got to.
   void _publishStopped() {
     final PlayerState? player = _state.value.player;
     if (player != null && !player.isPaused) {
-      _publish(player.pausedAt(TrackProgress.positionAt(player, clock.now())));
+      _publish(player.pausedAt(_positionOf(player)));
     }
   }
 
@@ -836,5 +966,108 @@ class RotorPlayback implements Playback {
     if (!_errors.isClosed) {
       _errors.add(error);
     }
+  }
+}
+
+/// Watches the player's states for a selection that starts.
+class _Watch {
+  _Watch(
+    this.request, {
+    required this.before,
+    required this.replaced,
+    required this.onLater,
+  });
+
+  final PlayRequest? request;
+
+  /// The track loaded until now, which may still report.
+  final String? before;
+
+  /// Selections sent just before, whose tracks may show for a moment.
+  final List<PlayRequest> replaced;
+
+  /// Called when time alone changed [isWrong].
+  final void Function() onLater;
+
+  /// Whether what was asked for shows.
+  bool shows = false;
+
+  /// Whether Spotify took it as a whole collection.
+  bool isCollection = false;
+
+  /// Whether to play only the tracks listed for a collection.
+  bool listedOnly = false;
+
+  bool _isTaken = false;
+
+  /// Whether the track asked for reported before Spotify took it, although
+  /// it was loaded already: it then starts over.
+  bool _reported = false;
+  DateTime? _wrongSince;
+
+  /// Whether another track of the collection plays instead, and has for a
+  /// while.
+  bool get isWrong =>
+      _wrongSince != null &&
+      clock.now().difference(_wrongSince!) >= RotorPlayback.wrongAfter;
+
+  /// Notes that it's sent, again or for the first time.
+  void sent() {
+    _isTaken = false;
+    isCollection = false;
+    _reported = false;
+    _wrongSince = null;
+  }
+
+  /// Notes that Spotify took it.
+  void taken() {
+    _isTaken = true;
+    shows = shows || _reported;
+  }
+
+  void see(WebPlayerState state) {
+    // Before Spotify took it, the track loaded until now says nothing.
+    if (_asksFor(request, state)) {
+      if (_isTaken || state.uri != before) {
+        shows = true;
+      } else {
+        // Of a whole list, any track is what was asked for, so the last one
+        // says nothing even then.
+        _reported = request is! PlayContext && request is! PlayShuffled;
+      }
+    }
+    final bool looksWrong =
+        _isTaken &&
+        isCollection &&
+        !shows &&
+        !state.isLoading &&
+        !state.isPaused &&
+        state.uri != before &&
+        !replaced.any((PlayRequest other) => _asksFor(other, state));
+    if (!looksWrong) {
+      _wrongSince = null;
+    } else if (_wrongSince == null) {
+      _wrongSince = clock.now();
+      Timer(RotorPlayback.wrongAfter, onLater);
+    }
+  }
+
+  /// Whether [state] is what [request] asks for.
+  static bool _asksFor(PlayRequest? request, WebPlayerState state) {
+    bool isTrack(String uri) => state.uri == uri || state.originalUri == uri;
+    bool isContext(String uri, [String? other]) =>
+        state.contextUri != null &&
+        (state.contextUri == uri || state.contextUri == other);
+    return switch (request) {
+      null => true,
+      PlayTrack(:final String uri) => isTrack(uri),
+      PlayTrackList(:final String trackUri) => isTrack(trackUri),
+      PlayContext(:final String uri) => isContext(uri),
+      PlayInContext() =>
+        isTrack(request.trackUri) || state.name == request.trackName,
+      PlayShuffled() =>
+        isContext(request.contextUri, request.alternativeContextUri) ||
+            (request.queue?.uris ?? const <String>[]).any(isTrack),
+    };
   }
 }

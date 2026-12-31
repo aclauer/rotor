@@ -125,6 +125,9 @@ enum WebPlayFailure {
   /// Spotify can't play this.
   refused,
 
+  /// Spotify is limiting Rotor's requests.
+  rateLimited,
+
   /// Spotify answered a server error, as it does for a device that can't be
   /// reached.
   serverError,
@@ -201,22 +204,25 @@ class SpotifyWebPlayer {
 
   /// Whether a track in a collection, such as a liked song, is first played
   /// from the collection itself, so all of it follows. Spotify doesn't
-  /// document whether the player endpoints take a collection. Once one is
-  /// refused, or after [avoidCollections], only the tracks listed around the
+  /// document whether the player endpoints take a collection. After
+  /// [maxCollectionFailures] in a row, only the tracks listed around the
   /// chosen one play ([PlayInContext.queueUris]).
   final bool triesCollections;
-  bool _collectionsWork = true;
+  static const int maxCollectionFailures = 2;
+  int _collectionFailures = 0;
 
-  /// Plays from the listed tracks from now on, as Spotify took a collection
-  /// but didn't play what was asked for.
-  void avoidCollections() {
-    if (_collectionsWork) {
-      _collectionsWork = false;
-      debugPrint(
-        "Playback: Spotify doesn't play from a collection; only the listed "
-        'tracks play from now on',
-      );
+  /// Notes whether a collection Spotify took plays the track asked for.
+  void collectionPlayed(bool worked) {
+    if (worked) {
+      _collectionFailures = 0;
+      debugPrint('Playback: the whole collection plays');
+      return;
     }
+    _collectionFailures++;
+    debugPrint(
+      "Playback: the collection didn't play what was asked for "
+      '($_collectionFailures of $maxCollectionFailures)',
+    );
   }
 
   /// How long an attempt on the active device may take. It's shorter than
@@ -257,7 +263,9 @@ class SpotifyWebPlayer {
   /// false, such as when a newer selection replaced [request], the attempt
   /// sends nothing more and answers null.
   ///
-  /// [onFailure] is told why before it answers null.
+  /// [onFailure] is told why before it answers null, and [onCollection] that
+  /// Spotify took a whole collection, which may not mean that it plays: see
+  /// [collectionPlayed]. With [listedOnly], it isn't tried.
   ///
   /// After a [PlayShuffled] that answers null, call [undoShuffle], or
   /// [keepShuffle] once something else turned shuffle on.
@@ -267,6 +275,8 @@ class SpotifyWebPlayer {
     bool onActiveDevice = false,
     String? deviceId,
     void Function(WebPlayFailure failure)? onFailure,
+    void Function()? onCollection,
+    bool listedOnly = false,
   }) async {
     assert(
       !onActiveDevice || deviceId == null,
@@ -280,6 +290,7 @@ class SpotifyWebPlayer {
       limit,
       generation,
       isWanted: isStillWanted,
+      listedOnly: listedOnly,
     );
     try {
       final WebPlayPath? path =
@@ -302,6 +313,9 @@ class SpotifyWebPlayer {
         }
       }
       if (path != null) {
+        if (attempt.playedCollection) {
+          onCollection?.call();
+        }
         return _played(request, path);
       }
     } on TimeoutException {
@@ -364,6 +378,7 @@ class SpotifyWebPlayer {
   static PlaybackError errorOf(WebPlayFailure failure) => switch (failure) {
     WebPlayFailure.premium => const PremiumRequired(),
     WebPlayFailure.login => const LoginNeeded(),
+    WebPlayFailure.rateLimited => const SpotifyBusy(),
     WebPlayFailure.refused || WebPlayFailure.replaced => const PlayRefused(),
     WebPlayFailure.deviceNotFound ||
     WebPlayFailure.serverError ||
@@ -381,6 +396,8 @@ class SpotifyWebPlayer {
     SpotifyPremiumRequired() => WebPlayFailure.premium,
     final SpotifyApiForbidden error when _isAboutAccount(error) =>
       WebPlayFailure.premium,
+    SpotifyRateLimited() ||
+    SpotifyQuotaExceeded() => WebPlayFailure.rateLimited,
     SpotifyApiUnreachable() ||
     SpotifyAuthFailed() => WebPlayFailure.unreachable,
     _ => WebPlayFailure.refused,
@@ -688,7 +705,9 @@ class SpotifyWebPlayer {
     PlayInContext request,
     _Attempt attempt,
   ) async {
-    if (!triesCollections || !_collectionsWork) {
+    if (!triesCollections ||
+        attempt.listedOnly ||
+        _collectionFailures >= maxCollectionFailures) {
       return false;
     }
     for (final String contextUri in <String>[
@@ -707,7 +726,8 @@ class SpotifyWebPlayer {
           attempt,
           contextMayBeRefused: true,
         );
-        debugPrint('Playback: the whole collection plays');
+        debugPrint('Playback: Spotify took the whole collection');
+        attempt.playedCollection = true;
         return true;
       } on SpotifyApiForbidden catch (error) {
         if (_isAboutAccount(error)) {
@@ -724,7 +744,7 @@ class SpotifyWebPlayer {
       }
       debugPrint('Playback: Spotify refused the collection ($status)');
     }
-    avoidCollections();
+    _collectionFailures++;
     return false;
   }
 
@@ -1035,7 +1055,12 @@ class SpotifyWebPlayer {
 /// or it is [abandoned], so a late request can't replace what the fallback
 /// plays.
 class _Attempt {
-  _Attempt(this.limit, this.generation, {required this.isWanted});
+  _Attempt(
+    this.limit,
+    this.generation, {
+    required this.isWanted,
+    this.listedOnly = false,
+  });
 
   final Duration limit;
 
@@ -1047,6 +1072,12 @@ class _Attempt {
   // Timed by [clock], so fake time controls it.
   final Stopwatch _watch = clock.stopwatch()..start();
   bool abandoned = false;
+
+  /// Whether a collection plays only from the tracks listed for it.
+  final bool listedOnly;
+
+  /// Whether Spotify took a whole collection.
+  bool playedCollection = false;
 
   /// Why it didn't play, unless it did.
   WebPlayFailure failure = WebPlayFailure.deviceNotFound;

@@ -27,6 +27,16 @@
       }, null);
     }
 
+    // The track asked for, when Spotify plays another version of it.
+    function originalUri(track) {
+      return track && track.linked_from && track.linked_from.uri;
+    }
+
+    // The URI to play a neighbour of the current track by.
+    function neighbour(track) {
+      return track && (originalUri(track) || track.uri);
+    }
+
     // What the app needs from the SDK's state. Null only when the SDK has no
     // state, as nothing is loaded here, such as after another device took
     // over. A state without a track has no `uri`.
@@ -39,8 +49,9 @@
       var image = cover(album.images);
       return {
         uri: track.uri,
-        // The track asked for, when Spotify plays another version of it.
-        originalUri: track.linked_from && track.linked_from.uri,
+        originalUri: originalUri(track),
+        nextUri: neighbour((state.track_window.next_tracks || [])[0]),
+        previousUri: neighbour((state.track_window.previous_tracks || []).slice(-1)[0]),
         contextUri: state.context && state.context.uri,
         name: track.name,
         artists: (track.artists || []).map(function (artist) { return artist.name; }),

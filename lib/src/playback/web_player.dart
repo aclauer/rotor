@@ -183,6 +183,8 @@ class WebPlayerState {
     this.coverUrl,
     this.contextUri,
     this.originalUri,
+    this.nextUri,
+    this.previousUri,
   });
 
   /// Reads the state the page sends, or returns null if it isn't one.
@@ -229,6 +231,8 @@ class WebPlayerState {
       canSkipPrevious: map['canSkipPrevious'] != false,
       contextUri: optional('contextUri'),
       originalUri: optional('originalUri'),
+      nextUri: optional('nextUri'),
+      previousUri: optional('previousUri'),
     );
   }
 
@@ -238,6 +242,10 @@ class WebPlayerState {
   /// The URI of the track asked for, when Spotify plays another version of
   /// it, which has a URI of its own ([uri]).
   final String? originalUri;
+
+  /// The URIs of the tracks after and before this one, if Spotify names them.
+  final String? nextUri;
+  final String? previousUri;
 
   /// The URI of what the track plays from, such as a playlist or album, if
   /// Spotify names one.
@@ -270,6 +278,8 @@ class WebPlayerState {
       other.uri == uri &&
       other.originalUri == originalUri &&
       other.contextUri == contextUri &&
+      other.nextUri == nextUri &&
+      other.previousUri == previousUri &&
       other.name == name &&
       listEquals(other.artists, artists) &&
       other.albumName == albumName &&
@@ -293,6 +303,8 @@ class WebPlayerState {
     uri,
     originalUri,
     contextUri,
+    nextUri,
+    previousUri,
     name,
     Object.hashAll(artists),
     albumName,
