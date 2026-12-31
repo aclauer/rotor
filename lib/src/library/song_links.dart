@@ -1,5 +1,3 @@
-import 'package:flutter/widgets.dart';
-
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
@@ -53,34 +51,15 @@ abstract final class SongLinks {
       ? artist(spotify, artists.single)
       : artistsList(spotify, artists);
 
-  /// A list of a song's [artists], in its order. Selecting one runs
-  /// [onSelect], or without it opens the artist's screen.
+  /// A list of a song's [artists], in its order.
   static ListSpec artistsList(
     RotorSpotify spotify,
-    List<SpotifyArtist> artists, {
-    void Function(BuildContext context, SpotifyArtist artist)? onSelect,
-  }) => ListSpec(
+    List<SpotifyArtist> artists,
+  ) => ListSpec(
     title: artistsListTitle,
     items: <ListItem>[
       for (final SpotifyArtist artist in artists)
-        _artistRow(spotify, withPhoto(spotify, artist), onSelect),
+        SpotifyMenus.artistRow(spotify)(withPhoto(spotify, artist)),
     ],
   );
-
-  static ListItem _artistRow(
-    RotorSpotify spotify,
-    SpotifyArtist artist,
-    void Function(BuildContext context, SpotifyArtist artist)? onSelect,
-  ) {
-    final ListItem row = SpotifyMenus.artistRow(spotify)(artist);
-    return onSelect == null
-        ? row
-        : ListItem(
-            title: row.title,
-            art: row.art,
-            onHold: row.onHold,
-            onSelect: (BuildContext context) => onSelect(context, artist),
-            showsChevron: true,
-          );
-  }
 }

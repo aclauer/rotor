@@ -166,12 +166,16 @@ void main() {
       'the one picked', (WidgetTester tester) async {
     await openOptions(tester, _song(<SpotifyArtist>[_ann, _bob]));
     expect(_titles(tester).last, SongArtistRow.artistsTitle);
+    // Only the song was checked, and the artist picked is later.
+    expect(library.calls['isInLibrary'], 1);
 
     await choose(tester, SongArtistRow.artistsTitle);
+    expect(library.calls['isInLibrary'], 1);
     expect(_title(tester), SongLinks.artistsListTitle);
     expect(_titles(tester), <String>['Ann', 'Bob']);
     await choose(tester, 'Bob');
     expect(_title(tester), 'Bob');
+    expect(library.calls['isInLibrary'], 2);
     expect(_titles(tester), <String>[GetInfo.title, LibraryOptions.addTitle]);
     await choose(tester, LibraryOptions.addTitle);
     expect(library.libraryChanges, <String>['+spotify:artist:Bob']);
@@ -208,6 +212,49 @@ void main() {
     library.errors.clear();
     await pressCenter(tester);
     expect(_titles(tester), <String>[SongArtistRow.addedTitle]);
+  });
+
+  testWidgets('one Try Again checks the song and its artist again, and the '
+      "artist's row only keeps its place", (WidgetTester tester) async {
+    await openOptions(tester, _song(<SpotifyArtist>[_ann]));
+    await pressMenu(tester);
+    library.errors['isInLibrary'] = const SpotifyApiUnreachable('offline');
+    await holdCenter(tester);
+    expect(_titles(tester), <String>[
+      GetInfo.title,
+      LibraryOptions.tryAgainTitle,
+      SongLinks.albumTitle,
+      SongLinks.artistTitle,
+      SongArtistRow.unknownTitle,
+    ]);
+    expect(_items(tester).last.detail, 'Ann');
+    final int checks = library.calls['isInLibrary']!;
+    await choose(tester, SongArtistRow.unknownTitle);
+    expect(library.calls['isInLibrary'], checks);
+
+    library.errors.clear();
+    await choose(tester, LibraryOptions.tryAgainTitle);
+    expect(library.calls['isInLibrary'], checks + 2);
+    expect(_titles(tester)[1], LibraryOptions.removeTitle);
+    expect(_titles(tester).last, SongArtistRow.addTitle);
+    expect(library.libraryChanges, isEmpty);
+  });
+
+  test('no title is longer than the longest of the song\'s own row', () {
+    for (final String title in <String>[
+      SongArtistRow.addTitle,
+      SongArtistRow.removeTitle,
+      SongArtistRow.addedTitle,
+      SongArtistRow.removedTitle,
+      SongArtistRow.checkingTitle,
+      SongArtistRow.artistsTitle,
+      SongArtistRow.unknownTitle,
+    ]) {
+      expect(
+        title.length,
+        lessThanOrEqualTo(LibraryOptions.removeTitle.length),
+      );
+    }
   });
 
   testWidgets('the song and its artist never change at the same time', (
@@ -292,6 +339,21 @@ void main() {
       expect(library.libraryChanges, <String>['+spotify:artist:Ann']);
     });
 
+    testWidgets('a failed lookup is not repeated by changing the song', (
+      WidgetTester tester,
+    ) async {
+      library = FakeSpotifyLibrary()
+        ..errors['track'] = const SpotifyApiUnreachable('offline');
+      await openOnNowPlaying(tester);
+      expect(library.calls['track'], 1);
+      await choose(tester, LibraryOptions.addTitle);
+      expect(library.libraryChanges, <String>['+spotify:track:s']);
+      expect(library.calls['track'], 1);
+      await tester.pump(LibraryOptions.confirmationDuration);
+      await tester.pumpAndSettle();
+      expect(_title(tester), NowPlayingScreen.title);
+    });
+
     testWidgets('a failed lookup says why, and the row tries again', (
       WidgetTester tester,
     ) async {
@@ -300,11 +362,12 @@ void main() {
         ..errors['track'] = const SpotifyApiUnreachable('offline');
       await openOnNowPlaying(tester);
       expect(_titles(tester), hasLength(5));
-      expect(_titles(tester).last, SongArtistRow.checkAgainTitle);
+      expect(_titles(tester).last, LibraryOptions.tryAgainTitle);
+      expect(_items(tester).last.detail, 'Ann');
       expect(find.text('offline'), findsOneWidget);
 
       library.errors.clear();
-      await choose(tester, SongArtistRow.checkAgainTitle);
+      await choose(tester, LibraryOptions.tryAgainTitle);
       expect(find.text('offline'), findsNothing);
       expect(_titles(tester).last, SongArtistRow.artistsTitle);
     });

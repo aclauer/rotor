@@ -51,6 +51,9 @@ abstract final class LibraryOptions {
   /// saved. Selecting it does nothing.
   static const String checkingTitle = 'Checking…';
 
+  /// The add or remove row after that failed. Selecting it asks again.
+  static const String tryAgainTitle = 'Try Again';
+
   /// The title of the screen that asks before removing an item.
   static const String confirmRemoveTitle = 'Remove from Library?';
 
@@ -251,7 +254,6 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
   // Whether the song's album or artists are being looked up, or why that
   // failed.
   bool _linking = false;
-  int _order = 0;
   Object? _linkError;
 
   late ListRows _value;
@@ -273,7 +275,15 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
 
   @override
   void request(int count) {
-    // Only a turn past the last row asks after an error: try again.
+    // Only a turn past the last row asks after an error: try again. Without
+    // one showing, such as during a change, the screen asks by itself.
+    if (_value.error != null) {
+      _retry();
+    }
+  }
+
+  /// Checks again whatever couldn't be checked.
+  void _retry() {
     if (_stage == _Stage.failed && _checkFailed) {
       unawaited(_check());
     }
@@ -282,11 +292,7 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
 
   Future<void> _check() async {
     final int session = _session;
-    if (_stage == _Stage.failed) {
-      // The add or remove row comes back above the links: the highlight goes
-      // to the first row, so it never lands on that one by itself.
-      _order++;
-    }
+    _linkError = null;
     _set(_Stage.checking);
     try {
       final bool saved = await spotify.isInLibrary(uri);
@@ -436,6 +442,12 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     title: LibraryOptions.checkingTitle,
   );
 
+  ListItem get _tryAgain => ListItem(
+    title: LibraryOptions.tryAgainTitle,
+    // For the song's artist too, whose row then only keeps its place.
+    onSelect: (_) => _retry(),
+  );
+
   /// The [GetInfo] row, if there is one.
   List<ListItem> get _infoRow => <ListItem>[
     if (info case final InfoSubject info) GetInfo.row(info, art: art),
@@ -461,6 +473,8 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
         ListItem(
           title: SongLinks.albumTitle,
           detail: (album?.name.isEmpty ?? true) ? null : album!.name,
+          dropsDetail: true,
+          speaksDetail: true,
           onSelect: (BuildContext context) => unawaited(
             _follow(context, song, (SpotifyTrack song) {
               final SpotifyAlbum? album = SongLinks.albumOf(song);
@@ -473,6 +487,8 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
         ListItem(
           title: SongLinks.artistTitle,
           detail: artists.map((SpotifyArtist artist) => artist.name).join(', '),
+          dropsDetail: true,
+          speaksDetail: true,
           onSelect: (BuildContext context) => unawaited(
             _follow(context, song, (SpotifyTrack song) {
               final List<SpotifyArtist> artists = _otherArtists(
@@ -500,6 +516,7 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
 
   /// The [SongArtistRow], last and away from the song's own row.
   ListItem? get _artistRow => _artist?.row(
+    retriedElsewhere: _stage == _Stage.failed && _checkFailed,
     enabled: () => _canLeave && _stage != _Stage.done,
     onPick: (BuildContext context, ListSpec list) => unawaited(
       Navigator.of(context).pushReplacement(ScreenRoute<void>(list)),
@@ -541,7 +558,10 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
       _linkError = failure;
       _set(_stage, error: _error);
     }
-    if (spec != null && (route?.isCurrent ?? false)) {
+    // A change to the library that started meanwhile shows how it ends.
+    if (spec != null &&
+        _stage != _Stage.changing &&
+        (route?.isCurrent ?? false)) {
       unawaited(navigator.pushReplacement(ScreenRoute<void>(spec)));
     }
   }
@@ -558,7 +578,6 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     return ListRows(
       items: <ListItem>[...items, ..._linkRows, ?_artistRow],
       isLoading: loads,
-      order: _order,
       error: shown,
       errorMessage: shown == null ? null : libraryErrorMessage(shown),
     );
@@ -597,8 +616,9 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
         }
         return _withLinks(
           // A failed change keeps its row, so selecting it tries again.
-          // The other rows don't depend on the check, so they stay.
-          <ListItem>[..._infoRow, if (!_checkFailed) _action],
+          // After a failed check, a row that checks again takes its place, so
+          // no other row moves under the highlight.
+          <ListItem>[..._infoRow, if (_checkFailed) _tryAgain else _action],
           error: error,
         );
     }

@@ -97,6 +97,8 @@ void main() {
       LibraryOptions.addTitle,
       SongLinks.albumTitle,
       SongLinks.artistTitle,
+      // This song can't be looked up.
+      LibraryOptions.tryAgainTitle,
     ]);
 
     await turnWheel(tester, 1);
@@ -210,7 +212,7 @@ void main() {
       await choose(tester, SongLinks.artistTitle);
       expect(_title(tester), 'Midnight Drive');
       expect(find.text('offline'), findsOneWidget);
-      expect(_titles(tester), hasLength(4));
+      expect(_titles(tester), hasLength(5));
 
       library.errors.remove('track');
       await pressCenter(tester);

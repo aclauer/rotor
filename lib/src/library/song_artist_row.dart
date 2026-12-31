@@ -19,9 +19,10 @@ import 'package:rotor/src/spotify/spotify_models.dart';
 /// song's own row. While Rotor finds out who the artist is and whether
 /// they're in the library, it's [checkingTitle] and does nothing. A song
 /// with several artists has [artistsTitle] instead, which opens a list to
-/// pick one from and then that artist's options. When finding out fails,
-/// it's [checkAgainTitle], which tries again, and [error] says why. The row
-/// is there from the start, so no other row ever moves.
+/// pick one from and then that artist's options. Which of several
+/// is in the library is only asked once one is picked. When finding out
+/// fails, it's [LibraryOptions.tryAgainTitle], and [error] says why. The
+/// row is there from the start, so no other row ever moves.
 ///
 /// The rules are the ones for every item: adding happens at once, removing
 /// asks first, and the login must have the permission.
@@ -36,7 +37,10 @@ class SongArtistRow extends ChangeNotifier {
   static const String removedTitle = 'Artist Removed';
   static const String confirmRemoveTitle = 'Remove Artist?';
   static const String checkingTitle = 'Checking Artist…';
-  static const String checkAgainTitle = 'Check Artist Again';
+
+  /// The row after finding out failed, while another row tries again for
+  /// both. Selecting it does nothing.
+  static const String unknownTitle = 'Artist';
   static const String artistsTitle = 'Artists…';
 
   final RotorSpotify spotify;
@@ -152,8 +156,10 @@ class SongArtistRow extends ChangeNotifier {
 
   /// The row, or null for none. [enabled] is whether it may start a change
   /// now, and [onChanged] runs once Spotify confirmed one, with the title to
-  /// show for it. [onPick] opens the list of several artists.
+  /// show for it. [onPick] opens the list of several artists. With
+  /// [retriedElsewhere], another row offers to try again.
   ListItem? row({
+    required bool retriedElsewhere,
     required bool Function() enabled,
     required void Function(BuildContext context, ListSpec list) onPick,
     required void Function(
@@ -164,7 +170,16 @@ class SongArtistRow extends ChangeNotifier {
     onChanged,
   }) {
     if (_findFailed) {
-      return ListItem(title: checkAgainTitle, onSelect: (_) => retry());
+      final String names = _offered(song.artists)
+          .map((SpotifyArtist artist) => artist.name)
+          .join(', ');
+      return ListItem(
+        title: retriedElsewhere ? unknownTitle : LibraryOptions.tryAgainTitle,
+        detail: names.isEmpty ? null : names,
+        dropsDetail: true,
+        speaksDetail: true,
+        onSelect: retriedElsewhere ? null : (_) => retry(),
+      );
     }
     final List<SpotifyArtist>? artists = _artists;
     if (artists == null) {
@@ -204,6 +219,7 @@ class SongArtistRow extends ChangeNotifier {
     return ListItem(
       title: _saved! ? removeTitle : addTitle,
       detail: artist.name.isEmpty ? null : artist.name,
+      dropsDetail: true,
       speaksDetail: true,
       onSelect: (BuildContext context) =>
           unawaited(_select(context, artist, enabled, onChanged)),

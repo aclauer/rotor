@@ -841,8 +841,9 @@ class ListRow extends StatelessWidget {
   /// How a row [rowWidth] wide shares its width between the title, with
   /// [badgeWidth] after it, and [detail]: the scale to draw both at, the
   /// detail text to draw, [shortDetail] when there is one and [detail]
-  /// doesn't fit whole, and the widest it gets.
-  ({double scale, String detail, double detailWidth}) _fit(
+  /// doesn't fit whole, or null for none ([ListItem.dropsDetail]), and the
+  /// widest it gets.
+  ({double scale, String? detail, double detailWidth}) _fit(
     BuildContext context,
     String detail, {
     required String? shortDetail,
@@ -865,6 +866,15 @@ class ListRow extends StatelessWidget {
       rowWidth * detailMaxFraction,
       room - title * scale,
     );
+    if (item.dropsDetail &&
+        title +
+                math.min(
+                  _textWidth(context, detail, detailStyle),
+                  detailWidth,
+                ) >
+            room) {
+      return (scale: 1, detail: null, detailWidth: 0);
+    }
     return (
       scale: scale,
       detail:
@@ -919,7 +929,7 @@ class ListRow extends StatelessWidget {
         ),
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
-            final ({double scale, String detail, double detailWidth})? fit =
+            final ({double scale, String? detail, double detailWidth})? fit =
                 detail == null
                 ? null
                 : _fit(
@@ -976,17 +986,17 @@ class ListRow extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (detail != null)
+                if (fit?.detail case final String shown)
                   Padding(
                     padding: const EdgeInsets.only(left: detailGap),
                     child: ConstrainedBox(
                       constraints: BoxConstraints(maxWidth: fit!.detailWidth),
                       child: Text(
-                        fit.detail,
+                        shown,
                         // Screen readers hear the full text whatever fits.
                         semanticsLabel:
                             item.spokenDetail ??
-                            (fit.detail == detail ? null : detail),
+                            (shown == detail ? null : detail),
                         maxLines: 1,
                         softWrap: false,
                         overflow: TextOverflow.ellipsis,

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rotor/src/art/item_art.dart';
@@ -598,37 +599,57 @@ void main() {
     expect(_title(tester), 'Music');
   });
 
-  testWidgets('a failed check shows its message and retries on a turn', (
+  testWidgets('after a failed check, Try Again takes the row\'s place', (
+    WidgetTester tester,
+  ) async {
+    const SpotifyApiUnreachable offline = SpotifyApiUnreachable(
+      'Could not reach Spotify.',
+    );
+    await start(tester);
+    await open(tester, 0);
+    await open(tester, songs);
+    library.errors['isInLibrary'] = offline;
+
+    await holdCenter(tester);
+    // The rows that don't need the check stay where they are.
+    final List<String> failed = <String>[
+      GetInfo.title,
+      LibraryOptions.tryAgainTitle,
+      SongLinks.albumTitle,
+      SongLinks.artistTitle,
+      SongArtistRow.unknownTitle,
+    ];
+    expect(_titles(tester), failed);
+    expect(find.text('Could not reach Spotify.'), findsOneWidget);
+
+    // It fails again, then works. The highlight stays where it is.
+    await open(tester, 1);
+    // The song and its artist, twice.
+    expect(library.calls['isInLibrary'], 4);
+    expect(_titles(tester), failed);
+    library.errors.remove('isInLibrary');
+    await pressCenter(tester);
+    expect(_titles(tester)[1], LibraryOptions.removeTitle);
+    expect(_selected(tester), 1);
+    expect(library.libraryChanges, isEmpty);
+  });
+
+  testWidgets('a failed check is retried by a turn past the end too', (
     WidgetTester tester,
   ) async {
     await start(tester);
     await open(tester, 0);
     await open(tester, songs);
-    library.errors['isInLibrary'] = const SpotifyApiUnreachable(
-      'Could not reach Spotify.',
-    );
-
+    library.errors['isInLibrary'] = const SpotifyApiUnreachable('offline');
     await holdCenter(tester);
-    // Get Info doesn't need the check, so it stays.
-    expect(_titles(tester), <String>[
-      GetInfo.title,
-      SongLinks.albumTitle,
-      SongLinks.artistTitle,
-    ]);
-    expect(find.text('Could not reach Spotify.'), findsOneWidget);
-
     library.errors.remove('isInLibrary');
-    await highlight(tester, 2);
+
+    await highlight(tester, 4);
     await turnWheel(tester, 1);
-    expect(_titles(tester), <String>[
-      GetInfo.title,
-      LibraryOptions.removeTitle,
-      SongLinks.albumTitle,
-      SongLinks.artistTitle,
-      SongArtistRow.addTitle,
-    ]);
-    // Not on the row that came back in the place of the one highlighted.
-    expect(_selected(tester), 0);
+
+    expect(_titles(tester)[1], LibraryOptions.removeTitle);
+    expect(_titles(tester).last, SongArtistRow.addTitle);
+    expect(_selected(tester), 4);
   });
 
   testWidgets('a failed change keeps the row, and selecting it retries', (
@@ -1052,6 +1073,73 @@ void main() {
       ]);
       expect(rows(fakeTrack('Song'), openedFrom: _saved.uri), hasLength(1));
     });
+
+    for (final bool largeText in <bool>[false, true]) {
+      testWidgets('with their titles whole on a narrow phone'
+          '${largeText ? ' with Large Text' : ''}', (
+        WidgetTester tester,
+      ) async {
+        usePhone(tester, narrowPhone);
+        final RotorSettings settings = RotorSettings.inMemory();
+        if (largeText) {
+          settings.toggle(BoolSetting.largeText);
+        }
+        final RotorSpotify spotify = fakeSpotify();
+        final SpotifyTrack long = song(
+          artists: <SpotifyArtist>[
+            SpotifyArtist(
+              id: 'long',
+              uri: 'spotify:artist:long',
+              name: 'An Orchestra With a Very Long Name Indeed',
+            ),
+          ],
+        );
+        await tester.pumpWidget(
+          RotorApp(
+            haptics: FakeHaptics(),
+            settings: settings,
+            spotify: spotify,
+            root: LibraryOptions.spec(
+              spotify,
+              uri: long.uri,
+              title: long.name,
+              info: SongInfo(long),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        for (final String title in <String>[
+          SongLinks.albumTitle,
+          SongLinks.artistTitle,
+        ]) {
+          final RenderParagraph text = tester.renderObject(find.text(title));
+          expect(
+            text.size.width,
+            greaterThanOrEqualTo(
+              text.getMaxIntrinsicWidth(double.infinity).floorToDouble(),
+            ),
+            reason: title,
+          );
+        }
+        // The long name is what gives way, but a screen reader hears it.
+        expect(
+          find.descendant(
+            of: find.widgetWithText(ListRow, SongLinks.artistTitle),
+            matching: find.textContaining('An Orchestra'),
+          ),
+          findsNothing,
+        );
+        await highlight(tester, 3);
+        expect(
+          tester
+              .widget<ClickWheel>(find.byType(ClickWheel))
+              .semanticsValue
+              ?.value,
+          'Go to Artist, An Orchestra With a Very Long Name Indeed',
+        );
+      });
+    }
 
     test('nowhere for an album', () {
       final LibraryOptionsSource source = LibraryOptionsSource(
