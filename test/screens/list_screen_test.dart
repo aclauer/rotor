@@ -14,6 +14,8 @@ import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/settings/settings_store.dart';
+import 'package:rotor/src/spotify/spotify_api_exception.dart';
+import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
 import '../support/fake_haptics.dart';
@@ -757,6 +759,212 @@ void main() {
 
     expect(find.text("This playlist can't be opened"), findsOneWidget);
     expect(find.text(ListRows.defaultErrorMessage), findsNothing);
+  });
+
+  group('the center button after an error', () {
+    Future<(FailingListSource, WheelRouter)> pumpFailing(
+      WidgetTester tester, {
+      List<ListItem> items = const <ListItem>[],
+    }) async {
+      final FailingListSource source = FailingListSource(items);
+      final WheelRouter router = WheelRouter();
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        _bare(
+          ListSpec.source(title: 'Offline', source: (_) => source),
+          router: router,
+        ),
+      );
+      return (source, router);
+    }
+
+    testWidgets('tries again on every press, and the screen says so', (
+      WidgetTester tester,
+    ) async {
+      final (FailingListSource source, WheelRouter router) = await pumpFailing(
+        tester,
+      );
+      expect(find.text(ListScreen.retryHint), findsOneWidget);
+      expect(
+        router.semanticsValue?.value,
+        '${ListRows.defaultErrorMessage}. ${ListScreen.retryHint}',
+      );
+
+      for (int press = 1; press <= 2; press++) {
+        router.select();
+        await tester.pump();
+        expect(source.loads, press);
+        expect(find.text(ListScreen.loadingMessage), findsOneWidget);
+        expect(find.text(ListScreen.retryHint), findsNothing);
+        // Another press while it loads asks for nothing more.
+        router.select();
+        expect(source.loads, press);
+
+        await _idleSecond(tester);
+        expect(find.text(ListScreen.retryHint), findsOneWidget);
+      }
+    });
+
+    testWidgets('selects the row on a list that has rows', (
+      WidgetTester tester,
+    ) async {
+      int selects = 0;
+      final (FailingListSource source, WheelRouter router) = await pumpFailing(
+        tester,
+        items: <ListItem>[ListItem(title: 'A', onSelect: (_) => selects++)],
+      );
+      expect(find.text(ListScreen.retryHint), findsNothing);
+
+      router.select();
+
+      expect(selects, 1);
+      expect(source.loads, 0);
+    });
+
+    test('is offered by the kind of error', () {
+      for (final Object error in <Object>[
+        const SpotifyApiUnreachable('offline'),
+        const SpotifyApiFailed(500),
+        const SpotifyUnexpectedResponse(),
+        const SpotifyAuthFailed('offline'),
+      ]) {
+        expect(ListRows(error: error).canRetry, isTrue, reason: '$error');
+      }
+      for (final Object error in <Object>[
+        const SpotifyQuotaExceeded(),
+        const SpotifyRateLimited(),
+        const SpotifyApiUnauthorized(),
+        const SpotifyApiForbidden(),
+        const SpotifyPremiumRequired(),
+        const SpotifyPermissionMissing(),
+        const SpotifyPlaylistNotReadable(),
+        const SpotifyApiNotFound(),
+        const SpotifySessionExpired(),
+        const SpotifyNotLoggedIn(),
+        StateError('not set up'),
+      ]) {
+        expect(ListRows(error: error).canRetry, isFalse, reason: '$error');
+      }
+      expect(const ListRows().canRetry, isFalse);
+    });
+
+    for (final Exception error in <Exception>[
+      const SpotifyQuotaExceeded(),
+      const SpotifyApiUnauthorized(),
+    ]) {
+      testWidgets('does nothing after ${error.runtimeType}', (
+        WidgetTester tester,
+      ) async {
+        final FakeListSource source = FakeListSource();
+        final WheelRouter router = WheelRouter();
+        addTearDown(router.dispose);
+        await tester.pumpWidget(
+          _bare(
+            ListSpec.source(title: 'Mix', source: (_) => source),
+            router: router,
+          ),
+        );
+        source.rows = ListRows(error: error);
+        await tester.pump();
+        source.requests.clear();
+
+        expect(find.byKey(ListScreen.statusKey), findsOneWidget);
+        expect(find.text(ListScreen.retryHint), findsNothing);
+        router.select();
+        expect(source.requests, isEmpty);
+      });
+    }
+
+    testWidgets('is offered after a rate limit once the wait is over', (
+      WidgetTester tester,
+    ) async {
+      final FakeListSource source = FakeListSource();
+      final WheelRouter router = WheelRouter();
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        _bare(
+          ListSpec.source(title: 'Busy', source: (_) => source),
+          router: router,
+        ),
+      );
+      const SpotifyRateLimited error = SpotifyRateLimited(
+        retryAfter: Duration(seconds: 30),
+      );
+      source.rows = const ListRows(error: error);
+      await tester.pump();
+      source.requests.clear();
+
+      await tester.pump(const Duration(seconds: 29));
+      expect(find.text(ListScreen.retryHint), findsNothing);
+      router.select();
+      expect(source.requests, isEmpty);
+
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text(ListScreen.retryHint), findsOneWidget);
+      router.select();
+      expect(source.requests, hasLength(1));
+
+      // It fails the same way again: a new wait.
+      source.rows = ListRows.loading;
+      await tester.pump();
+      source.rows = const ListRows(error: error);
+      await tester.pump();
+      expect(find.text(ListScreen.retryHint), findsNothing);
+    });
+
+    testWidgets('shows Loading… briefly when the source ignores it', (
+      WidgetTester tester,
+    ) async {
+      final FakeListSource source = FakeListSource();
+      final WheelRouter router = WheelRouter();
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        _bare(
+          ListSpec.source(title: 'Offline', source: (_) => source),
+          router: router,
+        ),
+      );
+      source.rows = const ListRows(error: 'offline');
+      await tester.pump();
+      source.requests.clear();
+
+      router
+        ..select()
+        ..select();
+      await tester.pump();
+      expect(source.requests, hasLength(1));
+      expect(find.text(ListScreen.loadingMessage), findsOneWidget);
+      expect(find.text(ListScreen.retryHint), findsNothing);
+
+      await tester.pump(RetryOffer.briefly);
+      expect(find.text(ListScreen.loadingMessage), findsNothing);
+      expect(find.text(ListScreen.retryHint), findsOneWidget);
+    });
+
+    testWidgets('its hint fits with Large Text and a long message', (
+      WidgetTester tester,
+    ) async {
+      final FakeListSource source = FakeListSource();
+      await tester.pumpWidget(
+        _bare(
+          ListSpec.source(title: 'Offline', source: (_) => source),
+          theme: RotorTheme.classic.largeText(),
+        ),
+      );
+      source.rows = const ListRows(
+        error: 'offline',
+        errorMessage:
+            'Spotify refused the request (HTTP 403). The account may not be '
+            'allowed to use this app.',
+      );
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getRect(find.byKey(ListScreen.retryHintKey)).bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(ListScreen)).bottom),
+      );
+    });
   });
 
   for (final int loaded in <int>[0, 3]) {
