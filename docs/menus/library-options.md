@@ -19,15 +19,6 @@ A song's options also lead to its album and its artists (`SongLinks` in `lib/src
 - **Names.** The name is left out when "Go to Album" or "Go to Artist" wouldn't fit whole beside it (`ListItem.dropsDetail`). A screen reader always hears it.
 - **Not for** albums and artists, or for local files and episodes, which have no options.
 
-## The hint
-
-Nothing on a row shows that it has options, so Rotor says it now and then: "Hold center for options" (`HoldHint` in `lib/src/screens/hold_hint.dart`).
-
-- **Where.** In the title bar, in the title's place, so it never covers a row, a song's title, the progress bar or the lyrics, and nothing moves. Where the text doesn't fit whole, it's "Hold for options".
-- **When.** After 2 seconds (`HoldHint.rest`) on a row with options, in a list or in Search with the keyboard down, or on Now Playing with a song that has options. It shows for 4 seconds, or until the highlight, the song or the screen changes. Not while the screen is dim or the app isn't in front.
-- **How often.** Lists and Now Playing count apart (`HoldHintPlace`), as knowing one doesn't mean knowing the other. Each shows it at most once per launch and three times in all, and never again once the center button was held there. The counts are saved with the settings (`RotorSettings.hintsAtHold`).
-- **Screen readers** read it out when it shows (a live region).
-
 ## Get Info
 
 Get Info (`GetInfo` in `lib/src/library/get_info.dart`) opens a read-only list of label and value rows about the song, album or artist, titled with its name, with the same art in the art panel. The center button does nothing on its rows; MENU goes back to the options.
@@ -43,3 +34,12 @@ Get Info (`GetInfo` in `lib/src/library/get_info.dart`) opens a read-only list o
 - **No Label.** The Web API stopped sending an album's `label` in February 2026, so there's no Label row.
 - **Loading and errors.** The rows show once the history has been read; a value still loading shows "Loading…" (`GetInfo.loadingValue`) and fills in when it's in. A value that fails to load is left out, with the message below the rows, and a turn past the end tries again.
 - **Screen readers.** Each row is read as "Label, Value", such as "Plays since Dec 4, 3" (`ListItem.speaksDetail`).
+
+## The hint
+
+Nothing on a row shows that it has options, so Rotor says it now and then: "Hold center for options" (`HoldHint` in `lib/src/screens/hold_hint.dart`).
+
+- **Where.** In the title bar, in the title's place, so it never covers a row, a song's title, the progress bar or the lyrics, and nothing moves. Where the text doesn't fit whole, it's "Hold for options".
+- **When.** After 2 seconds (`HoldHint.rest`) on a row with options, in a list or in Search with the keyboard down, or on Now Playing with a song that has options. It shows for 4 seconds, or until the highlight, the song or the screen changes. Not while the screen is dim or the app isn't in front.
+- **How often.** Lists and Now Playing count apart (`HoldHintPlace`), as knowing one doesn't mean knowing the other. Each shows it at most once per launch and three times in all, and never again once the center button was held there. The counts are saved with the settings (`RotorSettings.hintsAtHold`).
+- **Screen readers** read it out when it shows (a live region).
