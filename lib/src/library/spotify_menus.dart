@@ -614,6 +614,7 @@ abstract final class SpotifyMenus {
           PlayRequest.track(track.uri, resumeAt: track.resumePoint?.resumeAt),
     ),
     onHold: libraryOptions(track, images: images),
+    explicit: track.explicit && !track.isEpisode,
   );
 
   /// How far the user got in an episode, for its row: "Played" once played
@@ -993,6 +994,12 @@ abstract final class SpotifyMenus {
   static const String appearsOnTitle = 'Appears On';
   static const String allSongsTitle = 'All Songs';
 
+  /// The fuller title of one of [artist]'s lists, the artist's name and
+  /// [title], shown when it fits the title bar whole, or null for an artist
+  /// without a name.
+  static String? artistListTitle(SpotifyArtist artist, String title) =>
+      artist.name.isEmpty ? null : '${artist.name} · $title';
+
   /// What a list of albums with none in it says.
   static const String noAlbumsMessage = 'No albums';
 
@@ -1001,11 +1008,18 @@ abstract final class SpotifyMenus {
 
   /// The rows of an artist's screen: the saved albums by them, their
   /// albums, singles and EPs, the releases they appear on, and all of
-  /// their songs.
+  /// their songs. Each row has the artist's photo for the art panel, and
+  /// each list it opens is titled with the artist as well when that fits
+  /// the title bar ([artistListTitle]).
   static List<ListItem> artistMenu(RotorSpotify spotify, SpotifyArtist artist) {
     ListItem row(String title, ListSource Function() source) => ListItem(
       title: title,
-      opens: ListSpec.source(title: title, source: (_) => source()),
+      art: SpotifyArt(artist.images),
+      opens: ListSpec.source(
+        title: title,
+        longTitle: artistListTitle(artist, title),
+        source: (_) => source(),
+      ),
     );
     // Each group shows in Spotify's order, a page at a time, so a long list
     // never has to load in full before it shows.
@@ -1068,6 +1082,8 @@ abstract final class SpotifyMenus {
       (ArtistSong song) => trackRow(
         song.track,
         images: song.album.images,
+        // Every row is the artist's: the album tells versions apart.
+        detail: (_) => _nonEmpty(song.album.name),
         play: () => playFrom(
           song.album.uri,
           song.track,

@@ -184,6 +184,10 @@ void main() {
         'Version': '0.1.0 (1)',
         'Serial': serial,
       });
+      // Only Serial opens something.
+      for (final ListRow row in _rows(tester)) {
+        expect(row.item.showsChevron, row.item.title == 'Serial');
+      }
     });
 
     testWidgets('logged out, the counts are unknown', (
@@ -250,8 +254,11 @@ void main() {
   });
 
   group('Engraving', () {
-    Future<RotorSettings> openEngraving(WidgetTester tester) async {
-      usePhone(tester, iPhone17Pro);
+    Future<RotorSettings> openEngraving(
+      WidgetTester tester, {
+      Phone phone = iPhone17Pro,
+    }) async {
+      usePhone(tester, phone);
       final RotorSettings settings = RotorSettings(store);
       await tester.pumpWidget(
         RotorApp(
@@ -269,6 +276,11 @@ void main() {
       expect(_title(tester), 'Engraving');
       return settings;
     }
+
+    String? hint(WidgetTester tester) => tester
+        .widgetList<Text>(find.byKey(EngravingScreen.hintKey))
+        .firstOrNull
+        ?.data;
 
     testWidgets('types two lines and saves them', (WidgetTester tester) async {
       final RotorSettings settings = await openEngraving(tester);
@@ -319,6 +331,112 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(settings.engraving.first, 'y' * RotorSettings.engravingLineLength);
+    });
+
+    testWidgets('shows how full each line is and what center does', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle semantics = tester.ensureSemantics();
+      await openEngraving(tester);
+      const int most = RotorSettings.engravingLineLength;
+      String lineLabel() => tester
+          .getSemantics(
+            find
+                .descendant(
+                  of: find.byKey(EngravingScreen.fieldKey(0)),
+                  matching: find.byType(EditableText),
+                )
+                .first,
+          )
+          .label;
+      expect(find.text('0/$most'), findsNWidgets(2));
+      expect(hint(tester), 'Center: next line');
+      expect(
+        lineLabel(),
+        allOf(contains('Line 1'), contains('0 of $most characters')),
+      );
+
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(EngravingScreen.fieldKey(0)),
+          matching: find.byType(EditableText),
+        ),
+        'Property of',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('11/$most'), findsOneWidget);
+      expect(find.text('0/$most'), findsOneWidget);
+      expect(lineLabel(), contains('11 of $most characters'));
+      semantics.dispose();
+    });
+
+    testWidgets('the hint shows only for a press that does something', (
+      WidgetTester tester,
+    ) async {
+      await openEngraving(tester);
+      expect(hint(tester), 'Center: next line');
+
+      await pressCenter(tester);
+      expect(hint(tester), 'Center: done');
+
+      // Stops typing, and another press would do nothing.
+      await pressCenter(tester);
+      expect(
+        tester
+            .state<EditableTextState>(find.byType(EditableText).last)
+            .widget
+            .focusNode
+            .hasFocus,
+        isFalse,
+      );
+      expect(hint(tester), isNull);
+
+      await turnWheel(tester, -1);
+      expect(hint(tester), 'Center: next line');
+    });
+
+    testWidgets('no hint while the phone\'s keyboard is up', (
+      WidgetTester tester,
+    ) async {
+      await openEngraving(tester);
+      tester.view.viewInsets = FakeViewPadding(
+        bottom: 300 * tester.view.devicePixelRatio,
+      );
+      await tester.pumpAndSettle();
+      expect(hint(tester), isNull);
+
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      expect(hint(tester), 'Center: next line');
+    });
+
+    testWidgets('full lines and the hint fit a narrow phone with Large Text', (
+      WidgetTester tester,
+    ) async {
+      final String full = 'W' * RotorSettings.engravingLineLength;
+      final RotorSettings settings = RotorSettings(store)
+        ..set(BoolSetting.largeText, true)
+        ..setEngraving(<String>[full, full]);
+      await openEngraving(tester, phone: narrowPhone);
+      expect(settings.engraving, <String>[full, full]);
+      expect(tester.takeException(), isNull);
+
+      final Rect hint = tester.getRect(find.byKey(EngravingScreen.hintKey));
+      final Rect screen = tester.getRect(find.byType(EngravingScreen));
+      expect(hint.bottom, lessThanOrEqualTo(screen.bottom));
+      // The count sits beside the text, not over it.
+      final Finder field = find.byKey(EngravingScreen.fieldKey(0));
+      final Rect text = tester.getRect(
+        find.descendant(of: field, matching: find.byType(EditableText)),
+      );
+      final Rect count = tester.getRect(
+        find.descendant(
+          of: field,
+          matching: find.text(EngravingScreen.count(full)),
+        ),
+      );
+      expect(text.right, lessThanOrEqualTo(count.left));
+      expect(count.right, lessThan(tester.getRect(field).right));
     });
 
     testWidgets('opens with the saved lines', (WidgetTester tester) async {
