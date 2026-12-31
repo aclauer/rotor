@@ -42,8 +42,12 @@ final class WebPlayerBridge: NSObject {
   /// Where the SDK's own frame, which plays the audio, comes from.
   private static let sdkHost = "sdk.scdn.co"
 
-  /// How long the page may take to close its connection before it's removed.
-  private static let disconnectTimeout: TimeInterval = 1
+  /// How long a page stays after it was told to close its connection, which
+  /// it doesn't report as done.
+  private static let disconnectGrace: TimeInterval = 0.5
+
+  /// The most a page may stay in all, such as one that doesn't answer.
+  private static let disconnectLimit: TimeInterval = 1.5
 
   private let channel: FlutterMethodChannel
   private let registrar: FlutterPluginRegistrar
@@ -147,7 +151,8 @@ final class WebPlayerBridge: NSObject {
   }
 
   /// Lets the page close its connection, so Spotify doesn't keep listing the
-  /// device, then removes it. A page that doesn't answer is removed anyway.
+  /// device, then removes it, after `disconnectLimit` at most. The page
+  /// counts as gone at once: a new one can load meanwhile.
   private func unload(completion: @escaping () -> Void) {
     guard let view = webView else {
       completion()
@@ -164,8 +169,14 @@ final class WebPlayerBridge: NSObject {
     }
     view.callAsyncJavaScript(
       "await window.rotor.disconnect(); return true", arguments: [:], in: nil, in: .page
-    ) { _ in remove() }
-    DispatchQueue.main.asyncAfter(deadline: .now() + Self.disconnectTimeout, execute: remove)
+    ) { result in
+      guard case .success = result else {
+        remove()
+        return
+      }
+      DispatchQueue.main.asyncAfter(deadline: .now() + Self.disconnectGrace, execute: remove)
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.disconnectLimit, execute: remove)
   }
 
   /// Stops using [view] and listening to it.

@@ -15,22 +15,24 @@ It needs iOS, a Premium account and a login with the `streaming` scope, which Ro
 
 ## Using it
 
+Make one `WebViewWebPlayer` for the app's life. It owns the channel and the one page behind it.
+
 - **`load(accessToken)`** loads the page. `SpotifyAuth.accessToken` fits as the token callback. `WebPlayerReady` follows, and `deviceId` is then the ID for `PUT /me/player/play?device_id=`. The SDK can't choose music, only control it. Each load gets a new ID, so it's kept in memory only.
-- **`unload()`** pauses, closes the connection and removes the page, after at most a second.
-- **`pause`, `resume`, `seek`, `next`, `previous`** answer a `WebPlayerCommandResult`: `sent`, `nothingLoaded` (such as after another device took over), `notReady` (no page, one that hasn't been ready yet, or one iOS ended; the web view isn't called) or `failed`. The SDK doesn't say whether a sent command worked: a refusal arrives as a `playback` failure. They also work offline, on what is buffered. `previous` always goes to the track before, unlike the lock screen's button, which first restarts a track that has played for 3 seconds.
+- **`unload()`** pauses, closes the connection and removes the page. The SDK doesn't say when the connection is closed, so the page stays half a second longer, and 1.5 seconds at most. A `load` doesn't wait for the page before it.
+- **`pause`, `resume`, `seek`, `next`, `previous`** answer a `WebPlayerCommandResult`: `sent`, `nothingLoaded` (such as after another device took over), `notReady` (no page, one that hasn't been ready yet, or one iOS ended; the web view isn't called) or `failed`. The SDK doesn't say whether a sent command worked: a refusal arrives as a `playback` failure. They also work offline, on what is buffered. A page that doesn't answer within 3 seconds (`answerTimeout`) counts as `failed`, and doesn't hold up `unload` either. `previous` always goes to the track before, unlike the lock screen's button, which first restarts a track that has played for 3 seconds.
 - **`events`**:
 
 | Event | Meaning |
 |---|---|
-| `WebPlayerReady(deviceId)` | It can play. Also after coming back online; the music isn't restarted |
-| `WebPlayerNotReady` | Offline. The buffer plays on, and it gets ready again by itself |
+| `WebPlayerReady(deviceId)` | It can play. Also after coming back online; the music isn't restarted. Spotify may not have reconnected by then, so a play sent to the device can still fail at first |
+| `WebPlayerNotReady` | Offline. The buffer plays on, and `WebPlayerReady` follows once online. The SDK can give up reconnecting without an event: if Spotify still doesn't know the device after that, `load` again |
 | `WebPlayerStateChanged(state)` | A new `WebPlayerState`, or null when nothing is loaded, such as after another device took over |
 | `WebPlayerFailed(error, message)` | See below |
 | `WebPlayerEnded` | iOS ended the page's process. The device is gone; `load` again, at once if needed |
 
 | `WebPlayerError` | From |
 |---|---|
-| `login` | No login, or `authentication_error`, such as for a missing scope |
+| `login` | No login, or `authentication_error`, such as for a missing scope. Reported once until the player is ready again, though the SDK keeps trying |
 | `account` | `account_error`: no Premium |
 | `start` | `initialization_error`, the script or page not loading, a refused connection, or not ready after 25 seconds (`readyTimeout`) |
 | `playback` | `playback_error` or `autoplay_failed` |
@@ -43,7 +45,7 @@ This is normal, such as after a few silent minutes in the background. iOS may on
 
 The SDK sends bursts of states that differ only in the position. One is passed on only if anything else changed, or if the position is over a second (`positionTolerance`) from where playback should have got to since the last one passed on. While paused or loading, the position is expected to stand still.
 
-The page reads `duration` and `loading`, which the SDK sends but its reference doesn't describe. If `duration` is missing, the track's own length is used. `contextUri` is what the track plays from, and `originalUri` the track asked for when Spotify plays another version of it; both are null when Spotify names none. The reference doesn't say in which order the covers come, so the page takes the widest.
+The page reads `duration` and `loading`, which the SDK sends but its reference doesn't describe. If `duration` is missing, the track's own length is used. `contextUri` is what the track plays from, and `originalUri` the track asked for when Spotify plays another version of it; both are null when Spotify names none. `canSeek`, `canSkipNext` and `canSkipPrevious` come from the SDK's `disallows`. A state that names no track is dropped, so it isn't mistaken for another device taking over. The reference doesn't say in which order the covers come, so the page takes the widest.
 
 ## Tokens
 
@@ -51,7 +53,7 @@ The SDK asks for a token when it connects and when it needs a new one, then wait
 
 - After the first token, each request forces a refresh. The SDK assumes every token lasts an hour, and refuses to be given the same one twice.
 - If getting a token fails for a reason that can pass, such as no network, it is tried again after 1 second, then after twice as long each time, up to 30 seconds, until the page is gone.
-- Without a login, the answer is an empty token, which ends the request, and a `login` failure is reported.
+- Without a login, the answer is an empty token, which ends that request. The SDK may ask a few more times, but one `login` failure is reported.
 
 ## Security
 
@@ -68,4 +70,6 @@ The SDK asks for a token when it connects and when it needs a new one, then wait
 
 ## Tests
 
-`test/playback/web_player_test.dart` covers `WebViewWebPlayer` on a mock channel, in fake time: the commands and when none is sent, ready and not ready, collapsing states, tokens, failures, an ended page and loading after it, and late messages of an earlier page. `test/playback/fake_web_player.dart` is a `WebPlayer` for tests of what uses it. The page and the bridge need a phone: the simulator can't play Spotify's protected audio.
+`test/playback/web_player_test.dart` covers `WebViewWebPlayer` on a mock channel, in fake time: the commands and when none is sent, ready and not ready, collapsing states, tokens, failures, an ended page and loading after it, and late messages of an earlier page. `test/playback/fake_web_player.dart` is a `WebPlayer` for tests of what uses it. The page and the bridge have no automated tests. The simulator can load them, but only a phone plays Spotify's protected audio.
+
+A hot restart, in debug builds only, leaves the old page running until the next `load`.

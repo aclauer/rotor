@@ -27,11 +27,14 @@
       }, null);
     }
 
-    // What the app needs from the SDK's state. Null when nothing is loaded
-    // here, such as after another device took over.
+    // What the app needs from the SDK's state. Null only when the SDK has no
+    // state, as nothing is loaded here, such as after another device took
+    // over. A state without a track has no `uri`.
     function summary(state) {
-      var track = state && state.track_window && state.track_window.current_track;
-      if (!track) return null;
+      if (!state) return null;
+      var track = state.track_window && state.track_window.current_track;
+      if (!track) return {};
+      var disallows = state.disallows || {};
       var album = track.album || {};
       var image = cover(album.images);
       return {
@@ -47,7 +50,10 @@
         positionMs: state.position,
         durationMs: state.duration || track.duration_ms,
         paused: state.paused,
-        loading: state.loading
+        loading: state.loading,
+        canSeek: !disallows.seeking,
+        canSkipNext: !disallows.skipping_next,
+        canSkipPrevious: !disallows.skipping_prev
       };
     }
 
@@ -69,14 +75,12 @@
         return true;
       },
 
-      // Stops the music and closes the connection. Ends once the SDK has
-      // handled both: it handles calls in order, so the answer to the last
-      // one means the others are done.
+      // Stops the music and closes the connection. The SDK doesn't say when
+      // it has done either, so the page has to stay a little longer.
       disconnect: async function () {
         if (!player) return;
         await player.pause();
         await player.disconnect();
-        await player.getCurrentState();
       },
 
       scriptFailed: function () {

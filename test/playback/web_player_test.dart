@@ -7,6 +7,7 @@ import 'package:rotor/src/playback/web_player.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
 
 import '../support/fake_time.dart';
+import 'fake_web_player.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -177,6 +178,17 @@ void main() {
       expect(await player.pause(), WebPlayerCommandResult.failed);
     });
 
+    test('fail when the page does not answer in time', () async {
+      await send('ready', <String, Object?>{'deviceId': 'd'});
+      messenger.setMockMethodCallHandler(
+        channel,
+        (MethodCall call) => Completer<Object?>().future,
+      );
+      expect(await player.pause(), WebPlayerCommandResult.failed);
+      await player.unload();
+      expect(player.deviceId, isNull);
+    });
+
     test('never reach a page that has not been ready', () async {
       calls.clear();
       expect(await player.resume(), WebPlayerCommandResult.notReady);
@@ -211,6 +223,13 @@ void main() {
       expect(calls.map((MethodCall call) => call.method), <String>['load']);
     });
 
+    test('in time, nothing fails later', () async {
+      await player.load(accessToken);
+      await send('ready', <String, Object?>{'deviceId': 'd'});
+      await Future<void>.delayed(WebViewWebPlayer.readyTimeout * 2);
+      expect(events, const <WebPlayerEvent>[WebPlayerReady('d')]);
+    });
+
     test('fails to start when it takes too long, and may still come', () async {
       await player.load(accessToken);
       await Future<void>.delayed(WebViewWebPlayer.readyTimeout * 2);
@@ -236,7 +255,7 @@ void main() {
           position: const Duration(milliseconds: 1500),
           duration: const Duration(minutes: 3),
           isPaused: false,
-          isEpisode: true,
+          type: WebPlayerItemType.episode,
         ),
       );
     });
@@ -254,7 +273,35 @@ void main() {
       expect(state.originalUri, isNull);
       expect(state.position, Duration.zero);
       expect(state.duration, Duration.zero);
-      expect(state.isEpisode, isFalse);
+      expect(state.type, WebPlayerItemType.song);
+      expect(state.canSeek, isTrue);
+      expect(state.canSkipNext, isTrue);
+      expect(state.canSkipPrevious, isTrue);
+    });
+
+    test('reads what Spotify disallows, and an ad', () {
+      final WebPlayerState state = WebPlayerState.tryParse(<String, Object?>{
+        'uri': 'spotify:ad:a',
+        'kind': 'ad',
+        'coverUrl': '',
+        'canSeek': false,
+        'canSkipNext': false,
+        'canSkipPrevious': false,
+      })!;
+      expect(state.type, WebPlayerItemType.ad);
+      expect(state.canSeek, isFalse);
+      expect(state.canSkipNext, isFalse);
+      expect(state.canSkipPrevious, isFalse);
+      expect(state.coverUrl, isNull);
+    });
+
+    test('that names no track is not taken for nothing loaded', () async {
+      await send('state', song());
+      await send('state', <String, Object?>{'state': <String, Object?>{}});
+      await send('state', <String, Object?>{
+        'state': <String, Object?>{'uri': ''},
+      });
+      expect(states(), hasLength(1));
     });
 
     test('names the context and the track asked for, if there are', () async {
@@ -371,16 +418,36 @@ void main() {
         SpotifySessionExpired(),
         SpotifyConfigMissing(),
       ]) {
+        await player.load(accessToken);
         events.clear();
         calls.removeWhere((MethodCall call) => call.method == 'token');
         token = () async => throw error;
-        await send('token_request', <String, Object?>{'id': 1});
-        expect(sentTokens(), <String>['']);
+        for (int id = 1; id <= 4; id++) {
+          await send('token_request', <String, Object?>{'id': id});
+        }
+        await send('authentication_error');
+        expect(sentTokens(), <String>['', '', '', '']);
         expect(events, <WebPlayerEvent>[
           WebPlayerFailed(WebPlayerError.login, error.message),
         ]);
       }
     });
+
+    test(
+      'a login that fails after the player was ready is reported again',
+      () async {
+        await send('authentication_error');
+        await send('authentication_error');
+        await send('ready', <String, Object?>{'deviceId': 'd'});
+        await send('authentication_error');
+        await send('authentication_error');
+        expect(events, const <WebPlayerEvent>[
+          WebPlayerFailed(WebPlayerError.login),
+          WebPlayerReady('d'),
+          WebPlayerFailed(WebPlayerError.login),
+        ]);
+      },
+    );
 
     test('is not sent, or tried for, once the page is gone', () async {
       final Completer<String> late = Completer<String>();
@@ -478,6 +545,34 @@ void main() {
       answer((MethodCall call) => 'sent');
       expect(await player.resume(), WebPlayerCommandResult.sent);
     });
+  });
+
+  test('unloading removes the page, once', () async {
+    await player.load(accessToken);
+    await send('ready', <String, Object?>{'deviceId': 'd'});
+    calls.clear();
+    await player.unload();
+    await player.unload();
+    expect(calls.map((MethodCall call) => call.method), <String>['unload']);
+    expect(player.deviceId, isNull);
+  });
+
+  test('the fake acts like the player', () async {
+    final FakeWebPlayer fake = FakeWebPlayer();
+    fake.events.listen(events.add);
+    await fake.load(accessToken);
+    expect(fake.deviceId, isNull);
+    await Future<void>.delayed(Duration.zero);
+    expect(fake.deviceId, 'rotor-device');
+    fake
+      ..report(const WebPlayerReady('rotor-device'))
+      ..report(const WebPlayerStateChanged(null));
+    await fake.unload();
+    fake.report(const WebPlayerReady('late'));
+    await fake.load(accessToken);
+    await fake.unload();
+    await Future<void>.delayed(Duration.zero);
+    expect(events, const <WebPlayerEvent>[WebPlayerReady('rotor-device')]);
   });
 
   test('drops what an earlier page still sends', () async {

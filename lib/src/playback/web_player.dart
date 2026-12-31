@@ -14,7 +14,8 @@ typedef AccessTokenProvider = Future<String> Function({bool forceRefresh});
 /// hidden web page. It is a Spotify Connect device: the Web API starts music
 /// on its [deviceId], and this controls what it plays.
 ///
-/// The real one is [WebViewWebPlayer]; tests use a fake. No method throws.
+/// The real one is [WebViewWebPlayer]; tests use a fake. No method throws,
+/// and none waits forever for the page.
 abstract interface class WebPlayer {
   /// What happens in the player, from [load] to [unload].
   Stream<WebPlayerEvent> get events;
@@ -73,8 +74,10 @@ sealed class WebPlayerEvent {
   const WebPlayerEvent();
 }
 
-/// The player is connected and can play on [deviceId]. Comes again after a
-/// [WebPlayerNotReady], with the music as it was.
+/// The player can play on [deviceId]. Comes again after a
+/// [WebPlayerNotReady], with the music as it was: the phone is online then,
+/// but Spotify may not have reconnected yet, so a play sent to the device
+/// can still fail at first.
 final class WebPlayerReady extends WebPlayerEvent {
   const WebPlayerReady(this.deviceId);
 
@@ -88,8 +91,10 @@ final class WebPlayerReady extends WebPlayerEvent {
   int get hashCode => deviceId.hashCode;
 }
 
-/// The player went offline. What it has buffered plays on, and it gets ready
-/// again by itself.
+/// The player went offline. What it has buffered plays on, and a
+/// [WebPlayerReady] follows once the phone is online again. Spotify can give
+/// up reconnecting without an event, so a device that stays unknown to
+/// Spotify after that needs a new [WebPlayer.load].
 final class WebPlayerNotReady extends WebPlayerEvent {
   const WebPlayerNotReady();
 }
@@ -143,6 +148,7 @@ final class WebPlayerEnded extends WebPlayerEvent {
 /// What kind of failure a [WebPlayerFailed] is.
 enum WebPlayerError {
   /// There is no login, or Spotify refused it, such as for a missing scope.
+  /// The player keeps trying, but this is reported once until it's ready.
   login,
 
   /// The account can't play here: it needs Premium.
@@ -154,6 +160,9 @@ enum WebPlayerError {
   /// A track couldn't play, or a command was refused.
   playback,
 }
+
+/// What kind of item a [WebPlayer] plays.
+enum WebPlayerItemType { song, episode, ad }
 
 /// What a [WebPlayer] is playing at one moment.
 @immutable
@@ -167,7 +176,10 @@ class WebPlayerState {
     required this.duration,
     required this.isPaused,
     this.isLoading = false,
-    this.isEpisode = false,
+    this.type = WebPlayerItemType.song,
+    this.canSeek = true,
+    this.canSkipNext = true,
+    this.canSkipPrevious = true,
     this.coverUrl,
     this.contextUri,
     this.originalUri,
@@ -187,7 +199,7 @@ class WebPlayerState {
       _ => null,
     };
     final Object? artists = map['artists'];
-    final Object? coverUrl = map['coverUrl'];
+    final String? coverUrl = optional('coverUrl');
     String text(String key) => map[key] is String ? map[key]! as String : '';
     Duration time(String key) => switch (map[key]) {
       final num value when value.isFinite && value > 0 => Duration(
@@ -202,12 +214,19 @@ class WebPlayerState {
           ? List<String>.unmodifiable(artists.whereType<String>())
           : const <String>[],
       albumName: text('album'),
-      coverUrl: coverUrl is String ? Uri.tryParse(coverUrl) : null,
+      coverUrl: coverUrl == null ? null : Uri.tryParse(coverUrl),
       position: time('positionMs'),
       duration: time('durationMs'),
       isPaused: map['paused'] == true,
       isLoading: map['loading'] == true,
-      isEpisode: map['kind'] == 'episode',
+      type: switch (map['kind']) {
+        'episode' => WebPlayerItemType.episode,
+        'ad' => WebPlayerItemType.ad,
+        _ => WebPlayerItemType.song,
+      },
+      canSeek: map['canSeek'] != false,
+      canSkipNext: map['canSkipNext'] != false,
+      canSkipPrevious: map['canSkipPrevious'] != false,
       contextUri: optional('contextUri'),
       originalUri: optional('originalUri'),
     );
@@ -239,7 +258,12 @@ class WebPlayerState {
 
   /// Whether the player is still loading the track.
   final bool isLoading;
-  final bool isEpisode;
+  final WebPlayerItemType type;
+
+  /// What Spotify allows now. An ad allows none of these.
+  final bool canSeek;
+  final bool canSkipNext;
+  final bool canSkipPrevious;
 
   /// Whether this differs from [other] in nothing but the position.
   bool sameExceptPosition(WebPlayerState other) =>
@@ -253,7 +277,10 @@ class WebPlayerState {
       other.duration == duration &&
       other.isPaused == isPaused &&
       other.isLoading == isLoading &&
-      other.isEpisode == isEpisode;
+      other.type == type &&
+      other.canSeek == canSeek &&
+      other.canSkipNext == canSkipNext &&
+      other.canSkipPrevious == canSkipPrevious;
 
   @override
   bool operator ==(Object other) =>
@@ -274,7 +301,10 @@ class WebPlayerState {
     duration,
     isPaused,
     isLoading,
-    isEpisode,
+    type,
+    canSeek,
+    canSkipNext,
+    canSkipPrevious,
   );
 }
 
@@ -284,6 +314,9 @@ class WebPlayerState {
 /// Where there is no bridge (Android, and tests), [load] answers false and
 /// the commands [WebPlayerCommandResult.notReady], so no platform check is
 /// needed.
+///
+/// Make one for the app's life: it owns the channel and the one page behind
+/// it, so a second one would take both over.
 class WebViewWebPlayer implements WebPlayer {
   WebViewWebPlayer({this._channel = const MethodChannel(channelName)});
 
@@ -295,6 +328,9 @@ class WebViewWebPlayer implements WebPlayer {
   /// How long the page may take to get ready before it counts as failed. It
   /// can still get ready later.
   static const Duration readyTimeout = Duration(seconds: 25);
+
+  /// How long the page may take to answer a command, or to be removed.
+  static const Duration answerTimeout = Duration(seconds: 3);
 
   /// How long to wait before asking for a token again after a failure. Each
   /// further failure doubles it, up to [maxTokenRetryDelay].
@@ -317,6 +353,9 @@ class WebViewWebPlayer implements WebPlayer {
   int _pageCount = 0;
   bool _tokenGiven = false;
   bool _failed = false;
+
+  /// Whether a login failure was reported since the page was last ready.
+  bool _loginReported = false;
 
   /// Whether the page has been ready, and so takes commands.
   bool _started = false;
@@ -358,7 +397,7 @@ class WebViewWebPlayer implements WebPlayer {
       return;
     }
     _forget();
-    await _invoke('unload');
+    await _invokeInTime('unload');
   }
 
   /// Drops all that belongs to the loaded page.
@@ -367,6 +406,7 @@ class WebViewWebPlayer implements WebPlayer {
     _accessToken = null;
     _tokenGiven = false;
     _failed = false;
+    _loginReported = false;
     _started = false;
     _readyTimer?.cancel();
     _readyTimer = null;
@@ -395,7 +435,7 @@ class WebViewWebPlayer implements WebPlayer {
     if (!_started) {
       return WebPlayerCommandResult.notReady;
     }
-    final Object? answer = await _invoke('command', <String, Object?>{
+    final Object? answer = await _invokeInTime('command', <String, Object?>{
       'name': name,
       'argument': argument,
     });
@@ -413,6 +453,10 @@ class WebViewWebPlayer implements WebPlayer {
       return null;
     }
   }
+
+  /// The bridge's answer, or null if it takes longer than [answerTimeout].
+  Future<Object?> _invokeInTime(String method, [Object? arguments]) =>
+      _invoke(method, arguments).timeout(answerTimeout, onTimeout: () => null);
 
   Future<void> _handle(MethodCall call) async {
     final Object? event = call.arguments;
@@ -439,9 +483,15 @@ class WebViewWebPlayer implements WebPlayer {
           _events.add(const WebPlayerNotReady());
         }
       case 'state':
-        _stateChanged(WebPlayerState.tryParse(data['state']));
+        final Object? sent = data['state'];
+        final WebPlayerState? state = WebPlayerState.tryParse(sent);
+        // Only an absent state means nothing is loaded. One that names no
+        // track says nothing.
+        if (sent == null || state != null) {
+          _stateChanged(state);
+        }
       case 'authentication_error':
-        _fail(WebPlayerError.login, message);
+        _failLogin(message);
       case 'account_error':
         _fail(WebPlayerError.account, message);
       case 'initialization_error' || 'page_failed':
@@ -459,11 +509,15 @@ class WebViewWebPlayer implements WebPlayer {
   }
 
   void _ready(Object? deviceId) {
-    // Spotify may report ready again without having been away.
-    if (deviceId is! String || deviceId.isEmpty || deviceId == _deviceId) {
+    if (deviceId is! String || deviceId.isEmpty) {
       return;
     }
     _readyTimer?.cancel();
+    _loginReported = false;
+    // Spotify may report ready again without having been away.
+    if (deviceId == _deviceId) {
+      return;
+    }
     _deviceId = deviceId;
     _started = true;
     _events.add(WebPlayerReady(deviceId));
@@ -473,6 +527,15 @@ class WebViewWebPlayer implements WebPlayer {
     _failed = true;
     _readyTimer?.cancel();
     _events.add(WebPlayerFailed(error, message));
+  }
+
+  /// Reports a login failure once: the SDK keeps asking for a token, and
+  /// fails again each time.
+  void _failLogin(String? message) {
+    if (!_loginReported) {
+      _loginReported = true;
+      _fail(WebPlayerError.login, message);
+    }
   }
 
   /// Reports that the player didn't start, unless the page already said why.
@@ -507,7 +570,7 @@ class WebViewWebPlayer implements WebPlayer {
   /// Answers the page's token request [id]. The page asks once and then
   /// waits, so a failure that can pass, such as no network, is tried again
   /// for as long as the page is loaded. Without a login the answer is empty,
-  /// which ends the request as refused.
+  /// which ends this request; the page may ask again a few times.
   Future<void> _answerTokenRequest(Object? id) async {
     final int? page = _page;
     // The page keeps its token for as long as it can, so asking again means
@@ -549,7 +612,7 @@ class WebViewWebPlayer implements WebPlayer {
 
   void _loginFailed(int? page, SpotifyAuthException error) {
     if (page == _page) {
-      _fail(WebPlayerError.login, error.message);
+      _failLogin(error.message);
     }
   }
 }

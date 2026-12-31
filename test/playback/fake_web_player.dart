@@ -27,14 +27,19 @@ class FakeWebPlayer implements WebPlayer {
   String? deviceId;
 
   bool _started = false;
+  int _loads = 0;
 
   bool get isLoaded => accessToken != null;
 
   @override
   Stream<WebPlayerEvent> get events => _events.stream;
 
-  /// Reports [event], as the player does.
+  /// Reports [event], as the player does: not while nothing is loaded, nor
+  /// when it only repeats what was reported.
   void report(WebPlayerEvent event) {
+    if (!isLoaded || _repeats(event)) {
+      return;
+    }
     switch (event) {
       case WebPlayerReady(:final String deviceId):
         this.deviceId = deviceId;
@@ -51,6 +56,13 @@ class FakeWebPlayer implements WebPlayer {
     _events.add(event);
   }
 
+  bool _repeats(WebPlayerEvent event) => switch (event) {
+    WebPlayerReady(:final String deviceId) => deviceId == this.deviceId,
+    WebPlayerNotReady() => deviceId == null,
+    WebPlayerStateChanged(:final WebPlayerState? state) => state == this.state,
+    WebPlayerFailed() || WebPlayerEnded() => false,
+  };
+
   void _clear() {
     accessToken = null;
     deviceId = null;
@@ -66,8 +78,14 @@ class FakeWebPlayer implements WebPlayer {
       return false;
     }
     this.accessToken = accessToken;
+    final int load = ++_loads;
     if (readyAs case final String id) {
-      report(WebPlayerReady(id));
+      // The page takes a while, so its events come after this returns.
+      Timer.run(() {
+        if (load == _loads) {
+          report(WebPlayerReady(id));
+        }
+      });
     }
     return true;
   }
