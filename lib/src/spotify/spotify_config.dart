@@ -75,6 +75,8 @@ abstract final class SpotifyScopes {
     'playlist-read-collaborative',
     // Followed artists.
     'user-follow-read',
+    // Adding artists to the library and removing them.
+    'user-follow-modify',
     // Top artists and tracks.
     'user-top-read',
     // Recently played tracks.
