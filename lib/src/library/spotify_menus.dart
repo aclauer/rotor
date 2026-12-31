@@ -681,6 +681,7 @@ abstract final class SpotifyMenus {
     PlayRequest Function()? play,
     List<SpotifyImage>? images,
     String? Function(SpotifyTrack track)? detail,
+    bool titleFirst = false,
     String? openedFrom,
   }) => ListItem(
     title: track.name,
@@ -690,6 +691,7 @@ abstract final class SpotifyMenus {
         : track.isEpisode
         ? episodeDetail(track)
         : _nonEmpty(track.artistNames),
+    titleFirst: titleFirst,
     onSelect: (BuildContext context) => _play(
       context,
       play?.call() ??
@@ -907,12 +909,14 @@ abstract final class SpotifyMenus {
     String contextUri,
     CachedList<SpotifyTrack> list, {
     String? Function(SpotifyTrack track)? detail,
+    bool Function(SpotifyTrack track)? titleFirst,
   }) => CachedListSource<SpotifyTrack>(
     list,
     (SpotifyTrack track) => trackRow(
       track,
       play: () => playFrom(contextUri, track, loaded: list.items),
       detail: detail,
+      titleFirst: titleFirst?.call(track) ?? false,
       openedFrom: contextUri,
     ),
   );
@@ -926,6 +930,13 @@ abstract final class SpotifyMenus {
     if (track.isEpisode) {
       return episodeDetail(track);
     }
+    return _showsLength(album, track)
+        ? formatDuration(track.duration)
+        : _nonEmpty(track.artistNames);
+  }
+
+  /// Whether a song of [album] shows its length rather than its artists.
+  static bool _showsLength(SpotifyAlbum album, SpotifyTrack track) {
     final Set<String> albumArtists = album.artists
         .map((SpotifyArtist artist) => artist.name)
         .toSet();
@@ -937,9 +948,7 @@ abstract final class SpotifyMenus {
         (trackArtists.length == albumArtists.length &&
             trackArtists.containsAll(albumArtists));
     // A song without a known length shows its artists rather than "0:00".
-    return sameArtists && track.duration > Duration.zero
-        ? formatDuration(track.duration)
-        : _nonEmpty(track.artistNames);
+    return sameArtists && track.duration > Duration.zero;
   }
 
   /// A liked song's row: it plays Liked Songs from that song. Without the
@@ -1204,6 +1213,7 @@ abstract final class SpotifyMenus {
             album.uri,
             spotify.albumTracks(album),
             detail: (SpotifyTrack track) => albumTrackDetail(album, track),
+            titleFirst: (SpotifyTrack track) => !_showsLength(album, track),
           ),
         ),
       );
