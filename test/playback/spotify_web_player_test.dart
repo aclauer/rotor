@@ -966,6 +966,107 @@ void main() {
       expect(errors, isEmpty);
     });
 
+    group('when Rotor opens', () {
+      const String ask = 'GET /v1/me/player';
+
+      Map<String, Object?> music({
+        bool playing = true,
+        String type = 'Smartphone',
+      }) => <String, Object?>{
+        ..._playing('spotify:track:a', type: type),
+        'is_playing': playing,
+      };
+
+      test('it connects to what plays, without a switch or a play', () async {
+        spotify.player = music();
+        remote.running = true;
+
+        await playback.showWhatPlays();
+        await pumpEventQueue();
+
+        expect(spotify.calls, <String>[ask]);
+        expect(remote.calls, <String>['isSpotifyInstalled', 'connect']);
+        expect(remote.playerStateCalls, 1);
+        expect(playback.state.value.connection, PlaybackConnection.connected);
+      });
+
+      test('it stays quiet when Spotify can\'t be reached', () async {
+        spotify.player = music();
+        remote.running = false;
+
+        await playback.showWhatPlays();
+        await pumpEventQueue();
+
+        expect(remote.calls, <String>['isSpotifyInstalled', 'connect']);
+        expect(
+          playback.state.value.connection,
+          PlaybackConnection.disconnected,
+        );
+        expect(errors, isEmpty);
+      });
+
+      for (final (String name, Map<String, Object?>? player)
+          in <(String, Map<String, Object?>?)>[
+            ('nothing is loaded', null),
+            ('music is paused', music(playing: false)),
+            ('a speaker plays', music(type: 'Speaker')),
+          ]) {
+        test('it only asks when $name', () async {
+          spotify.player = player;
+
+          await playback.showWhatPlays();
+          await pumpEventQueue();
+
+          expect(spotify.calls, <String>[ask]);
+          expect(remote.calls, isEmpty);
+        });
+      }
+
+      test('it only asks when another phone plays', () async {
+        await devices.remember('phone-2', 'My Phone');
+        spotify.player = music();
+
+        await playback.showWhatPlays();
+        await pumpEventQueue();
+
+        expect(remote.calls, isEmpty);
+      });
+
+      test('it does nothing when logged out or without an answer', () async {
+        auth.loggedIn = false;
+        await playback.showWhatPlays();
+        expect(spotify.calls, isEmpty);
+
+        auth.loggedIn = true;
+        spotify.hangNext = Completer<void>();
+        await playback.showWhatPlays();
+        await pumpEventQueue();
+        expect(remote.calls, isEmpty);
+        expect(errors, isEmpty);
+      });
+
+      test(
+        'a command that comes first doesn\'t wait and isn\'t doubled',
+        () async {
+          final Completer<void> hang = Completer<void>();
+          spotify
+            ..player = music()
+            ..hangNext = hang;
+          final Future<void> asked = playback.showWhatPlays();
+          await pumpEventQueue();
+
+          await playback.skipNext();
+          expect(remote.calls.last, 'skipNext');
+          final int calls = remote.calls.length;
+
+          hang.complete();
+          await asked;
+          await pumpEventQueue();
+          expect(remote.calls, hasLength(calls));
+        },
+      );
+    });
+
     test('logs a play after a device lookup', () async {
       await devices.remember('old-id', 'Phone');
 

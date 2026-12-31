@@ -257,6 +257,25 @@ class SpotifyWebPlayer {
     <String, String>{'state': 'false', 'device_id': ?deviceId},
   );
 
+  /// Whether music plays on this phone now, by one `GET /me/player`: on the
+  /// saved phone, or on any phone while none is saved. Never fails: false
+  /// when Spotify doesn't say in time.
+  Future<bool> phoneIsPlaying() async {
+    try {
+      final Map<String, Object?>? player = await _api
+          .send('GET', _api.endpoint('me/player'))
+          .timeout(timeout);
+      final Object? device = player?['device'];
+      return player?['is_playing'] == true &&
+          device is Map<String, Object?> &&
+          device['type'] == smartphone &&
+          (_devices.name == null || device['name'] == _devices.name);
+    } on Object catch (error) {
+      debugPrint("Playback: couldn't ask what plays: ${error.runtimeType}");
+      return false;
+    }
+  }
+
   /// Reads `GET /me/player` after [rememberDelay], and saves its device if
   /// it is an active phone playing [played]. Never fails.
   Future<void> rememberActiveDevice(PlayRequest played) async {

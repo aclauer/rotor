@@ -137,6 +137,11 @@ Future<void> main() async {
       clickSound: clickSound,
     ),
   );
+  // Music may play in Spotify already. Asked after the first frame, so it
+  // doesn't slow startup.
+  WidgetsBinding.instance.addPostFrameCallback(
+    (_) => unawaited(playback.showWhatPlays()),
+  );
   // Loads the sound and sets up the audio session after the first frame, so
   // it doesn't slow startup. Nobody turns the wheel that soon, so the first
   // click is still on time.

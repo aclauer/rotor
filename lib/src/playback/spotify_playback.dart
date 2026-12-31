@@ -827,6 +827,29 @@ class SpotifyPlayback implements Playback {
     }
   }
 
+  /// Shows what the Spotify app plays already, for when Rotor opens. If the
+  /// Web API says that music plays on this phone, it connects as after a
+  /// return to the foreground: with Rotor's token, without a switch to
+  /// Spotify, without starting anything and without an error. Otherwise it
+  /// does nothing.
+  ///
+  /// The question isn't in the command queue, so no command waits for it,
+  /// and one that comes meanwhile connects itself.
+  Future<void> showWhatPlays() async {
+    final int commands = _queuedCommands;
+    bool isIdle() =>
+        _canReconnectQuietly &&
+        !_wasInBackground &&
+        _queuedCommands == commands;
+    final SpotifyWebPlayer? webPlayer = _webPlayer;
+    if (webPlayer == null || !isIdle()) {
+      return;
+    }
+    if (await webPlayer.phoneIsPlaying() && isIdle()) {
+      _reconnectQuietly();
+    }
+  }
+
   /// Reconnects with Rotor's token, in the command queue, unless connected,
   /// connecting, waiting for Spotify's return or already reconnecting.
   /// Never switches to Spotify and never reports an error.
