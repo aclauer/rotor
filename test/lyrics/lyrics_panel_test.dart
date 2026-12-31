@@ -108,6 +108,13 @@ void main() {
   Rect panelRect(WidgetTester tester) =>
       tester.getRect(find.byType(LyricsPanel));
 
+  /// The share of the screen below the title bar that is above the panel.
+  double songShare(WidgetTester tester) {
+    final double top = tester.getRect(find.byType(TitleBar)).bottom;
+    final double bottom = tester.getRect(find.byType(NowPlayingScreen)).bottom;
+    return (panelRect(tester).top - top) / (bottom - top);
+  }
+
   WheelSemanticsValue? wheelValue(WidgetTester tester) =>
       tester.widget<ClickWheel>(find.byType(ClickWheel)).semanticsValue;
 
@@ -259,18 +266,58 @@ void main() {
             player: _playing(position: const Duration(seconds: 60)),
           );
           expectTrackAbovePanel(tester);
-          // The line being sung, and at least one more on each side.
+          // The line being sung, and most of another on each side.
           final Rect line = tester.getRect(
             find.byKey(LyricsPanel.currentLineKey),
           );
-          expect(line.top - panelRect(tester).top, greaterThan(line.height));
+          final double most = line.height * 0.75;
+          expect(line.top - panelRect(tester).top, greaterThan(most));
+          expect(panelRect(tester).bottom - line.bottom, greaterThan(most));
+
+          // The song takes about two thirds, with a cover that fills them.
+          expect(songShare(tester), inInclusiveRange(0.6, 0.68));
+          final Rect cover = tester.getRect(
+            find.byKey(NowPlayingScreen.artKey),
+          );
+          final double top = tester.getRect(find.byType(TitleBar)).bottom;
           expect(
-            panelRect(tester).bottom - line.bottom,
-            greaterThan(line.height),
+            panelRect(tester).top - top - cover.height,
+            lessThanOrEqualTo(64 + 24),
           );
         });
       }
     }
+
+    testWidgets('grows only as far as the song\'s longest line needs', (
+      WidgetTester tester,
+    ) async {
+      final String wraps = List<String>.filled(7, 'placeholder').join(' ');
+      source.answer = LyricsText(
+        LyricsKind.synced,
+        '[00:01.00]Short\n[00:05.00]$wraps\n[00:09.00]Short again',
+      );
+      await start(tester, phone: narrowPhone, largeText: true);
+      final double height = panelRect(tester).height;
+      expect(songShare(tester), lessThan(0.6));
+
+      playback.report(_playing(position: const Duration(seconds: 6)));
+      await tester.pumpAndSettle();
+      expect(highlighted(tester), wraps);
+      expect(panelRect(tester).height, height);
+      final Rect line = tester.getRect(find.byKey(LyricsPanel.currentLineKey));
+      expect(line.top - panelRect(tester).top, inInclusiveRange(11, 14));
+      expect(panelRect(tester).bottom - line.bottom, inInclusiveRange(11, 14));
+      expectTrackAbovePanel(tester);
+
+      // The next song has only short lines.
+      source.answer = LyricsText(LyricsKind.synced, fakeLrc(40));
+      playback.report(_playing(uri: 'spotify:track:next'));
+      await tester.pump();
+      expect(songShare(tester), greaterThan(0.6));
+      await tester.pump(LyricsPanel.settleDelay);
+      await tester.pumpAndSettle();
+      expect(songShare(tester), greaterThan(0.6));
+    });
   });
 
   group('synced lyrics', () {

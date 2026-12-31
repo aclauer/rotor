@@ -30,16 +30,22 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// button goes through them.
 enum NowPlayingPanel {
   none(value: 'none', label: 'Panel closed'),
-  lyrics(value: 'lyrics', label: 'Lyrics'),
+  lyrics(value: 'lyrics', label: 'Lyrics', share: 1 / 3),
   upNext(value: 'up_next', label: 'Up Next');
 
-  const NowPlayingPanel({required this.value, required this.label});
+  const NowPlayingPanel({required this.value, required this.label, this.share});
 
   /// The text it's saved as.
   final String value;
 
   /// What a screen reader calls it.
   final String label;
+
+  /// The share of the screen's height below the title bar it takes, with the
+  /// dots, while the cover grows into the rest. Null leaves the cover at its
+  /// usual size, or smaller where that gives the panel
+  /// [NowPlayingScreen.panelRows].
+  final double? share;
 }
 
 /// The Now Playing screen: the cover, title, artist and album of what
@@ -62,8 +68,8 @@ enum NowPlayingPanel {
 /// **The center button** ends a scrub, or without one switches what the
 /// [NowPlayingPanel] under the bar shows: nothing, the lyrics
 /// ([LyricsPanel]), or what plays next ([UpNextPanel]). The cover, the
-/// details and the bar stay, higher up and, where there's little room, with a
-/// smaller cover. Dots at the bottom show that there is more. The choice is
+/// details and the bar stay, higher up and with a cover sized to leave the
+/// panel its room. Dots at the bottom show that there is more. The choice is
 /// kept in the settings, for the next song and the next time.
 ///
 /// The wheel still scrubs, except over lyrics without times that don't fit,
@@ -133,8 +139,12 @@ class NowPlayingScreen extends StatefulWidget {
   /// The share of the content's width the cover takes.
   static const double artFraction = 0.42;
 
-  /// How many list rows high an open panel is at least, where the cover can
-  /// give way.
+  /// The most of the content's width the cover takes over a panel with a
+  /// [NowPlayingPanel.share], so the names beside it stay readable.
+  static const double largeArtFraction = 0.62;
+
+  /// How many list rows high an open panel without a [NowPlayingPanel.share]
+  /// is at least, where the cover can give way.
   static const double panelRows = 4.6;
 
   /// The gap between the screen's edges and the content.
@@ -711,16 +721,44 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
             ),
           );
         }
+        // What the cover can't take is spread over the gaps, up to a limit.
+        double spare = 0;
+        final double? share = panel.share;
+        if (share != null && showsArt) {
+          const double around = 64;
+          final double least = theme.listRowHeight * 2.4;
+          final double lines =
+              _lyrics.currentState?.leastHeight(
+                context,
+                player,
+                constraints.maxWidth,
+              ) ??
+              0;
+          final double room =
+              math.min(constraints.maxHeight * (1 - share), height - lines) -
+              around;
+          art = math.min(
+            math.max(room, least),
+            width * NowPlayingScreen.largeArtFraction,
+          );
+          spare = (room - art).clamp(0, 24);
+        }
         art = math.max(0, art);
         final Widget about = details(
-          titleLines: isOpen && art < theme.listRowHeight * 3.4 ? 1 : 2,
+          titleLines: !isOpen
+              ? 2
+              : art < theme.listRowHeight * 3.4
+              ? 1
+              : share != null && art > theme.listRowHeight * 5
+              ? 3
+              : 2,
         );
         final Widget track = Padding(
           padding: EdgeInsets.fromLTRB(
             NowPlayingScreen.margin,
-            isOpen ? 12 : 0,
+            isOpen ? 12 + spare / 3 : 0,
             NowPlayingScreen.margin,
-            isOpen ? 6 : 0,
+            isOpen ? 6 + spare / 3 : 0,
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -740,7 +778,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
                 )
               else
                 about,
-              SizedBox(height: isOpen ? 10 : 18),
+              SizedBox(height: isOpen ? 10 + spare / 3 : 18),
               ProgressBar(
                 key: NowPlayingScreen.progressKey,
                 fraction: _fraction,
