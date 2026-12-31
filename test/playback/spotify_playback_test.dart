@@ -1040,7 +1040,8 @@ void main() {
 
     test('disconnects, and a return does not connect again', () async {
       await playback.play(song);
-      await playback.release();
+      playback.release();
+      await Future<void>.delayed(Duration.zero);
       expect(remote.connected, isFalse);
       expect(playback.state.value.connection, PlaybackConnection.disconnected);
       expect(playback.state.value.player!.isPaused, isTrue);
@@ -1063,8 +1064,52 @@ void main() {
       expect(errors, isEmpty);
     });
 
+    test('drops a selection that is connecting, without opening it', () async {
+      remote.connectGate = Completer<void>();
+      final Future<void> played = playback.play(song);
+      final Future<void> skipped = playback.skipNext();
+      await Future<void>.delayed(Duration.zero);
+      playback.release();
+      // The token connect fails, which otherwise opens Spotify.
+      remote
+        ..running = false
+        ..connectGate!.complete();
+      await played;
+      await skipped;
+      expect(remote.calls, isNot(contains(startsWith('authorize'))));
+      expect(remote.calls, isNot(contains(startsWith('play'))));
+      expect(errors, isEmpty);
+    });
+
+    test('drops a selection whose connection comes after all', () async {
+      remote.connectGate = Completer<void>();
+      final Future<void> played = playback.play(song);
+      await Future<void>.delayed(Duration.zero);
+      playback.release();
+      remote.connectGate!.complete();
+      await played;
+      await Future<void>.delayed(Duration.zero);
+      expect(remote.calls, isNot(contains(startsWith('play'))));
+      expect(remote.connected, isFalse);
+      expect(errors, isEmpty);
+    });
+
+    test('gives up waiting for Spotify to return', () async {
+      remote
+        ..running = false
+        ..authorizes = false;
+      final Future<void> played = playback.play(song);
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+      expect(remote.isAuthorizing, isTrue);
+      playback.release();
+      await played;
+      expect(remote.isAuthorizing, isFalse);
+      expect(errors, isEmpty);
+    });
+
     test('does nothing when it was never connected', () async {
-      await playback.release();
+      playback.release();
+      await Future<void>.delayed(Duration.zero);
       expect(remote.calls, isEmpty);
     });
   });

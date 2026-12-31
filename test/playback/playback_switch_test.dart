@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:rotor/src/art/art_cache.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/playback/connect_playback.dart';
+import 'package:rotor/src/playback/now_playing_activity.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/playback/playback_switch.dart';
 import 'package:rotor/src/playback/rotor_playback.dart';
@@ -25,6 +26,8 @@ import '../support/fake_playback.dart';
 import '../support/fake_settings_store.dart';
 import '../support/fake_time.dart';
 import 'fake_web_player.dart';
+import 'now_playing_activity_test.dart'
+    show FakeBackgroundKeepalive, FakeNowPlayingActivity;
 
 const PlayRequest _song = PlayRequest.track('spotify:track:a');
 const PlayRequest _episode = PlayRequest.track('spotify:episode:e');
@@ -39,13 +42,19 @@ PlayerState _playerState(String uri) => PlayerState(
   isPaused: false,
 );
 
-/// A test that starts once the login has been read, as the menus that play
+/// A test that starts once the login has been read and the player loaded, as the menus that play
 /// music only show then.
 void testLoggedIn(String description, Future<void> Function() body) =>
     test(description, () async {
-      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
       await body();
     });
+
+/// The one track a play of tracks names, if it is one.
+String? _uriIn(String body) {
+  final Object? uris = (jsonDecode(body) as Map<String, Object?>)['uris'];
+  return uris is List<Object?> ? uris.first as String? : null;
+}
 
 void main() {
   late FakeSpotifyAuth auth;
@@ -71,6 +80,10 @@ void main() {
   /// What `GET /me/player` answers, or null for no device.
   late Map<String, Object?>? elsewhere;
   late Duration lookDelay;
+  late bool looksFail;
+
+  /// Awaited before the keepalive counts as stopped.
+  late Completer<void>? holdGate;
 
   Map<String, Object?> playingOn(
     String name, {
@@ -100,6 +113,9 @@ void main() {
     if (request.method == 'GET') {
       if (path.isEmpty) {
         await Future<void>.delayed(lookDelay);
+        if (looksFail) {
+          return http.Response('', 400);
+        }
       }
       final Map<String, Object?>? body = elsewhere;
       return path.isEmpty && body != null
@@ -119,7 +135,7 @@ void main() {
       page.report(
         WebPlayerStateChanged(
           WebPlayerState(
-            uri: 'spotify:track:a',
+            uri: _uriIn(request.body) ?? 'spotify:track:a',
             contextUri:
                 (jsonDecode(request.body)
                         as Map<String, Object?>)['context_uri']
@@ -142,24 +158,11 @@ void main() {
 
   String? playing() => playback.state.value.player?.trackUri;
 
-  setUpInFakeTime(() {
-    PlayInRotor.isInBuildForTest = true;
-    auth = FakeSpotifyAuth(loggedIn: true)..scopes = PlayInRotor.scopes;
-    account = SpotifyAccount(
-      auth: auth,
-      loadProfile: () async => const SpotifyProfile(id: 'me'),
-    );
-    unawaited(account.start());
-    settings = RotorSettings(FakeSettingsStore())
-      ..set(BoolSetting.playInRotor, true);
-    spotifyApp = FakePlayback();
-    page = FakeWebPlayer();
-    steps = <String>[];
-    sent = <String>[];
-    shuffles = <String>[];
-    refusesPlay = false;
-    elsewhere = null;
-    lookDelay = Duration.zero;
+  /// The switch over [page], [spotifyApp] and the Web API.
+  PlaybackSwitch make({
+    required Future<void> Function() hold,
+    required void Function() letGo,
+  }) {
     final ValueNotifier<bool> inForeground = ValueNotifier<bool>(true);
     final SpotifyWebApi api = SpotifyWebApi(
       auth: auth,
@@ -171,13 +174,9 @@ void main() {
       devices: PhoneDeviceCache(FakeSettingsStore()),
       timeout: const Duration(seconds: 6),
     );
-    Future<void> hold() async {
-      steps.add('hold, page ${page.isLoaded ? 'loaded' : 'gone'}');
-    }
-
-    playback = PlaybackSwitch(
+    return PlaybackSwitch(
       spotifyApp: spotifyApp,
-      releaseSpotifyApp: () async => steps.add('release Spotify'),
+      releaseSpotifyApp: () => steps.add('release Spotify'),
       rotor: RotorPlayback(
         player: page,
         web: web,
@@ -202,6 +201,37 @@ void main() {
         inForeground: inForeground,
       ),
       playsInRotor: PlaysInRotor(settings: settings, account: account),
+      hold: hold,
+      letGo: letGo,
+    );
+  }
+
+  setUpInFakeTime(() {
+    PlayInRotor.isInBuildForTest = true;
+    auth = FakeSpotifyAuth(loggedIn: true)..scopes = PlayInRotor.scopes;
+    account = SpotifyAccount(
+      auth: auth,
+      loadProfile: () async => const SpotifyProfile(id: 'me'),
+    );
+    unawaited(account.start());
+    settings = RotorSettings(FakeSettingsStore())
+      ..set(BoolSetting.playInRotor, true);
+    spotifyApp = FakePlayback();
+    page = FakeWebPlayer();
+    steps = <String>[];
+    sent = <String>[];
+    shuffles = <String>[];
+    refusesPlay = false;
+    elsewhere = null;
+    lookDelay = Duration.zero;
+    looksFail = false;
+    holdGate = null;
+    Future<void> hold() async {
+      steps.add('hold, page ${page.isLoaded ? 'loaded' : 'gone'}');
+      await holdGate?.future;
+    }
+
+    playback = make(
       hold: hold,
       letGo: () =>
           steps.add('let go, page ${page.isLoaded ? 'loaded' : 'gone'}'),
@@ -247,8 +277,8 @@ void main() {
       await pass(const Duration(seconds: 1));
       expect(page.calls, <String>['load']);
       expect(steps, <String>[
-        'hold, page gone',
         'release Spotify',
+        'hold, page gone',
         'hold, page gone',
       ]);
     });
@@ -310,7 +340,7 @@ void main() {
 
         steps.clear();
         await playback.play(_song);
-        expect(steps.first, 'hold, page gone');
+        expect(steps.take(2), <String>['release Spotify', 'hold, page gone']);
         expect(page.isLoaded, isTrue);
         expect(playing(), 'spotify:track:a');
       },
@@ -413,6 +443,57 @@ void main() {
     });
 
     testLoggedIn(
+      'that is followed keeps the music when a look fails',
+      () async {
+        elsewhere = playingOn('Kitchen');
+        await playback.play(_song);
+        looksFail = true;
+        await playback.play(_song);
+        expect(sent, <String>['/play other', '/play other']);
+        looksFail = false;
+        lookDelay = const Duration(seconds: 3);
+        await playback.play(_song);
+        expect(sent, hasLength(3));
+        expect(sent.last, '/play other');
+      },
+    );
+
+    test(
+      'that plays when the app opens keeps its music on Play/Pause',
+      () async {
+        elsewhere = playingOn('Kitchen');
+        await pass();
+        await playback.togglePlayPause();
+        expect(sent, <String>['/pause active']);
+        expect(playing(), 'spotify:track:there');
+        expect(page.isLoaded, isTrue);
+      },
+    );
+
+    testLoggedIn('that Spotify names late after a takeover is found', () async {
+      await playback.play(_song);
+      page.report(const WebPlayerStateChanged(null));
+      await pass(const Duration(seconds: 2));
+      expect(playing(), 'spotify:track:a');
+      elsewhere = playingOn('Kitchen');
+      await pass(const Duration(seconds: 3));
+      expect(playing(), 'spotify:track:there');
+    });
+
+    testLoggedIn('gives way without showing an old song', () async {
+      await playback.play(_song);
+      elsewhere = playingOn('Kitchen');
+      page.report(const WebPlayerStateChanged(null));
+      await pass(const Duration(seconds: 2));
+      elsewhere = playingOn('Kitchen', isPlaying: false);
+      final List<String?> shown = <String?>[];
+      playback.state.addListener(() => shown.add(playing()));
+      await playback.play(const PlayRequest.track('spotify:track:b'));
+      expect(shown, isNot(contains('spotify:track:a')));
+      expect(playing(), 'spotify:track:b');
+    });
+
+    testLoggedIn(
       'that takes over is followed, until Rotor plays again',
       () async {
         await playback.play(_song);
@@ -453,6 +534,65 @@ void main() {
     });
   });
 
+  group('once turned off or logged out, the page stays gone', () {
+    Future<void> expectGone() async {
+      page.readyAs = 'late-device';
+      await pass(const Duration(minutes: 1));
+      expect(page.isLoaded, isFalse);
+      expect(steps.last, 'let go, page gone');
+      expect(sent, isEmpty);
+      expect(spotifyApp.commands, isEmpty);
+    }
+
+    test('with buttons waiting for a song to start', () async {
+      page.readyAs = null;
+      unawaited(playback.play(_song));
+      await pass(const Duration(seconds: 1));
+      unawaited(playback.togglePlayPause());
+      unawaited(playback.skipNext());
+      settings.set(BoolSetting.playInRotor, false);
+      await expectGone();
+    });
+
+    testLoggedIn('with a button pressed as the page goes', () async {
+      await pass(const Duration(seconds: 1));
+      settings.set(BoolSetting.playInRotor, false);
+      unawaited(playback.togglePlayPause());
+      await expectGone();
+    });
+
+    testLoggedIn('while it looks for a device', () async {
+      await pass(const Duration(seconds: 1));
+      lookDelay = const Duration(milliseconds: 800);
+      unawaited(playback.play(_song));
+      await pass(const Duration(milliseconds: 100));
+      unawaited(account.logOut());
+      await expectGone();
+    });
+
+    testLoggedIn('while the keepalive stops', () async {
+      final Completer<void> gate = holdGate = Completer<void>();
+      settings.set(BoolSetting.playInRotor, false);
+      await pass(const Duration(milliseconds: 10));
+      settings.set(BoolSetting.playInRotor, true);
+      await pass(const Duration(milliseconds: 100));
+      unawaited(playback.play(_song));
+      await pass(const Duration(milliseconds: 100));
+      settings.set(BoolSetting.playInRotor, false);
+      gate.complete();
+      await expectGone();
+    });
+
+    testLoggedIn('and comes back when turned on again', () async {
+      settings
+        ..set(BoolSetting.playInRotor, false)
+        ..set(BoolSetting.playInRotor, true);
+      await pass(const Duration(seconds: 1));
+      expect(page.isLoaded, isTrue);
+      expect(steps.last, startsWith('hold'));
+    });
+  });
+
   testLoggedIn('an older selection ends with the newest', () async {
     lookDelay = const Duration(milliseconds: 500);
     final List<String> ended = <String>[];
@@ -469,5 +609,67 @@ void main() {
     spotifyApp.images['spotify:image:x'] = Uint8List(2);
     expect(await playback.fetchImage('spotify:image:x'), hasLength(2));
     expect(await playback.fetchImage('https://example.com/x'), hasLength(1));
+  });
+
+  testLoggedIn('with the real Live Activity controller, nothing runs beside '
+      'the page', () async {
+    final FakeNowPlayingActivity activity = FakeNowPlayingActivity();
+    final FakeBackgroundKeepalive keepalive = FakeBackgroundKeepalive();
+    // The page may only load once both are off, and they may only start
+    // again once it's gone.
+    final List<String> broken = <String>[];
+    void check() {
+      if (page.isLoaded && (keepalive.running || activity.shown)) {
+        broken.add('${page.calls}');
+      }
+    }
+
+    late final NowPlayingActivityController controller;
+    settings.set(BoolSetting.playInRotor, false);
+    await pass(const Duration(seconds: 1));
+    final ValueNotifier<bool> yes = ValueNotifier<bool>(true);
+    final PlaybackSwitch joined = make(
+      hold: () => controller.hold(),
+      letGo: () => controller.release(),
+    );
+    controller = NowPlayingActivityController(
+      playback: joined,
+      activity: activity,
+      keepalive: keepalive,
+      settings: settings,
+      loggedIn: yes,
+      inForeground: yes,
+    );
+    final Timer checks = Timer.periodic(
+      const Duration(milliseconds: 1),
+      (_) => check(),
+    );
+
+    spotifyApp.report(_playerState('spotify:track:x'));
+    await pass(const Duration(milliseconds: 10));
+    expect(keepalive.running, isTrue);
+    expect(activity.shown, isTrue);
+
+    settings.set(BoolSetting.playInRotor, true);
+    await pass(const Duration(seconds: 1));
+    expect(page.isLoaded, isTrue);
+    await joined.play(_song);
+    expect(joined.state.value.player!.trackUri, 'spotify:track:a');
+    await pass(const Duration(seconds: 1));
+    expect(keepalive.running, isFalse);
+    expect(activity.shown, isFalse);
+
+    await joined.play(_episode);
+    spotifyApp.report(_playerState('spotify:episode:e'));
+    await pass(const Duration(seconds: 1));
+    expect(keepalive.running, isTrue);
+    expect(activity.shown, isTrue);
+
+    await joined.play(_song);
+    await pass(const Duration(seconds: 1));
+    expect(keepalive.running, isFalse);
+    checks.cancel();
+    expect(broken, isEmpty);
+    await controller.dispose();
   });
 }

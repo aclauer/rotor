@@ -9,9 +9,11 @@ import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/menu/menu_tree.dart';
 import 'package:rotor/src/now_playing/now_playing_menu.dart';
 import 'package:rotor/src/playback/playback.dart';
+import 'package:rotor/src/playback/playback_message.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/settings/play_in_rotor.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/spotify/spotify_profile.dart';
 
 import '../spotify/fakes.dart';
 import '../support/fake_haptics.dart';
@@ -32,6 +34,7 @@ void main() {
   late RotorSpotify spotify;
   late RotorSettings settings;
   late FakePlayback playback;
+  late SpotifyProfile profile;
 
   setUp(() => PlayInRotor.isInBuildForTest = true);
   tearDown(() => PlayInRotor.isInBuildForTest = null);
@@ -45,7 +48,8 @@ void main() {
   }) async {
     usePhone(tester, iPhone17Pro);
     auth = FakeSpotifyAuth(loggedIn: loggedIn)..scopes = scopes;
-    spotify = fakeSpotify(auth: auth);
+    profile = fakeProfile;
+    spotify = fakeSpotify(auth: auth, loadProfile: () async => profile);
     settings = RotorSettings(FakeSettingsStore())
       ..set(BoolSetting.playInRotor, isOn);
     playback = FakePlayback();
@@ -149,6 +153,32 @@ void main() {
       await pressCenter(tester);
       await tester.pumpAndSettle();
       expect(playback.requests, <PlayRequest>[_song]);
+    });
+
+    testWidgets('going back plays nothing, and it asks again', (
+      WidgetTester tester,
+    ) async {
+      await playSong(tester);
+      await pressMenu(tester);
+      await tester.pumpAndSettle();
+      expect(_title(tester), 'Test');
+      expect(playback.commands, isEmpty);
+      await pressCenter(tester);
+      await tester.pumpAndSettle();
+      expect(_title(tester), PlayInRotor.title);
+    });
+
+    testWidgets('says so when another account logged in', (
+      WidgetTester tester,
+    ) async {
+      await playSong(tester);
+      auth.scopes = PlayInRotor.scopes;
+      profile = const SpotifyProfile(id: 'someone-else');
+      await pressCenter(tester);
+      await tester.pumpAndSettle();
+      expect(playback.commands, isEmpty);
+      expect(find.text(PlayInRotor.otherAccountMessage), findsOneWidget);
+      await tester.pump(PlaybackMessage.defaultDuration);
     });
 
     testWidgets('plays anyway after Not Now, and asks no more', (

@@ -12,12 +12,13 @@ Settings → Play in Rotor makes songs play in Rotor itself instead of the Spoti
 | The same, while another device plays, such as a speaker | that device ([`ConnectPlayback`](playback.md)), where the music stays |
 | An episode | the Spotify app, which can change its speed |
 
-- **Looking for a device** is one `GET /me/player` before a selection, unless Rotor has a song loaded. It's given a second; without an answer, Rotor plays. A paused device, one that takes no commands, a phone (its Spotify app is what Rotor plays in place of) and an earlier Rotor that Spotify still lists don't count.
-- **The buttons** go to whatever played last.
-- **When another device takes over** from Rotor, Now Playing and the buttons follow it. Rotor is in charge again when it plays, or when no device is active.
+- **Looking for a device** is one `GET /me/player` before a selection, unless Rotor has a song loaded. It's given a second. Without an answer, music on a followed device stays there, and otherwise Rotor plays. A paused device, one that takes no commands, a phone (its Spotify app is what Rotor plays in place of) and an earlier Rotor that Spotify still lists don't count.
+- **The buttons** go to whatever played last. It also looks once when the app opens, so ⏯ pauses a speaker that plays rather than taking its music.
+- **When another device takes over** from Rotor, Now Playing and the buttons follow it. Spotify may name it late, so it looks up to three times, over 6 seconds. Rotor is in charge again when it plays, or when no device is active.
+- **One change at a time.** The player in charge changes only in a queue, and a selection is handed over in it. A logout, or turning the setting off, ends the selections and buttons that still wait: they neither load the page again nor open Spotify. When Rotor takes over from the Spotify app, `SpotifyPlayback.release` drops what waits there.
 - **Covers** with a web address come from the art cache, and others from the Spotify app.
 
-The setting takes effect with a login that has the `streaming` and `user-read-email` permissions (`PlaysInRotor`). Turning it on with a login that lacks them asks for a [new login](menus/permissions.md) first. If it's on already, choosing a song asks, once per launch; after Not Now, songs play in the Spotify app. After a login with another account, the song chosen before it doesn't play.
+The setting takes effect with a login that has the `streaming` and `user-read-email` permissions (`PlaysInRotor`). Turning it on with a login that lacks them asks for a [new login](menus/permissions.md) first. If it's on already, choosing a song asks, once per launch; after Not Now, songs play in the Spotify app, and MENU goes back without playing. After a login with another account, the song chosen before it doesn't play, and the screen says "New account. Choose again."
 
 ## The keepalive and the Live Activity
 

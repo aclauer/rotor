@@ -116,7 +116,7 @@ Future<void> main() async {
   final SpotifyWebPlayer devicePlayer = SpotifyWebPlayer(
     api: deviceApi,
     devices: phoneDevice,
-    timeout: const Duration(seconds: 6),
+    timeout: RotorPlayback.playTimeout,
     triesCollections: true,
   );
   final PlaybackSwitch playback = PlaybackSwitch(
@@ -129,7 +129,13 @@ Future<void> main() async {
       accessToken: auth.accessToken,
       loadImage: art.load,
       inForeground: inForeground,
-      beforeLoad: () => activityController.hold(),
+      beforeLoad: () async {
+        // The hold first, so it's never later than what ends it.
+        final Future<void> held = activityController.hold();
+        // The page needs the app's window, and the first screen comes first.
+        await WidgetsBinding.instance.waitUntilFirstFrameRasterized;
+        await held;
+      },
     ),
     connect: ConnectPlayback(
       api: deviceApi,
