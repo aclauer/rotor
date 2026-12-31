@@ -18,6 +18,7 @@ import 'package:rotor/src/now_playing/up_next_jump.dart';
 import 'package:rotor/src/now_playing/up_next_panel.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
+import 'package:rotor/src/screens/hold_hint.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
@@ -250,6 +251,31 @@ void main() {
       expect(title(tester), 'Bridges');
       await pressMenu(tester);
       expect(panel(tester), NowPlayingPanel.upNext);
+    });
+
+    testWidgets('a highlighted row keeps the hold hint away', (
+      WidgetTester tester,
+    ) async {
+      final Finder hint = find.text(HoldHint.text);
+      await open(tester);
+      await turnWheel(tester, 1);
+      await tester.pump(HoldHint.rest);
+      await tester.pump();
+      expect(highlighted(tester), 'Amber');
+      expect(hint, findsNothing);
+
+      // It comes a rest after the highlight has gone.
+      await tester.pump(UpNextPanel.highlightDelay - HoldHint.rest);
+      await tester.pump();
+      expect(highlighted(tester), isNull);
+      expect(hint, findsNothing);
+      await tester.pump(HoldHint.rest);
+      await tester.pump();
+      expect(hint, findsOneWidget);
+
+      // The next turn hides it.
+      await turnWheel(tester, 1);
+      expect(hint, findsNothing);
     });
 
     testWidgets('a screen reader hears the rows', (WidgetTester tester) async {

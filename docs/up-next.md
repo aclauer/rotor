@@ -13,7 +13,7 @@ Up Next shows the songs Spotify plays after the current one, in the [panel](now-
 ## The wheel
 
 - **Nothing is highlighted** when it opens, so the center button goes on to the next choice of the panel.
-- **Turning the wheel** highlights the first row and then moves the highlight, with a tick, and none at either end. While a row is highlighted, the center button [plays that song](#playing-a-song), and holding it opens that song's [library options](menus/library-options.md) rather than those of the song playing.
+- **Turning the wheel** highlights the first row and then moves the highlight, with a tick, and none at either end. While a row is highlighted, the center button [plays that song](#playing-a-song), and holding it opens that song's [library options](menus/library-options.md) rather than those of the song playing. [The hint](menus/library-options.md#the-hint) about holding it stays away meanwhile.
 - **3 seconds after the last turn** (`highlightDelay`) the highlight goes, and the list goes back to its top, but never while a finger is on the wheel. With a screen reader on, it stays until a turn back past the first row takes it away.
 - **A press or a hold goes by what was highlighted when it began.** If that song has started by itself meanwhile, it does nothing. Neither does one that begins within half a second after the highlight went (`pressRest`), since it was meant for the row, not for switching the panel.
 - With no rows, the wheel scrubs as ever.

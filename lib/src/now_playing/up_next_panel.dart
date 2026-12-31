@@ -179,7 +179,6 @@ class UpNextPanelState extends State<UpNextPanel> {
   }
 
   /// The highlighted row, or null while none is.
-  @visibleForTesting
   ListItem? get highlighted => switch (_selected) {
     final int index when index < _items.length => _items[index],
     _ => null,
