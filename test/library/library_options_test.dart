@@ -900,7 +900,12 @@ void main() {
           SongLinks.albumTitle,
           SongLinks.artistTitle,
         ]) {
-          final RenderParagraph text = tester.renderObject(find.text(title));
+          final RenderParagraph text = tester.renderObject(
+            find.descendant(
+              of: find.text(title),
+              matching: find.byType(RichText),
+            ),
+          );
           expect(
             text.size.width,
             greaterThanOrEqualTo(
