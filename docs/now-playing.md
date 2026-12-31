@@ -4,7 +4,7 @@ The Now Playing screen lives in `lib/src/now_playing/`. It shows what Spotify pl
 
 ## What it shows
 
-- The title bar says "Now Playing".
+- The title bar says "Now Playing", and at times for a moment that holding the center button opens options ([the hint](menus/library-options.md#the-hint)).
 - The cover on the left, `NowPlayingScreen.artFraction` (0.42) of the content's width, square, only when `DeviceLayout.showsArtPanel` is on. On a short screen it shrinks so the progress bar still fits.
 - The title (up to two lines), artist and album on the right, in `nowPlayingTitleStyle`, `nowPlayingArtistStyle` and `nowPlayingAlbumStyle`. Without the art panel they're centered across the screen. An empty line isn't shown.
 - **An episode** shows the show in place of the artist (`NowPlayingScreen.labelsOf`). App Remote names the show as the episode's artist; if it doesn't, the album's name stands in. The album line shows only what isn't the show, such as a publisher if App Remote names one; the Web API no longer has a show's publisher. The cover is the episode's image from App Remote, as for a song.
