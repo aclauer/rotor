@@ -388,11 +388,32 @@ void main() {
       await openSpeakers(tester);
       devices.error = null;
 
+      now = now.add(const Duration(seconds: 2));
       await turnWheel(tester, 1);
 
       expect(devices.loads, 2);
       expect(_titles(tester), hasLength(5));
       expect(_status(tester), isNull);
+    });
+
+    testWidgets('the center button loads again, but not moments later', (
+      WidgetTester tester,
+    ) async {
+      devices.error = const SpotifyApiUnreachable('Could not reach Spotify.');
+      await openSpeakers(tester);
+      devices.error = null;
+
+      for (int press = 0; press < 3; press++) {
+        await pressCenter(tester);
+        await tester.pump(RetryOffer.briefly);
+      }
+      expect(devices.loads, 1);
+      expect(_status(tester), 'Could not reach Spotify.');
+
+      now = now.add(const Duration(seconds: 2));
+      await pressCenter(tester);
+      expect(devices.loads, 2);
+      expect(_titles(tester), hasLength(5));
     });
 
     testWidgets('a failed move keeps the rows and the check, with the error', (
