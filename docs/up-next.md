@@ -14,7 +14,7 @@ Up Next shows the songs Spotify plays after the current one, in the [panel](now-
 
 - **Nothing is highlighted** when it opens, so the center button goes on to the next choice of the panel.
 - **Turning the wheel** highlights the first row and then moves the highlight, with a tick, and none at either end. While a row is highlighted, holding the center button opens that song's [library options](menus/library-options.md) rather than those of the song playing.
-- **5 seconds after the last turn** (`highlightDelay`) the highlight goes, and the list goes back to its top.
+- **5 seconds after the last turn** (`highlightDelay`) the highlight goes, and the list goes back to its top. With a screen reader on, it stays.
 - With no rows, the wheel scrubs as ever.
 
 ## Staying current
@@ -24,7 +24,7 @@ The list is read with `GET /me/player/queue`, for whichever device plays, with a
 - **When:** once when the panel opens, and once after each new song, when it has played for 700 ms (`settleDelay`), so skipping through songs reads it once. It's never polled. A pause, a seek or a song that starts over, such as with ⏮, reads nothing and leaves the rows alone, unless the same song also comes next: then it may have ended, so the list is read again. So a song queued elsewhere shows only after the next song starts, or when the panel is opened again. While another screen covers Now Playing, or Rotor isn't in front, a new song waits.
 - **A new song that was the first row** leaves the list at once, and the highlight stays on its song. If another one plays, the rows go, and "Loading…" shows.
 - **Late answers.** The Web API can be behind the player. An answer counts only if the song it says is playing is the one Rotor knows of, by its URI or its name, since Spotify can play a song under another URI. Otherwise Rotor asks again after 1 and after 2 more seconds, and then says "Spotify's list doesn't match this song yet." rather than showing a wrong list. An answer that arrives after another song started is dropped.
-- **Errors** show Spotify's message, below the rows if they're still right. The list is read once more by itself, 20 seconds later (`retryDelay`), and otherwise when the panel is opened again, but never sooner than Spotify asked.
+- **Errors** show Spotify's message, or if the rows are still right, below them in the last row's place. The list is read once more by itself, 20 seconds later (`retryDelay`), and otherwise when the panel is opened again, but never sooner than Spotify asked.
 
 ## Tests
 

@@ -166,15 +166,14 @@ class UpNextSource extends ChangeNotifier implements ListSource {
     _order++;
   }
 
-  void _read() {
-    _isWaiting = !_isInFront;
-    if (_isInFront) {
-      unawaited(_ask(0));
-    }
-  }
+  void _read() => unawaited(_ask(0));
 
   Future<void> _ask(int attempt) async {
     _cancel();
+    _isWaiting = !_isInFront;
+    if (_isWaiting) {
+      return;
+    }
     final int request = _request;
     final SpotifyUpNext answer;
     try {

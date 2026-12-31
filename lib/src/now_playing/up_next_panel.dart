@@ -18,11 +18,14 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// go on to the next panel. Turning the wheel highlights the first row and
 /// then moves the highlight, with a tick, and none at either end. It goes
 /// [highlightDelay] after the last turn, and the list goes back to its top.
+/// With a screen reader on, it stays, since reading a row aloud takes its
+/// time.
 ///
-/// Only whole rows show. While there are none, a message says why. After a
-/// failure, the list is read once more by itself, [retryDelay] later, and
-/// again whenever the panel opens. It isn't read while another screen covers
-/// this one or the app isn't in front.
+/// Only whole rows show. While there are none, a message says why; next to
+/// rows, an error takes the place of the last one. After a failure, the list
+/// is read once more by itself, [retryDelay] later, and again whenever the
+/// panel opens. It isn't read while another screen covers this one or the app
+/// isn't in front.
 class UpNextPanel extends StatefulWidget {
   const UpNextPanel({
     required this.queue,
@@ -172,13 +175,15 @@ class UpNextPanelState extends State<UpNextPanel> {
     final int? selected = _selected;
     final int next = selected == null ? 0 : selected + direction;
     _highlightTimer?.cancel();
-    _highlightTimer = Timer(UpNextPanel.highlightDelay, () {
-      setState(() {
-        _selected = null;
-        _keepInView();
+    if (!MediaQuery.accessibleNavigationOf(context)) {
+      _highlightTimer = Timer(UpNextPanel.highlightDelay, () {
+        setState(() {
+          _selected = null;
+          _keepInView();
+        });
+        widget.onChanged?.call();
       });
-      widget.onChanged?.call();
-    });
+    }
     if (next == selected || next < 0 || next >= _items.length) {
       return false;
     }
@@ -245,9 +250,11 @@ class UpNextPanelState extends State<UpNextPanel> {
     }
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
+        // An error takes the last row's place, whatever row that is.
         final int fits = math.max(
           1,
-          ListScreen.rowsThatFit(constraints.maxHeight, theme.listRowHeight),
+          ListScreen.rowsThatFit(constraints.maxHeight, theme.listRowHeight) -
+              (status == null ? 0 : 1),
         );
         if (fits != _fits) {
           _fits = fits;
@@ -261,6 +268,25 @@ class UpNextPanelState extends State<UpNextPanel> {
               SizedBox(
                 height: theme.listRowHeight,
                 child: ListRow(item: rows.items[i], selected: i == _selected),
+              ),
+            if (status != null)
+              SizedBox(
+                height: theme.listRowHeight,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: ListRow.padding,
+                  ),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      status,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textScaler: TextScaler.noScaling,
+                      style: theme.listDetailTextStyle,
+                    ),
+                  ),
+                ),
               ),
           ],
         );

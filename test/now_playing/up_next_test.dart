@@ -235,6 +235,20 @@ void main() {
       expect(wheel().semanticsValue?.increased, 'Bridges, Test Artist');
     });
 
+    testWidgets('keeps the place in the list with a screen reader on', (
+      WidgetTester tester,
+    ) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(accessibleNavigation: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await open(tester);
+      await turnWheel(tester, 2);
+      await tester.pump(UpNextPanel.highlightDelay * 10);
+      expect(highlighted(tester), 'Bridges');
+    });
+
     testWidgets('isn\'t read while something else is in front', (
       WidgetTester tester,
     ) async {
@@ -393,6 +407,51 @@ void main() {
       await tester.pump();
       expect(player.reads, 4);
       expect(rows(tester).first, 'Amber');
+    });
+
+    testWidgets('aren\'t asked for again while something else is in front', (
+      WidgetTester tester,
+    ) async {
+      player.lateAnswers.add(late());
+      await open(tester);
+      expect(player.reads, 1);
+      await holdCenter(tester);
+      await tester.pump(const Duration(seconds: 10));
+      expect(player.reads, 1);
+      await pressMenu(tester);
+      await tester.pump();
+      expect(player.reads, 2);
+      expect(rows(tester).first, 'Amber');
+    });
+
+    testWidgets('that fail leave the rows, with the error in the last place', (
+      WidgetTester tester,
+    ) async {
+      player.upcoming = songs(<String>[for (int i = 0; i < 20; i++) 'Song $i']);
+      await start(tester, withLyrics: false, phone: narrowPhone);
+      await pressCenter(tester);
+      final int fit = rows(tester).length;
+      player.queueError = const SpotifyRateLimited();
+      await advance(tester);
+      await tester.pump(UpNextSource.settleDelay);
+      await tester.pump();
+      expect(rows(tester), hasLength(fit - 1));
+      expect(rows(tester).first, 'Song 1');
+      final Rect message = tester.getRect(
+        find.text(const SpotifyRateLimited().message),
+      );
+      expect(
+        message.top,
+        greaterThanOrEqualTo(tester.getRect(find.byType(ListRow).last).bottom),
+      );
+      expect(
+        message.bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(PageDots)).top + 0.5),
+      );
+
+      // Every song can still be reached.
+      await turnWheel(tester, 30);
+      expect(highlighted(tester), 'Song 19');
     });
 
     testWidgets('that come after a new song are ignored', (

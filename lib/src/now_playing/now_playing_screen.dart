@@ -61,13 +61,15 @@ enum NowPlayingPanel {
 ///
 /// **The center button** ends a scrub, or without one switches what the
 /// [NowPlayingPanel] under the bar shows: nothing, the lyrics
-/// ([LyricsPanel]), or what plays next ([UpNextPanel]). The cover, the details and the bar stay, higher up and,
-/// where there's little room, with a smaller cover. Dots at the bottom show
-/// that there is more. The choice is kept in the settings, for the next song
-/// and the next time. The wheel still scrubs, except over lyrics without
-/// times that don't fit, which it scrolls, and over what plays next, where it
-/// moves a highlight. Without a [LyricsScope], there are no lyrics, and
-/// without a login with a queue, nothing plays next.
+/// ([LyricsPanel]), or what plays next ([UpNextPanel]). The cover, the
+/// details and the bar stay, higher up and, where there's little room, with a
+/// smaller cover. Dots at the bottom show that there is more. The choice is
+/// kept in the settings, for the next song and the next time.
+///
+/// The wheel still scrubs, except over lyrics without times that don't fit,
+/// which it scrolls, and over what plays next, where it moves a highlight.
+/// Without a [LyricsScope], there are no lyrics, and without a login with a
+/// queue, nothing plays next.
 ///
 /// **Holding the center button** opens the [LibraryOptions] of the song
 /// playing, to add it to the library or remove it. An episode or a local
@@ -586,6 +588,40 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     );
   }
 
+  // The panels as last built. The same widget again isn't rebuilt, so the time
+  // changing each second doesn't lay out and repaint them.
+  LyricsPanel? _lyricsPanel;
+  UpNextPanel? _upNextPanel;
+
+  LyricsPanel _lyricsPanelFor(PlayerState player) {
+    final LyricsLibrary library = LyricsScope.maybeOf(context)!;
+    final LyricsPanel? last = _lyricsPanel;
+    return last != null && last.player == player && last.library == library
+        ? last
+        : _lyricsPanel = LyricsPanel(
+            key: _lyrics,
+            player: player,
+            position: _shownPosition,
+            library: library,
+            onChanged: _panelChanged,
+          );
+  }
+
+  UpNextPanel _upNextPanelFor(SpotifyQueue queue) {
+    final UpNextPanel? last = _upNextPanel;
+    return last != null && last.queue == queue && last.playback == _playback
+        ? last
+        : _upNextPanel = UpNextPanel(
+            key: _upNext,
+            queue: queue,
+            playback: _playback!,
+            onError: SpotifyScope.maybeOf(context)?.loadFailed,
+            onChanged: _panelChanged,
+          );
+  }
+
+  void _panelChanged() => setState(() {});
+
   WheelSemanticsValue? _semanticsValue(PlayerState? player) {
     if (_starting || player == null || !player.hasTrack) {
       return null;
@@ -739,22 +775,13 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
                   if (isOpen) ...<Widget>[
                     Container(height: 1, color: theme.titleBarDividerColor),
                     Expanded(
-                      child: panel == NowPlayingPanel.upNext
-                          ? UpNextPanel(
-                              key: _upNext,
-                              queue: _queue!,
-                              playback: _playback!,
-                              onError: SpotifyScope.maybeOf(context)
-                                  ?.loadFailed,
-                              onChanged: () => setState(() {}),
-                            )
-                          : LyricsPanel(
-                              key: _lyrics,
-                              player: player,
-                              position: _shownPosition,
-                              library: LyricsScope.maybeOf(context)!,
-                              onChanged: () => setState(() {}),
-                            ),
+                      // Its own layer: the gliding lines mustn't repaint the
+                      // rest of the screen.
+                      child: RepaintBoundary(
+                        child: panel == NowPlayingPanel.upNext
+                            ? _upNextPanelFor(_queue!)
+                            : _lyricsPanelFor(player),
+                      ),
                     ),
                   ],
                 ],
