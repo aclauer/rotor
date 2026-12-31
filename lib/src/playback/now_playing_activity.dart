@@ -213,8 +213,9 @@ class MethodChannelBackgroundKeepalive implements BackgroundKeepalive {
 /// The keepalive runs while Spotify plays and for [stopAfterPause] after it
 /// pauses, so the activity can still follow a resume from the lock screen,
 /// and only while connected, logged in and the [BoolSetting.keepalive]
-/// setting is on, and once Rotor has been used to control playback. Otherwise Rotor can be suspended in the background, and
-/// the activity keeps the last state it was given.
+/// setting is on, and once Rotor has been used to control playback.
+/// Otherwise Rotor can be suspended in the background, and the activity
+/// keeps the last state it was given.
 class NowPlayingActivityController {
   NowPlayingActivityController({
     required this._playback,

@@ -1139,6 +1139,67 @@ void main() {
         expect(errors, isEmpty);
       });
 
+      test('counts as unused again after Rotor was used earlier', () async {
+        PlayerState state({required bool paused}) => PlayerState(
+          trackUri: 'spotify:track:a',
+          trackName: 'A',
+          artistName: 'Artist',
+          albumName: 'Album',
+          position: Duration.zero,
+          duration: const Duration(minutes: 3),
+          isPaused: paused,
+        );
+        Future<void> awayAndBack() async {
+          leave();
+          comeBack();
+          await Future<void>.delayed(const Duration(minutes: 1));
+        }
+
+        lifecycle.add(AppLifecycleState.resumed);
+        await playback.play(const PlayRequest.track('spotify:track:a'));
+        expect(playback.hasCommands.value, isTrue);
+
+        // A plain reconnect goes on with what Rotor started.
+        await awayAndBack();
+        expect(playback.state.value.connection, PlaybackConnection.connected);
+        expect(playback.hasCommands.value, isTrue);
+
+        // Later, nothing plays and Spotify lets go of the connection.
+        remote.report(state(paused: true));
+        await pumpEventQueue();
+        remote.dropConnection();
+        await pumpEventQueue();
+        final List<bool> whileConnected = <bool>[];
+        playback.state.addListener(() {
+          if (playback.state.value.connection == PlaybackConnection.connected) {
+            whileConnected.add(playback.hasCommands.value);
+          }
+        });
+
+        // Music that was started elsewhere shows, as if Rotor wasn't used,
+        // from the first state on.
+        await awayAndBack();
+        expect(playback.state.value.connection, PlaybackConnection.connected);
+        expect(whileConnected, isNotEmpty);
+        expect(whileConnected, everyElement(isFalse));
+
+        await playback.skipNext();
+        expect(playback.hasCommands.value, isTrue);
+      });
+
+      test('a command pressed while it connects counts', () async {
+        final Completer<void> gate = remote.connectGate = Completer<void>();
+        await playback.showWhatPlays();
+        await pumpEventQueue();
+
+        final Future<void> pressed = playback.skipNext();
+        gate.complete();
+        await pressed;
+
+        expect(remote.calls.last, 'skipNext');
+        expect(playback.hasCommands.value, isTrue);
+      });
+
       test('shows on a return too, asked for once', () async {
         lifecycle.add(AppLifecycleState.resumed);
         leave();

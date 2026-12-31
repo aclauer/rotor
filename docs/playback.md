@@ -111,7 +111,7 @@ If music already plays in the Spotify app when Rotor opens, Now Playing and the 
 - **It asks first.** One `GET /me/player` says whether something plays on the [saved phone](#playing-through-the-web-api-first). Without a saved phone, Rotor can't tell this phone from another, so it asks nothing.
 - **Then it connects** with its own token: never through a switch to Spotify, never starting anything, and without an error. With nothing playing, no login or no answer within 2 seconds, nothing happens.
 - **A press waits 1.5 seconds at most.** No command waits for the question, and one that comes meanwhile connects itself. Only the connection is in the command queue, with its own short limit (`showTimeout`). Running out of it doesn't make the next command switch to Spotify.
-- **It only shows.** The Live Activity and the background keepalive wait for the first command from Rotor.
+- **It only shows.** The Live Activity and the background keepalive wait for the next command from Rotor, also when Rotor was used earlier: this music was started elsewhere. A plain reconnect changes nothing about them.
 - **Not covered:** a phone that casts to a speaker. Spotify then names the speaker as the device.
 
 ## Coming back to the foreground
