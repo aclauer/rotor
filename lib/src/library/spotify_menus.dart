@@ -974,6 +974,7 @@ abstract final class SpotifyMenus {
         title: playlist.name,
         art: SpotifyArt(playlist.images),
         detail: count?.toString(),
+        onHold: playlistOptions(playlist),
         opens: ListSpec.source(
           title: playlist.name,
           source: (_) => _inContext(
@@ -1019,7 +1020,18 @@ abstract final class SpotifyMenus {
     art: SpotifyArt(playlist.images),
     onSelect: (BuildContext context) =>
         _play(context, PlayRequest.context(playlist.uri)),
+    onHold: playlistOptions(playlist),
     startsPlayback: true,
+  );
+
+  /// What holding the center button on [playlist]'s row does: opens its
+  /// options, which only shuffle it, also when Spotify won't share its songs.
+  static void Function(BuildContext context) playlistOptions(
+    SpotifyPlaylist playlist,
+  ) => LibraryOptions.onHold(
+    uri: playlist.uri,
+    title: playlist.name,
+    art: SpotifyArt(playlist.images),
   );
 
   static ListItem Function(SpotifyArtist artist) _artist(

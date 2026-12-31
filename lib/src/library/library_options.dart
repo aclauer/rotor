@@ -20,8 +20,8 @@ import 'package:rotor/src/spotify/spotify_models.dart';
 /// it to the library or removes it, then [GetInfo]; for a song, also rows
 /// that lead to its album and artists ([SongLinks]); for an artist, only
 /// [GetInfo]. An artist or an album also has a row that shuffles it
-/// ([ShuffleList]), after [GetInfo]. The art panel shows the item's art, as
-/// on its row.
+/// ([ShuffleList]), after [GetInfo]; a playlist has only that row. The art
+/// panel shows the item's art, as on its row.
 ///
 /// For a song or an album, the rows show at once: [GetInfo.title] first,
 /// where the highlight starts, then [checkingTitle], which does nothing,
@@ -349,7 +349,7 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
   );
 
   /// The rows that change nothing: [GetInfo], if there is one, and
-  /// [ShuffleList] for an artist or an album.
+  /// [ShuffleList] for an artist, a playlist or an album.
   List<ListItem> get _topRows => <ListItem>[
     if (info case final InfoSubject info) GetInfo.row(info, art: art),
     if (ShuffleList.canShuffle(uri) && spotify.account.isLoggedIn)
