@@ -166,7 +166,7 @@ void main() {
     final StopwatchSession session = stopwatch.logs.single;
     expect(session.startedAt, started);
     expect(session.total, const Duration(seconds: 45));
-    expect(session.laps.single.song, 'Song A');
+    expect(session.laps.first.song, 'Song A');
     expect(store.strings, contains(RotorSettings.stopwatchLogsKey));
 
     final RotorStopwatch relaunched = make();
@@ -174,6 +174,69 @@ void main() {
     expect(read.startedAt, started);
     expect(read.total, const Duration(seconds: 45));
     expect(read.laps, session.laps);
+  });
+
+  test('a reset saves the time after the last lap as a last lap', () {
+    stopwatch.toggle();
+    clock.advance(const Duration(seconds: 30));
+    stopwatch.lap(song: 'Song A', artist: 'Artist A');
+    clock.advance(const Duration(seconds: 12));
+    stopwatch.toggle();
+    clock.advance(const Duration(minutes: 5));
+    stopwatch.reset(song: 'Song B', artist: 'Artist B');
+
+    final StopwatchSession session = stopwatch.logs.single;
+    expect(session.total, const Duration(seconds: 42));
+    expect(session.laps, const <StopwatchLap>[
+      StopwatchLap(
+        split: Duration(seconds: 30),
+        total: Duration(seconds: 30),
+        song: 'Song A',
+        artist: 'Artist A',
+      ),
+      StopwatchLap(
+        split: Duration(seconds: 12),
+        total: Duration(seconds: 42),
+        song: 'Song B',
+        artist: 'Artist B',
+      ),
+    ]);
+    // The splits add up to the total.
+    expect(
+      session.laps.fold(Duration.zero, (Duration sum, StopwatchLap lap) {
+        return sum + lap.split;
+      }),
+      session.total,
+    );
+  });
+
+  test('a reset right after a lap adds no empty lap', () {
+    stopwatch.toggle();
+    clock.advance(const Duration(seconds: 30));
+    stopwatch
+      ..lap(song: 'Song A')
+      ..toggle()
+      ..reset(song: 'Song B');
+    expect(stopwatch.logs.single.laps.single.song, 'Song A');
+    expect(stopwatch.logs.single.total, const Duration(seconds: 30));
+  });
+
+  test('clearing the logs removes them, for a relaunch too', () {
+    stopwatch.toggle();
+    clock.advance(const Duration(seconds: 3));
+    stopwatch
+      ..lap()
+      ..toggle()
+      ..reset();
+    expect(stopwatch.logs, hasLength(1));
+    int changes = 0;
+    stopwatch
+      ..addListener(() => changes++)
+      ..clearLogs();
+    expect(changes, 1);
+    expect(stopwatch.logs, isEmpty);
+    expect(store.strings, isNot(contains(RotorSettings.stopwatchLogsKey)));
+    expect(make().logs, isEmpty);
   });
 
   test('keeps the last 20 sessions, newest first', () {

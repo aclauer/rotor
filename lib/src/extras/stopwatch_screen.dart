@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart';
 
 import 'package:rotor/src/click_wheel/click_wheel.dart';
+import 'package:rotor/src/device/transport_icons.dart';
 import 'package:rotor/src/extras/stopwatch.dart';
 import 'package:rotor/src/feedback/wheel_feedback.dart';
 import 'package:rotor/src/menu/list_item.dart';
@@ -16,6 +17,8 @@ import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
 /// The Stopwatch timer: the time run, large, then the laps, newest first.
+/// While paused with a time, [pausedLabel] shows above the time; while
+/// running or reset, nothing does, as on the iPod.
 ///
 /// - The center button starts the stopwatch, and pauses it while it runs.
 /// - ⏭ records a lap while it runs, with the song playing and its artist.
@@ -41,8 +44,15 @@ class StopwatchScreen extends StatefulWidget {
   /// What a lap shows for its song when nothing was playing.
   static const String noSong = '—';
 
-  /// The caption under the time until the first lap.
-  static const String lapHint = '⏭ Lap';
+  /// The caption under the time until the first lap, after the wheel's
+  /// next icon ([NextIcon]).
+  static const String lapHint = 'Lap';
+
+  /// The line above the time while the stopwatch is paused with a time.
+  static const String pausedLabel = 'Paused';
+
+  /// The key of the paused line, for tests.
+  static const Key stateKey = Key('stopwatch-state');
 
   /// The key of the large time, for tests.
   static const Key timeKey = Key('stopwatch-time');
@@ -133,7 +143,9 @@ class StopwatchScreenState extends State<StopwatchScreen> {
   // counts as handled, so letting go doesn't start or pause it.
   bool _hold() {
     final RotorStopwatch? stopwatch = _stopwatch;
-    if (stopwatch != null && stopwatch.reset()) {
+    final PlayerState? player = _playing();
+    if (stopwatch != null &&
+        stopwatch.reset(song: player?.trackName, artist: _artistOf(player))) {
       _first = 0;
       _tick();
     }
@@ -274,8 +286,9 @@ class StopwatchScreenState extends State<StopwatchScreen> {
       (theme.listRowHeight * 1.5).roundToDouble();
 }
 
-/// The large time and the line under it: the current lap's time, or the
-/// ⏭ caption before the first lap.
+/// The large time, the line above it, which says [StopwatchScreen.pausedLabel]
+/// while paused with a time, and the line under it: the current lap's time,
+/// or the ⏭ caption before the first lap.
 ///
 /// While the stopwatch runs and this is shown, a ticker redraws it every
 /// frame, reading the time from [stopwatch], and keeps [seconds] at the
@@ -350,10 +363,26 @@ class _StopwatchTimeState extends State<StopwatchTime>
     final TextStyle small = theme.clockDateTextStyle.copyWith(
       fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
     );
+    final bool paused = !stopwatch.isRunning && !stopwatch.isReset;
     return ExcludeSemantics(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
+          // Always the same height, so the time doesn't move when it shows.
+          SizedBox(
+            height: 18,
+            child: Center(
+              child: paused
+                  ? Text(
+                      StopwatchScreen.pausedLabel,
+                      key: StopwatchScreen.stateKey,
+                      style: small,
+                      maxLines: 1,
+                      textScaler: TextScaler.noScaling,
+                    )
+                  : null,
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: FittedBox(
@@ -371,12 +400,22 @@ class _StopwatchTimeState extends State<StopwatchTime>
             height: 18,
             child: Center(
               child: laps.isEmpty
-                  ? Text(
-                      StopwatchScreen.lapHint,
+                  ? Row(
                       key: StopwatchScreen.hintKey,
-                      style: small,
-                      maxLines: 1,
-                      textScaler: TextScaler.noScaling,
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        NextIcon(
+                          color: small.color ?? theme.wheelIconColor,
+                          height: (small.fontSize ?? 14) * 0.6,
+                        ),
+                        SizedBox(width: (small.fontSize ?? 14) * 0.3),
+                        Text(
+                          StopwatchScreen.lapHint,
+                          style: small,
+                          maxLines: 1,
+                          textScaler: TextScaler.noScaling,
+                        ),
+                      ],
                     )
                   : Text(
                       'Lap ${laps.length + 1}  '
@@ -392,6 +431,45 @@ class _StopwatchTimeState extends State<StopwatchTime>
       ),
     );
   }
+}
+
+/// The click wheel's next icon, drawn with the same outline as on the wheel
+/// ([TransportIcon.next]), [height] tall, so it never shows as an emoji.
+class NextIcon extends StatelessWidget {
+  const NextIcon({required this.color, required this.height, super.key});
+
+  final Color color;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final double scale = height / kTransportIconHeight;
+    return CustomPaint(
+      size: Size(transportIconWidth(TransportIcon.next) * scale, height),
+      painter: _NextIconPainter(color: color, scale: scale),
+    );
+  }
+}
+
+class _NextIconPainter extends CustomPainter {
+  const _NextIconPainter({required this.color, required this.scale});
+
+  final Color color;
+  final double scale;
+
+  @override
+  void paint(Canvas canvas, Size size) => canvas.drawPath(
+    transportIconPath(
+      TransportIcon.next,
+      center: size.center(Offset.zero),
+      scale: scale,
+    ),
+    Paint()..color = color,
+  );
+
+  @override
+  bool shouldRepaint(_NextIconPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.scale != scale;
 }
 
 /// One lap in the stopwatch's list: its number and split on the first
@@ -467,11 +545,21 @@ abstract final class StopwatchLogs {
   /// What Logs says with no saved sessions.
   static const String emptyMessage = 'No logs';
 
+  /// The last row of Logs, which removes every session after [confirmClear].
+  static const String clearTitle = 'Clear Logs';
+
+  /// The title of the screen that asks before clearing the logs.
+  static const String confirmClearTitle = 'Clear Logs?';
+
+  /// The row of [confirmClear] that goes back without clearing.
+  static const String cancelTitle = 'Cancel';
+
   /// The source of Stopwatch → Logs: one row per saved session, newest
-  /// first, with when it started and its total. Each opens the session.
+  /// first, with when it started and its total, each opening the session,
+  /// then [clearTitle] while there are any. The rows follow the stopwatch,
+  /// so they empty once cleared.
   static ListSource logs(BuildContext context) {
-    final List<StopwatchSession> sessions =
-        RotorStopwatch.maybeOf(context)?.logs ?? const <StopwatchSession>[];
+    final RotorStopwatch? stopwatch = RotorStopwatch.maybeOf(context);
     final String locale = clockLocale(
       WidgetsBinding.instance.platformDispatcher.locale,
     );
@@ -479,16 +567,25 @@ abstract final class StopwatchLogs {
     // inherited widgets, so the setting is read from the phone itself.
     final bool use24Hour =
         WidgetsBinding.instance.platformDispatcher.alwaysUse24HourFormat;
-    return _FixedRows(
-      ListRows(
+    return _LogRows(
+      stopwatch,
+      (List<StopwatchSession> sessions) => ListRows(
         items: <ListItem>[
           for (final StopwatchSession session in sessions)
             ListItem(
               title: sessionTitle(session, locale, use24Hour: use24Hour),
               detail: formatStopwatchTime(session.total),
               opens: ListSpec(
-                title: DateFormat.MMMd(locale).format(session.startedAt),
+                title: sessionTitle(session, locale, use24Hour: use24Hour),
                 items: sessionItems(session),
+              ),
+            ),
+          if (sessions.isNotEmpty && stopwatch != null)
+            ListItem(
+              title: clearTitle,
+              onSelect: (BuildContext context) => unawaited(
+                Navigator.of(context)
+                    .push(ScreenRoute<void>(confirmClear(stopwatch))),
               ),
             ),
         ],
@@ -497,14 +594,34 @@ abstract final class StopwatchLogs {
     );
   }
 
-  /// A session's row title: its date and start time, such as
-  /// "Dec 10 9:41 PM".
+  /// Asks before clearing the logs of [stopwatch], as Log Out asks: Cancel
+  /// first, so a stray press of the center button changes nothing, then
+  /// [clearTitle]. Either goes back to Logs; MENU cancels.
+  static ListSpec confirmClear(RotorStopwatch stopwatch) => ListSpec(
+    title: confirmClearTitle,
+    items: <ListItem>[
+      ListItem(
+        title: cancelTitle,
+        onSelect: (BuildContext context) => Navigator.of(context).pop(),
+      ),
+      ListItem(
+        title: clearTitle,
+        onSelect: (BuildContext context) {
+          Navigator.of(context).pop();
+          stopwatch.clearLogs();
+        },
+      ),
+    ],
+  );
+
+  /// A session's title, in Logs and on its own screen: its date and start
+  /// time, such as "Dec 10, 9:41 PM".
   static String sessionTitle(
     StopwatchSession session,
     String locale, {
     required bool use24Hour,
   }) =>
-      '${DateFormat.MMMd(locale).format(session.startedAt)} '
+      '${DateFormat.MMMd(locale).format(session.startedAt)}, '
       '${formatClockTime(session.startedAt, locale, use24Hour: use24Hour)}';
 
   /// The rows of one session: its total, then each lap with its song and
@@ -523,22 +640,51 @@ abstract final class StopwatchLogs {
   ];
 }
 
-/// A source of rows that never change, with an empty message.
-class _FixedRows implements ListSource {
-  _FixedRows(this.value);
+/// The rows of Stopwatch → Logs, made again from the stopwatch's logs
+/// each time it changes.
+class _LogRows extends ChangeNotifier implements ListSource {
+  _LogRows(this._stopwatch, this._rows) {
+    final List<StopwatchSession> logs = _logs;
+    _value = _rows(logs);
+    _count = logs.length;
+    _first = logs.isEmpty ? null : logs.first;
+    _stopwatch?.addListener(_changed);
+  }
+
+  final RotorStopwatch? _stopwatch;
+  final ListRows Function(List<StopwatchSession> sessions) _rows;
+  late ListRows _value;
+
+  // How many sessions the rows show, and the newest, to tell when the logs
+  // change.
+  late int _count;
+  StopwatchSession? _first;
+
+  List<StopwatchSession> get _logs =>
+      _stopwatch?.logs ?? const <StopwatchSession>[];
 
   @override
-  final ListRows value;
+  ListRows get value => _value;
 
   @override
   void request(int count) {}
 
-  @override
-  void addListener(VoidCallback listener) {}
+  void _changed() {
+    // Only a change to the logs remakes the rows, not every lap or tick.
+    final List<StopwatchSession> logs = _logs;
+    if (logs.length == _count &&
+        (logs.isEmpty || identical(logs.first, _first))) {
+      return;
+    }
+    _count = logs.length;
+    _first = logs.isEmpty ? null : logs.first;
+    _value = _rows(logs);
+    notifyListeners();
+  }
 
   @override
-  void removeListener(VoidCallback listener) {}
-
-  @override
-  void dispose() {}
+  void dispose() {
+    _stopwatch?.removeListener(_changed);
+    super.dispose();
+  }
 }
