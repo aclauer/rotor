@@ -66,10 +66,27 @@ if [ "$mode" = play ]; then
     --dart-define=SPOTIFY_CLIENT_ID=made-up \
     --dart-define=E2E_SIMULATOR="$device" -d "$device"
 fi
+# Ends this simulator's web pages, and no others, each time a test asks, as
+# iOS does to an app in the background.
+end_pages=$(mktemp -u /tmp/rotor-e2e-end-pages.XXXXXX)
+(
+  while sleep 0.5; do
+    [ -e "$end_pages" ] || continue
+    rm -f "$end_pages"
+    xcrun simctl spawn "$device" launchctl list |
+      awk '/WebKit.WebContent/ && $1 ~ /^[0-9]+$/ { print $1 }' |
+      while read -r pid; do kill -9 "$pid" || true; done
+  done
+) &
+watcher=$!
+trap 'kill "$watcher" 2>/dev/null; rm -f "$end_pages"' EXIT
+trap 'exit 1' INT TERM
+
 set --
 [ -z "$filter" ] || set -- --plain-name="$filter"
-exec flutter test integration_test/rotor_journeys.dart --flavor dev \
+flutter test integration_test/rotor_journeys.dart --flavor dev \
   --reporter expanded "$@" \
   --dart-define=PACE_MS="$pace" \
+  --dart-define=E2E_END_PAGES="$end_pages" \
   --dart-define=SPOTIFY_CLIENT_ID=made-up \
   --dart-define=E2E_SIMULATOR="$device" -d "$device"

@@ -12,12 +12,14 @@ import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/now_playing/now_playing_screen.dart';
 import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../test/support/wheel.dart' show wheelPoint;
 import 'fake_platform.dart';
 import 'fake_player.dart';
 import 'fake_spotify.dart';
+import 'fake_web_page.dart';
 
 /// Uses the app the way a person does: turns the wheel, presses its
 /// buttons and reads the screen.
@@ -41,22 +43,31 @@ class RotorRobot {
       const MethodChannel('rotor/background_keepalive'),
       host.fromThisLaunch((MethodCall call) async {
         keepaliveRuns = call.method == 'start';
+        _checkBesidePage();
         return keepaliveRuns;
       }),
     );
+    host.page.onLoad = _checkBesidePage;
   }
 
   /// Installs the app afresh and opens it, logged in unless [loggedIn] is
-  /// false. [prepare] can change the made-up Spotify before the app starts.
+  /// false, with the permissions [scope] or all of them. With
+  /// [playsInRotor], Settings → Play in Rotor is on. [prepare] can change the
+  /// made-up Spotify before the app starts.
   static Future<RotorRobot> install(
     WidgetTester tester, {
     bool loggedIn = true,
+    String? scope,
+    bool playsInRotor = false,
     void Function(FakeSpotify spotify)? prepare,
   }) async {
     FakeSpotifyHost.checkDevice();
     await SharedPreferencesAsync().clear();
+    if (playsInRotor) {
+      await SharedPreferencesAsync().setBool(BoolSetting.playInRotor.key, true);
+    }
     await (loggedIn
-        ? FakeSpotifyHost.saveLogin()
+        ? FakeSpotifyHost.saveLogin(scope: scope)
         : FakeSpotifyHost.clearLogin());
     final RotorRobot rotor = RotorRobot._(tester);
     rotor._frames.start();
@@ -79,8 +90,19 @@ class RotorRobot {
   Map<Object?, Object?>? activity;
   bool keepaliveRuns = false;
 
+  /// Each time the Live Activity or the keepalive ran while the web player's
+  /// page was loaded, which must never happen.
+  final List<String> ranBesidePage = <String>[];
+
+  void _checkBesidePage() {
+    if (page.isLoaded && (keepaliveRuns || activity != null)) {
+      ranBesidePage.add('keepalive: $keepaliveRuns, activity: $activity');
+    }
+  }
+
   FakeSpotify get spotify => host.spotify;
   FakePlayer get player => spotify.player;
+  FakeWebPage get page => host.page;
 
   static const Duration patience = Duration(seconds: 20);
 
@@ -93,6 +115,7 @@ class RotorRobot {
     activity = call.method == 'end'
         ? null
         : call.arguments as Map<Object?, Object?>;
+    _checkBesidePage();
     return true;
   }
 
@@ -343,6 +366,17 @@ class RotorRobot {
   Future<void> choose(String row) async {
     await highlight(row);
     await center();
+  }
+
+  /// Chooses the row at [index] of a numbered list, and answers its song.
+  Future<String> chooseRanked(int index) async {
+    await waitUntil(
+      'the songs',
+      () => rowTitles.firstOrNull?.startsWith('1. ') ?? false,
+    );
+    final String row = rowTitles[index];
+    await choose(row);
+    return row.substring(row.indexOf(' ') + 1);
   }
 
   /// From the main menu, opens each of [path] in turn.

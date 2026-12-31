@@ -5,13 +5,15 @@
 ```sh
 tool/e2e.sh                         # every journey
 tool/e2e.sh --plain-name shuffle    # only the ones with "shuffle" in the name
+tool/e2e.sh --plain-name 'Play in Rotor'         # playing in Rotor itself
+tool/e2e.sh --plain-name "web player's page"     # the real web view, see below
 tool/e2e.sh slow                    # slow enough to watch
 tool/e2e.sh play                    # the app on the made-up Spotify, to use by hand
 ```
 
 **Always use the script.** Flutter installs the app over the one on the device it runs on, and `flutter test` uninstalls it at the end, which erases the app's login, settings and history there. So never run `flutter test` or `flutter run` on `integration_test/` directly: with a phone connected, it may pick the phone. The script makes a simulator called "Rotor E2E" the first time, boots it and runs only there. It takes no device, flavor or define options.
 
-The journeys are in `rotor_journeys.dart`. Its name doesn't end in `_test.dart` on purpose, so `flutter test integration_test` doesn't find it: it runs the unit tests in `test/` instead, which need no device and install nothing. Name any new file there the same way. Naming the file itself, as in `flutter test integration_test/rotor_journeys.dart`, still installs the app.
+The journeys are in `rotor_journeys.dart`, which also runs those in `play_in_rotor_journeys.dart` and the checks in `web_player_page.dart`. Its name doesn't end in `_test.dart` on purpose, so `flutter test integration_test` doesn't find it: it runs the unit tests in `test/` instead, which need no device and install nothing. Name any new file there the same way. Naming the file itself, as in `flutter test integration_test/rotor_journeys.dart`, still installs the app.
 
 As a second guard, the tests fail at their start on any other device, but by then the app there has already been replaced.
 
@@ -26,9 +28,10 @@ The app starts through `lib/main.dart`, unchanged, and nothing in `lib/` knows a
 | HTTP requests (`http.runWithClient`) | `FakeSpotifyClient`: the Web API, the token endpoint and the cover images |
 | The Spotify bridge (`rotor/spotify_remote`) | `FakeSpotify.handleRemote`: the Spotify app |
 | The login page (`flutter_web_auth_2`) | a user who always agrees |
+| The web player's bridge (`rotor/web_player`) | `FakeWebPage`: the page and Spotify's SDK in it, as a device of its own |
 | The Live Activity and the background keepalive, in the tests only | a record of what they were sent |
 
-Both sides of Spotify share one `FakePlayer` and one `FakeCatalog`. In the player, the position moves with real time, a song that ends starts the next one, episodes remember where they stopped, and changes can come from outside the app. A test can also close Spotify, drop the connection, take the network away, slow it down (`latency`) or refuse a request (`failNext`). Every name in the catalog is invented, and the covers are drawn from the item's ID.
+All sides of Spotify share one `FakePlayer` and one `FakeCatalog`. In the player, the position moves with real time, a song that ends starts the next one, episodes remember where they stopped, and changes can come from outside the app. A test can also close Spotify, drop the connection, take the network away, slow it down (`latency`) or refuse a request (`failNext`). Every name in the catalog is invented, and the covers are drawn from the item's ID.
 
 The settings, the listening history and the login are stored on the simulator as usual, so a test can check them after `RotorRobot.relaunch`.
 
@@ -44,6 +47,10 @@ A release build can't include any of this: it's only reachable from `integration
 - `go`, `choose` and `highlight` find rows by their title, at a turning speed that doesn't accelerate.
 - Never use `pumpAndSettle`: a playing song always draws another frame, so it never settles. Wait for what should show, with `seeScreen`, `see`, `seeNowPlaying` or `waitUntil`.
 - To see what follows a song, use `FakePlayer.skipToEnd` rather than waiting it out.
+
+## The web player's page
+
+`web_player_page.dart` is the exception: it runs the real bridge, web view and page of the [web player](web-player.md), with a made-up SDK (`support/fake_web_sdk.dart`) in place of Spotify's script. The test writes that page into the installed app, which only a simulator allows, so it's never part of a build. It covers loading, tokens, commands, addresses that must not load, disconnecting, a page that hangs and one that iOS ends, for which the script ends the simulator's own web processes. It runs before the journeys, whose apps could load pages of their own. It can't show that Spotify's SDK works, or any sound.
 
 ## By hand
 
