@@ -143,7 +143,7 @@ When Rotor returns to the foreground, it reconnects quietly, so the buttons work
 
 ## Playing a list of tracks
 
-Some lists have no Spotify URI to play them by: Search results, the Stats top tracks and Recently Played, History sessions, and the Top 25 and Recently Played smart playlists. A song there plays the list in order from it, as a `PlayRequest.trackList` (`PlayTrackList`). `SpotifyMenus.playInList` makes it from the list as shown when the song is selected:
+Some lists have no Spotify URI to play them by: the Stats top tracks and Recently Played, History sessions, and the Top 25 and Recently Played smart playlists. A song there plays the list in order from it, as a `PlayRequest.trackList` (`PlayTrackList`). `SpotifyMenus.playInList` makes it from the list as shown when the song is selected:
 
 - **The window.** Up to 50 songs around the selected one (`SpotifyMenus.maxQueue`), with up to 10 before it, more near the end, the same window as Liked Songs' queue. Only Spotify track URIs are listed besides the selected song. A list with the same song twice, such as Stats → Recently Played, keeps both.
 - **The selected row.** The song is found in the list by the row selected, so a song listed twice starts at the one chosen. Failing that, such as for a list loaded again since, it's the first with the same URI and position (`SpotifyMenus._indexOf`).
@@ -152,6 +152,13 @@ Some lists have no Spotify URI to play them by: Search results, the Stats top tr
 - **While App Remote is connected, the Web API plays it too**, since App Remote can't start a list of tracks, but on Spotify's **active device**: the play and shuffle requests have no `device_id`, so a list plays wherever Spotify plays now, such as a speaker the phone casts to, as every other selection does through App Remote. There's no saved phone and no lookup. The attempt has a shorter limit, `SpotifyWebPlayer.activeDeviceTimeout` (1 second), since App Remote is there to fall back on. A refused shuffle is asked again before the selection ends, not after, so a command after it, such as Shuffle Songs, can't be undone by a late `shuffle=false`. App Remote stays connected and goes on reporting the player state.
 - **A newer selection** during the attempt stops it, and the newer one plays the usual way: a list through the Web API, anything else through App Remote. The shuffle retry isn't sent after a newer selection.
 - **The fallback.** If the Web API doesn't play it (no saved phone, no active device, a refusal, the time limit), App Remote plays the selected song on its own, leaving shuffle as it is, as for `PlayRequest.track`. Spotify then goes on with what it picks next, not with the list. App Remote has a queue call, but Rotor doesn't use it here: songs queued in Spotify stay ahead of whatever plays next, even after another selection, and App Remote can't remove them.
+
+## Playing a song from Search
+
+Search results share words, not a style, so they never follow a song chosen among them. `SpotifyMenus.playInAlbum` plays the song's album from that song instead, as `PlayRequest.inContext`, with the place from Spotify's `track_number`. An album is the one context Spotify documents that starts at a chosen song, and both the Web API and App Remote can play it, so it also works before the phone's device is known.
+
+- **On its own.** A song without an album or a track number, or on a later disc, plays as `PlayRequest.track`. Spotify numbers the songs of each disc from 1, so its place in the whole album isn't known, and App Remote needs the place.
+- **After the album.** Spotify decides what follows the album's last song, as for any album. Its documentation promises nothing for a player that is started from outside.
 
 ## Resuming an episode
 
