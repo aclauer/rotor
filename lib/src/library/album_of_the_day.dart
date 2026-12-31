@@ -4,7 +4,9 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/history/listening_history.dart';
+import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_cache.dart';
+import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/library_sources.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
@@ -473,6 +475,8 @@ abstract final class AlbumOfTheDay {
 
 /// The rows of the Album of the Day screen: the day's album, with the
 /// streak as its detail, which plays from its first song with shuffle off.
+/// Holding the center button on it opens its [LibraryOptions], as on any
+/// album row.
 ///
 /// Today's album is kept in the [AlbumOfTheDayStore], so it stays the same
 /// all day, even as the history or the library changes, and shows at once
@@ -629,6 +633,12 @@ class AlbumOfTheDaySource extends ChangeNotifier implements ListSource {
     art: SpotifyArt(album.images),
     startsPlayback: true,
     onSelect: (BuildContext context) => unawaited(_play(context, album)),
+    onHold: LibraryOptions.onHold(
+      uri: album.uri,
+      title: album.name,
+      art: SpotifyArt(album.images),
+      info: AlbumInfo(album),
+    ),
   );
 
   Future<void> _play(BuildContext context, SpotifyAlbum album) async {
