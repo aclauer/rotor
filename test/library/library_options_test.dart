@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-
 import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/art/list_art_panel.dart';
 import 'package:rotor/src/click_wheel/click_wheel.dart';
@@ -10,6 +9,7 @@ import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/permission_prompt.dart';
+import 'package:rotor/src/library/song_links.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
@@ -171,6 +171,8 @@ void main() {
     expect(_titles(tester), <String>[
       GetInfo.title,
       LibraryOptions.removeTitle,
+      SongLinks.albumTitle,
+      SongLinks.artistTitle,
     ]);
     // The hold didn't also play the song.
     expect(playback.requests, isEmpty);
@@ -208,7 +210,11 @@ void main() {
 
     await holdCenter(tester);
     expect(_title(tester), 'Unsaved');
-    expect(_titles(tester), <String>[GetInfo.title, LibraryOptions.addTitle]);
+    expect(_titles(tester), <String>[
+      GetInfo.title,
+      LibraryOptions.addTitle,
+      SongLinks.artistTitle,
+    ]);
 
     await change(tester);
     expect(_titles(tester), <String>[LibraryOptions.addedTitle]);
@@ -244,7 +250,12 @@ void main() {
     expect(_titles(tester), <String>['Mocked', 'apple']);
 
     await holdCenter(tester);
-    expect(_titles(tester), <String>[GetInfo.title, LibraryOptions.addTitle]);
+    expect(_titles(tester), <String>[
+      GetInfo.title,
+      LibraryOptions.addTitle,
+      SongLinks.albumTitle,
+      SongLinks.artistTitle,
+    ]);
     await change(tester);
     await confirm(tester);
 
@@ -400,6 +411,8 @@ void main() {
     expect(_titles(tester), <String>[
       GetInfo.title,
       LibraryOptions.checkingTitle,
+      SongLinks.albumTitle,
+      SongLinks.artistTitle,
     ]);
     expect(_status(tester), isNull);
     expect(_selected(tester), 0);
@@ -407,7 +420,7 @@ void main() {
     // A turn moves at once, and selecting the checking row does nothing.
     await open(tester, 1);
     expect(_title(tester), 'apple');
-    expect(_titles(tester).last, LibraryOptions.checkingTitle);
+    expect(_titles(tester)[1], LibraryOptions.checkingTitle);
     await highlight(tester, 0);
 
     library.gate!.complete();
@@ -418,6 +431,8 @@ void main() {
     expect(_titles(tester), <String>[
       GetInfo.title,
       LibraryOptions.removeTitle,
+      SongLinks.albumTitle,
+      SongLinks.artistTitle,
     ]);
     expect(_selected(tester), 0);
     await pressCenter(tester);
@@ -460,6 +475,8 @@ void main() {
     expect(_titles(tester), <String>[
       GetInfo.title,
       LibraryOptions.removeTitle,
+      SongLinks.albumTitle,
+      SongLinks.artistTitle,
     ]);
 
     // MENU cancels too.
@@ -502,7 +519,12 @@ void main() {
 
     expect(library.libraryChanges, isEmpty);
     expect(_title(tester), 'apple');
-    expect(_titles(tester), <String>[GetInfo.title, LibraryOptions.addTitle]);
+    expect(_titles(tester), <String>[
+      GetInfo.title,
+      LibraryOptions.addTitle,
+      SongLinks.albumTitle,
+      SongLinks.artistTitle,
+    ]);
   });
 
   testWidgets('adding needs no confirmation', (WidgetTester tester) async {
@@ -532,6 +554,8 @@ void main() {
     expect(_titles(tester), <String>[
       GetInfo.title,
       LibraryOptions.removeTitle,
+      SongLinks.albumTitle,
+      SongLinks.artistTitle,
     ]);
     await pressMenu(tester);
 
@@ -577,15 +601,24 @@ void main() {
 
     await holdCenter(tester);
     // Get Info doesn't need the check, so it stays.
-    expect(_titles(tester), <String>[GetInfo.title]);
+    expect(_titles(tester), <String>[
+      GetInfo.title,
+      SongLinks.albumTitle,
+      SongLinks.artistTitle,
+    ]);
     expect(find.text('Could not reach Spotify.'), findsOneWidget);
 
     library.errors.remove('isInLibrary');
+    await highlight(tester, 2);
     await turnWheel(tester, 1);
     expect(_titles(tester), <String>[
       GetInfo.title,
       LibraryOptions.removeTitle,
+      SongLinks.albumTitle,
+      SongLinks.artistTitle,
     ]);
+    // Not on the row that came back in the place of the one highlighted.
+    expect(_selected(tester), 0);
   });
 
   testWidgets('a failed change keeps the row, and selecting it retries', (
@@ -602,6 +635,8 @@ void main() {
     expect(_titles(tester), <String>[
       GetInfo.title,
       LibraryOptions.removeTitle,
+      SongLinks.albumTitle,
+      SongLinks.artistTitle,
     ]);
     expect(_status(tester), 'Spotify request failed (HTTP 500).');
 
@@ -636,6 +671,8 @@ void main() {
     expect(_titles(tester), <String>[
       GetInfo.title,
       LibraryOptions.removeTitle,
+      SongLinks.albumTitle,
+      SongLinks.artistTitle,
     ]);
 
     await change(tester);
@@ -675,6 +712,8 @@ void main() {
     expect(_titles(tester), <String>[
       GetInfo.title,
       LibraryOptions.removeTitle,
+      SongLinks.albumTitle,
+      SongLinks.artistTitle,
     ]);
     expect(_status(tester), const SpotifyApiForbidden().message);
   });
@@ -908,5 +947,99 @@ void main() {
           .onHold,
       isNotNull,
     );
+  });
+
+  group('a song\'s options lead', () {
+    final SpotifyArtist other = SpotifyArtist(
+      id: 'art2',
+      uri: 'spotify:artist:art2',
+      name: 'Guest',
+    );
+
+    SpotifyTrack song({List<SpotifyArtist>? artists}) => SpotifyTrack(
+      id: 's',
+      uri: 'spotify:track:s',
+      name: 'Song',
+      duration: const Duration(minutes: 3),
+      artists: artists ?? <SpotifyArtist>[_artist],
+      album: _unsaved,
+    );
+
+    /// The titles of the options of [track], opened from [openedFrom].
+    List<String> rows(SpotifyTrack track, {String? openedFrom}) {
+      final LibraryOptionsSource source = LibraryOptionsSource(
+        fakeSpotify(),
+        track.uri,
+        info: SongInfo(track),
+        openedFrom: openedFrom,
+      );
+      addTearDown(source.dispose);
+      return source.value.items
+          .skip(2)
+          .map((ListItem item) => '${item.title}: ${item.detail}')
+          .toList();
+    }
+
+    test('to its album and artists, but not back where they came from', () {
+      const String album = 'Go to Album: Mocks';
+      expect(rows(song()), <String>[album, 'Go to Artist: The Fakes']);
+      expect(rows(song(), openedFrom: _unsaved.uri), <String>[
+        'Go to Artist: The Fakes',
+      ]);
+      expect(rows(song(), openedFrom: _artist.uri), <String>[album]);
+
+      final SpotifyTrack two = song(artists: <SpotifyArtist>[_artist, other]);
+      expect(rows(two), <String>[album, 'Go to Artist: The Fakes, Guest']);
+      expect(rows(two, openedFrom: _artist.uri), <String>[
+        album,
+        'Go to Artist: Guest',
+      ]);
+    });
+
+    testWidgets('to screens that aren\'t in the library, and MENU goes back '
+        'to the song', (WidgetTester tester) async {
+      await start(tester);
+      library.savedTrackList.insert(0, song());
+      await open(tester, 0);
+      await open(tester, likedSongs);
+      await holdCenter(tester);
+
+      await open(tester, 2);
+      expect(_title(tester), 'Mocks');
+      expect(_titles(tester), <String>['Unsaved']);
+      expect(library.calls['track'], isNull);
+
+      // In the album, the way to the album is left out.
+      await holdCenter(tester);
+      expect(_titles(tester), isNot(contains(SongLinks.albumTitle)));
+      await pressMenu(tester);
+
+      await pressMenu(tester);
+      expect(_title(tester), 'Liked Songs');
+      expect(_selected(tester), 0);
+
+      await holdCenter(tester);
+      await open(tester, 3);
+      expect(_title(tester), 'The Fakes');
+      expect(_titles(tester), contains(SpotifyMenus.allAlbumsTitle));
+    });
+
+    test('to an album that this copy of the song doesn\'t name', () {
+      expect(rows(fakeTrack('Song')), <String>[
+        'Go to Album: null',
+        'Go to Artist: Test Artist',
+      ]);
+      expect(rows(fakeTrack('Song'), openedFrom: _saved.uri), hasLength(1));
+    });
+
+    test('nowhere for an album', () {
+      final LibraryOptionsSource source = LibraryOptionsSource(
+        fakeSpotify(),
+        _saved.uri,
+        info: AlbumInfo(_saved),
+      );
+      addTearDown(source.dispose);
+      expect(source.value.items, hasLength(2));
+    });
   });
 }
