@@ -239,7 +239,8 @@ class RotorSpotify {
 
   /// Whether the song, album or artist with Spotify URI [uri] is in the
   /// library. A change Spotify confirmed counts until its own list shows
-  /// it, as it may answer with what was true before for a while.
+  /// it ([CachedList.confirm]), as it may answer with what was true before
+  /// for a while.
   Future<bool> isInLibrary(String uri) async =>
       _libraryList(uri)?.confirmed(uri) ??
       await _reportingErrors(() => library.isInLibrary(uri));
@@ -263,23 +264,22 @@ class RotorSpotify {
     required bool saved,
     InfoSubject? item,
   }) async {
+    // The list of the login that asks: a new login has lists of its own,
+    // which this change must not reach.
+    final CachedList<Object?>? list = _libraryList(uri);
     await _reportingErrors(
       () => saved ? library.addToLibrary(uri) : library.removeFromLibrary(uri),
     );
-    switch (item) {
-      case SongInfo(:final SpotifyTrack track):
-        savedTracks.confirm(
-          uri,
-          present: saved,
-          item: track.savedAt(clock().toUtc()),
-        );
-      case AlbumInfo(:final SpotifyAlbum album):
-        savedAlbums.confirm(uri, present: saved, item: album);
-      case ArtistInfo(:final SpotifyArtist artist):
-        followedArtists.confirm(uri, present: saved, item: artist);
-      case null:
-        _libraryList(uri)?.confirm(uri, present: saved);
-    }
+    list?.confirm(
+      uri,
+      present: saved,
+      item: switch (item) {
+        SongInfo(:final SpotifyTrack track) => track.savedAt(clock().toUtc()),
+        AlbumInfo(:final SpotifyAlbum album) => album,
+        ArtistInfo(:final SpotifyArtist artist) => artist,
+        null => null,
+      },
+    );
   }
 
   /// Runs [request], passing a failure to [loadFailed] too, so a login

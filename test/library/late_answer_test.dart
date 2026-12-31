@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/library/get_info.dart';
@@ -166,6 +168,126 @@ void main() {
       },
     );
   }
+
+  for (final _Kind kind in _kinds) {
+    for (final bool saved in <bool>[true, false]) {
+      test('${kind.name} ${saved ? 'added' : 'removed'}, then changed back in '
+          'the Spotify app before its list loads: Spotify counts again after '
+          'the time limit', () async {
+        DateTime now = DateTime.utc(2026, 12, 9, 12);
+        final FakeSpotifyLibrary library = _library(withX: !saved);
+        final RotorSpotify spotify = fakeSpotify(
+          library: library,
+          clock: () => now,
+        );
+        final CachedList<Object?> list = kind.list(spotify);
+        await list.loadAtLeast(100);
+        await spotify.setInLibrary(kind.uri, saved: saved, item: kind.item);
+        await (saved
+            ? library.removeFromLibrary(kind.uri)
+            : library.addToLibrary(kind.uri));
+        expect(await spotify.isInLibrary(kind.uri), saved);
+
+        now = now.add(CachedList.confirmedFor);
+        expect(await spotify.isInLibrary(kind.uri), !saved);
+        await list.loadAtLeast(100);
+        expect(_uris(list).contains(kind.uri), !saved);
+      });
+    }
+
+    test('${kind.name}: a login change while the request runs keeps the '
+        "change out of the new login's list", () async {
+      final FakeSpotifyLibrary library = _library(withX: false);
+      final FakeSpotifyAuth auth = FakeSpotifyAuth(loggedIn: true);
+      final RotorSpotify spotify = fakeSpotify(library: library, auth: auth);
+      await pumpEventQueue();
+      final CachedList<Object?> before = kind.list(spotify);
+      await before.loadAtLeast(100);
+
+      library
+        ..answersLate = true
+        ..gate = Completer<void>();
+      final Future<void> change = spotify.setInLibrary(
+        kind.uri,
+        saved: true,
+        item: kind.item,
+      );
+      await spotify.account.logOut();
+      await spotify.account.logIn();
+      library.gate!.complete();
+      library.gate = null;
+      await change;
+
+      final CachedList<Object?> after = kind.list(spotify);
+      expect(after, isNot(same(before)));
+      expect(after.confirmed(kind.uri), isNull);
+      await after.loadAtLeast(100);
+      expect(_uris(after), hasLength(1));
+      expect(await spotify.isInLibrary(kind.uri), isFalse);
+    });
+  }
+
+  test(
+    'a removal is settled once Spotify lists past where the item was',
+    () async {
+      final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+        artistList: <SpotifyArtist>[
+          _artist,
+          for (int i = 0; i < 5; i++)
+            SpotifyArtist(id: 'a$i', uri: 'spotify:artist:a$i', name: 'A$i'),
+        ],
+        pageSize: 1,
+      );
+      final RotorSpotify spotify = fakeSpotify(library: library);
+      final CachedList<SpotifyArtist> list = spotify.followedArtists;
+      await list.loadAtLeast(3);
+      await spotify.setInLibrary(
+        _artist.uri,
+        saved: false,
+        item: ArtistInfo(_artist),
+      );
+      expect(list.confirmed(_artist.uri), isFalse);
+
+      await list.loadAtLeast(1);
+      expect(list.isComplete, isFalse);
+      expect(list.confirmed(_artist.uri), isNull);
+    },
+  );
+
+  test('a list with a change Spotify did not show yet loads again when it '
+      'opens', () async {
+    final FakeSpotifyLibrary library = _library(withX: false);
+    final RotorSpotify spotify = fakeSpotify(library: library);
+    final CachedList<SpotifyTrack> list = spotify.savedTracks;
+    await list.loadAtLeast(100);
+    library.answersLate = true;
+    await spotify.setInLibrary(_track.uri, saved: true, item: SongInfo(_track));
+    await list.loadAtLeast(100);
+    expect(list.items.first.position, isNull);
+
+    library.catchUp();
+    void listener() {}
+    list.addListener(listener);
+    list.request(1);
+    await pumpEventQueue();
+    expect(
+      list.items
+          .singleWhere((SpotifyTrack track) => track.uri == _track.uri)
+          .position,
+      isNotNull,
+    );
+    expect(list.confirmed(_track.uri), isNull);
+
+    // Settled: opening it again asks nothing.
+    list.removeListener(listener);
+    final int pages = library.pagesLoaded['savedTracks']!;
+    list
+      ..addListener(listener)
+      ..request(1);
+    await pumpEventQueue();
+    expect(library.pagesLoaded['savedTracks'], pages);
+    list.removeListener(listener);
+  });
 
   test('an added item Spotify lists on a later page shows once', () async {
     final FakeSpotifyLibrary library = _library(withX: false);
