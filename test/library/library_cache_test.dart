@@ -359,6 +359,26 @@ void main() {
       expect(errors, isEmpty);
     });
 
+    test('cancel replaces an error that isn\'t about the login', () async {
+      for (final (Exception failure, Type kept) in <(Exception, Type)>[
+        (const SpotifyApiUnreachable('offline'), SpotifyNotLoggedIn),
+        (const SpotifyAuthFailed('offline'), SpotifyNotLoggedIn),
+        (const SpotifySessionExpired(), SpotifySessionExpired),
+      ]) {
+        final FakeSpotifyLibrary library = FakeSpotifyLibrary()
+          ..errors['savedTracks'] = failure;
+        final CachedList<SpotifyTrack> list = CachedList<SpotifyTrack>(
+          library.savedTracks,
+        )..request(1);
+        await pumpEventQueue();
+        expect(list.error, failure);
+
+        list.cancel();
+
+        expect(list.error.runtimeType, kept);
+      }
+    });
+
     test('cancel shows the login ended on a screen still open', () async {
       final FakeSpotifyLibrary library = FakeSpotifyLibrary(
         savedTrackList: _tracks(5),
