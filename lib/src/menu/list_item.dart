@@ -128,6 +128,7 @@ class ListItem {
     this.speaksDetail = false,
     this.shrinksToFit = false,
     this.dropsDetail = false,
+    this.titleFirst = false,
     this.explicit = false,
   }) : assert(
          !startsPlayback ||
@@ -171,6 +172,7 @@ class ListItem {
     speaksDetail: speaksDetail,
     shrinksToFit: shrinksToFit,
     dropsDetail: dropsDetail,
+    titleFirst: titleFirst,
     hidden: hidden,
     toggles: toggles,
     art: art,
@@ -250,6 +252,11 @@ class ListItem {
   /// it. For rows whose title says what they do, with a detail that only
   /// adds to it.
   final bool dropsDetail;
+
+  /// Whether a long detail gets only the room the title leaves free, and is
+  /// left out when that's too little to read. A short one always shows. For
+  /// rows told apart by their titles, with a detail that adds to them.
+  final bool titleFirst;
 
   /// Whether the row is an explicit song, marked with a small "E" badge
   /// after its title, as iTunes marks one, so an explicit and a clean
