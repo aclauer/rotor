@@ -16,6 +16,7 @@ import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 
+import '../spotify/fakes.dart';
 import '../support/fake_art.dart';
 import '../support/fake_haptics.dart';
 import '../support/fake_lyrics.dart';
@@ -58,6 +59,20 @@ void main() {
     settings = RotorSettings.inMemory();
   });
 
+  /// Presses the center button until the lyrics are open.
+  Future<void> showLyrics(WidgetTester tester) async {
+    for (int i = 0; i < NowPlayingPanel.values.length; i++) {
+      if (find.byType(LyricsPanel).evaluate().isNotEmpty) {
+        break;
+      }
+      await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
+      await tester.pump();
+    }
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(LyricsPanel), findsOneWidget);
+  }
+
   /// Starts the app on Now Playing with [player], with the lyrics open
   /// unless [open] is false.
   Future<void> start(
@@ -68,6 +83,7 @@ void main() {
     bool largeText = false,
     bool open = true,
     bool withLyrics = true,
+    bool loggedIn = true,
   }) async {
     usePhone(tester, phone, devicePixelRatio: devicePixelRatio);
     playback = FakePlayback()..report(player ?? _playing());
@@ -78,18 +94,14 @@ void main() {
         haptics: haptics,
         playback: playback,
         settings: settings,
-        spotify: fakeSpotify(),
+        spotify: fakeSpotify(auth: FakeSpotifyAuth(loggedIn: loggedIn)),
         lyrics: withLyrics ? LyricsLibrary(source: source) : null,
         root: const NowPlayingSpec(),
       ),
     );
     await tester.pump();
     if (open) {
-      await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
-      await tester.pump();
-      await tester.pump();
-      await tester.pump();
-      expect(find.byType(LyricsPanel), findsOneWidget);
+      await showLyrics(tester);
     }
   }
 
@@ -145,7 +157,8 @@ void main() {
     testWidgets('center opens and closes it, and the song stays in view', (
       WidgetTester tester,
     ) async {
-      await start(tester, open: false);
+      // Logged out, the lyrics are the only choice.
+      await start(tester, open: false, loggedIn: false);
       PageDots dots() => tester.widget<PageDots>(find.byType(PageDots));
       expect((dots().count, dots().index), (2, 0));
       expect(find.byType(LyricsPanel), findsNothing);
@@ -225,7 +238,7 @@ void main() {
     testWidgets('without lyrics to look up, or a song, there is none', (
       WidgetTester tester,
     ) async {
-      await start(tester, open: false, withLyrics: false);
+      await start(tester, open: false, withLyrics: false, loggedIn: false);
       expect(find.byType(PageDots), findsNothing);
       await pressCenter(tester);
       expect(find.byType(LyricsPanel), findsNothing);
@@ -715,7 +728,7 @@ void main() {
 
       source.error = null;
       await pressCenter(tester);
-      await pressCenter(tester);
+      await showLyrics(tester);
       expect(source.lookups, hasLength(3));
       expect(find.text('Placeholder line 1'), findsOneWidget);
     });

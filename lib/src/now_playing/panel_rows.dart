@@ -63,7 +63,7 @@ mixin PanelRows<T extends StatefulWidget> on State<T> {
   int _first = 0;
   int _fits = 1;
 
-  // The IDs of the rows as last shown.
+  // The IDs of the rows when the highlight last moved, or they changed.
   List<Object> _ids = const <Object>[];
 
   Object? get _selectedId => switch (_selected) {
@@ -195,6 +195,7 @@ mixin PanelRows<T extends StatefulWidget> on State<T> {
     }
     setState(() {
       _selected = next;
+      _ids = rowIds;
       _keepInView();
     });
     highlightChanged();
