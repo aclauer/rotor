@@ -53,6 +53,7 @@ void main() {
     List<String> names, {
     MediaQueryData media = const MediaQueryData(),
     bool visible = true,
+    bool still = false,
     int titleLines = 1,
     double width = 200,
     TextStyle style = _style,
@@ -73,6 +74,7 @@ void main() {
                 child: _Above(
                   below: below,
                   child: ScrollingNames(
+                    still: still,
                     names: <ScrollingName>[
                       for (final (int i, String name) in names.indexed)
                         ScrollingName(
@@ -202,6 +204,15 @@ void main() {
       (WidgetTester tester) => check(
         tester,
         stop: () => show(tester, <String>[_title], visible: false),
+        resume: () => show(tester, <String>[_title]),
+      ),
+    );
+
+    testWidgets(
+      'they are asked to stand still',
+      (WidgetTester tester) => check(
+        tester,
+        stop: () => show(tester, <String>[_title], still: true),
         resume: () => show(tester, <String>[_title]),
       ),
     );

@@ -8,101 +8,79 @@ import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/lyrics/lrclib.dart';
 import 'package:rotor/src/lyrics/lyrics.dart';
 import 'package:rotor/src/lyrics/lyrics_library.dart';
-import 'package:rotor/src/navigation/wheel_router.dart';
 import 'package:rotor/src/playback/playback.dart';
-import 'package:rotor/src/screens/screen_page.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
-/// The lyrics of the song playing, shown by the Now Playing screen in place
-/// of the cover and the progress bar.
+/// The lyrics of the song playing, in the panel under the progress bar on
+/// Now Playing.
 ///
 /// **Synced lyrics follow the song.** The line sung at [position] has the
-/// selection highlight, and the lines scroll by themselves to keep it in
-/// the middle.
+/// selection highlight and stays in the middle, with the lines before and
+/// after it around it, and the lines glide along as it changes. The wheel
+/// doesn't move them: it scrubs, and they follow that too.
 ///
-/// **The wheel scrolls** a row's height a step, with a tick, and none at
-/// either end. The highlight stays on the line being sung, which may scroll
-/// out of view. [returnDelay] after the last step, the lines go back to it.
-/// With a screen reader on, they stay until the center button is pressed,
-/// since reading a line aloud takes its time.
+/// **Lyrics without times** have nothing to follow. [unsyncedLabel] says so,
+/// and the wheel scrolls them ([LyricsPanelState.scrolls]), unless they fit
+/// whole.
 ///
-/// Lyrics without times only scroll by hand, with nothing highlighted.
-/// While there are no lyrics to show, a message says why.
-///
-/// **The center button** tries again after a failure, goes back to the line
-/// being sung after scrolling, and otherwise calls [onClose].
+/// While there are no lyrics to show, a message says why. After a failure,
+/// they're looked up once more by themselves, [retryDelay] later, and again
+/// whenever the panel opens.
 ///
 /// **A new song** loads its own lyrics. One that isn't kept on the phone is
 /// looked up only once it has played for [settleDelay], so skipping through
-/// songs doesn't look each of them up.
-///
-/// **A screen reader** hears [followingValue] as the wheel's value while
-/// the lines follow the song, so it isn't told about every line. Turning
-/// the wheel with it moves a line at a time and reads that line.
-class LyricsView extends StatefulWidget {
-  const LyricsView({
+/// songs doesn't look each of them up. Nor does anything while another
+/// screen covers this one: that waits until it's back in front.
+class LyricsPanel extends StatefulWidget {
+  const LyricsPanel({
     required this.player,
     required this.position,
     required this.library,
-    required this.onClose,
-    this.onHold,
-    this.onPrevious,
-    this.onNext,
-    this.previousLabel,
-    this.nextLabel,
+    this.onChanged,
     super.key,
   });
 
   /// What Spotify plays.
   final PlayerState player;
 
-  /// Where playback is, kept up to date while the song plays.
+  /// The position shown, kept up to date while the song plays.
   final ValueListenable<Duration> position;
 
   final LyricsLibrary library;
 
-  /// Goes back to the normal Now Playing screen.
-  final VoidCallback onClose;
-
-  /// These do what they do on the normal Now Playing screen.
-  final WheelHoldCallback? onHold;
-  final bool Function()? onPrevious;
-  final bool Function()? onNext;
-  final String? previousLabel;
-  final String? nextLabel;
-
-  /// How long after the last wheel step the lines go back to the one being
-  /// sung.
-  static const Duration returnDelay = Duration(seconds: 4);
+  /// Called when what the wheel does or reads here may have changed.
+  final VoidCallback? onChanged;
 
   /// How long a new song plays before its lyrics are looked up.
   static const Duration settleDelay = Duration(milliseconds: 700);
 
-  /// How long the lines take to scroll to the one being sung.
+  /// How long after a failure the lyrics are looked up once more.
+  static const Duration retryDelay = Duration(seconds: 20);
+
+  /// How long the lines take to glide to the next one.
   static const Duration scrollDuration = Duration(milliseconds: 300);
 
   static const String loadingMessage = 'Loading lyrics…';
   static const String noLyricsMessage = 'No lyrics found';
   static const String instrumentalMessage = 'Instrumental';
   static const String episodeMessage = "Podcasts don't have lyrics";
-  static const String retryMessage = 'Press the center button to try again.';
+
+  /// Above lyrics without times.
+  static const String unsyncedLabel = 'Not synced';
 
   /// Under the last line.
   static const String credit = 'Lyrics from LRCLIB';
-
-  /// What a screen reader hears as the wheel's value while the lines follow
-  /// the song.
-  static const String followingValue = 'Lyrics, following the song';
 
   /// The key of the highlighted line, for tests.
   static const Key currentLineKey = Key('lyrics-current-line');
 
   @override
-  State<LyricsView> createState() => LyricsViewState();
+  State<LyricsPanel> createState() => LyricsPanelState();
 }
 
-/// The state of a [LyricsView]. Public so tests can read what it shows.
-class LyricsViewState extends State<LyricsView>
+/// The state of a [LyricsPanel]. Public so the screen can send it the wheel,
+/// and tests can read what it shows.
+class LyricsPanelState extends State<LyricsPanel>
     with SingleTickerProviderStateMixin {
   // What was found, or why not. Both null while loading.
   Lyrics? _lyrics;
@@ -110,25 +88,25 @@ class LyricsViewState extends State<LyricsView>
 
   // Counts lookups, so the answer to an old one is ignored.
   int _lookup = 0;
-  Timer? _settleTimer;
+  Timer? _timer;
+
+  // Whether this screen is in front, and whether a lookup waits for that.
+  bool _isInFront = true;
+  bool _isWaiting = false;
 
   // The line being sung, or -1.
   int _current = -1;
 
-  // Whether the wheel moved the lines away from the one being sung.
-  bool _reading = false;
-  Timer? _returnTimer;
-
-  // The line a screen reader's last turn went to.
+  // The line without a time that a screen reader's last turn went to.
   int? _readLine;
 
   // How far down the lines are scrolled, and the scroll under way.
-  double _offset = 0;
+  final ValueNotifier<double> _offset = ValueNotifier<double>(0);
   double _from = 0;
   double _to = 0;
   late final AnimationController _scroll = AnimationController(
     vsync: this,
-    duration: LyricsView.scrollDuration,
+    duration: LyricsPanel.scrollDuration,
   )..addListener(_scrolled);
 
   _Rows? _rows;
@@ -139,11 +117,16 @@ class LyricsViewState extends State<LyricsView>
 
   /// How far down the lines are scrolled.
   @visibleForTesting
-  double get offset => _offset;
+  double get offset => _offset.value;
 
-  /// Whether the wheel moved the lines away from the one being sung.
-  @visibleForTesting
-  bool get isReading => _reading;
+  /// Whether the wheel scrolls the lines: they have no times, and don't all
+  /// fit.
+  bool get scrolls => _lyrics is PlainLyrics && (_rows?.maxOffset ?? 0) > 0;
+
+  /// Whether the lines shown move along with [player]'s song. Not while the
+  /// panel still has the song before.
+  bool follows(PlayerState player) =>
+      _lyrics is SyncedLyrics && widget.player.trackUri == player.trackUri;
 
   List<LyricsLine> get _lines => switch (_lyrics) {
     SyncedLyrics(:final List<LyricsLine> lines) ||
@@ -159,7 +142,18 @@ class LyricsViewState extends State<LyricsView>
   }
 
   @override
-  void didUpdateWidget(LyricsView oldWidget) {
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A covered screen's tickers are off.
+    _isInFront = TickerMode.valuesOf(context).enabled;
+    if (_isInFront && _isWaiting) {
+      _isWaiting = false;
+      unawaited(_load());
+    }
+  }
+
+  @override
+  void didUpdateWidget(LyricsPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.position != widget.position) {
       oldWidget.position.removeListener(_positionChanged);
@@ -175,9 +169,9 @@ class LyricsViewState extends State<LyricsView>
   void dispose() {
     _lookup++;
     widget.position.removeListener(_positionChanged);
-    _settleTimer?.cancel();
-    _returnTimer?.cancel();
+    _timer?.cancel();
     _scroll.dispose();
+    _offset.dispose();
     super.dispose();
   }
 
@@ -185,7 +179,8 @@ class LyricsViewState extends State<LyricsView>
   /// rebuild, so only what comes after a wait calls [setState].
   Future<void> _load({bool settle = false}) async {
     final int lookup = ++_lookup;
-    _settleTimer?.cancel();
+    _timer?.cancel();
+    _isWaiting = false;
     _show(null);
     final PlayerState player = widget.player;
     final SongFacts? song = SongFacts.of(player);
@@ -201,16 +196,25 @@ class LyricsViewState extends State<LyricsView>
       return;
     }
     if (kept != null) {
-      setState(() => _show(kept));
+      _found(kept);
       return;
     }
-    _settleTimer = Timer(
-      LyricsView.settleDelay,
+    _timer = Timer(
+      LyricsPanel.settleDelay,
       () => unawaited(_find(lookup, player.trackUri, song)),
     );
   }
 
-  Future<void> _find(int lookup, String uri, SongFacts song) async {
+  Future<void> _find(
+    int lookup,
+    String uri,
+    SongFacts song, {
+    bool isRetry = false,
+  }) async {
+    if (!_isInFront) {
+      _isWaiting = true;
+      return;
+    }
     Lyrics? found;
     LyricsFailure? failure;
     try {
@@ -220,18 +224,30 @@ class LyricsViewState extends State<LyricsView>
     } on Object {
       failure = LyricsFailure.failed;
     }
-    if (lookup == _lookup) {
-      setState(() => _show(found, failure: failure));
+    if (lookup != _lookup) {
+      return;
     }
+    _found(found, failure: failure);
+    if (failure != null && !isRetry) {
+      _timer = Timer(
+        LyricsPanel.retryDelay,
+        () => unawaited(_find(lookup, uri, song, isRetry: true)),
+      );
+    }
+  }
+
+  void _found(Lyrics? lyrics, {LyricsFailure? failure}) {
+    setState(() => _show(lyrics, failure: failure));
+    widget.onChanged?.call();
   }
 
   void _show(Lyrics? lyrics, {LyricsFailure? failure}) {
     _lyrics = lyrics;
     _failure = failure;
     _rows = null;
-    _stopReading();
+    _readLine = null;
     _scroll.stop();
-    _offset = _to = 0;
+    _from = _to = _offset.value = 0;
     _current = _lineNow();
   }
 
@@ -244,9 +260,7 @@ class LyricsViewState extends State<LyricsView>
     final int line = _lineNow();
     if (line != _current) {
       setState(() => _current = line);
-      if (!_reading) {
-        _scrollTo(_rows?.offsetOf(line));
-      }
+      _scrollTo(_rows?.offsetOf(line));
     }
   }
 
@@ -254,9 +268,11 @@ class LyricsViewState extends State<LyricsView>
     if (offset == null || offset == _to) {
       return;
     }
-    _from = _offset;
+    _from = _offset.value;
     _to = offset;
-    if (MediaQuery.disableAnimationsOf(context)) {
+    // iOS reports Reduce Motion on its own, apart from animations off.
+    if (MediaQuery.disableAnimationsOf(context) ||
+        MediaQuery.reduceMotionOf(context)) {
       _jumpTo(offset);
     } else {
       unawaited(_scroll.forward(from: 0));
@@ -265,35 +281,19 @@ class LyricsViewState extends State<LyricsView>
 
   void _jumpTo(double offset) {
     _scroll.stop();
-    setState(() => _offset = _to = offset);
+    setState(() => _from = _to = _offset.value = offset);
   }
 
   void _scrolled() {
     final double done = Curves.easeInOut.transform(_scroll.value);
-    setState(() => _offset = _from + (_to - _from) * done);
+    // Moves the lines without a rebuild, which would lay out and paint the
+    // whole screen.
+    _offset.value = _from + (_to - _from) * done;
   }
 
-  void _stopReading() {
-    _returnTimer?.cancel();
-    _reading = false;
-    _readLine = null;
-  }
-
-  void _return() {
-    setState(_stopReading);
-    _scrollTo(_rows?.offsetOf(_current));
-  }
-
-  void _startReading() {
-    _reading = true;
-    _returnTimer?.cancel();
-    if (_lyrics is SyncedLyrics &&
-        !MediaQuery.accessibleNavigationOf(context)) {
-      _returnTimer = Timer(LyricsView.returnDelay, _return);
-    }
-  }
-
-  bool _step(int direction) {
+  /// Scrolls the lines by a row's height, and returns whether they moved.
+  /// Only for when [scrolls].
+  bool step(int direction) {
     final _Rows? rows = _rows;
     if (rows == null) {
       return false;
@@ -301,43 +301,40 @@ class LyricsViewState extends State<LyricsView>
     final double to = (_to + direction * RotorTheme.of(context).listRowHeight)
         .clamp(0, rows.maxOffset);
     if (to == _to) {
-      if (_reading) {
-        // Still turning, only at the end.
-        _startReading();
-      }
       return false;
     }
-    _startReading();
     _readLine = null;
     _jumpTo(to);
+    widget.onChanged?.call();
     return true;
   }
 
-  /// A screen reader's turn: to the next line with words, whatever its
-  /// height.
-  bool _adjust(int direction) {
+  /// Moves a screen reader to the next line with words, whatever its height.
+  /// Only for when [scrolls].
+  bool adjust(int direction) {
     final int? line = _neighbor(direction);
     if (line == null) {
       return false;
     }
-    _startReading();
     setState(() => _readLine = line);
     _scrollTo(_rows?.offsetOf(line));
+    widget.onChanged?.call();
     return true;
   }
 
-  /// The line a screen reader's turn starts from: the last it read, the one
-  /// in the middle after the wheel scrolled, the one being sung, or without
-  /// times, the first, which is the value read before any turn.
-  int get _lineRead {
-    final _Rows? rows = _rows;
-    return _readLine ??
-        (_reading && rows != null
-            ? rows.lineInView(_to)
-            : _lyrics is SyncedLyrics
-            ? _current
-            : 0);
+  /// What a screen reader reads as the wheel's value while [scrolls].
+  WheelSemanticsValue get semanticsValue {
+    String? wordsAt(int? line) => line == null ? null : _lines[line].text;
+    return WheelSemanticsValue(
+      wordsAt(_lineRead) ?? '',
+      increased: wordsAt(_neighbor(1)),
+      decreased: wordsAt(_neighbor(-1)),
+    );
   }
+
+  /// The line a screen reader's turn starts from: the last it read, the one
+  /// in the middle after the wheel scrolled, or the first.
+  int get _lineRead => _readLine ?? (_to > 0 ? _rows?.lineInView(_to) ?? 0 : 0);
 
   /// The next line with words in [direction], or null.
   int? _neighbor(int direction) {
@@ -354,64 +351,42 @@ class LyricsViewState extends State<LyricsView>
     return null;
   }
 
-  void _select() {
-    if (_failure != null) {
-      setState(() => unawaited(_load()));
-    } else if (_reading && _lyrics is SyncedLyrics) {
-      _return();
-    } else {
-      widget.onClose();
-    }
-  }
-
   /// The message shown instead of lines, or null when there are lines.
   String? get _message => switch ((_lyrics, _failure)) {
-    (_, final LyricsFailure failure) =>
-      '${failure.message}\n${LyricsView.retryMessage}',
-    (null, _) => LyricsView.loadingMessage,
-    (InstrumentalLyrics(), _) => LyricsView.instrumentalMessage,
+    (_, final LyricsFailure failure) => failure.message,
+    (null, _) => LyricsPanel.loadingMessage,
+    (InstrumentalLyrics(), _) => LyricsPanel.instrumentalMessage,
     (NoLyrics(), _) =>
       widget.player.isEpisode
-          ? LyricsView.episodeMessage
-          : LyricsView.noLyricsMessage,
+          ? LyricsPanel.episodeMessage
+          : LyricsPanel.noLyricsMessage,
     (SyncedLyrics() || PlainLyrics(), _) => null,
   };
-
-  WheelSemanticsValue _semanticsValue(String? message) {
-    if (message != null) {
-      return WheelSemanticsValue(message);
-    }
-    final List<LyricsLine> lines = _lines;
-    String? wordsAt(int? line) => line == null ? null : lines[line].text;
-    final int read = _lineRead;
-    return WheelSemanticsValue(
-      _lyrics is SyncedLyrics && !_reading
-          ? LyricsView.followingValue
-          : lines[math.max(0, read)].text,
-      increased: wordsAt(_neighbor(1)),
-      decreased: wordsAt(_neighbor(-1)),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
     final String? message = _message;
-    return WheelInput(
-      onStep: _step,
-      onAdjust: _adjust,
-      onSelect: _select,
-      onHold: widget.onHold,
-      onPrevious: widget.onPrevious,
-      onNext: widget.onNext,
-      previousLabel: widget.previousLabel,
-      nextLabel: widget.nextLabel,
-      semanticsValue: _semanticsValue(message),
-      child: ScreenPage(
-        title: widget.player.trackName,
-        child: message == null
-            ? LayoutBuilder(builder: _buildLines)
-            : _Message(message),
-      ),
+    if (message != null) {
+      return _Message(message);
+    }
+    final Widget lines = ClipRect(child: LayoutBuilder(builder: _buildLines));
+    if (_lyrics is SyncedLyrics) {
+      return lines;
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Text(
+            LyricsPanel.unsyncedLabel,
+            textAlign: TextAlign.center,
+            textScaler: TextScaler.noScaling,
+            style: RotorTheme.of(context).progressTimeTextStyle,
+          ),
+        ),
+        Expanded(child: lines),
+      ],
     );
   }
 
@@ -426,42 +401,57 @@ class LyricsViewState extends State<LyricsView>
       boldText: MediaQuery.boldTextOf(context),
       locale: Localizations.maybeLocaleOf(context),
       direction: Directionality.of(context),
+      centers: _lyrics is SyncedLyrics,
     );
     if (rows != old) {
       // New lines or a new size: go straight to the right place.
       _rows = rows;
       _scroll.stop();
-      _offset = _to = _reading
-          ? _to.clamp(0, rows.maxOffset)
-          : rows.offsetOf(_current);
+      _from = _to = _offset.value = _lyrics is SyncedLyrics
+          ? rows.offsetOf(_current)
+          : _to.clamp(0, rows.maxOffset);
+      final VoidCallback? onChanged = widget.onChanged;
+      if (onChanged != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            onChanged();
+          }
+        });
+      }
     }
     final List<LyricsLine> lines = rows.lines;
+    // The rows in view anywhere on the way of a glide.
+    final double top = math.min(_from, _to);
+    final double bottom = math.max(_from, _to);
+    final List<int> shown = <int>[
+      for (int i = 0; i <= lines.length; i++)
+        if (rows.isBetween(i, top, bottom)) i,
+    ];
     return Stack(
+      fit: StackFit.expand,
       children: <Widget>[
-        for (int i = 0; i <= lines.length; i++)
-          if (rows.isVisible(i, _offset))
-            Positioned(
-              top: rows.tops[i] - _offset,
-              left: 0,
-              right: 0,
-              height: rows.heightOf(i),
-              child: i == lines.length
-                  ? _LineRow(LyricsView.credit, theme.listDetailTextStyle)
-                  : lines[i].isBreak
-                  ? const SizedBox.shrink()
-                  : i == _current
-                  ? DecoratedBox(
-                      key: LyricsView.currentLineKey,
-                      decoration: BoxDecoration(
-                        gradient: theme.selectionGradient,
-                      ),
-                      child: _LineRow(
-                        lines[i].text,
-                        theme.listSelectedTextStyle,
-                      ),
-                    )
-                  : _LineRow(lines[i].text, theme.listTextStyle),
-            ),
+        Flow(
+          delegate: _GlideDelegate(rows, shown, _offset),
+          children: <Widget>[
+            for (final int i in shown)
+              if (i == lines.length)
+                _LineRow(LyricsPanel.credit, theme.listDetailTextStyle)
+              else if (lines[i].isBreak)
+                const SizedBox.shrink()
+              else if (i == _current)
+                DecoratedBox(
+                  key: LyricsPanel.currentLineKey,
+                  decoration: BoxDecoration(gradient: theme.selectionGradient),
+                  child: _LineRow(lines[i].text, theme.listSelectedTextStyle),
+                )
+              else
+                _LineRow(lines[i].text, theme.listTextStyle),
+          ],
+        ),
+        // An edge with nothing past it stays clear.
+        if (bottom > 0) _Fade(isTop: true, color: theme.screenBackground),
+        if (top < rows.maxOffset)
+          _Fade(isTop: false, color: theme.screenBackground),
       ],
     );
   }
@@ -477,6 +467,7 @@ class _Rows {
     required this.theme,
     required this.size,
     required this.boldText,
+    required this.centers,
     required this.tops,
   });
 
@@ -489,12 +480,14 @@ class _Rows {
     required bool boldText,
     required Locale? locale,
     required TextDirection direction,
+    required bool centers,
   }) {
     if (old != null &&
         identical(old.lines, lines) &&
         old.theme == theme &&
         old.size == size &&
-        old.boldText == boldText) {
+        old.boldText == boldText &&
+        old.centers == centers) {
       return old;
     }
     final TextPainter painter = TextPainter(
@@ -535,6 +528,7 @@ class _Rows {
       theme: theme,
       size: size,
       boldText: boldText,
+      centers: centers,
       tops: tops,
     );
   }
@@ -550,6 +544,9 @@ class _Rows {
   final Size size;
   final bool boldText;
 
+  /// Whether any line can be in the middle, also the first and the last.
+  final bool centers;
+
   /// The top of each row, and then the bottom of the last.
   final List<double> tops;
 
@@ -558,15 +555,17 @@ class _Rows {
   /// How far the rows can scroll.
   double get maxOffset => math.max(0, tops.last - size.height);
 
-  bool isVisible(int row, double offset) =>
-      tops[row + 1] > offset && tops[row] < offset + size.height;
+  /// Whether [row] is in view at some offset from [first] to [last].
+  bool isBetween(int row, double first, double last) =>
+      tops[row + 1] > first && tops[row] < last + size.height;
 
   /// The offset that shows [line] in the middle, or from its top when it's
   /// taller than the screen. A line of -1 shows the first.
   double offsetOf(int line) {
     final int row = math.max(0, line);
     final double above = math.max(0, size.height - heightOf(row)) / 2;
-    return (tops[row] - above).clamp(0, maxOffset);
+    final double offset = tops[row] - above;
+    return centers ? offset : offset.clamp(0, maxOffset);
   }
 
   /// The line with words closest above the middle of the screen at
@@ -579,6 +578,79 @@ class _Rows {
       }
     }
     return 0;
+  }
+}
+
+/// Puts the rows [shown] of [rows] where they go when scrolled to [offset],
+/// again on each change, without a rebuild or a layout.
+class _GlideDelegate extends FlowDelegate {
+  _GlideDelegate(this.rows, this.shown, this.offset) : super(repaint: offset);
+
+  final _Rows rows;
+  final List<int> shown;
+  final ValueListenable<double> offset;
+
+  @override
+  BoxConstraints getConstraintsForChild(int i, BoxConstraints constraints) =>
+      BoxConstraints.tightFor(
+        width: constraints.maxWidth,
+        height: rows.heightOf(shown[i]),
+      );
+
+  @override
+  void paintChildren(FlowPaintingContext context) {
+    for (int i = 0; i < context.childCount; i++) {
+      context.paintChild(
+        i,
+        transform: Matrix4.translationValues(
+          0,
+          rows.tops[shown[i]] - offset.value,
+          0,
+        ),
+      );
+    }
+  }
+
+  @override
+  bool shouldRelayout(_GlideDelegate oldDelegate) =>
+      rows != oldDelegate.rows || !listEquals(shown, oldDelegate.shown);
+
+  @override
+  bool shouldRepaint(_GlideDelegate oldDelegate) =>
+      rows != oldDelegate.rows ||
+      offset != oldDelegate.offset ||
+      !listEquals(shown, oldDelegate.shown);
+}
+
+/// Lets the lines fade out at the edge of the panel instead of being cut.
+class _Fade extends StatelessWidget {
+  const _Fade({required this.isTop, required this.color});
+
+  final bool isTop;
+  final Color color;
+
+  static const double _height = 12;
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned(
+      left: 0,
+      right: 0,
+      top: isTop ? 0 : null,
+      bottom: isTop ? null : 0,
+      height: _height,
+      child: IgnorePointer(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: isTop ? Alignment.topCenter : Alignment.bottomCenter,
+              end: isTop ? Alignment.bottomCenter : Alignment.topCenter,
+              colors: <Color>[color, color.withValues(alpha: 0)],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

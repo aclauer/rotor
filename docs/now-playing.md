@@ -7,14 +7,15 @@ The Now Playing screen lives in `lib/src/now_playing/`. It shows what Spotify pl
 - The title bar says "Now Playing".
 - The cover on the left, `NowPlayingScreen.artFraction` (0.42) of the content's width, square, only when `DeviceLayout.showsArtPanel` is on. On a short screen it shrinks so the progress bar still fits.
 - The title (up to two lines), artist and album on the right, in `nowPlayingTitleStyle`, `nowPlayingArtistStyle` and `nowPlayingAlbumStyle`. Without the art panel they're centered across the screen. An empty line isn't shown.
-- **Long names scroll** (`ScrollingNames`, `lib/src/now_playing/scrolling_names.dart`), as on the iPod. A title longer than two lines, or an artist or album longer than one, is a single line. After 2 seconds it scrolls to the left at 30 pt a second, once, until it's back where it started. A name written from right to left starts at the right and moves to the right.
+- **Long names scroll** (`ScrollingNames`, `lib/src/now_playing/scrolling_names.dart`), as on the iPod. A title longer than two lines (one, with [the panel](#the-panel) open on a small screen), or an artist or album longer than one, is a single line. After 2 seconds it scrolls to the left at 30 pt a second, once, until it's back where it started. A name written from right to left starts at the right and moves to the right.
   - Only one name moves at a time: the next long one follows 1.5 seconds later, and after the last one all rest for 6 seconds. A new track starts over.
   - Nothing scrolls while another screen covers Now Playing, the screen is dimmed or the app is in the background. Between scrolls only a timer waits, and when every name fits there's none.
   - With iOS's Reduce Motion or a screen reader on, nothing scrolls: the title keeps its two lines, and long names end with an ellipsis.
+  - While [synced lyrics](lyrics.md) show in the panel, the names stand still in the same way, so only the lyrics move. With the panel closed, or with lyrics that don't move by themselves, they scroll.
   - A screen reader reads each name once and whole.
 - **An episode** shows the show in place of the artist (`NowPlayingScreen.labelsOf`). App Remote names the show as the episode's artist; if it doesn't, the album's name stands in. The album line shows only what isn't the show, such as a publisher if App Remote names one; the Web API no longer has a show's publisher. The cover is the episode's image from App Remote, as for a song.
 - The progress bar below, in `progressBarHeight`, `progressBarRadius`, `progressTrackColor`, `progressTrackBorderColor` and `progressFillGradient`, with the elapsed time on the left (`1:24`) and the remaining time on the right (`-1:58`) in `progressTimeTextStyle`. Past an hour, times show hours (`1:02:03`).
-- The content is centered vertically in the screen, `NowPlayingScreen.margin` (14 pt) from the sides.
+- The content is centered vertically in the screen while the panel is closed, `NowPlayingScreen.margin` (14 pt) from the sides.
 - With no track loaded, "Nothing playing".
 
 There's no "1 of N": App Remote's player state has no place in the context or count.
@@ -76,20 +77,26 @@ The Web API's `GET /tracks/{id}` could also give a cover URL, but it needs Rotor
 - **Shuffle Songs** on the main menu opens it the same way once the liked songs start; if they don't, the main menu stays. See [Menus](menus/library.md#shuffle-songs).
 - A play of one track, a whole playlist or a shuffle can end before Spotify reports it, so the screen is opened with its URIs (`NowPlayingSpec.startingUris`: for a shuffle, both collection names and the fallback track) and shows nothing until Spotify reports one of them as the track or context, for up to `startWait` (2 s), rather than the track before. A song in a context was already checked to start.
 
-## Lyrics
+## The panel
 
-The center button shows the song's lyrics in place of the cover and the bar; see [Lyrics](lyrics.md). A press while scrubbing ends the scrub instead, as above, and the next one shows the lyrics. MENU goes from the lyrics back to Now Playing. The wheel still scrubs on Now Playing itself.
+Under the progress bar, a panel can show the song's [lyrics](lyrics.md). Now Playing stays one screen: the cover, the names, the bar and the times are always there.
+
+- **The center button** switches what the panel shows, in the order of `NowPlayingPanel`: nothing, then the lyrics. A press while scrubbing ends the scrub instead, as above.
+- **Dots** at the bottom (`PageDots`) show how many choices there are and which one is on, as on the phone's Home Screen, so the panel can be found. A screen reader hears it when it changes, such as "Lyrics, 2 of 2". Without lyrics to look up, or with nothing playing, there are no dots.
+- **The choice stays** for the next song, after leaving Now Playing and after a relaunch (`RotorSettings.nowPlayingPanel`, saved under `now_playing_panel`). Until it's made, the panel is closed.
+- **Making room.** With the panel open, the cover and the rest move to the top. The panel gets at least 4.6 list rows (`NowPlayingScreen.panelRows`) where it can: on a small screen the cover shrinks for it, down to the height of the names beside it, and the title gets one line.
+- **MENU** leaves Now Playing at once, whatever the panel shows.
 
 ## Holding the center button
 
-Holding the center button opens the [library options](menus/library-options.md) of the song playing, titled with the song, to add it to the library or remove it, or to open its [Get Info](menus/library-options.md#get-info). MENU, or the confirmation, goes back to Now Playing. The hold ends a scrub first, as a press does. An episode, a local file, no track, the moment before a new selection is reported, or being logged out (Spotify may still play after a logout) has no options: holding is then a normal press.
+Holding the center button opens the [library options](menus/library-options.md) of the song playing, titled with the song, to add it to the library or remove it, to open its [Get Info](menus/library-options.md#get-info), or to [go to its album or artist](menus/library-options.md#go-to-album-and-go-to-artist). MENU, or the confirmation, goes back to Now Playing. The hold ends a scrub first, as a press does. An episode, a local file, no track, the moment before a new selection is reported, or being logged out (Spotify may still play after a logout) has no options: holding is then a normal press.
 
 ## Tests
 
 - `test/now_playing/track_progress_test.dart`: the position between states, speed, the ends, the scrub step, the skip in an episode (its intervals, the start, the end margin) and the times.
 - `test/now_playing/now_playing_screen_test.dart`, with a `FakePlayback`: the menu row showing and hiding, opening from the menu and MENU, the times, the bar moving and stopping, a new track, the empty screen, scrubbing (ticks, the seek delay, the ends, no seeking, the center button, the seek shown until Spotify reports, a new track, MENU right after a scrub), the screen reader value, the buttons, the cover (loaded, missing, retried, kept until the next, no art panel) opening after a selection (and not after a failure or once the user moved on, and for a shuffle, on whichever of its URIs Spotify reports), and an episode (its labels, its times, its scrub step, and ⏮ ⏭ skipping within it: from the position shown, the start, the end, no seek while disconnected, an episode Spotify won't seek in, off Now Playing, and the screen reader labels). It has golden images of the screen, of an episode and of scrubbing (`test/now_playing/goldens/`).
-- `test/now_playing/scrolling_names_test.dart`: which names scroll, their order, speed and rests, a new track, when nothing may move (another screen, dimmed, the background, Reduce Motion), names that fit costing nothing, and what a screen reader hears.
-- `test/now_playing/now_playing_hold_test.dart`: holding to open the song's library options, adding it, MENU, and holding during an episode, a local file, while logged out or without Spotify.
+- `test/now_playing/scrolling_names_test.dart`: which names scroll, their order, speed and rests, a new track, when nothing may move (another screen, dimmed, the background, Reduce Motion, synced lyrics), names that fit costing nothing, and what a screen reader hears.
+- `test/now_playing/now_playing_hold_test.dart`: holding to open the song's library options, adding it, going to its album and artists, MENU, and holding during an episode, a local file, while logged out or without Spotify.
 - `test/playback/spotify_playback_test.dart` covers seeking, the receipt time and the cover cache; `test/playback/spotify_remote_test.dart` covers the new channel calls and fields.
 
 ## Live Activity

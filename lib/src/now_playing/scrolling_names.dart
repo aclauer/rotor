@@ -51,7 +51,8 @@ class ScrollingName {
 /// dimmed ([Backlight]) or the app is in the background; afterwards it starts
 /// from the beginning. With Reduce Motion on, or animations off, nothing
 /// ever does, and names keep their ellipsis. Nor with a screen reader, which
-/// could lose its place on a line that changes. Between scrolls only a timer
+/// could lose its place on a line that changes, or while they're asked to
+/// stand [still]. Between scrolls only a timer
 /// waits, and when every name fits, not even that.
 ///
 /// A screen reader always reads each name once and whole.
@@ -59,6 +60,7 @@ class ScrollingNames extends StatefulWidget {
   const ScrollingNames({
     required this.names,
     this.textAlign = TextAlign.start,
+    this.still = false,
     super.key,
   });
 
@@ -66,6 +68,9 @@ class ScrollingNames extends StatefulWidget {
 
   /// Where names that fit sit: [TextAlign.start] or [TextAlign.center].
   final TextAlign textAlign;
+
+  /// Whether nothing may scroll for now.
+  final bool still;
 
   static const Duration startDelay = Duration(seconds: 2);
   static const Duration betweenNames = Duration(milliseconds: 1500);
@@ -142,6 +147,12 @@ class ScrollingNamesState extends State<ScrollingNames>
   }
 
   @override
+  void didUpdateWidget(ScrollingNames oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _setRuns(visible: _visible, still: _mustBeStill);
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) => _update();
 
   @override
@@ -154,17 +165,20 @@ class ScrollingNamesState extends State<ScrollingNames>
   }
 
   bool _visible = false;
-  bool _still = false;
+  bool _mustBeStill = false;
 
-  void _update() => setState(() => _setRuns(visible: _visible, still: _still));
+  bool get _still => _mustBeStill || widget.still;
+
+  void _update() =>
+      setState(() => _setRuns(visible: _visible, still: _mustBeStill));
 
   void _setRuns({required bool visible, required bool still}) {
     _visible = visible;
-    _still = still;
+    _mustBeStill = still;
     final AppLifecycleState? app = WidgetsBinding.instance.lifecycleState;
     final bool runs =
         visible &&
-        !still &&
+        !_still &&
         (_backlight?.isLit ?? true) &&
         // Flutter reports no state before the first change.
         (app == null ||
