@@ -7,7 +7,7 @@
 ## What it shows
 
 - Lines are centered, in the list rows' style, and wrap in full, however long. They fade out at the panel's edges when there are more.
-- **The line being sung** has the selection gradient and the selected row's text style, and stays in the middle of the panel, also the first and the last. A line taller than the panel shows from its top. A line's height fits it with and without the highlight, so nothing moves when the highlight does.
+- **The line being sung** has the selection gradient and the selected row's text style, and stays in the middle of the panel, also the first and the last. The panel is high enough for the song's longest line, unless that would leave no room for the cover: then a line taller than the panel shows from its top. A line's height fits it with and without the highlight, so nothing moves when the highlight does.
 - **Breaks** between verses are half a row high, and nothing is highlighted during one.
 - After the last line: "Lyrics from LRCLIB".
 - Gliding only moves the lines when they're painted (`Flow`), and the panel is a layer of its own, so it doesn't lay out or paint the rest of the screen, and the time changing each second doesn't paint the lines.
