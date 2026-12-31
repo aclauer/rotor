@@ -71,6 +71,16 @@ class FakeSpotify {
   /// active one.
   final List<String?> webPlays = <String?>[];
 
+  /// How many plays were asked for so far, through App Remote or the Web API.
+  int get plays =>
+      webPlays.length +
+      remoteCalls
+          .where(
+            (String call) =>
+                call.startsWith('play') || call.startsWith('authorize'),
+          )
+          .length;
+
   static const String accessToken = 'made-up-access-token';
 
   /// Refuses the next [times] requests that start with [request], such as

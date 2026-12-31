@@ -514,6 +514,49 @@ void main() {
     expect(_titles(tester), hasLength(4));
   });
 
+  testWidgets('holding while a list loads never presses the row that comes '
+      'in', (WidgetTester tester) async {
+    await start(tester);
+    await go(tester, <String>['Music', 'Playlists']);
+    await highlight(tester, 'Mine');
+    library.gate = Completer<void>();
+    await pressCenter(tester);
+    expect(_titles(tester), isEmpty);
+
+    final TestGesture finger = await tester.startGesture(
+      tester.getCenter(find.byType(ClickWheel)),
+    );
+    await tester.pump(ClickWheel.defaultHoldDuration);
+    library.gate!.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(_titles(tester).first, ShuffleList.title);
+    await finger.up();
+    await tester.pumpAndSettle();
+
+    expect(_title(tester), 'Mine');
+    expect(playback.requests, isEmpty);
+    // The next press counts.
+    await pressCenter(tester);
+    expect(playback.requests, hasLength(1));
+    await finish(tester);
+  });
+
+  testWidgets('a slow press after an error still tries again', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    library.errors['playlistTracks'] = const SpotifyApiFailed(500);
+    await go(tester, <String>['Music', 'Playlists', 'Mine']);
+    expect(find.text(ListScreen.retryHint), findsOneWidget);
+
+    library.errors.clear();
+    now = now.add(const Duration(seconds: 2));
+    await holdCenter(tester);
+    expect(_titles(tester).first, ShuffleList.title);
+    expect(playback.requests, isEmpty);
+  });
+
   testWidgets('a playlist whose songs Spotify refuses has no Shuffle', (
     WidgetTester tester,
   ) async {
