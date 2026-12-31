@@ -14,7 +14,7 @@ Get Info (`GetInfo` in `lib/src/library/get_info.dart`) opens a read-only list o
 
 | Item | Rows |
 |---|---|
-| Song | Plays since the day of the oldest play in Rotor's [History](stats.md) ("Plays since Dec 4", or "Plays" with an empty history), Last Played ("Today 8:14 PM", "Yesterday 8:14 PM", or the weekday, such as "Mon 8:14 PM", as the history keeps a week; without a play, "Not since Dec 4", from the same oldest play, since the history can't tell what played before it, or "—" with an empty history), Length, Album, Artist, Year, and Date Added when it's a liked song |
+| Song | Plays since the day of the oldest play in Rotor's [History](stats.md) ("Plays since Dec 4", or "Plays" with an empty history), Last Played ("Today 8:14 PM", "Yesterday 8:14 PM", or the weekday, such as "Mon 8:14 PM", as the history keeps a week; without a play, "Not since Dec 4", from the same oldest play, since the history can't tell what played before it, or "—", read aloud as "Unknown", with an empty history), Length, Album, Artist, Year, and Date Added when it's a liked song |
 | Album | Artist, Year, Tracks, Length (the sum of its songs' lengths), and Date Added when it's saved |
 | Artist | Plays since the day of the oldest play, labeled as for a song, so both count the same window (History plays crediting the artist: by URI, or by name for plays saved before History kept artist URIs), Albums in Library (saved albums crediting the artist), Followed (Yes or No) |
 

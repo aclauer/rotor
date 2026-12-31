@@ -387,7 +387,7 @@ void main() {
       'Top 5 artists: 90% of top songs',
       'Mostly 2–3 min: 6 · Longest 6:49',
       '7 of 20 top songs are explicit',
-      '15 of 20 are new this month',
+      '15 of 20 are new to your top songs',
       'Most in November: 3 of 33 songs',
     ]);
   });

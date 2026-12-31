@@ -44,7 +44,7 @@ The charts, all from lists Rotor already loads:
 | Artist Share | 4 Weeks / 6 Months / 1 Year | How the top songs spread over their first credited artists: the five with the most songs, then "Other". A full bar is 100%. |
 | Song Lengths | 4 Weeks / 6 Months / 1 Year | The top songs in columns of a minute, from under 2 to 6 and over, with the longest song's length in the caption. |
 | Explicit | 4 Weeks / 6 Months / 1 Year | The share of the top songs Spotify marks explicit. |
-| Fresh vs Familiar | 4 Weeks vs 1 Year | The share of the 4-week top songs that aren't among the 1-year top songs. The caption says how many are new this month, such as "31 of 50 are new this month". |
+| Fresh vs Familiar | 4 Weeks vs 1 Year | The share of the 4-week top songs that aren't among the 1-year top songs. The caption says how many there are, such as "31 of 50 are new to your top songs". |
 | Library Growth | Last 12 Months | Liked songs saved in each of the last 12 months, by their `added_at`, in local time. |
 | Time of Day | Last 7 Days | Plays by the local hour they were recorded in, as 24 columns from 12 AM, labeled every 6 hours. Only the busiest hour shows its value above its column, kept inside the chart at either end; the caption names it ("Most at 10 PM: 14 songs"). |
 | By Day | Last 7 Days | Plays on each day, oldest first, the columns labeled with the weekday and "Today". The busiest day is in the caption, named as in History ("Most yesterday: 23 songs", "Most on Monday: …"). |

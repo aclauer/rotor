@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/semantics.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart' show BuildContext, RichText;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/device/title_bar.dart';
@@ -13,6 +14,8 @@ import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/settings/settings_store.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 
@@ -216,6 +219,13 @@ void main() {
         GetInfo.artistLabel: 'The Fakes',
         GetInfo.yearLabel: '1999',
       });
+      // A dash says nothing when read aloud.
+      expect(
+        source.value.items
+            .singleWhere((ListItem item) => item.detail == GetInfo.noHistory)
+            .spokenDetail,
+        GetInfo.spokenNoHistory,
+      );
       expect(library.calls, isEmpty);
     });
 
@@ -244,6 +254,14 @@ void main() {
           GetInfo.lengthLabel: '6:15',
           GetInfo.dateAddedLabel: 'Mar 5, 2026',
         });
+        // Maps compare equal in any order; the rows have one.
+        expect(_info(source.value).keys, <String>[
+          GetInfo.artistLabel,
+          GetInfo.yearLabel,
+          GetInfo.tracksLabel,
+          GetInfo.lengthLabel,
+          GetInfo.dateAddedLabel,
+        ]);
         // One request, for the songs.
         expect(library.calls, <String, int>{'albumTracks': 1});
       },
@@ -614,6 +632,57 @@ void main() {
       expect(info[GetInfo.albumLabel], 'Stubs');
       expect(info[GetInfo.artistLabel], 'The Fakes');
     });
+
+    for (final Phone phone in <Phone>[narrowPhone, smallPhone, iPhone17Pro]) {
+      for (final bool largeText in <bool>[false, true]) {
+        testWidgets('every song value shows whole on ${phone.name}'
+            '${largeText ? ' with Large Text' : ''}', (
+          WidgetTester tester,
+        ) async {
+          usePhone(tester, phone);
+          await tester.pumpWidget(
+            RotorApp(
+              root: ListSpec.source(
+                title: 'New',
+                source: (BuildContext context) => GetInfoSource(
+                  SpotifyScope.maybeOf(context)!,
+                  SongInfo(_track('New')),
+                ),
+              ),
+              haptics: FakeHaptics(),
+              settings: RotorSettings(
+                MemorySettingsStore(<String, bool>{'large_text': largeText}),
+              ),
+              spotify: fakeSpotify(
+                library: _library(),
+                clock: () => DateTime(2026, 12, 30, 21),
+                historyStore: MemoryHistoryStore(
+                  ListeningHistory.encode('me', <HistoryPlay>[
+                    _play('Other', DateTime(2026, 12, 28, 10)),
+                  ]),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.text('Not since Dec 28'), findsOneWidget);
+          for (final RenderParagraph text
+              in tester.renderObjectList<RenderParagraph>(
+                find.descendant(
+                  of: find.byType(ListRow),
+                  matching: find.byType(RichText),
+                ),
+              )) {
+            expect(
+              text.didExceedMaxLines,
+              isFalse,
+              reason: text.text.toPlainText(),
+            );
+          }
+        });
+      }
+    }
 
     testWidgets('a screen reader hears each label with its value', (
       WidgetTester tester,

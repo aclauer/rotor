@@ -81,6 +81,9 @@ abstract final class GetInfo {
   /// Last Played for a song with no play in an empty history.
   static const String noHistory = '—';
 
+  /// What a screen reader reads for [noHistory].
+  static const String spokenNoHistory = 'Unknown';
+
   /// The row that opens Get Info for [subject], with [art] in the art
   /// panel. Without a [SpotifyScope], the screen says it isn't logged in.
   static ListItem row(InfoSubject subject, {ItemArt? art}) => ListItem(
@@ -280,8 +283,13 @@ class GetInfoSource extends ChangeNotifier implements ListSource {
     notifyListeners();
   }
 
-  ListItem _info(String label, String value) =>
-      ListItem(title: label, detail: value, speaksDetail: true);
+  ListItem _info(String label, String value) => ListItem(
+    title: label,
+    detail: value,
+    spokenDetail: value == GetInfo.noHistory ? GetInfo.spokenNoHistory : null,
+    speaksDetail: true,
+    shrinksToFit: true,
+  );
 
   ListRows _rows() {
     final ListeningHistory history = spotify.history;

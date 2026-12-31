@@ -119,6 +119,7 @@ class ListItem {
     this.checked = false,
     this.startsPlayback = false,
     this.speaksDetail = false,
+    this.shrinksToFit = false,
   }) : assert(
          !startsPlayback ||
              (opens == null && _showsChevron != true && !checked),
@@ -159,6 +160,7 @@ class ListItem {
     onHold: onHold,
     showsChevron: _showsChevron,
     speaksDetail: speaksDetail,
+    shrinksToFit: shrinksToFit,
     hidden: hidden,
     toggles: toggles,
     art: art,
@@ -227,6 +229,11 @@ class ListItem {
   /// "Title, Detail", for a row whose detail is its value, such as a
   /// label and value row. Other rows are read by their title alone.
   final bool speaksDetail;
+
+  /// Whether the row's text is drawn smaller when the title and the detail
+  /// don't fit side by side, instead of cutting one off. For rows of a label
+  /// and its value, which mean little without each other.
+  final bool shrinksToFit;
 
   /// What a screen reader hears after the title of a row that
   /// [startsPlayback].
