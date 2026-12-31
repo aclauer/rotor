@@ -29,7 +29,10 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 ///   has focus. A turn hides the keyboard, so the wheel, which the keyboard
 ///   covers, is free again; tapping the field brings it back. The center
 ///   button plays or opens the highlighted row, and holding it opens a
-///   result's options, as in every list.
+///   result's options, as in every list. It does nothing while typed text
+///   waits to be searched, nor for [replacedPause] after other results took
+///   the place of the last ones, so it never plays a song the user hadn't
+///   seen there.
 /// - **MENU** (and the back gesture) first hides the keyboard while it's
 ///   up, then goes back.
 /// - **The keyboard** never covers the rows: only the rows above it show.
@@ -43,6 +46,10 @@ class SearchScreen extends StatefulWidget {
 
   /// How long typing must pause before searching.
   static const Duration debounce = Duration(milliseconds: 350);
+
+  /// How long the center button does nothing after new results replaced the
+  /// rows: about as long as it takes to see that they changed.
+  static const Duration replacedPause = Duration(milliseconds: 400);
 
   /// The fewest characters searched for.
   static const int minQueryLength = 2;
@@ -115,6 +122,24 @@ class SearchScreenState extends State<SearchScreen>
     }
   }
 
+  // Runs for [SearchScreen.replacedPause] after new results showed.
+  Timer? _replaced;
+
+  // Whether the results of a new query haven't shown yet.
+  bool _awaitsResults = false;
+
+  /// Starts [_replaced] once a new query's results show.
+  void _checkReplaced() {
+    if (_awaitsResults && _items.isNotEmpty) {
+      _awaitsResults = false;
+      _replaced?.cancel();
+      _replaced = Timer(SearchScreen.replacedPause, () => _replaced = null);
+    }
+  }
+
+  // Whether the rows may have changed under the user's thumb.
+  bool get _ignoresCenter => _waiting || _replaced != null;
+
   int _selected = 0;
   ListRows? _retried;
   int _visibleRows = 20;
@@ -161,6 +186,7 @@ class SearchScreenState extends State<SearchScreen>
   @override
   void dispose() {
     _debounce?.cancel();
+    _replaced?.cancel();
     _spotify?.account.removeListener(_accountChanged);
     _source
       ..removeListener(_rowsChanged)
@@ -188,6 +214,7 @@ class SearchScreenState extends State<SearchScreen>
       });
       return;
     }
+    _checkReplaced();
     setState(() {
       _selected = math.max(0, math.min(_selected, _items.length - 1));
     });
@@ -199,6 +226,9 @@ class SearchScreenState extends State<SearchScreen>
   }
 
   void _queryChanged() {
+    // Results from the cache show already.
+    _awaitsResults = true;
+    _checkReplaced();
     setState(() {
       _selected = 0;
       _retried = null;
@@ -322,7 +352,7 @@ class SearchScreenState extends State<SearchScreen>
       retry(_source, _visibleRows);
       return;
     }
-    if (_selected >= _items.length) {
+    if (_selected >= _items.length || _ignoresCenter) {
       return;
     }
     final ListItem item = _items[_selected];
@@ -340,7 +370,9 @@ class SearchScreenState extends State<SearchScreen>
 
   bool _hold() {
     final void Function(BuildContext context)? onHold =
-        _selected < _items.length ? _items[_selected].onHold : null;
+        _selected < _items.length && !_ignoresCenter
+        ? _items[_selected].onHold
+        : null;
     if (onHold == null) {
       return false;
     }

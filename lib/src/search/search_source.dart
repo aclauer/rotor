@@ -20,7 +20,7 @@ import 'package:rotor/src/spotify/spotify_models.dart';
 /// once. Rows are only ever added at the end while the results of a query
 /// arrive, so the highlight stays on its row: a kind whose first rows
 /// aren't settled yet holds back the kinds after it, and a settled kind
-/// keeps its rows.
+/// keeps its rows and its place.
 class SearchResultsSource extends ChangeNotifier implements ListSource {
   SearchResultsSource({required this.spotify, required this.query}) {
     query.addListener(_queryChanged);
@@ -41,6 +41,9 @@ class SearchResultsSource extends ChangeNotifier implements ListSource {
   // whether a row for all of them follows.
   final Map<SearchKind, ({int shown, bool all})> _settled =
       <SearchKind, ({int shown, bool all})>{};
+
+  // The kinds with rows, in the order they first showed.
+  final Set<SearchKind> _shown = <SearchKind>{};
 
   /// The results shown, for tests.
   SearchQueryResults? get results => _results;
@@ -76,6 +79,7 @@ class SearchResultsSource extends ChangeNotifier implements ListSource {
         : spotify.searches?.results(text);
     _results = results;
     _settled.clear();
+    _shown.clear();
     if (results != null) {
       for (final CachedList<Object?> list in results.all) {
         list.addListener(_changed);
@@ -108,8 +112,16 @@ class SearchResultsSource extends ChangeNotifier implements ListSource {
       return const ListRows();
     }
     final List<ListItem> items = <ListItem>[];
-    for (final SearchKind kind in SearchKind.values) {
+    // The kinds shown keep their places. One that failed and loads later
+    // comes after them, out of the usual order.
+    for (final SearchKind kind in <SearchKind>{
+      ..._shown,
+      ...SearchKind.values,
+    }) {
       final CachedList<Object?> list = results.of(kind);
+      if (list.items.isNotEmpty) {
+        _shown.add(kind);
+      }
       final ({int shown, bool all})? settled = _settle(kind, list);
       items.addAll(
         _firstRows(kind, results, settled?.shown ?? kind.firstShown),

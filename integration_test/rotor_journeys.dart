@@ -307,6 +307,8 @@ void main() {
       await rotor.seeScreen('Search');
       await rotor.tester.enterText(find.byType(EditableText), 'marlow');
       await rotor.see('All Songs');
+      // Right after new results show, a press does nothing.
+      await rotor.tester.pump(SearchScreen.replacedPause);
       await rotor.choose('All Songs');
       await rotor.waitUntil(
         'the songs',
@@ -480,6 +482,8 @@ void main() {
     await tester.enterText(find.byType(EditableText), 'marlow');
     await rotor.see('All Songs');
     await rotor.see('Artist');
+    // Right after new results show, a press does nothing.
+    await rotor.tester.pump(SearchScreen.replacedPause);
     await rotor.choose('All Songs');
     await rotor.waitUntil(
       'the songs',
@@ -497,6 +501,39 @@ void main() {
       'marlow',
     );
     expect(find.byKey(SearchScreen.fieldKey), findsOneWidget);
+  });
+
+  testWidgets('typing on and pressing quickly in Search never plays a song of '
+      'the last search', (WidgetTester tester) async {
+    final RotorRobot rotor = await RotorRobot.install(tester);
+    await rotor.go(<String>['Music', 'Search']);
+    await rotor.seeScreen('Search');
+    await tester.enterText(find.byType(EditableText), 'marlow');
+    await rotor.see('All Songs');
+    final String old = rotor.rowTitles.first;
+
+    // The rows are still those of the last search when the press comes.
+    await tester.enterText(find.byType(EditableText), 'vector');
+    await tester.pump();
+    expect(rotor.rowTitles.first, old);
+    await rotor.center();
+    expect(rotor.title, 'Search');
+    expect(rotor.playIndicator, isNull);
+
+    await rotor.waitUntil(
+      'the new results',
+      () => rotor.rowTitles.isNotEmpty && rotor.rowTitles.first != old,
+    );
+    await rotor.see('All Songs');
+    // Turning as soon as they show, then pressing once they were there for
+    // a moment, plays the song highlighted.
+    await rotor.turn(1);
+    final String chosen = rotor.highlighted!;
+    expect(chosen, rotor.rowTitles[1]);
+    await tester.pump(SearchScreen.replacedPause);
+    await rotor.center();
+    await rotor.seeNowPlaying(chosen);
+    expect(chosen, isNot(old));
   });
 
   group('holding the center button', () {

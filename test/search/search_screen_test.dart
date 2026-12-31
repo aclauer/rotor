@@ -174,11 +174,13 @@ void main() {
     await pressCenter(tester);
   }
 
-  /// Types [text] and waits for the debounce.
+  /// Types [text] and waits for the debounce, and until the center button
+  /// takes the results.
   Future<void> type(WidgetTester tester, String text) async {
     await tester.enterText(find.byType(EditableText), text);
     await tester.pump(SearchScreen.debounce);
     await tester.pumpAndSettle();
+    await tester.pump(SearchScreen.replacedPause);
   }
 
   /// Puts up a keyboard [height] points tall.
@@ -720,6 +722,115 @@ void main() {
       await turnWheel(tester, _allSongs);
       await holdCenter(tester);
       expect(_title(tester), _mockResults);
+    });
+
+    testWidgets('the center button plays nothing while new text waits, nor '
+        'right after its results replaced the rows', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      await type(tester, 'mock');
+
+      // The rows are still those of the last search.
+      await tester.enterText(find.byType(EditableText), 'mock song 2');
+      await tester.pump();
+      expect(_titles(tester).first, 'Mock Song 1');
+      await pressCenter(tester);
+      expect(_title(tester), 'Search');
+
+      // The new ones just took their place.
+      await tester.pump(SearchScreen.debounce);
+      await tester.pumpAndSettle();
+      expect(_titles(tester).first, 'Mock Song 2');
+      await pressCenter(tester);
+      expect(_title(tester), 'Search');
+      expect(playback.requests, isEmpty);
+
+      await tester.pump(SearchScreen.replacedPause);
+      await pressCenter(tester);
+      expect(_title(tester), 'Now Playing');
+      expect(
+        (playback.requests.single as PlayTrackList).trackUri,
+        'spotify:track:Mock Song 2',
+      );
+    });
+
+    testWidgets('results from the cache replace the rows the same way', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(tester);
+      await type(tester, 'mock song 2');
+      await type(tester, 'mock');
+      await tester.enterText(find.byType(EditableText), 'mock song 2');
+      await tester.pump(SearchScreen.debounce);
+      expect(search.queries, hasLength(2));
+      expect(_titles(tester).first, 'Mock Song 2');
+      await pressCenter(tester);
+      expect(playback.requests, isEmpty);
+      await tester.pump(SearchScreen.replacedPause);
+      await pressCenter(tester);
+      expect(playback.requests, hasLength(1));
+    });
+
+    testWidgets('more rows at the end do not hold the center button back', (
+      WidgetTester tester,
+    ) async {
+      await openSearch(
+        tester,
+        catalog: FakeSpotifySearch(
+          tracks: <SpotifyTrack>[
+            for (int i = 1; i <= 60; i++) fakeTrack('Mock Song $i'),
+          ],
+          skips: (Object? item) =>
+              item is SpotifyTrack &&
+              int.parse(item.name.split(' ').last) % 5 != 0,
+        ),
+      );
+      search.laterGate = Completer<void>();
+      await type(tester, 'mock');
+      search.laterGate!.complete();
+      await tester.pumpAndSettle();
+      await pressCenter(tester);
+      expect(playback.requests, hasLength(1));
+    });
+
+    testWidgets('a kind that loads only on a retry comes last', (
+      WidgetTester tester,
+    ) async {
+      // No song on the first page can play, and the next page fails.
+      await openSearch(
+        tester,
+        catalog: FakeSpotifySearch(
+          tracks: <SpotifyTrack>[
+            for (int i = 1; i <= 12; i++) fakeTrack('Mock Song $i'),
+          ],
+          albums: <SpotifyAlbum>[_album],
+          artists: <SpotifyArtist>[_mockers],
+          skips: (Object? item) =>
+              item is SpotifyTrack && int.parse(item.name.split(' ').last) < 11,
+        ),
+      );
+      final Completer<void> later = search.laterGate = Completer<void>();
+      await tester.enterText(find.byType(EditableText), 'mock');
+      await tester.pump(SearchScreen.debounce);
+      search.error = const SpotifyApiUnreachable('offline');
+      later.complete();
+      await tester.pumpAndSettle();
+      expect(_titles(tester), <String>['Mock Album', 'The Mockers']);
+      expect(_status(tester), 'offline');
+      await turnWheel(tester, 1);
+
+      search.error = null;
+      now = now.add(const Duration(seconds: 3));
+      await turnWheel(tester, 1);
+      expect(_titles(tester), <String>[
+        'Mock Album',
+        'The Mockers',
+        'Mock Song 11',
+        'Mock Song 12',
+      ]);
+      expect(_search(tester).selectedIndex, 1);
+      expect(_status(tester), isNull);
     });
 
     for (final bool largeText in <bool>[false, true]) {
