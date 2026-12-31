@@ -11,6 +11,8 @@ tool/e2e.sh play                    # the app on the made-up Spotify, to use by 
 
 **Always use the script.** Flutter installs the app over the one on the device it runs on, and `flutter test` uninstalls it at the end, which erases the app's login, settings and history there. So never run `flutter test` or `flutter run` on `integration_test/` directly: with a phone connected, it may pick the phone. The script makes a simulator called "Rotor E2E" the first time, boots it and runs only there. It takes no device, flavor or define options.
 
+The journeys are in `rotor_journeys.dart`. Its name doesn't end in `_test.dart` on purpose, so `flutter test integration_test` doesn't find it: it runs the unit tests in `test/` instead, which need no device and install nothing. Name any new file there the same way. Naming the file itself, as in `flutter test integration_test/rotor_journeys.dart`, still installs the app.
+
 As a second guard, the tests fail at their start on any other device, but by then the app there has already been replaced.
 
 The tests need no Spotify account or Client ID. CI doesn't run them; it only analyzes them. A journey marked `skip` shows a known gap, with the reason above it.

@@ -62,13 +62,14 @@ done
   fail "The simulator \"$name\" isn't running."
 
 if [ "$mode" = play ]; then
-  exec flutter run -t integration_test/play_by_hand.dart \
+  exec flutter run --flavor dev -t integration_test/play_by_hand.dart \
     --dart-define=SPOTIFY_CLIENT_ID=made-up \
     --dart-define=E2E_SIMULATOR="$device" -d "$device"
 fi
 set --
 [ -z "$filter" ] || set -- --plain-name="$filter"
-exec flutter test integration_test/rotor_test.dart --reporter expanded "$@" \
+exec flutter test integration_test/rotor_journeys.dart --flavor dev \
+  --reporter expanded "$@" \
   --dart-define=PACE_MS="$pace" \
   --dart-define=SPOTIFY_CLIENT_ID=made-up \
   --dart-define=E2E_SIMULATOR="$device" -d "$device"
