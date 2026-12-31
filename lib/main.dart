@@ -12,6 +12,8 @@ import 'package:rotor/src/library/album_of_the_day.dart';
 import 'package:rotor/src/library/library_warmer.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
+import 'package:rotor/src/lyrics/lrclib.dart';
+import 'package:rotor/src/lyrics/lyrics_library.dart';
 import 'package:rotor/src/playback/now_playing_activity.dart';
 import 'package:rotor/src/playback/spotify_playback.dart';
 import 'package:rotor/src/playback/spotify_remote.dart';
@@ -93,6 +95,16 @@ Future<void> main() async {
   unawaited(account.start());
   final ValueNotifier<bool> loggedIn = ValueNotifier<bool>(account.isLoggedIn);
   account.addListener(() => loggedIn.value = account.isLoggedIn);
+  final LyricsLibrary lyrics = LyricsLibrary(
+    source: LrclibSource(httpClient),
+    store: SharedPreferencesLyricsStore(),
+  );
+  // The kept lyrics tell what the user listened to, so they go at logout.
+  loggedIn.addListener(() {
+    if (!loggedIn.value) {
+      unawaited(lyrics.clear());
+    }
+  });
   // Until the first lifecycle change, counted as in the foreground: the
   // bridge checks again before it starts an activity.
   final ValueNotifier<bool> inForeground = ValueNotifier<bool>(true);
@@ -122,6 +134,7 @@ Future<void> main() async {
     RotorApp(
       spotify: spotify,
       playback: playback,
+      lyrics: lyrics,
       // Where the phone reports no battery, as in the iOS Simulator, the
       // title bar shows none.
       battery: PluginBatterySource(),
