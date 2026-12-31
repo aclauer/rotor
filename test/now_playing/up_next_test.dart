@@ -328,6 +328,53 @@ void main() {
       await stop(tester);
     });
 
+    testWidgets('choosing another during the rest at the end goes on to it', (
+      WidgetTester tester,
+    ) async {
+      await openPlaying(tester);
+      await choose(tester);
+      expect(player.current.name, 'Amber');
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(page(tester), NowPlayingPage.upNext);
+      await turnWheel(tester, 2, settle: false);
+      await tester.pump();
+      expect(highlighted(tester), 'Dial Tone');
+      await choose(tester);
+
+      await tester.pump(UpNextJump.settle);
+      await tester.pump();
+      await settle(tester);
+      expect(player.current.name, 'Dial Tone');
+      expect(skips(), 4);
+      expect(page(tester), NowPlayingPage.cover);
+      await stop(tester);
+    });
+
+    testWidgets('leaving while the experiment pauses sends nothing more', (
+      WidgetTester tester,
+    ) async {
+      final RotorSettings settings = RotorSettings.inMemory()
+        ..toggle(BoolSetting.pausesToSkip);
+      addTearDown(settings.dispose);
+      await start(tester, withLyrics: false, settings: settings);
+      await pressCenter(tester);
+      player
+        ..isPaused = false
+        ..reportCurrent(position: const Duration(minutes: 1))
+        ..toggleGate = Completer<void>();
+      await tester.pump();
+      await choose(tester);
+      await tester.tapAt(wheelPoint(tester, -90));
+      await tester.pump();
+      player.toggleGate!.complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+      expect(tester.takeException(), isNull);
+      expect(skips(), 0);
+      expect(player.isPaused, isFalse);
+      await stop(tester);
+    });
+
     testWidgets('choosing again right after it was stopped plays that', (
       WidgetTester tester,
     ) async {

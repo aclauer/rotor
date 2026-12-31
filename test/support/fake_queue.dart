@@ -20,6 +20,9 @@ class FakeQueuePlayer extends FakePlayback implements SpotifyQueue {
 
   bool isPaused = true;
 
+  /// ⏯ waits for it, if set.
+  Completer<void>? toggleGate;
+
   /// The list the songs are from, if any.
   String? contextUri;
 
@@ -107,6 +110,7 @@ class FakeQueuePlayer extends FakePlayback implements SpotifyQueue {
   @override
   Future<void> togglePlayPause() async {
     await super.togglePlayPause();
+    await toggleGate?.future;
     isPaused = !isPaused;
     reportCurrent();
   }

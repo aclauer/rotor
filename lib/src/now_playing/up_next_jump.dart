@@ -101,27 +101,36 @@ class UpNextJump {
         }
       } else if (pausesFirst && !wasPaused && isWanted) {
         await inner.togglePlayPause();
-        await _until(() => _isPaused, stepTimeout);
-      }
-      while (!_hasArrived) {
-        final List<SpotifyTrack?>? path = source.pathToStarting;
-        if (failed || !isWanted || path == null) {
+        if (!isWanted) {
           return false;
         }
-        if (path.first?.uri == playback.state.value.player?.trackUri) {
-          await Future<void>.delayed(repeatDelay);
-          if (!isWanted) {
+        await _until(() => _isPaused, stepTimeout);
+      }
+      while (true) {
+        while (!_hasArrived) {
+          final List<SpotifyTrack?>? path = source.pathToStarting;
+          if (failed || !isWanted || path == null) {
+            return false;
+          }
+          if (path.first?.uri == playback.state.value.player?.trackUri) {
+            await Future<void>.delayed(repeatDelay);
+            if (!isWanted) {
+              return false;
+            }
+          }
+          final int songs = source.songs;
+          await inner.skipNext();
+          if (failed || !isWanted || !await _nextSong(songs, stepTimeout)) {
             return false;
           }
         }
-        final int songs = source.songs;
-        await inner.skipNext();
-        if (failed || !isWanted || !await _nextSong(songs, stepTimeout)) {
-          return false;
+        await Future<void>.delayed(settle);
+        if (_hasArrived) {
+          return true;
         }
+        // Another song was chosen during the rest, which this goes on to, or
+        // the song didn't stay, which ends it.
       }
-      await Future<void>.delayed(settle);
-      return _hasArrived;
     } finally {
       // Music paused before plays once the song is there, and music paused by
       // this plays however it ended. Paused states can also come while a song
