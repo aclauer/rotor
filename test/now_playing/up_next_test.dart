@@ -283,7 +283,7 @@ void main() {
     /// Adds the highlighted song from its options.
     Future<void> add(WidgetTester tester) async {
       await holdCenter(tester);
-      await turnWheel(tester, 1);
+      await turnWheel(tester, 2);
       await pressCenter(tester);
       expect(find.text(LibraryOptions.addedToUpNextTitle), findsOneWidget);
       await tester.pump(LibraryOptions.confirmationDuration);

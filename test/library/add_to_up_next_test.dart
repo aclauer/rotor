@@ -6,6 +6,7 @@ import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_options.dart';
+import 'package:rotor/src/library/song_links.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
@@ -73,7 +74,7 @@ void main() {
             .state<ListScreenState>(find.byType(ListScreen).last)
             .selectedIndex ==
         0) {
-      await turnWheel(tester, 1);
+      await turnWheel(tester, 2);
     }
     for (int i = 0; i < times; i++) {
       await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
@@ -87,8 +88,10 @@ void main() {
     await start(tester);
     expect(titles(tester), <String>[
       GetInfo.title,
-      LibraryOptions.upNextTitle,
       LibraryOptions.addTitle,
+      LibraryOptions.upNextTitle,
+      SongLinks.albumTitle,
+      SongLinks.artistTitle,
     ]);
     await add(tester);
     await tester.pump();
@@ -108,10 +111,13 @@ void main() {
     final Completer<void> gate = player.addGate = Completer<void>();
     await add(tester, times: 3);
     expect(find.text(ListScreen.loadingMessage), findsOneWidget);
-    // The library row waits too.
-    await turnWheel(tester, 1);
+    // The other rows wait too.
+    await turnWheel(tester, -1);
     await pressCenter(tester);
     expect(library.libraryChanges, isEmpty);
+    await turnWheel(tester, 2);
+    await pressCenter(tester);
+    expect(title(tester), 'Amber');
 
     // Nor does leaving and coming back add it twice.
     await pressMenu(tester);
@@ -141,7 +147,7 @@ void main() {
       await add(tester);
       await tester.pump();
       expect(find.text(error.message), findsOneWidget);
-      expect(titles(tester), hasLength(3));
+      expect(titles(tester), hasLength(5));
     }
     player.addError = null;
     await add(tester);
