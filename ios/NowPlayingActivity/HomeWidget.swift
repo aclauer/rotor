@@ -3,18 +3,18 @@ import WidgetKit
 
 /// Reads the track the app saved. The app reloads the widget whenever it
 /// changes, so between reloads the timeline plans for hearing nothing more:
-/// what plays isn't known past the end of the track, or long after Rotor last
-/// confirmed it, and an old track leaves the screen.
+/// what plays isn't known past the end of the track, or long after Spotify
+/// last said so, and an old track leaves the screen and is removed.
 struct PodProvider: TimelineProvider {
   /// How long after a track's end the next one may take to be reported.
   static let endGrace: TimeInterval = 10
 
-  /// How long what plays counts as known after Rotor last confirmed it.
-  /// Rotor says so when it stops listening; this is for when it couldn't,
-  /// such as after a crash. Longer than `HomeWidgetController.confirmEvery`.
+  /// How long what plays counts as known after Spotify last said so. Rotor
+  /// says when it stops listening; this is for when it couldn't, such as
+  /// after a crash. Longer than `HomeWidgetController.confirmEvery`.
   static let confirmedLimit: TimeInterval = 15 * 60
 
-  /// How long the last track stays on the screen.
+  /// How long the last track stays on the screen, and saved.
   static let lastPlayedLimit: TimeInterval = 8 * 60 * 60
 
   func placeholder(in context: Context) -> PodEntry { Self.idle(at: Date()) }
@@ -24,10 +24,21 @@ struct PodProvider: TimelineProvider {
   }
 
   func getTimeline(in context: Context, completion: @escaping (Timeline<PodEntry>) -> Void) {
-    let entries = Self.entries(for: WidgetTrackStore.load(), at: Date())
-    // Reads the track again when the timeline would give it up, in case iOS
-    // put off a reload the app asked for.
-    let next = entries.dropFirst().first { $0.phase == .lastPlayed }
+    let track = WidgetTrackStore.load()
+    let entries = Self.entries(for: track, at: Date())
+    if track == nil {
+      // A widget just added: if Rotor is awake, it saves what plays.
+      if let name = WidgetTrackStore.emptyNotification {
+        CFNotificationCenterPostNotification(
+          CFNotificationCenterGetDarwinNotifyCenter(), name, nil, nil, true)
+      }
+    } else if entries[0].phase == .idle {
+      WidgetTrackStore.save(nil)
+    }
+    // Looks again when the timeline would give up on what plays, in case iOS
+    // put off a reload the app asked for, and when the track is too old to
+    // keep.
+    let next = entries.dropFirst().first
     completion(Timeline(entries: entries, policy: next.map { .after($0.date) } ?? .never))
   }
 
@@ -35,7 +46,7 @@ struct PodProvider: TimelineProvider {
   static func entries(for track: WidgetTrack?, at now: Date) -> [PodEntry] {
     guard let track = track else { return [idle(at: now)] }
     // Until when what plays counts as known.
-    let confirmed = track.confirmedAt.addingTimeInterval(confirmedLimit)
+    let confirmed = track.positionDate.addingTimeInterval(confirmedLimit)
     let known =
       track.isPaused ? confirmed : min(confirmed, track.endDate.addingTimeInterval(endGrace))
     let lastNews = track.isPaused ? track.positionDate : min(track.endDate, now)

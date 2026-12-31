@@ -50,7 +50,7 @@ import UIKit
   /// it did. iOS doesn't always call this; the widget has its own limits for
   /// when it doesn't.
   override func applicationWillTerminate(_ application: UIApplication) {
-    HomeWidgetBridge.shared.showLastPlayed()
+    HomeWidgetBridge.shared.finishWithLastPlayed()
     super.applicationWillTerminate(application)
   }
 }

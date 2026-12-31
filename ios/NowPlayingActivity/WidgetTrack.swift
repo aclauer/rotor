@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import os
 
 /// The track the home screen widget shows. Built into both the app, which
 /// saves it, and the widget extension, which draws it.
@@ -16,7 +17,8 @@ struct WidgetTrack: Codable, Equatable {
   /// The track's length, in seconds.
   var duration: TimeInterval
 
-  /// How far into the track playback was, in seconds, at [positionDate].
+  /// How far into the track playback was, in seconds, at [positionDate],
+  /// when Spotify last said what plays.
   var position: TimeInterval
   var positionDate: Date
 
@@ -32,9 +34,6 @@ struct WidgetTrack: Codable, Equatable {
   /// Whether Rotor is connected, so it knows what plays and the buttons
   /// work. Otherwise this is only the last track it knew of.
   var isLive: Bool
-
-  /// When Rotor last said that [isLive] holds.
-  var confirmedAt: Date
 
   /// When the track would have started, had it played without pauses.
   var startDate: Date { positionDate.addingTimeInterval(-position / speed) }
@@ -55,6 +54,15 @@ struct WidgetTrack: Codable, Equatable {
 enum WidgetTrackStore {
   /// The widget's kind, for reloading it.
   static let kind = "RotorNowPlaying"
+
+  /// The Darwin notification the extension posts when it draws a widget with
+  /// no track saved, such as one just added. It carries nothing.
+  static var emptyNotification: CFNotificationName? {
+    (Bundle.main.object(forInfoDictionaryKey: "RotorSharedKeychainGroup") as? String)
+      .map { CFNotificationName("\($0).empty" as CFString) }
+  }
+
+  private static let logger = Logger(subsystem: "rotor", category: "HomeWidget")
 
   private static var query: [CFString: Any]? {
     guard
@@ -79,23 +87,39 @@ enum WidgetTrackStore {
     return try? PropertyListDecoder().decode(WidgetTrack.self, from: data)
   }
 
-  /// Saves [track], or removes it when nil.
-  static func save(_ track: WidgetTrack?) {
-    guard let query = query else { return }
+  /// Saves [track], or removes whatever is saved when nil. Answers whether it
+  /// did. A failure is logged by its code only.
+  @discardableResult
+  static func save(_ track: WidgetTrack?) -> Bool {
+    guard let query = query else {
+      logger.error("No keychain group to save the track in")
+      return false
+    }
     guard let track = track else {
-      SecItemDelete(query as CFDictionary)
-      return
+      let status = SecItemDelete(query as CFDictionary)
+      return succeeded(status == errSecItemNotFound ? errSecSuccess : status, "removing")
     }
     let encoder = PropertyListEncoder()
     encoder.outputFormat = .binary
-    guard let data = try? encoder.encode(track) else { return }
+    guard let data = try? encoder.encode(track) else {
+      logger.error("The track couldn't be encoded")
+      return false
+    }
     let values: [CFString: Any] = [
       kSecValueData: data,
       kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
     ]
-    let status = SecItemUpdate(query as CFDictionary, values as CFDictionary)
+    var status = SecItemUpdate(query as CFDictionary, values as CFDictionary)
     if status == errSecItemNotFound {
-      SecItemAdd(query.merging(values) { $1 } as CFDictionary, nil)
+      status = SecItemAdd(query.merging(values) { $1 } as CFDictionary, nil)
     }
+    return succeeded(status, "saving")
+  }
+
+  private static func succeeded(_ status: OSStatus, _ action: String) -> Bool {
+    if status != errSecSuccess {
+      logger.error("Failed \(action, privacy: .public) the track: \(status, privacy: .public)")
+    }
+    return status == errSecSuccess
   }
 }

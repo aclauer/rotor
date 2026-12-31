@@ -11,8 +11,9 @@ import WidgetKit
 /// WidgetKit to draw it.
 ///
 /// From Dart:
+/// - `isAdded` answers whether the widget is on the home screen.
 /// - `show` takes the track as a map. Without a `cover`, it keeps the one it
-///   has for the same `imageId`.
+///   has for the same `imageId`. It answers once the track is saved.
 /// - `showLastPlayed` marks the track as only the last one known.
 /// - `clear` removes it.
 /// - `takeTap` answers whether a tap on the widget launched Rotor.
@@ -20,6 +21,7 @@ import WidgetKit
 /// To Dart:
 /// - `command` with a button's name, answered by whether it could run.
 /// - `tapped`, for a tap while Rotor runs.
+/// - `empty`, when a widget with no track was drawn, such as one just added.
 ///
 /// All of its state lives on the main thread.
 final class HomeWidgetBridge: NSObject {
@@ -36,6 +38,9 @@ final class HomeWidgetBridge: NSObject {
   /// How long a button waits for Dart before it counts as failed.
   private static let commandTimeout: TimeInterval = 8
 
+  /// Where tracks are saved, in the order they came.
+  private let queue = DispatchQueue(label: "rotor.home_widget", qos: .userInitiated)
+
   private var channel: FlutterMethodChannel?
   private var tapPending = false
 
@@ -47,21 +52,32 @@ final class HomeWidgetBridge: NSObject {
     }
     self.channel = channel
     registrar.addSceneDelegate(self)
+    if let name = WidgetTrackStore.emptyNotification {
+      CFNotificationCenterAddObserver(
+        CFNotificationCenterGetDarwinNotifyCenter(), nil,
+        { _, _, _, _, _ in
+          DispatchQueue.main.async {
+            HomeWidgetBridge.shared.channel?.invokeMethod("empty", arguments: nil)
+          }
+        }, name.rawValue, nil, .deliverImmediately)
+    }
   }
 
   private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     switch call.method {
-    case "show":
-      show(call.arguments as? [String: Any] ?? [:])
-      result(nil)
-    case "showLastPlayed":
-      showLastPlayed()
-      result(nil)
-    case "clear":
-      if WidgetTrackStore.load() != nil {
-        save(nil)
+    case "isAdded":
+      WidgetCenter.shared.getCurrentConfigurations { widgets in
+        // When iOS can't say, the widget may be there.
+        let isAdded = (try? widgets.get())?.contains { $0.kind == WidgetTrackStore.kind } ?? true
+        DispatchQueue.main.async { result(isAdded) }
       }
-      result(nil)
+    case "show":
+      let args = call.arguments as? [String: Any] ?? [:]
+      inOrder({ Self.show(args) }) { result(nil) }
+    case "showLastPlayed":
+      inOrder(Self.showLastPlayed) { result(nil) }
+    case "clear":
+      inOrder({ Self.save(nil) }) { result(nil) }
     case "takeTap":
       result(tapPending)
       tapPending = false
@@ -70,11 +86,20 @@ final class HomeWidgetBridge: NSObject {
     }
   }
 
-  private func show(_ args: [String: Any]) {
+  /// Runs [work], such as decoding a cover and saving the track, off the main
+  /// thread and one after the other, then [done] on it.
+  private func inOrder(_ work: @escaping () -> Void, then done: @escaping () -> Void) {
+    queue.async {
+      work()
+      DispatchQueue.main.async(execute: done)
+    }
+  }
+
+  private static func show(_ args: [String: Any]) {
     func text(_ key: String) -> String { args[key] as? String ?? "" }
     func number(_ key: String) -> Double { (args[key] as? NSNumber)?.doubleValue ?? 0 }
     let imageId = args["imageId"] as? String
-    var artwork = (args["cover"] as? FlutterStandardTypedData).flatMap { Self.thumbnail($0.data) }
+    var artwork = (args["cover"] as? FlutterStandardTypedData).flatMap { thumbnail($0.data) }
     if artwork == nil, imageId != nil, let saved = WidgetTrackStore.load(),
       saved.imageId == imageId
     {
@@ -87,20 +112,25 @@ final class HomeWidgetBridge: NSObject {
         duration: number("durationMs") / 1000, position: number("positionMs") / 1000,
         positionDate: Date(timeIntervalSince1970: number("positionAtMs") / 1000),
         speed: speed > 0 ? speed : 1, isPaused: args["isPaused"] as? Bool ?? false,
-        trackUri: args["trackUri"] as? String, imageId: imageId, artwork: artwork, isLive: true,
-        confirmedAt: Date()))
+        trackUri: args["trackUri"] as? String, imageId: imageId, artwork: artwork, isLive: true))
   }
 
   /// Rotor no longer knows what plays, so the widget stops saying it does.
-  func showLastPlayed() {
+  private static func showLastPlayed() {
     guard var track = WidgetTrackStore.load(), track.isLive else { return }
     track.isLive = false
     save(track)
   }
 
-  private func save(_ track: WidgetTrack?) {
-    WidgetTrackStore.save(track)
-    WidgetCenter.shared.reloadTimelines(ofKind: WidgetTrackStore.kind)
+  /// Like `showLastPlayed`, done by the time it returns, for when Rotor ends.
+  func finishWithLastPlayed() {
+    queue.sync(execute: Self.showLastPlayed)
+  }
+
+  private static func save(_ track: WidgetTrack?) {
+    if WidgetTrackStore.save(track) {
+      WidgetCenter.shared.reloadTimelines(ofKind: WidgetTrackStore.kind)
+    }
   }
 
   /// [data] as a JPEG small enough for the keychain and a widget's memory,
@@ -137,7 +167,10 @@ final class HomeWidgetBridge: NSObject {
       DispatchQueue.main.asyncAfter(deadline: .now() + Self.commandTimeout) { finish(false) }
     }
     if !didRun {
-      showLastPlayed()
+      // Saved before this ends, as iOS then redraws the widget.
+      await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+        inOrder(Self.showLastPlayed) { done.resume() }
+      }
     }
   }
 
