@@ -1,15 +1,18 @@
-import 'package:flutter_test/flutter_test.dart';
+import 'dart:async';
 
+import 'package:flutter_test/flutter_test.dart';
 import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/art/list_art_panel.dart';
-
 import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_options.dart';
+import 'package:rotor/src/library/song_links.dart';
+import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/now_playing/now_playing_screen.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 
 import '../spotify/fakes.dart';
@@ -89,7 +92,12 @@ void main() {
 
     expect(haptics.ticks, ticks + 1);
     expect(_title(tester), 'Midnight Drive');
-    expect(_titles(tester), <String>[GetInfo.title, LibraryOptions.addTitle]);
+    expect(_titles(tester), <String>[
+      GetInfo.title,
+      LibraryOptions.addTitle,
+      SongLinks.albumTitle,
+      SongLinks.artistTitle,
+    ]);
 
     await turnWheel(tester, 1);
     await pressCenter(tester);
@@ -121,6 +129,127 @@ void main() {
     await tester.pumpAndSettle();
     expect(_title(tester), 'Midnight Drive');
     expect(cover(), 'cover-drive');
+  });
+
+  group('Go to', () {
+    final SpotifyArtist placeholders = SpotifyArtist(
+      id: 'p',
+      uri: 'spotify:artist:p',
+      name: 'The Placeholders',
+    );
+    final SpotifyArtist guest = SpotifyArtist(
+      id: 'g',
+      uri: 'spotify:artist:g',
+      name: 'Guest',
+    );
+
+    /// The song playing, as Spotify describes it when asked.
+    SpotifyTrack drive({List<SpotifyArtist>? artists}) => SpotifyTrack(
+      id: 'drive',
+      uri: 'spotify:track:drive',
+      name: 'Midnight Drive',
+      duration: const Duration(minutes: 3),
+      artists: artists ?? <SpotifyArtist>[placeholders],
+      album: SpotifyAlbum(
+        id: 'n',
+        uri: 'spotify:album:n',
+        name: 'Night Routes',
+      ),
+    );
+
+    Future<void> choose(WidgetTester tester, String title) async {
+      await turnWheel(tester, _titles(tester).indexOf(title));
+      await pressCenter(tester);
+    }
+
+    testWidgets('Album looks the song up and opens it, and MENU goes back', (
+      WidgetTester tester,
+    ) async {
+      await openNowPlaying(tester, _playing('spotify:track:drive'));
+      library.tracks['drive'] = drive();
+      await holdCenter(tester);
+      expect(library.calls['track'], isNull);
+
+      await choose(tester, SongLinks.albumTitle);
+
+      expect(library.calls['track'], 1);
+      expect(_title(tester), 'Night Routes');
+      await pressMenu(tester);
+      expect(_title(tester), NowPlayingScreen.title);
+    });
+
+    testWidgets('Artist lists several to pick from', (
+      WidgetTester tester,
+    ) async {
+      await openNowPlaying(tester, _playing('spotify:track:drive'));
+      library.tracks['drive'] = drive(
+        artists: <SpotifyArtist>[placeholders, guest],
+      );
+      await holdCenter(tester);
+
+      await choose(tester, SongLinks.artistTitle);
+      expect(_title(tester), SongLinks.artistsListTitle);
+      expect(_titles(tester), <String>['The Placeholders', 'Guest']);
+
+      await choose(tester, 'Guest');
+      expect(_title(tester), 'Guest');
+      expect(_titles(tester), contains(SpotifyMenus.allAlbumsTitle));
+      await pressMenu(tester);
+      await pressMenu(tester);
+      expect(_title(tester), NowPlayingScreen.title);
+    });
+
+    testWidgets('a failure shows below the rows, and can be tried again', (
+      WidgetTester tester,
+    ) async {
+      await openNowPlaying(tester, _playing('spotify:track:drive'));
+      library.tracks['drive'] = drive();
+      library.errors['track'] = const SpotifyApiUnreachable('offline');
+      await holdCenter(tester);
+      await choose(tester, SongLinks.artistTitle);
+      expect(_title(tester), 'Midnight Drive');
+      expect(find.text('offline'), findsOneWidget);
+      expect(_titles(tester), hasLength(4));
+
+      library.errors.remove('track');
+      await pressCenter(tester);
+      expect(_title(tester), 'The Placeholders');
+    });
+
+    testWidgets('a slow answer opens nothing once the user left', (
+      WidgetTester tester,
+    ) async {
+      await openNowPlaying(tester, _playing('spotify:track:drive'));
+      library.tracks['drive'] = drive();
+      await holdCenter(tester);
+      final Completer<void> gate = library.gate = Completer<void>();
+      await choose(tester, SongLinks.albumTitle);
+      expect(find.text(ListScreen.loadingMessage), findsOneWidget);
+
+      await pressMenu(tester);
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(_title(tester), NowPlayingScreen.title);
+    });
+  });
+
+  testWidgets('holding MENU goes to the main menu', (
+    WidgetTester tester,
+  ) async {
+    await openNowPlaying(tester, _playing('spotify:track:drive'));
+
+    await holdMenu(tester);
+    expect(_title(tester), 'Rotor');
+
+    // From its options too.
+    await pressCenter(tester);
+    expect(_title(tester), NowPlayingScreen.title);
+    await holdCenter(tester);
+    expect(_title(tester), 'Midnight Drive');
+    await holdMenu(tester);
+    expect(_title(tester), 'Rotor');
+    expect(library.libraryChanges, isEmpty);
   });
 
   testWidgets('MENU goes back to Now Playing without a change', (

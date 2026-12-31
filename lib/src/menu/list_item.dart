@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/spotify/spotify_retry.dart';
 import 'package:rotor/src/stats/charts/stats_charts.dart';
 
 /// What a screen shows. Selecting a [ListItem] opens one.
@@ -126,6 +127,7 @@ class ListItem {
     this.startsPlayback = false,
     this.speaksDetail = false,
     this.shrinksToFit = false,
+    this.dropsDetail = false,
     this.explicit = false,
   }) : assert(
          !startsPlayback ||
@@ -168,6 +170,7 @@ class ListItem {
     showsChevron: _showsChevron,
     speaksDetail: speaksDetail,
     shrinksToFit: shrinksToFit,
+    dropsDetail: dropsDetail,
     hidden: hidden,
     toggles: toggles,
     art: art,
@@ -242,6 +245,11 @@ class ListItem {
   /// don't fit side by side, instead of cutting one off. For rows of a label
   /// and its value, which mean little without each other.
   final bool shrinksToFit;
+
+  /// Whether the detail is left out when the title wouldn't fit whole beside
+  /// it. For rows whose title says what they do, with a detail that only
+  /// adds to it.
+  final bool dropsDetail;
 
   /// Whether the row is an explicit song, marked with a small "E" badge
   /// after its title, as iTunes marks one, so an explicit and a clean
@@ -365,6 +373,13 @@ class ListRows {
   /// can't be opened". Null shows [defaultErrorMessage].
   final String? errorMessage;
 
+  /// Whether trying again after [error] can help. When it can and there are
+  /// no [items], the list screen offers it.
+  bool get canRetry => switch (error) {
+    null => false,
+    final Object error => offersRetry(error),
+  };
+
   /// What a complete list with no [items] says, such as "No songs", or
   /// null to show nothing.
   final String? emptyMessage;
@@ -416,7 +431,8 @@ class ListRows {
 ///   playlist Spotify won't share).
 /// - It may ignore requests for a short while after a failure. The list
 ///   screen calls [request] after an error only when the user turns past
-///   the last row, and only once per [value]. So a source that ignores a
+///   the last row, once per [value], or presses the center button on a
+///   list with no rows. So a source that ignores a
 ///   retry gives the screen a new [value] with the same rows and notifies
 ///   its listeners, and a later turn can try again.
 /// - It may notify listeners at any time, including from inside [request].
