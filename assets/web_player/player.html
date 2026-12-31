@@ -127,8 +127,8 @@
         player.addListener(name, function (device) { post(name, { deviceId: device.device_id }); });
       });
       player.addListener('player_state_changed', function (state) {
-        tellLength(state);
         post('state', { state: summary(state) });
+        tellLength(state);
       });
       [
         'initialization_error',

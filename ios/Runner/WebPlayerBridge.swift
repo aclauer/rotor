@@ -12,8 +12,8 @@ import WebKit
 /// Methods from Dart:
 /// - `load` with `page`, `asset` and `frameScript`: loads the page in `asset`,
 ///   replacing the one before, and runs the script in the asset `frameScript`
-///   in each of its frames, before their own. `page` is the caller's number for it, sent back with each
-///   event. Answers whether it could.
+///   in each of its frames, before their own. `page` is the caller's number
+///   for it, sent back with each event. Answers whether it could.
 /// - `unload`: stops the music and removes the page.
 /// - `command` with `name` and `argument`: runs a player method. Answers the
 ///   name of a `WebPlayerCommandResult`.

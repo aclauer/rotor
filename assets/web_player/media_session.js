@@ -5,19 +5,21 @@
 // Session API takes seconds. The page tells the frame how long the track is.
 // Times that match that length in milliseconds are turned into seconds, and
 // times that match it in seconds are passed on as they are, whatever the SDK
-// does by then. See docs/web-player.md.
+// does by then. Until the length is known, no times show, rather than ones
+// that may be wrong. See docs/web-player.md.
 (function () {
   if (window === window.top || !('MediaSession' in window)) return;
 
   var set = MediaSession.prototype.setPositionState;
 
-  // How long to wait for the length of a new track, in milliseconds.
+  // How long the times before may stay while the length of a new track is
+  // awaited, in milliseconds.
   var patience = 1000;
 
   // The current track's length, in seconds.
   var length = null;
 
-  // The last times that fit no known length yet.
+  // The last times given, while they fit no known length.
   var waiting = null;
 
   function isLength(seconds) {
@@ -43,37 +45,43 @@
     }));
   }
 
-  function settle(isLate) {
+  function settle() {
     if (!waiting) return;
+    // Playback has been cleared since, so there is nothing to show times of.
+    var isCleared = waiting.session.playbackState === 'none' && waiting.playbackState !== 'none';
     var unit = unitOf(waiting.state);
-    // Without a length to compare with, the times stay as they were given.
-    if (unit === null && !isLate) return;
-    clearTimeout(waiting.timer);
+    if (unit === null && !isCleared) return;
     var held = waiting;
+    drop();
+    if (!isCleared) pass(held.session, held.state, unit, performance.now() - held.since);
+  }
+
+  function drop() {
+    if (waiting) clearTimeout(waiting.timer);
     waiting = null;
-    pass(held.session, held.state, unit || 1, performance.now() - held.since);
   }
 
   MediaSession.prototype.setPositionState = function (state) {
-    if (waiting) clearTimeout(waiting.timer);
-    waiting = null;
+    drop();
     // No state clears the times.
     if (!state || !(state.duration > 0) || !isFinite(state.duration)) {
       return set.apply(this, arguments);
     }
+    var session = this;
     waiting = {
-      session: this,
+      session: session,
       state: state,
+      playbackState: session.playbackState,
       since: performance.now(),
-      timer: setTimeout(function () { settle(true); }, patience)
+      timer: setTimeout(function () { set.call(session); }, patience)
     };
-    settle(false);
+    settle();
   };
 
   window.addEventListener('message', function (event) {
     var data = event.data;
     if (event.source !== window.parent || !data || data.type !== 'rotor_length') return;
     length = data.milliseconds / 1000;
-    settle(false);
+    settle();
   });
 })();
