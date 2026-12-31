@@ -537,6 +537,8 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   void _select() {
     if (_scrubbing) {
       _endScrub();
+    } else if (_upNext.currentState?.tryAgain() ?? false) {
+      // The press was for the error Up Next shows.
     } else if (_hasPanels && _panels.length > 1) {
       final List<NowPlayingPanel> panels = _panels;
       setState(
