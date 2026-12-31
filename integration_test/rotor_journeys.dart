@@ -1109,7 +1109,7 @@ void main() {
       rotor.spotify.online = true;
       await tester.pump(const Duration(seconds: 2));
       await rotor.center();
-      await rotor.see('Songs');
+      await rotor.see('All Songs');
       expect(find.text(ListScreen.retryHint), findsNothing);
     });
   }
