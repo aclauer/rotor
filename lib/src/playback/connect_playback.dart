@@ -1,0 +1,516 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:clock/clock.dart';
+import 'package:flutter/foundation.dart';
+
+import 'package:rotor/src/now_playing/track_progress.dart';
+import 'package:rotor/src/playback/playback.dart';
+import 'package:rotor/src/spotify/spotify_api_exception.dart';
+import 'package:rotor/src/spotify/spotify_auth.dart';
+import 'package:rotor/src/spotify/spotify_devices.dart';
+import 'package:rotor/src/spotify/spotify_models.dart';
+import 'package:rotor/src/spotify/spotify_web_api.dart';
+
+/// Where Spotify plays, and what, as `GET /me/player` says.
+@immutable
+class ConnectSnapshot {
+  const ConnectSnapshot({
+    required this.device,
+    required this.isPlaying,
+    this.player,
+  });
+
+  /// Reads the answer of `GET /me/player`, received at [now], or returns
+  /// null when it names no device.
+  static ConnectSnapshot? tryParse(Map<String, Object?>? json, DateTime now) {
+    final SpotifyDevice? device = SpotifyDevice.tryParse(json?['device']);
+    if (json == null || device == null) {
+      return null;
+    }
+    final bool isPlaying = json['is_playing'] == true;
+    return ConnectSnapshot(
+      device: device,
+      isPlaying: isPlaying,
+      player: _player(json, isPlaying: isPlaying)?.receivedAt(now),
+    );
+  }
+
+  static PlayerState? _player(
+    Map<String, Object?> json, {
+    required bool isPlaying,
+  }) {
+    final Object? item = json['item'];
+    if (item is! Map<String, Object?> || item['uri'] is! String) {
+      return null;
+    }
+    final bool isEpisode = item['type'] == 'episode';
+    // A song has its album, and an episode its show, with the covers.
+    final Object? parent = item[isEpisode ? 'show' : 'album'];
+    final Map<String, Object?> group = parent is Map<String, Object?>
+        ? parent
+        : const <String, Object?>{};
+    final Object? artists = item['artists'];
+    final Object? context = json['context'];
+    final Object? actions = json['actions'];
+    final Object? disallows = actions is Map<String, Object?>
+        ? actions['disallows']
+        : null;
+    String text(Object? value) => value is String ? value : '';
+    Duration time(Object? ms) => Duration(milliseconds: ms is int ? ms : 0);
+    return PlayerState(
+      trackUri: item['uri']! as String,
+      trackName: text(item['name']),
+      artistName: isEpisode
+          ? text(group['name'])
+          : <String>[
+              if (artists is List<Object?>)
+                for (final Object? artist in artists)
+                  if (artist is Map<String, Object?>) text(artist['name']),
+            ].join(', '),
+      albumName: text(group['name']),
+      position: time(json['progress_ms']),
+      duration: time(item['duration_ms']),
+      isPaused: !isPlaying,
+      isEpisode: isEpisode,
+      imageRef: _widest(item['images']) ?? _widest(group['images']),
+      contextUri: context is Map<String, Object?> && context['uri'] is String
+          ? context['uri']! as String
+          : null,
+      canSeek:
+          disallows is! Map<String, Object?> || disallows['seeking'] != true,
+    );
+  }
+
+  static String? _widest(Object? images) {
+    SpotifyImage? widest;
+    if (images is List<Object?>) {
+      for (final Object? json in images) {
+        final SpotifyImage? image = SpotifyImage.tryParse(json);
+        if (image != null && (image.width ?? 0) >= (widest?.width ?? 0)) {
+          widest = image;
+        }
+      }
+    }
+    return widest?.url;
+  }
+
+  /// The device that plays, or played last.
+  final SpotifyDevice device;
+  final bool isPlaying;
+
+  /// What is loaded, or null for nothing Spotify describes, such as an ad.
+  /// Its [PlayerState.imageRef] is the web address of the widest cover.
+  final PlayerState? player;
+}
+
+/// [Playback] on another Spotify Connect device, such as a speaker, through
+/// the Web API. It never opens the Spotify app.
+///
+/// It only works between [start] and [stop]. Which devices to use it for is
+/// the caller's decision: it reports the [device] music plays on and doesn't
+/// judge it.
+///
+/// **State.** The Web API reports nothing by itself, so it reads
+/// `GET /me/player` every [pollInterval], sooner when the track is about to
+/// end, and [pausedPollInterval] while paused; only while [inForeground] is
+/// true, and at once when that turns true. [playerStates] gets a state only
+/// when it says something new, not for a position that just moved on. After
+/// a failed read it waits twice as long each time, up to [maxPollInterval],
+/// and at least as long as Spotify asked after a rate limit.
+///
+/// **Commands** run one at a time, on the active device, and are followed by
+/// one read after [commandSettle], as Spotify reports a change late. A pause,
+/// a resume and a seek show at once. Selections play through the function
+/// it's given, on [device], which answers whether it plays.
+class ConnectPlayback implements Playback {
+  ConnectPlayback({
+    required this._api,
+    required this._playOn,
+    required this.inForeground,
+    this.pollInterval = const Duration(seconds: 5),
+    this.pausedPollInterval = const Duration(seconds: 15),
+  }) {
+    inForeground.addListener(_foregroundChanged);
+  }
+
+  final SpotifyWebApi _api;
+  final Future<bool> Function(PlayRequest request, String deviceId) _playOn;
+
+  /// Whether the app is in the foreground.
+  final ValueListenable<bool> inForeground;
+
+  final Duration pollInterval;
+  final Duration pausedPollInterval;
+
+  /// The longest wait between reads after failures, unless Spotify asks for
+  /// a longer one.
+  static const Duration maxPollInterval = Duration(minutes: 1);
+
+  /// How long after a command it reads the player.
+  static const Duration commandSettle = Duration(seconds: 1);
+
+  /// How far into a track ⏮ starts it again rather than going back.
+  static const Duration restartAfter = Duration(seconds: 3);
+
+  /// How far a position may be from where it was expected before it counts
+  /// as a jump.
+  static const Duration positionTolerance = Duration(seconds: 1);
+
+  final ValueNotifier<PlaybackState> _state = ValueNotifier<PlaybackState>(
+    const PlaybackState(),
+  );
+  final ValueNotifier<SpotifyDevice?> _device = ValueNotifier<SpotifyDevice?>(
+    null,
+  );
+  final StreamController<PlayerState> _playerStates =
+      StreamController<PlayerState>.broadcast();
+  final StreamController<PlaybackError> _errors =
+      StreamController<PlaybackError>.broadcast();
+
+  bool _following = false;
+
+  // Changes on every start and stop, so what belongs to an earlier one is
+  // dropped.
+  int _session = 0;
+
+  // Changes with every read and command, so an answer from before the last
+  // one is dropped.
+  int _changes = 0;
+
+  Timer? _timer;
+  int _failures = 0;
+  DateTime? _notBefore;
+  Future<void> _tail = Future<void>.value();
+  (String, Future<Uint8List?>)? _image;
+
+  @override
+  ValueListenable<PlaybackState> get state => _state;
+
+  @override
+  Stream<PlayerState> get playerStates => _playerStates.stream;
+
+  @override
+  Stream<PlaybackError> get errors => _errors.stream;
+
+  /// The device being followed, or null while stopped and when no device is
+  /// active. It changes when the music moves to another device.
+  ValueListenable<SpotifyDevice?> get device => _device;
+
+  /// Reads the player once, whether or not it's started, and changes nothing
+  /// here. Null when no device is active. Throws [SpotifyApiException]s and
+  /// [SpotifyAuthException]s.
+  Future<ConnectSnapshot?> read() async => ConnectSnapshot.tryParse(
+    await _api.send(
+      'GET',
+      // Without it, Spotify leaves episodes out.
+      _api.endpoint('me/player', <String, String>{
+        'additional_types': 'track,episode',
+      }),
+    ),
+    clock.now(),
+  );
+
+  /// Follows what plays, from [snapshot] on, or without one from a read
+  /// right away.
+  void start([ConnectSnapshot? snapshot]) {
+    _session++;
+    _changes++;
+    _following = true;
+    _failures = 0;
+    _state.value = _state.value.copyWith(
+      connection: PlaybackConnection.connected,
+    );
+    if (snapshot == null) {
+      _pollIn(Duration.zero);
+    } else {
+      _show(snapshot);
+      _pollIn(_nextPoll);
+    }
+  }
+
+  /// Stops reading the player and sends nothing more. A command still
+  /// waiting its turn is dropped, and so are late answers.
+  void stop() {
+    _session++;
+    _changes++;
+    _following = false;
+    _timer?.cancel();
+    _timer = null;
+    _device.value = null;
+    _state.value = _state.value.copyWith(
+      connection: PlaybackConnection.disconnected,
+    );
+  }
+
+  /// Stops for good.
+  void dispose() {
+    stop();
+    inForeground.removeListener(_foregroundChanged);
+    unawaited(_playerStates.close());
+    unawaited(_errors.close());
+    _state.dispose();
+    _device.dispose();
+  }
+
+  void _foregroundChanged() {
+    if (inForeground.value) {
+      _pollIn(Duration.zero);
+    } else {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+
+  void _pollIn(Duration wait) {
+    _timer?.cancel();
+    _timer = null;
+    if (!_following || !inForeground.value) {
+      return;
+    }
+    final Duration asked = _notBefore?.difference(clock.now()) ?? Duration.zero;
+    _timer = Timer(asked > wait ? asked : wait, () => unawaited(_poll()));
+  }
+
+  Future<void> _poll() async {
+    final int change = ++_changes;
+    Duration? retry;
+    try {
+      final ConnectSnapshot? snapshot = await read();
+      if (change != _changes) {
+        return;
+      }
+      _failures = 0;
+      _show(snapshot);
+    } on Object catch (error) {
+      _noteRateLimit(error);
+      if (change != _changes) {
+        return;
+      }
+      debugPrint("Playback: couldn't read the device: ${error.runtimeType}");
+      retry = pollInterval * math.pow(2, math.min(++_failures, 10)).toInt();
+    }
+    _pollIn(
+      retry == null
+          ? _nextPoll
+          : retry > maxPollInterval
+          ? maxPollInterval
+          : retry,
+    );
+  }
+
+  /// How long until the next read, after one that worked.
+  Duration get _nextPoll {
+    final PlayerState? player = _state.value.player;
+    if (_device.value == null || player == null || player.isPaused) {
+      return pausedPollInterval;
+    }
+    final Duration left = player.duration - _positionOf(player) + commandSettle;
+    return left > commandSettle && left < pollInterval ? left : pollInterval;
+  }
+
+  void _noteRateLimit(Object error) {
+    final Duration? wait = switch (error) {
+      SpotifyRateLimited(:final Duration? retryAfter) =>
+        retryAfter ?? pollInterval,
+      SpotifyQuotaExceeded(:final Duration? retryAfter) =>
+        retryAfter ?? maxPollInterval,
+      _ => null,
+    };
+    if (wait != null) {
+      _notBefore = clock.now().add(wait);
+    }
+  }
+
+  static Duration _positionOf(PlayerState player) =>
+      TrackProgress.positionAt(player, clock.now());
+
+  void _show(ConnectSnapshot? snapshot) {
+    _device.value = snapshot?.device;
+    final PlayerState? old = _state.value.player;
+    if (snapshot == null) {
+      // No device is active: what played last is loaded nowhere.
+      if (old != null && !old.isPaused) {
+        _publish(_moved(old, isPaused: true));
+      }
+      return;
+    }
+    final PlayerState? player = snapshot.player;
+    if (player == null) {
+      _state.value = PlaybackState(connection: _state.value.connection);
+    } else if (old == null || _isNews(old, player)) {
+      _publish(player);
+    }
+  }
+
+  /// Whether [now] says more than that [old] played on.
+  static bool _isNews(PlayerState old, PlayerState now) {
+    PlayerState still(PlayerState player) =>
+        _moved(player, position: Duration.zero, at: DateTime(0));
+    return still(old) != still(now) ||
+        (_positionOf(old) - _positionOf(now)).abs() > positionTolerance;
+  }
+
+  void _publish(PlayerState player) {
+    _state.value = _state.value.copyWith(player: player);
+    _playerStates.add(player);
+  }
+
+  /// [player] with another position, by default where it is now, received
+  /// [at], by default now.
+  static PlayerState _moved(
+    PlayerState player, {
+    bool? isPaused,
+    Duration? position,
+    DateTime? at,
+  }) => PlayerState(
+    trackUri: player.trackUri,
+    trackName: player.trackName,
+    artistName: player.artistName,
+    albumName: player.albumName,
+    imageRef: player.imageRef,
+    position: position ?? _positionOf(player),
+    duration: player.duration,
+    isPaused: isPaused ?? player.isPaused,
+    isEpisode: player.isEpisode,
+    contextUri: player.contextUri,
+    contextTitle: player.contextTitle,
+    playbackSpeed: player.playbackSpeed,
+    canSeek: player.canSeek,
+    reportedAt: at ?? clock.now(),
+  );
+
+  /// Runs [command] after the ones before it, unless it was stopped
+  /// meanwhile, and reports its failure.
+  Future<void> _run(Future<void> Function() command) {
+    final int session = _session;
+    return _tail = _tail.then((_) async {
+      if (!_following || session != _session) {
+        return;
+      }
+      _changes++;
+      PlaybackError? failure;
+      try {
+        await command();
+      } on PlaybackError catch (error) {
+        failure = error;
+      } on Object catch (error) {
+        _noteRateLimit(error);
+        failure = _failure(error);
+      }
+      if (session != _session) {
+        return;
+      }
+      // An answer read while the command ran may be from before it.
+      _changes++;
+      if (failure != null) {
+        _errors.add(failure);
+      }
+      _pollIn(commandSettle);
+    });
+  }
+
+  static PlaybackError _failure(Object error) => switch (error) {
+    SpotifyApiForbidden(:final String? reason)
+        when reason == SpotifyWebDevices.premiumRequiredReason =>
+      const PremiumRequired(),
+    SpotifyApiForbidden() ||
+    SpotifyApiNotFound() ||
+    SpotifyApiFailed(statusCode: < 500) => const PlayRefused(),
+    _ => const ConnectionFailed(),
+  };
+
+  Future<void> _send(
+    String method,
+    String path, [
+    Map<String, String>? query,
+  ]) => _api.send(method, _api.endpoint('me/player/$path', query));
+
+  /// Shows [change] of the loaded track, if any, once a command worked.
+  void _expect(int session, PlayerState Function(PlayerState player) change) {
+    final PlayerState? player = _state.value.player;
+    if (session == _session && player != null) {
+      _publish(change(player));
+    }
+  }
+
+  @override
+  Future<void> play(PlayRequest request) => _run(() async {
+    final String? deviceId = _device.value?.id;
+    if (deviceId == null || !await _playOn(request, deviceId)) {
+      throw const PlayRefused();
+    }
+  });
+
+  @override
+  Future<void> togglePlayPause() => _run(() async {
+    final int session = _session;
+    final bool resumes = _state.value.player?.isPaused ?? true;
+    await _send('PUT', resumes ? 'play' : 'pause');
+    _expect(
+      session,
+      (PlayerState player) => _moved(player, isPaused: !resumes),
+    );
+  });
+
+  @override
+  Future<void> skipNext() => _run(() => _send('POST', 'next'));
+
+  @override
+  Future<void> skipPrevious() => _run(() {
+    final PlayerState? player = _state.value.player;
+    return player != null && _positionOf(player) >= restartAfter
+        ? _seek(Duration.zero)
+        : _send('POST', 'previous');
+  });
+
+  @override
+  Future<void> seek(Duration position) => _run(() => _seek(position));
+
+  Future<void> _seek(Duration position) async {
+    final int session = _session;
+    await _send('PUT', 'seek', <String, String>{
+      'position_ms': '${math.max(0, position.inMilliseconds)}',
+    });
+    _expect(
+      session,
+      (PlayerState player) => _moved(player, position: position),
+    );
+  }
+
+  /// Loads the cover at the web address [imageRef]. The last one is kept.
+  @override
+  Future<Uint8List?> fetchImage(String imageRef) {
+    final (String, Future<Uint8List?>)? last = _image;
+    if (last != null && last.$1 == imageRef) {
+      return last.$2;
+    }
+    final Future<Uint8List?> image = _load(imageRef);
+    _image = (imageRef, image);
+    unawaited(
+      image.then((Uint8List? bytes) {
+        // Not kept, so a later call tries again.
+        if (bytes == null && identical(_image?.$2, image)) {
+          _image = null;
+        }
+      }),
+    );
+    return image;
+  }
+
+  Future<Uint8List?> _load(String address) async {
+    try {
+      final Uri url = Uri.parse(address);
+      if (!url.isScheme('https')) {
+        return null;
+      }
+      // Covers are public, so this sends no token.
+      final response = await _api.httpClient
+          .get(url)
+          .timeout(_api.requestTimeout);
+      return response.statusCode == 200 ? response.bodyBytes : null;
+    } on Object {
+      return null;
+    }
+  }
+}
