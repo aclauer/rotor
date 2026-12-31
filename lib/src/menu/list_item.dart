@@ -127,6 +127,7 @@ class ListItem {
     this.startsPlayback = false,
     this.speaksDetail = false,
     this.shrinksToFit = false,
+    this.dropsDetail = false,
     this.explicit = false,
   }) : assert(
          !startsPlayback ||
@@ -169,6 +170,7 @@ class ListItem {
     showsChevron: _showsChevron,
     speaksDetail: speaksDetail,
     shrinksToFit: shrinksToFit,
+    dropsDetail: dropsDetail,
     hidden: hidden,
     toggles: toggles,
     art: art,
@@ -243,6 +245,11 @@ class ListItem {
   /// don't fit side by side, instead of cutting one off. For rows of a label
   /// and its value, which mean little without each other.
   final bool shrinksToFit;
+
+  /// Whether the detail is left out when the title wouldn't fit whole beside
+  /// it. For rows whose title says what they do, with a detail that only
+  /// adds to it.
+  final bool dropsDetail;
 
   /// Whether the row is an explicit song, marked with a small "E" badge
   /// after its title, as iTunes marks one, so an explicit and a clean
