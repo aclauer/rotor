@@ -111,6 +111,9 @@ class LyricsPanelState extends State<LyricsPanel>
 
   _Rows? _rows;
 
+  // The rows as last measured for [leastHeight].
+  _Rows? _measured;
+
   /// The index of the line being sung, or -1.
   @visibleForTesting
   int get currentLine => _current;
@@ -127,6 +130,32 @@ class LyricsPanelState extends State<LyricsPanel>
   /// panel still has the song before.
   bool follows(PlayerState player) =>
       _lyrics is SyncedLyrics && widget.player.trackUri == player.trackUri;
+
+  /// How high the panel must be, [width] wide, to show any line of [player]'s
+  /// song whole and clear of the fading edges while it's sung. 0 without
+  /// lines that follow the song.
+  double leastHeight(BuildContext context, PlayerState player, double width) {
+    if (!follows(player) || _lines.isEmpty) {
+      return 0;
+    }
+    final _Rows rows = _measured = _layOut(
+      context,
+      Size(width, _rows?.size.height ?? 0),
+      _measured ?? _rows,
+    );
+    return rows.tallest + _Fade.height * 2;
+  }
+
+  _Rows _layOut(BuildContext context, Size size, _Rows? old) => _Rows.layOut(
+    _lines,
+    old: old,
+    theme: RotorTheme.of(context),
+    size: size,
+    boldText: MediaQuery.boldTextOf(context),
+    locale: Localizations.maybeLocaleOf(context),
+    direction: Directionality.of(context),
+    centers: _lyrics is SyncedLyrics,
+  );
 
   List<LyricsLine> get _lines => switch (_lyrics) {
     SyncedLyrics(:final List<LyricsLine> lines) ||
@@ -244,7 +273,7 @@ class LyricsPanelState extends State<LyricsPanel>
   void _show(Lyrics? lyrics, {LyricsFailure? failure}) {
     _lyrics = lyrics;
     _failure = failure;
-    _rows = null;
+    _rows = _measured = null;
     _readLine = null;
     _scroll.stop();
     _from = _to = _offset.value = 0;
@@ -393,16 +422,7 @@ class LyricsPanelState extends State<LyricsPanel>
   Widget _buildLines(BuildContext context, BoxConstraints constraints) {
     final RotorTheme theme = RotorTheme.of(context);
     final _Rows? old = _rows;
-    final _Rows rows = _Rows.layOut(
-      _lines,
-      old: old,
-      theme: theme,
-      size: constraints.biggest,
-      boldText: MediaQuery.boldTextOf(context),
-      locale: Localizations.maybeLocaleOf(context),
-      direction: Directionality.of(context),
-      centers: _lyrics is SyncedLyrics,
-    );
+    final _Rows rows = _layOut(context, constraints.biggest, old ?? _measured);
     if (rows != old) {
       // New lines or a new size: go straight to the right place.
       _rows = rows;
@@ -471,7 +491,8 @@ class _Rows {
     required this.tops,
   });
 
-  /// Lays [lines] out in [size], or returns [old] if nothing changed.
+  /// Lays [lines] out in [size], or returns [old] if nothing changed. Only a
+  /// new width measures them again.
   factory _Rows.layOut(
     List<LyricsLine> lines, {
     required _Rows? old,
@@ -485,10 +506,19 @@ class _Rows {
     if (old != null &&
         identical(old.lines, lines) &&
         old.theme == theme &&
-        old.size == size &&
+        old.size.width == size.width &&
         old.boldText == boldText &&
         old.centers == centers) {
-      return old;
+      return old.size == size
+          ? old
+          : _Rows._(
+              lines: lines,
+              theme: theme,
+              size: size,
+              boldText: boldText,
+              centers: centers,
+              tops: old.tops,
+            );
     }
     final TextPainter painter = TextPainter(
       textAlign: TextAlign.center,
@@ -551,6 +581,11 @@ class _Rows {
   final List<double> tops;
 
   double heightOf(int row) => tops[row + 1] - tops[row];
+
+  /// The height of the tallest line.
+  late final double tallest = <double>[
+    for (int line = 0; line < lines.length; line++) heightOf(line),
+  ].fold(0, math.max);
 
   /// How far the rows can scroll.
   double get maxOffset => math.max(0, tops.last - size.height);
@@ -629,7 +664,7 @@ class _Fade extends StatelessWidget {
   final bool isTop;
   final Color color;
 
-  static const double _height = 12;
+  static const double height = 12;
 
   @override
   Widget build(BuildContext context) {
@@ -638,7 +673,7 @@ class _Fade extends StatelessWidget {
       right: 0,
       top: isTop ? 0 : null,
       bottom: isTop ? null : 0,
-      height: _height,
+      height: height,
       child: IgnorePointer(
         child: DecoratedBox(
           decoration: BoxDecoration(
