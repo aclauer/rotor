@@ -45,6 +45,9 @@ final SpotifyArtist _artist = SpotifyArtist(
   id: 'art1',
   uri: 'spotify:artist:art1',
   name: 'The Fakes',
+  images: const <SpotifyImage>[
+    SpotifyImage(url: 'https://images.example.test/fakes', width: 300),
+  ],
 );
 
 final SpotifyArtist _other = SpotifyArtist(
@@ -163,6 +166,46 @@ void main() {
     expect(_titles(tester), _menu);
     // Nothing of theirs loads until a row opens.
     expect(library.calls.keys, <String>['followedArtists']);
+  });
+
+  testWidgets('every row of the menu has the artist\'s photo', (
+    WidgetTester tester,
+  ) async {
+    await start(tester, _library());
+    await openArtist(tester);
+
+    for (final ListRow row in _rows(tester)) {
+      expect(
+        (row.item.art! as SpotifyArt).images,
+        _artist.images,
+        reason: row.item.title,
+      );
+    }
+  });
+
+  testWidgets('a list the menu opens names the artist when it fits', (
+    WidgetTester tester,
+  ) async {
+    await start(tester, _library());
+    await openArtist(tester);
+    await open(tester, 1);
+    expect(
+      find.descendant(
+        of: find.byType(TitleBar),
+        matching: find.text('The Fakes · All Albums'),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  test('a list of an artist without a name has no fuller title', () {
+    expect(
+      SpotifyMenus.artistListTitle(
+        SpotifyArtist(id: 'x', uri: 'spotify:artist:x', name: ''),
+        SpotifyMenus.allAlbumsTitle,
+      ),
+      isNull,
+    );
   });
 
   testWidgets('Albums in Library lists their saved albums, newest first', (
@@ -290,6 +333,21 @@ void main() {
       ]);
       // It doesn't include the releases the artist only appears on.
       expect(library.calls['artistAppearsOn'], isNull);
+    });
+
+    testWidgets('each row shows its album, not the artist', (
+      WidgetTester tester,
+    ) async {
+      await start(tester, _library());
+      await openArtist(tester);
+      await open(tester, 4);
+      expect(_details(tester), <String>[
+        'Second',
+        'Second',
+        'Single',
+        'First',
+        'First',
+      ]);
     });
 
     testWidgets('a song plays its album from that song', (
