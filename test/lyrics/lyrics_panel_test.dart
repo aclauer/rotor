@@ -334,9 +334,7 @@ void main() {
             tester.getRect(find.text(album)).bottom,
             lessThanOrEqualTo(cover.bottom + 0.5),
           );
-          if (phone != narrowPhone) {
-            expect(linesOf(artist), 2);
-          }
+          expect(linesOf(artist), 2);
           if (phone == iPhone14ProMax) {
             expect(linesOf(album), 2);
           }
