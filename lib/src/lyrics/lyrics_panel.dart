@@ -438,8 +438,10 @@ class LyricsPanelState extends State<LyricsPanel>
                     )
                   : _LineRow(lines[i].text, theme.listTextStyle),
             ),
-        for (final bool isTop in <bool>[true, false])
-          _Fade(isTop: isTop, color: theme.screenBackground),
+        // An edge with nothing past it stays clear.
+        if (_offset > 0) _Fade(isTop: true, color: theme.screenBackground),
+        if (_offset < rows.maxOffset)
+          _Fade(isTop: false, color: theme.screenBackground),
       ],
     );
   }

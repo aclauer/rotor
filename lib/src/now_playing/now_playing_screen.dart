@@ -510,7 +510,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   void _select() {
     if (_scrubbing) {
       _endScrub();
-    } else if (_hasPanels) {
+    } else if (_hasPanels && _panels.length > 1) {
       final List<NowPlayingPanel> panels = _panels;
       setState(
         () => _panel = panels[(panels.indexOf(panel) + 1) % panels.length],

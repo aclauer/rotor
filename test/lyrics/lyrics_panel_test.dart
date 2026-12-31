@@ -227,6 +227,7 @@ void main() {
       await pressCenter(tester);
       expect(find.byType(LyricsPanel), findsNothing);
       expect(find.byType(PageDots), findsNothing);
+      // A choice made before stays for when there is one.
       expect(settings.nowPlayingPanel, isNull);
     });
 
