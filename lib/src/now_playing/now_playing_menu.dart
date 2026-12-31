@@ -102,7 +102,7 @@ Future<void> playAndOpenNowPlaying(
       request.contextUri,
       ?request.alternativeContextUri,
       ?request.fallbackTrackUri,
-      ...request.queueUris,
+      ...?request.queue?.uris,
     },
     PlayInContext() => const <String>{},
   };

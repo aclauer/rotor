@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart' hide test;
 import 'package:http/http.dart' as http;
@@ -9,6 +10,7 @@ import 'package:http/testing.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/playback/spotify_playback.dart';
+import 'package:rotor/src/playback/spotify_remote.dart';
 import 'package:rotor/src/playback/spotify_web_player.dart';
 import 'package:rotor/src/spotify/spotify_profile.dart';
 import 'package:rotor/src/spotify/spotify_web_api.dart';
@@ -40,11 +42,20 @@ class _FakePlayerApi {
   /// Context URIs refused with a 404 that isn't about the device.
   Set<String> missingContexts = <String>{};
 
+  /// Context URIs refused with a 403 that isn't about the account.
+  Set<String> forbiddenContexts = <String>{};
+
+  /// When set, the next play waits for it before answering.
+  Completer<void>? hangPlay;
+
   /// Whether a play with a URI offset is refused with a 400.
   bool refusesUriOffset = false;
 
   /// The status shuffle requests get, if not the usual one.
   int? shuffleStatus;
+
+  /// The message of a [shuffleStatus].
+  String shuffleMessage = 'Player command failed';
 
   /// Whether a missing device's 404 gives a reason code and a message that
   /// doesn't name the device.
@@ -107,6 +118,11 @@ class _FakePlayerApi {
     final Completer<void>? hang = hangNext;
     hangNext = null;
     await hang?.future;
+    if (url.path == '/v1/me/player/play') {
+      final Completer<void>? hang = hangPlay;
+      hangPlay = null;
+      await hang?.future;
+    }
     if (throwNext) {
       throwNext = false;
       throw http.ClientException('Connection reset');
@@ -150,7 +166,7 @@ class _FakePlayerApi {
               : _error(404, 'Device not found');
         }
         if (url.path.endsWith('shuffle') && shuffleStatus != null) {
-          return _error(shuffleStatus!, 'Player command failed');
+          return _error(shuffleStatus!, shuffleMessage);
         }
         final Object? json = request.body.isEmpty
             ? null
@@ -163,6 +179,9 @@ class _FakePlayerApi {
                   offset is Map<String, Object?> &&
                   offset.containsKey('uri'))) {
             return _error(400, 'Invalid context uri');
+          }
+          if (forbiddenContexts.contains(context)) {
+            return _error(403, 'Player command failed: Restriction violated');
           }
           if (missingContexts.contains(context)) {
             return _error(404, 'Not found.', 'UNKNOWN');
@@ -181,6 +200,25 @@ class _FakePlayerApi {
 extension on http.Response {
   http.Response withStatus(int status) =>
       http.Response.bytes(bodyBytes, status, headers: headers);
+}
+
+/// Fixed tracks to draw, [delay] after they are asked for.
+class _Queue implements ShuffleQueue {
+  _Queue(this._tracks, {this.delay = Duration.zero});
+
+  final List<String> _tracks;
+  final Duration delay;
+  int draws = 0;
+
+  @override
+  List<String> uris = const <String>[];
+
+  @override
+  Future<List<String>> draw() async {
+    draws++;
+    await Future<void>.delayed(delay);
+    return uris = _tracks;
+  }
 }
 
 /// A login whose token refresh takes [delay].
@@ -740,36 +778,41 @@ void main() {
           '$playUrl {"context_uri":"spotify:user:me:collection"}';
       const String playOther =
           '$playUrl {"context_uri":"spotify:collection:tracks"}';
-      const String playQueue =
+      const String playDrawn =
           '$playUrl {"uris":["spotify:track:b","spotify:track:a"]}';
+      const String readPlayer = 'GET /v1/me/player';
       const PlayRequest withoutQueue = PlayRequest.shuffle(
         'spotify:user:me:collection',
         alternativeContextUri: 'spotify:collection:tracks',
         fallbackTrackUri: 'spotify:track:a',
       );
-      const PlayRequest withQueue = PlayRequest.shuffle(
+      late _Queue queue;
+
+      PlayRequest shuffle(_Queue queue) => PlayRequest.shuffle(
         'spotify:user:me:collection',
         alternativeContextUri: 'spotify:collection:tracks',
         fallbackTrackUri: 'spotify:track:a',
-        queueUris: <String>['spotify:track:b', 'spotify:track:a'],
+        queue: queue,
       );
 
-      setUp(() => devices.remember('phone-1', 'Phone'));
+      setUp(() async {
+        await devices.remember('phone-1', 'Phone');
+        queue = _Queue(<String>['spotify:track:b', 'spotify:track:a']);
+      });
 
-      test(
-        'turns shuffle on, then plays the context, and leaves it on',
-        () async {
-          expect(await player.play(withQueue), WebPlayPath.cachedDevice);
-          await pumpEventQueue();
+      test('asks for shuffle, then plays the context, and leaves it '
+          'on', () async {
+        expect(await player.play(shuffle(queue)), WebPlayPath.cachedDevice);
+        await player.undoShuffle();
 
-          expect(spotify.calls, <String>[shuffleOn, playMine]);
-        },
-      );
+        expect(spotify.calls, <String>[shuffleOn, playMine]);
+        expect(queue.draws, 0);
+      });
 
-      test('waits for shuffle before it plays', () async {
+      test('waits for the shuffle answer before it plays', () async {
         final Completer<void> hang = Completer<void>();
         spotify.hangNext = hang;
-        final Future<WebPlayPath?> played = player.play(withQueue);
+        final Future<WebPlayPath?> played = player.play(shuffle(queue));
         await pumpEventQueue();
         expect(spotify.calls, <String>[shuffleOn]);
 
@@ -778,127 +821,259 @@ void main() {
         expect(spotify.calls, <String>[shuffleOn, playMine]);
       });
 
-      test('plays the listed tracks when every context is refused', () async {
-        spotify.badContexts.add('spotify:user:me:collection');
-        spotify.missingContexts.add('spotify:collection:tracks');
+      void refuse(int status, String context) => switch (status) {
+        400 => spotify.badContexts,
+        403 => spotify.forbiddenContexts,
+        _ => spotify.missingContexts,
+      }.add(context);
 
-        expect(await player.play(withQueue), WebPlayPath.cachedDevice);
+      for (final int status in <int>[400, 403, 404]) {
+        test('a context refused with a $status plays drawn tracks with '
+            'shuffle off', () async {
+          refuse(status, 'spotify:user:me:collection');
 
-        expect(spotify.calls, <String>[
-          shuffleOn,
-          playMine,
-          playOther,
-          playQueue,
-        ]);
+          expect(await player.play(shuffle(queue)), WebPlayPath.cachedDevice);
+          await pumpEventQueue();
+          await player.undoShuffle();
+
+          expect(spotify.calls, <String>[
+            shuffleOn,
+            playMine,
+            shuffleOff,
+            playDrawn,
+          ]);
+        });
+
+        test('without tracks to draw, a $status tries the other '
+            'context', () async {
+          refuse(status, 'spotify:user:me:collection');
+
+          expect(await player.play(withoutQueue), WebPlayPath.cachedDevice);
+
+          expect(spotify.calls, <String>[shuffleOn, playMine, playOther]);
+        });
+      }
+
+      for (final (int status, int asks) in <(int, int)>[(403, 1), (502, 2)]) {
+        test('shuffle refused with a $status plays drawn tracks, then asks '
+            'for shuffle off', () async {
+          spotify.shuffleStatus = status;
+
+          expect(await player.play(shuffle(queue)), WebPlayPath.cachedDevice);
+          await pumpEventQueue();
+
+          expect(spotify.calls, <String>[
+            for (int i = 0; i < asks; i++) shuffleOn,
+            playDrawn,
+            for (int i = 0; i < asks; i++) shuffleOff,
+          ]);
+        });
+      }
+
+      test('without Premium, nothing else is tried', () async {
+        spotify.premium = false;
+
+        expect(await player.play(shuffle(queue)), isNull);
+        await player.undoShuffle();
+
+        expect(spotify.calls, <String>[shuffleOn]);
+        expect(queue.draws, 0);
       });
 
-      test('a refused shuffle plays only the listed tracks', () async {
+      test('tracks that take too long to draw play nothing', () async {
         spotify.shuffleStatus = 403;
+        queue = _Queue(<String>[
+          'spotify:track:a',
+        ], delay: const Duration(seconds: 5));
 
-        expect(await player.play(withQueue), WebPlayPath.cachedDevice);
+        expect(await player.play(shuffle(queue)), isNull);
+        await Future<void>.delayed(queue.delay);
 
-        expect(spotify.calls, <String>[shuffleOn, playQueue]);
-      });
-
-      test('a refused shuffle without listed tracks plays nothing', () async {
-        spotify.shuffleStatus = 403;
-
-        expect(await player.play(withoutQueue), isNull);
-
-        // Never on, so there is nothing to turn off.
         expect(spotify.calls, <String>[shuffleOn]);
       });
 
-      test('turns shuffle off again when nothing plays', () async {
-        spotify.badContexts.addAll(<String>[
-          'spotify:user:me:collection',
-          'spotify:collection:tracks',
-        ]);
+      test('no tracks to draw play nothing', () async {
+        spotify.shuffleStatus = 403;
 
+        expect(await player.play(shuffle(_Queue(<String>[]))), isNull);
         expect(await player.play(withoutQueue), isNull);
+        await player.undoShuffle();
 
-        expect(spotify.calls, <String>[
-          shuffleOn,
-          playMine,
-          playOther,
-          shuffleOff,
-        ]);
+        // Never on, so there is nothing to turn off.
+        expect(spotify.calls, <String>[shuffleOn, shuffleOn]);
       });
 
-      test('turns shuffle off again after a server error', () async {
-        spotify.playServerErrors = 2;
+      group('after nothing played,', () {
+        setUp(() => spotify.playServerErrors = 2);
 
-        expect(await player.play(withQueue), isNull);
+        test('undoShuffle turns shuffle off, once', () async {
+          expect(await player.play(shuffle(queue)), isNull);
+          expect(spotify.calls, <String>[shuffleOn, playMine, playMine]);
 
-        expect(spotify.calls, <String>[
-          shuffleOn,
-          playMine,
-          playMine,
-          shuffleOff,
-        ]);
+          await player.undoShuffle();
+          await player.undoShuffle();
+          expect(spotify.calls.skip(3), <String>[shuffleOff]);
+        });
+
+        test('keepShuffle leaves it on', () async {
+          expect(await player.play(shuffle(queue)), isNull);
+
+          player.keepShuffle();
+          await player.undoShuffle();
+          expect(spotify.calls, isNot(contains(shuffleOff)));
+        });
+
+        test('a logout leaves the next login alone', () async {
+          expect(await player.play(shuffle(queue)), isNull);
+
+          await devices.forget();
+          await player.undoShuffle();
+          expect(spotify.calls, isNot(contains(shuffleOff)));
+        });
+
+        test('undoShuffle waits only a while', () async {
+          expect(await player.play(shuffle(queue)), isNull);
+
+          spotify.hangNext = Completer<void>();
+          final Stopwatch watch = clock.stopwatch()..start();
+          await player.undoShuffle();
+          expect(watch.elapsed, SpotifyWebPlayer.undoTimeout);
+        });
       });
 
-      test('turns shuffle off when its answer never came', () async {
+      test('a shuffle that was never answered is undone too', () async {
         spotify.hangNext = Completer<void>();
 
-        expect(await player.play(withQueue), isNull);
+        expect(await player.play(shuffle(queue)), isNull);
+        await player.undoShuffle();
 
         expect(spotify.calls, <String>[shuffleOn, shuffleOff]);
       });
 
-      test('turns shuffle off when a newer selection ends it', () async {
-        bool wanted = true;
-        spotify.onRequest = () => wanted = false;
+      group('a play that is never answered', () {
+        late Stopwatch watch;
 
-        expect(await player.play(withQueue, isWanted: () => wanted), isNull);
+        setUp(() {
+          // Longer than the attempt, so its own limit ends it.
+          spotify.hangPlay = Completer<void>();
+          watch = clock.stopwatch();
+        });
 
-        expect(spotify.calls, <String>[shuffleOn, shuffleOff]);
-      });
-
-      test('waits only a while to turn shuffle off again', () async {
-        bool wanted = true;
-        spotify.onRequest = () {
-          wanted = false;
-          if (spotify.calls.length == 2) {
-            spotify.hangNext = Completer<void>();
-          }
+        Map<String, Object?> playing({
+          String contextUri = 'spotify:user:me:collection',
+          String id = 'phone-1',
+          int progress = 300,
+        }) => <String, Object?>{
+          ..._playing('spotify:track:x', id: id, contextUri: contextUri),
+          'is_playing': true,
+          'progress_ms': progress,
         };
 
-        expect(await player.play(withQueue, isWanted: () => wanted), isNull);
+        test('counts as played when the player just started it', () async {
+          spotify.player = playing();
 
-        expect(spotify.calls, <String>[shuffleOn, shuffleOff]);
+          expect(await player.play(shuffle(queue)), WebPlayPath.cachedDevice);
+          await player.undoShuffle();
+
+          expect(spotify.calls, <String>[shuffleOn, playMine, readPlayer]);
+        });
+
+        test('counts as played when a drawn track just started', () async {
+          spotify
+            ..shuffleStatus = 403
+            ..player = <String, Object?>{
+              ..._playing('spotify:track:b'),
+              'is_playing': true,
+              'progress_ms': 300,
+            };
+
+          expect(await player.play(shuffle(queue)), WebPlayPath.cachedDevice);
+        });
+
+        test('plays nothing when the player plays something else, or did '
+            'before', () async {
+          for (final Map<String, Object?>? state in <Map<String, Object?>?>[
+            null,
+            playing(contextUri: 'spotify:playlist:p'),
+            playing(id: 'other'),
+            playing(progress: 60000),
+            <String, Object?>{...playing(), 'is_playing': false},
+          ]) {
+            spotify
+              ..hangPlay = Completer<void>()
+              ..player = state;
+
+            expect(await player.play(shuffle(queue)), isNull);
+          }
+        });
+
+        test('adds only a short check', () async {
+          // The check itself is never answered.
+          spotify.onRequest = () {
+            if (spotify.calls.last == readPlayer) {
+              spotify.hangNext = Completer<void>();
+            }
+          };
+          watch.start();
+
+          expect(await player.play(shuffle(queue)), isNull);
+
+          expect(
+            watch.elapsed,
+            lessThanOrEqualTo(player.timeout + SpotifyWebPlayer.checkTimeout),
+          );
+        });
+
+        test('isn\'t checked once a newer selection replaced it', () async {
+          bool wanted = true;
+          spotify.onRequest = () => wanted = spotify.calls.last != playMine;
+
+          expect(
+            await player.play(shuffle(queue), isWanted: () => wanted),
+            isNull,
+          );
+
+          expect(spotify.calls, <String>[shuffleOn, playMine]);
+        });
       });
 
       test('looks up a phone whose ID went stale', () async {
-        for (final PlayRequest request in <PlayRequest>[
-          withQueue,
-          withoutQueue,
-        ]) {
-          await devices.remember('old-id', 'Phone');
-          spotify.calls.clear();
+        await devices.remember('old-id', 'Phone');
 
-          expect(await player.play(request), WebPlayPath.lookedUpDevice);
+        expect(await player.play(shuffle(queue)), WebPlayPath.lookedUpDevice);
 
-          expect(spotify.calls.sublist(spotify.calls.length - 3), <String>[
-            'GET /v1/me/player/devices',
-            shuffleOn,
-            playMine,
-          ]);
-        }
+        expect(spotify.calls.skip(1), <String>[
+          'GET /v1/me/player/devices',
+          shuffleOn,
+          playMine,
+        ]);
+        expect(queue.draws, 0);
+      });
+
+      test('a listed phone that shuffle doesn\'t find still plays', () async {
+        spotify.shuffleStatus = 404;
+        spotify.shuffleMessage = 'Device not found';
+
+        expect(await player.play(shuffle(queue)), WebPlayPath.lookedUpDevice);
+
+        expect(spotify.calls.take(3), <String>[
+          shuffleOn,
+          'GET /v1/me/player/devices',
+          playDrawn,
+        ]);
       });
 
       test('plays on a given device, leaving the saved phone alone', () async {
         await devices.remember('saved', 'Saved');
 
         expect(
-          await player.play(withQueue, deviceId: 'phone-1'),
+          await player.play(shuffle(queue), deviceId: 'phone-1'),
           WebPlayPath.givenDevice,
         );
         expect(spotify.calls, <String>[shuffleOn, playMine]);
-        expect(devices.id, 'saved');
 
         spotify.calls.clear();
-        expect(await player.play(withQueue, deviceId: 'gone'), isNull);
+        expect(await player.play(shuffle(queue), deviceId: 'gone'), isNull);
         expect(spotify.calls, isNot(contains(startsWith('GET'))));
         expect(devices.id, 'saved');
       });
@@ -1327,6 +1502,58 @@ void main() {
         'play spotify:collection:tracks',
       ]);
       expect(errors, isEmpty);
+    });
+
+    group('a shuffle that the Web API turned on but didn\'t play', () {
+      const String shuffleOn =
+          'PUT /v1/me/player/shuffle?state=true&device_id=phone-1';
+      const PlayRequest shuffle = PlayRequest.shuffle(
+        'spotify:collection:tracks',
+      );
+
+      setUp(() async {
+        await devices.remember('phone-1', 'Phone');
+        spotify.playServerErrors = 2;
+      });
+
+      test('goes on through App Remote with nothing to undo', () async {
+        await playback.play(shuffle);
+
+        expect(remote.calls.skip(2), <String>[
+          'setShuffle true',
+          'play spotify:collection:tracks',
+        ]);
+        expect(spotify.calls, contains(shuffleOn));
+        expect(spotify.calls, isNot(contains(shuffleOff)));
+      });
+
+      test('isn\'t left on when App Remote fails too', () async {
+        remote.failNext['setShuffle'] = SpotifyRemoteError.requestFailed;
+
+        await playback.play(shuffle);
+
+        expect(errors, <PlaybackError>[const PlayRefused()]);
+        expect(spotify.calls.last, shuffleOff);
+      });
+
+      test('isn\'t left on for a newer track', () async {
+        final Completer<void> hang = Completer<void>();
+        spotify.hangPlay = hang;
+        final Future<void> first = playback.play(shuffle);
+        await pumpEventQueue();
+        final Future<void> second = playback.play(
+          const PlayRequest.track('spotify:track:b'),
+        );
+        hang.complete();
+        await Future.wait(<Future<void>>[first, second]);
+
+        final int undone = spotify.calls.indexOf(shuffleOff);
+        final int played = spotify.calls.indexOf(
+          '$playUrl {"uris":["spotify:track:b"]}',
+        );
+        expect(undone, greaterThan(0));
+        expect(played, greaterThan(undone));
+      });
     });
 
     test('while connected, plays through App Remote only', () async {

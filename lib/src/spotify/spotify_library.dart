@@ -130,6 +130,10 @@ abstract interface class SpotifyLibrary {
   /// Liked songs, most recently saved first.
   Future<SpotifyPage<SpotifyTrack>> savedTracks();
 
+  /// The page of [savedTracks] that starts at [offset], as Spotify counts
+  /// them, skipped entries included. Past the end, it has no items.
+  Future<SpotifyPage<SpotifyTrack>> savedTracksFrom(int offset);
+
   /// Saved albums, most recently saved first.
   Future<SpotifyPage<SpotifyAlbum>> savedAlbums();
 
@@ -203,10 +207,18 @@ class SpotifyWebLibrary implements SpotifyLibrary {
   );
 
   @override
-  Future<SpotifyPage<SpotifyTrack>> savedTracks() => _first(
+  Future<SpotifyPage<SpotifyTrack>> savedTracks() => _savedTracks();
+
+  @override
+  Future<SpotifyPage<SpotifyTrack>> savedTracksFrom(int offset) =>
+      _savedTracks(<String, String>{'offset': '$offset'});
+
+  Future<SpotifyPage<SpotifyTrack>> _savedTracks([
+    Map<String, String> query = const <String, String>{},
+  ]) => _first(
     'me/tracks',
     _savedTrack,
-    query: <String, String>{'market': _fromToken},
+    query: <String, String>{'market': _fromToken, ...query},
     skipReason: (Object? item) =>
         _trackSkipReason(item is Map<String, Object?> ? item['track'] : null),
     positioned: _trackAt,

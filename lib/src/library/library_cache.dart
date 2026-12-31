@@ -124,6 +124,10 @@ class CachedList<T> extends ChangeNotifier {
     return left < _items.length ? _items.length : left;
   }
 
+  /// How many entries Spotify says the list has, skipped ones included, or
+  /// null before a page is loaded.
+  int? get listedTotal => _last?.total;
+
   // Entries Spotify listed that the pages loaded so far skipped.
   int _skipped = 0;
 

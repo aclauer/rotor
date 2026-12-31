@@ -275,13 +275,13 @@ sealed class PlayRequest {
   /// starts at a random track. If Spotify refuses the context,
   /// [alternativeContextUri] is tried, if given, and then
   /// [fallbackTrackUri] plays, if given, with shuffle still on. A player
-  /// that can't shuffle the context plays [queueUris], tracks of it in a
-  /// random order, instead.
+  /// that can't shuffle the context plays the random tracks of [queue]
+  /// instead.
   const factory PlayRequest.shuffle(
     String contextUri, {
     String? alternativeContextUri,
     String? fallbackTrackUri,
-    List<String> queueUris,
+    ShuffleQueue? queue,
   }) = PlayShuffled;
 
   /// What Spotify should start when Rotor has to switch to it to connect.
@@ -435,12 +435,21 @@ final class PlayContext extends PlayRequest {
   String toString() => 'PlayRequest.context($uri)';
 }
 
+/// Random tracks of a playlist or collection. See [PlayShuffled.queue].
+abstract interface class ShuffleQueue {
+  /// The tracks last drawn, or empty before [draw] answered.
+  List<String> get uris;
+
+  /// Draws tracks from all of the collection, in a random order.
+  Future<List<String>> draw();
+}
+
 final class PlayShuffled extends PlayRequest {
   const PlayShuffled(
     this.contextUri, {
     this.alternativeContextUri,
     this.fallbackTrackUri,
-    this.queueUris = const <String>[],
+    this.queue,
   });
 
   final String contextUri;
@@ -452,9 +461,11 @@ final class PlayShuffled extends PlayRequest {
   /// A track to play if Spotify refuses every context URI.
   final String? fallbackTrackUri;
 
-  /// Tracks of the context in a random order, for a player that can't start
-  /// the context by its URI or can't turn shuffle on. Empty for none.
-  final List<String> queueUris;
+  /// Draws random tracks of the context, for a player that can't start the
+  /// context by its URI or can't turn shuffle on, or null for none. Two
+  /// requests are equal whatever their queues: it's how the same selection
+  /// may be played.
+  final ShuffleQueue? queue;
 
   @override
   String get startUri => contextUri;
@@ -464,16 +475,11 @@ final class PlayShuffled extends PlayRequest {
       other is PlayShuffled &&
       other.contextUri == contextUri &&
       other.alternativeContextUri == alternativeContextUri &&
-      other.fallbackTrackUri == fallbackTrackUri &&
-      listEquals(other.queueUris, queueUris);
+      other.fallbackTrackUri == fallbackTrackUri;
 
   @override
-  int get hashCode => Object.hash(
-    contextUri,
-    alternativeContextUri,
-    fallbackTrackUri,
-    Object.hashAll(queueUris),
-  );
+  int get hashCode =>
+      Object.hash(contextUri, alternativeContextUri, fallbackTrackUri);
 
   @override
   String toString() => 'PlayRequest.shuffle($contextUri)';
