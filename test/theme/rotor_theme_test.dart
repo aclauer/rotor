@@ -161,6 +161,14 @@ final List<_FieldChange> _fieldChanges = <_FieldChange>[
         t.copyWith(titleTextStyle: RotorTheme.classic.titleTextStyle),
   ),
   (
+    name: 'titleHintTextStyle',
+    change: (RotorTheme t) => t.copyWith(titleHintTextStyle: _redText),
+    read: (RotorTheme t) => t.titleHintTextStyle,
+    value: _redText,
+    reset: (RotorTheme t) =>
+        t.copyWith(titleHintTextStyle: RotorTheme.classic.titleHintTextStyle),
+  ),
+  (
     name: 'statusIconColor',
     change: (RotorTheme t) => t.copyWith(statusIconColor: _red),
     read: (RotorTheme t) => t.statusIconColor,
@@ -497,6 +505,12 @@ void main() {
       }
       expect(classic.titleBarHeight, 22);
       _expectText(classic.titleTextStyle, 12.65, FontWeight.w600, text);
+      _expectText(
+        classic.titleHintTextStyle,
+        12.65,
+        FontWeight.w400,
+        const Color(0xFF555558),
+      );
       expect(classic.statusIconColor, text);
       expect(classic.batteryFillColor, const Color(0xFF4CC25A));
 
@@ -667,6 +681,7 @@ void main() {
         expect(RotorTheme.largeTextScale, closeTo(1.3 / 1.1, 1e-9));
         final List<(TextStyle, TextStyle)> grown = <(TextStyle, TextStyle)>[
           (classic.titleTextStyle, large.titleTextStyle),
+          (classic.titleHintTextStyle, large.titleHintTextStyle),
           (classic.listTextStyle, large.listTextStyle),
           (classic.listSelectedTextStyle, large.listSelectedTextStyle),
           (classic.listDetailTextStyle, large.listDetailTextStyle),
@@ -698,6 +713,7 @@ void main() {
         (large.listTextStyle, 12),
         (large.listSelectedTextStyle, 12),
         (large.titleTextStyle, 11.5),
+        (large.titleHintTextStyle, 11.5),
         (large.listDetailTextStyle, 10.5),
         (large.nowPlayingTitleStyle, 13),
         (large.nowPlayingArtistStyle, 11.5),
@@ -713,6 +729,7 @@ void main() {
         large.copyWith(
           titleBarHeight: classic.titleBarHeight,
           titleTextStyle: classic.titleTextStyle,
+          titleHintTextStyle: classic.titleHintTextStyle,
           listRowHeight: classic.listRowHeight,
           listTextStyle: classic.listTextStyle,
           listSelectedTextStyle: classic.listSelectedTextStyle,

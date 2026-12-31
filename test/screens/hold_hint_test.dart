@@ -11,6 +11,7 @@ import 'package:rotor/src/screens/hold_hint.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/settings/hold_hint_place.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/theme/rotor_theme.dart';
 
 import '../spotify/fakes.dart';
 import '../support/fake_haptics.dart';
@@ -257,6 +258,30 @@ void main() {
       await tester.pump(HoldHint.rest * 2);
       expect(_hint(tester), isNull);
     });
+  });
+
+  testWidgets('is lighter than a title, and readable on the title bar', (
+    WidgetTester tester,
+  ) async {
+    await launch(tester);
+    await turnWheel(tester, 1);
+    TextStyle style(String text) => tester.widget<Text>(find.text(text)).style!;
+    final TextStyle title = style('Night Routes');
+    await tester.pump(HoldHint.rest);
+    final TextStyle hint = style(HoldHint.text);
+
+    expect(hint.fontSize, title.fontSize);
+    expect(hint.fontWeight!.value, lessThan(title.fontWeight!.value));
+    expect(hint.color, isNot(title.color));
+    double contrast(Color a, Color b) {
+      final double one = a.computeLuminance() + 0.05;
+      final double two = b.computeLuminance() + 0.05;
+      return one > two ? one / two : two / one;
+    }
+
+    for (final Color bar in RotorTheme.classic.titleBarGradient.colors) {
+      expect(contrast(hint.color!, bar), greaterThanOrEqualTo(4.5));
+    }
   });
 
   testWidgets('a screen reader reads the hint out', (
