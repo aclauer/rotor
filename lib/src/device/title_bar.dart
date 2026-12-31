@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:rotor/src/battery/battery.dart';
 import 'package:rotor/src/device/status_icons.dart';
 import 'package:rotor/src/playback/playback.dart';
+import 'package:rotor/src/screens/hold_hint.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 import 'package:rotor/src/theme/text_direction.dart';
 
@@ -21,14 +22,25 @@ import 'package:rotor/src/theme/text_direction.dart';
 /// A [longTitle], such as the title with what it belongs to, shows in
 /// place of [title] when it fits on the line whole; otherwise [title]
 /// shows, so the bar never cuts the context into the screen's own name.
+///
+/// While [showsHoldHint], the hint about holding the center button stands
+/// in the title's place, and a screen reader reads it out.
 class TitleBar extends StatelessWidget {
-  const TitleBar({required this.title, this.longTitle, super.key});
+  const TitleBar({
+    required this.title,
+    this.longTitle,
+    this.showsHoldHint = false,
+    super.key,
+  });
 
   /// The name of the current screen.
   final String title;
 
   /// A fuller name shown only when it fits whole, or null.
   final String? longTitle;
+
+  /// Whether [HoldHint.text] shows instead of the title.
+  final bool showsHoldHint;
 
   /// The title shown in [width] with [style], the style the text is drawn
   /// with: [longTitle] if it fits on one line, else [title].
@@ -93,8 +105,8 @@ class TitleBar extends StatelessWidget {
               child: LayoutBuilder(
                 builder: (BuildContext context, BoxConstraints constraints) {
                   final String shown = _shownTitle(
-                    title,
-                    longTitle,
+                    showsHoldHint ? HoldHint.shortText : title,
+                    showsHoldHint ? HoldHint.text : longTitle,
                     DefaultTextStyle.of(context).style
                         .merge(theme.titleTextStyle)
                         .merge(
@@ -104,7 +116,7 @@ class TitleBar extends StatelessWidget {
                         ),
                     constraints.maxWidth,
                   );
-                  return Center(
+                  final Widget text = Center(
                     child: Text(
                       shown,
                       maxLines: 1,
@@ -116,6 +128,13 @@ class TitleBar extends StatelessWidget {
                       style: theme.titleTextStyle,
                     ),
                   );
+                  return showsHoldHint
+                      ? Semantics(
+                          container: true,
+                          liveRegion: true,
+                          child: text,
+                        )
+                      : text;
                 },
               ),
             ),
