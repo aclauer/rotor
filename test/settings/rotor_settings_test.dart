@@ -327,7 +327,9 @@ void main() {
 
       expect(settings.podcastSpeed, PodcastSpeed.spotify);
       expect(settings.podcastSpeed.value, isNull);
-      expect(PodcastSpeed.setting.labelIn(settings), 'Spotify');
+      expect(PodcastSpeed.setting.labelIn(settings), "Spotify's Setting");
+      // The saved text doesn't depend on the label.
+      expect(PodcastSpeed.spotify.saved, 'spotify');
       expect(PodcastSpeed.normal.value, 1);
     });
 
@@ -340,7 +342,15 @@ void main() {
       );
       expect(
         PodcastSpeed.values.map((PodcastSpeed speed) => speed.label),
-        <String>['Spotify', '0.5×', '0.8×', '1×', '1.2×', '1.5×', '2×'],
+        <String>[
+          "Spotify's Setting",
+          '0.5×',
+          '0.8×',
+          '1×',
+          '1.2×',
+          '1.5×',
+          '2×',
+        ],
       );
     });
 
