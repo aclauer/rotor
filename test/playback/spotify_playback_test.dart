@@ -1515,7 +1515,9 @@ void main() {
 
       test('a switch to Spotify counts like any other start', () async {
         remote.running = false;
-        remote.stateAfterPlay = (_) => at(Duration.zero);
+        // The album plays on, from before the switch until after it.
+        remote.player = at(minute);
+        remote.stateAfterPlay = (_) => at(minute);
         await playback.play(const PlayRequest.shuffle(album));
 
         expect(remote.calls, <String>[
@@ -1526,6 +1528,15 @@ void main() {
           'play $album',
         ]);
         expect(errors, isEmpty);
+      });
+
+      test('a switch to Spotify doesn\'t hide that shuffle is off', () async {
+        remote.running = false;
+        remote.player = at(minute, shuffling: false);
+        remote.stateAfterPlay = (_) => at(minute, shuffling: false);
+        await playback.play(const PlayRequest.shuffle(album));
+
+        expect(errors, <PlaybackError>[const PlayRefused()]);
       });
     });
 

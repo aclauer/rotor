@@ -1588,6 +1588,49 @@ void main() {
         expect(errors, isEmpty);
       });
 
+      test('isn\'t left on for a newer playlist that a switch to Spotify '
+          'started shuffled', () async {
+        const String uri = 'spotify:playlist:p';
+        PlayerState playing({required bool shuffling}) => PlayerState(
+          trackUri: 'spotify:track:random',
+          trackName: 'Song',
+          artistName: 'Artist',
+          albumName: 'Album',
+          position: Duration.zero,
+          duration: const Duration(minutes: 3),
+          isPaused: false,
+          contextUri: uri,
+          isShuffling: shuffling,
+        );
+        remote
+          ..running = false
+          ..player = playing(shuffling: true);
+        // Spotify reports shuffle off once it's asked for.
+        spotify.onRequest = () {
+          if (spotify.calls.last == shuffleOff) {
+            remote.player = playing(shuffling: false);
+          }
+        };
+        final Completer<void> gate = remote.connectGate = Completer<void>();
+        final Future<void> first = playback.play(shuffle);
+        while (!remote.calls.contains('connect')) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        final Future<void> second = playback.play(
+          const PlayRequest.context(uri),
+        );
+        gate.complete();
+        await Future.wait(<Future<void>>[first, second]);
+
+        expect(spotify.calls, contains(shuffleOff));
+        expect(remote.calls.skip(2), <String>[
+          'authorize $uri',
+          'setShuffle false',
+          'play $uri',
+        ]);
+        expect(errors, isEmpty);
+      });
+
       test('isn\'t left on for a newer track', () async {
         final Completer<void> hang = Completer<void>();
         spotify.hangPlay = hang;

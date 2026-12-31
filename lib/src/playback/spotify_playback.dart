@@ -342,6 +342,12 @@ class SpotifyPlayback implements Playback {
         // Taken once connected, so the newest selection plays.
         _take(pending);
         final PlayRequest request = pending.request;
+        // Asked before shuffle goes off below, which would hide that Spotify
+        // started the context with it on.
+        final bool playsInOrder =
+            request is PlayContext &&
+            started == request.uri &&
+            await _playsInOrder(request.uri);
         if (request is! PlayShuffled) {
           // A shuffle that this one replaced may have left it on.
           await webPlayer?.undoShuffle();
@@ -364,7 +370,7 @@ class SpotifyPlayback implements Playback {
           case PlayContext(:final String uri):
             // After a switch, Spotify may have started it already, but at a
             // random track if shuffle was on.
-            if (started != uri || !await _playsInOrder(uri)) {
+            if (!playsInOrder) {
               await _setShuffleOff();
               await _remote.play(uri);
             }
