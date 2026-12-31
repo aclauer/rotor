@@ -54,8 +54,10 @@ fi
   fail "More than one simulator is called \"$name\". Delete the extra ones."
 xcrun simctl bootstatus "$device" -b >/dev/null
 # A fresh simulator analyzes its sample photos on every core for a long time.
-xcrun simctl spawn "$device" \
-  launchctl bootout system/com.apple.mediaanalysisd >/dev/null 2>&1 || true
+for service in mediaanalysisd mediaanalysisd.service; do
+  xcrun simctl spawn "$device" launchctl bootout \
+    "user/foreground/com.apple.$service" >/dev/null 2>&1 || true
+done
 [ -n "$device" ] && [ "$(devices booted)" = "$device" ] ||
   fail "The simulator \"$name\" isn't running."
 
