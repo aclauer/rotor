@@ -32,7 +32,7 @@ Whatever is left over is `ConnectionFailed`.
 
 ## Keeping the player usable
 
-The player stays loaded from `load()`, or the first command, to `unload()`. When it stops working, `_recover` shows the track paused, loads the player again and, if music was playing, plays on. It stays paused if the user paused or pressed anything meanwhile, if the last song had ended with none after it, and during a call or while another app plays (`WebPlayer.isSoundInUse`).
+The player stays loaded from `load()`, or the first command, to `unload()`. When it stops working, `_recover` shows the track paused, loads the player again and, if music was playing, plays on. It stays paused if the user paused or pressed anything meanwhile, if the last song had ended with none after it, and during a call or while another app plays (`WebPlayer.isSoundInUse`, asked again after 2 seconds, since iOS may still count the page before as another app).
 
 | When | Then |
 |---|---|

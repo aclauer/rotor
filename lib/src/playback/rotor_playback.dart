@@ -92,6 +92,9 @@ class RotorPlayback implements Playback {
   /// itself once more.
   static const Duration provenAfter = Duration(seconds: 30);
 
+  /// How long to wait before asking once more whether the sound is in use.
+  static const Duration soundRetry = Duration(seconds: 2);
+
   /// How long after the music should have moved on it counts as stuck.
   static const Duration stuckAfter = Duration(seconds: 10);
 
@@ -788,10 +791,17 @@ class RotorPlayback implements Playback {
         _starting == null &&
         deviceId != null;
     // Nobody pressed anything, so a call or another app comes first.
-    if (request != null &&
-        mayPlay() &&
-        !await _player.isSoundInUse() &&
-        mayPlay()) {
+    if (request == null || !mayPlay()) {
+      return;
+    }
+    if (await _player.isSoundInUse()) {
+      // It may still be the page before, which iOS counts as another app.
+      await _until(() => !mayPlay(), soundRetry);
+      if (!mayPlay() || await _player.isSoundInUse()) {
+        return;
+      }
+    }
+    if (mayPlay()) {
       await _start(request);
     }
   }
@@ -925,6 +935,9 @@ class RotorPlayback implements Playback {
     _last = state;
     if (!state.isPaused && !state.isLoading) {
       // It works after all, such as when resumed from the lock screen.
+      if (_isLost && !_isLoading) {
+        _setConnection(PlaybackConnection.connected);
+      }
       _isLost = false;
     }
     if (!_isOffline && !state.isLoading && state.uri != _trackWhenBack) {
