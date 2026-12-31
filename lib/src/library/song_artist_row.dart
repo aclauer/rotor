@@ -46,7 +46,9 @@ class SongArtistRow extends ChangeNotifier {
   /// The row after finding out failed, while another row tries again for
   /// both. Selecting it does nothing.
   static const String unknownTitle = 'Artist';
-  static const String artistsTitle = 'Add Artists…';
+  // True whether or not any of them is in the library, as that is only
+  // asked once one is picked.
+  static const String artistsTitle = 'Artists in Library';
 
   /// The title of the list [artistsTitle] opens. It's not that of the list
   /// that leads to the artists ([SongLinks.artistsListTitle]), which looks
