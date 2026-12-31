@@ -43,7 +43,7 @@ This is normal, such as after a few silent minutes in the background. iOS may on
 
 The SDK sends bursts of states that differ only in the position. One is passed on only if anything else changed, or if the position is over a second (`positionTolerance`) from where playback should have got to since the last one passed on. While paused or loading, the position is expected to stand still.
 
-The page reads `duration` and `loading`, which the SDK sends but its reference doesn't describe. If `duration` is missing, the track's own length is used. The reference doesn't say in which order the covers come, so the page takes the widest.
+The page reads `duration` and `loading`, which the SDK sends but its reference doesn't describe. If `duration` is missing, the track's own length is used. `contextUri` is what the track plays from, and `originalUri` the track asked for when Spotify plays another version of it; both are null when Spotify names none. The reference doesn't say in which order the covers come, so the page takes the widest.
 
 ## Tokens
 

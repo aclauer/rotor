@@ -69,9 +69,13 @@ void main() {
     bool loading = false,
     String uri = 'spotify:track:a',
     String kind = 'track',
+    String? contextUri,
+    String? originalUri,
   }) => <String, Object?>{
     'state': <String, Object?>{
       'uri': uri,
+      'originalUri': originalUri,
+      'contextUri': contextUri,
       'name': 'Song',
       'artists': <String>['One', 'Two'],
       'album': 'Album',
@@ -246,9 +250,30 @@ void main() {
       expect(state.name, isEmpty);
       expect(state.artists, isEmpty);
       expect(state.coverUrl, isNull);
+      expect(state.contextUri, isNull);
+      expect(state.originalUri, isNull);
       expect(state.position, Duration.zero);
       expect(state.duration, Duration.zero);
       expect(state.isEpisode, isFalse);
+    });
+
+    test('names the context and the track asked for, if there are', () async {
+      await send('state', song());
+      await send('state', song(contextUri: 'spotify:album:x'));
+      await send(
+        'state',
+        song(contextUri: 'spotify:album:x', originalUri: 'spotify:track:b'),
+      );
+      expect(states().map((WebPlayerState? s) => s!.contextUri), <String?>[
+        null,
+        'spotify:album:x',
+        'spotify:album:x',
+      ]);
+      expect(states().map((WebPlayerState? s) => s!.originalUri), <String?>[
+        null,
+        null,
+        'spotify:track:b',
+      ]);
     });
 
     test('is null once nothing is loaded, and only once', () async {

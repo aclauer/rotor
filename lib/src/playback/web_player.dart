@@ -169,6 +169,8 @@ class WebPlayerState {
     this.isLoading = false,
     this.isEpisode = false,
     this.coverUrl,
+    this.contextUri,
+    this.originalUri,
   });
 
   /// Reads the state the page sends, or returns null if it isn't one.
@@ -180,6 +182,10 @@ class WebPlayerState {
     if (uri is! String || uri.isEmpty) {
       return null;
     }
+    String? optional(String key) => switch (map[key]) {
+      final String value when value.isNotEmpty => value,
+      _ => null,
+    };
     final Object? artists = map['artists'];
     final Object? coverUrl = map['coverUrl'];
     String text(String key) => map[key] is String ? map[key]! as String : '';
@@ -202,12 +208,21 @@ class WebPlayerState {
       isPaused: map['paused'] == true,
       isLoading: map['loading'] == true,
       isEpisode: map['kind'] == 'episode',
+      contextUri: optional('contextUri'),
+      originalUri: optional('originalUri'),
     );
   }
 
-  /// The Spotify URI of the track or episode. Spotify may play another
-  /// version of a track than the one asked for, with a URI of its own.
+  /// The Spotify URI of the track or episode.
   final String uri;
+
+  /// The URI of the track asked for, when Spotify plays another version of
+  /// it, which has a URI of its own ([uri]).
+  final String? originalUri;
+
+  /// The URI of what the track plays from, such as a playlist or album, if
+  /// Spotify names one.
+  final String? contextUri;
   final String name;
   final List<String> artists;
 
@@ -229,6 +244,8 @@ class WebPlayerState {
   /// Whether this differs from [other] in nothing but the position.
   bool sameExceptPosition(WebPlayerState other) =>
       other.uri == uri &&
+      other.originalUri == originalUri &&
+      other.contextUri == contextUri &&
       other.name == name &&
       listEquals(other.artists, artists) &&
       other.albumName == albumName &&
@@ -247,6 +264,8 @@ class WebPlayerState {
   @override
   int get hashCode => Object.hash(
     uri,
+    originalUri,
+    contextUri,
     name,
     Object.hashAll(artists),
     albumName,

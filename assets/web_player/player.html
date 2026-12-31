@@ -36,6 +36,9 @@
       var image = cover(album.images);
       return {
         uri: track.uri,
+        // The track asked for, when Spotify plays another version of it.
+        originalUri: track.linked_from && track.linked_from.uri,
+        contextUri: state.context && state.context.uri,
         name: track.name,
         artists: (track.artists || []).map(function (artist) { return artist.name; }),
         album: album.name,
