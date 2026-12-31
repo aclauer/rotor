@@ -20,12 +20,13 @@ http.Response tokenResponse({
   String access = 'access-new',
   String? refresh = 'refresh-new',
   int expiresIn = 3600,
+  String? scope = 'user-library-read',
 }) => http.Response(
   jsonEncode(<String, Object>{
     'access_token': access,
     'token_type': 'Bearer',
     'expires_in': expiresIn,
-    'scope': 'user-library-read',
+    'scope': ?scope,
     'refresh_token': ?refresh,
   }),
   200,
@@ -177,6 +178,9 @@ void main() {
             'user-modify-playback-state',
             'user-read-playback-position',
             'app-remote-control',
+            'streaming',
+            'user-read-email',
+            'user-read-private',
           ]),
         );
       },
@@ -524,6 +528,51 @@ void main() {
       expect(await auth.isLoggedIn(), isTrue);
     });
   });
+  test('a login answered without its scopes has the ones asked for', () async {
+    final SpotifyAuthService auth = service(
+      handler: (_) => tokenResponse(scope: null),
+    );
+    await auth.logIn();
+
+    expect(await auth.grantedScopes(), SpotifyScopes.all.toSet());
+  });
+
+  test('a refresh answered without scopes keeps the known ones', () async {
+    store.tokens = SpotifyTokens(
+      accessToken: 'access-old',
+      refreshToken: 'refresh-old',
+      expiresAt: now,
+      scope: 'user-library-read streaming',
+    );
+    final SpotifyAuthService auth = service(
+      handler: (_) => tokenResponse(scope: null),
+    );
+    await auth.accessToken();
+
+    expect(await auth.grantedScopes(), <String>{
+      'user-library-read',
+      'streaming',
+    });
+    expect(store.tokens!.scope, 'user-library-read streaming');
+  });
+
+  test('a cancelled new login keeps the old one', () async {
+    final SpotifyTokens old = storedTokens(
+      expiresAt: now.add(const Duration(hours: 1)),
+    );
+    store.tokens = old;
+    final SpotifyAuthService auth = service(
+      handler: (_) => tokenResponse(),
+      browser: FakeAuthBrowser.cancelled(),
+    );
+
+    await expectLater(auth.logIn(), throwsA(isA<SpotifyLoginCancelled>()));
+
+    expect(store.tokens, old);
+    expect(await auth.accessToken(), 'access-old');
+    expect(requests, isEmpty);
+  });
+
   test('reports the scopes of the stored grant, if known', () async {
     final SpotifyAuthService auth = service(handler: (_) => tokenResponse());
     expect(await auth.grantedScopes(), isNull);

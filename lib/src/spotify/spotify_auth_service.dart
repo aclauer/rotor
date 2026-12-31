@@ -127,7 +127,7 @@ class SpotifyAuthService implements SpotifyAuth {
         'redirect_uri': redirectUri.toString(),
         'client_id': clientId,
         'code_verifier': verifier,
-      });
+      }, knownScope: scopes.join(' '));
     } on _InvalidGrant {
       throw const SpotifyAuthFailed(
         'Spotify rejected the login code. Please try again.',
@@ -199,11 +199,15 @@ class SpotifyAuthService implements SpotifyAuth {
     _requireClientId();
     final int session = _session;
     try {
-      final SpotifyTokens refreshed = await _requestTokens(<String, String>{
-        'grant_type': 'refresh_token',
-        'refresh_token': tokens.refreshToken,
-        'client_id': clientId,
-      }, previousRefreshToken: tokens.refreshToken);
+      final SpotifyTokens refreshed = await _requestTokens(
+        <String, String>{
+          'grant_type': 'refresh_token',
+          'refresh_token': tokens.refreshToken,
+          'client_id': clientId,
+        },
+        previousRefreshToken: tokens.refreshToken,
+        knownScope: tokens.scope,
+      );
       if (session != _session) {
         return _tokensOfNewerSession();
       }
@@ -237,6 +241,7 @@ class SpotifyAuthService implements SpotifyAuth {
   Future<SpotifyTokens> _requestTokens(
     Map<String, String> body, {
     String? previousRefreshToken,
+    required String knownScope,
   }) async {
     final http.Response response;
     try {
@@ -270,6 +275,7 @@ class SpotifyAuthService implements SpotifyAuth {
         json,
         now: _clock(),
         previousRefreshToken: previousRefreshToken,
+        knownScope: knownScope,
       );
     } on FormatException {
       throw const SpotifyAuthFailed('Unexpected response from Spotify.');

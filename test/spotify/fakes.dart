@@ -84,6 +84,9 @@ class FakeSpotifyAuth implements SpotifyAuth {
   /// What [grantedScopes] answers.
   Set<String>? scopes;
 
+  /// What [grantedScopes] answers after the next successful [logIn], if set.
+  Set<String>? newScopes;
+
   @override
   Future<bool> isLoggedIn() async => loggedIn;
 
@@ -99,6 +102,7 @@ class FakeSpotifyAuth implements SpotifyAuth {
       throw error;
     }
     loggedIn = true;
+    scopes = newScopes ?? scopes;
   }
 
   @override
