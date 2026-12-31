@@ -68,7 +68,9 @@ if [ "$mode" = play ]; then
 fi
 # Ends this simulator's web pages, and no others, each time a test asks, as
 # iOS does to an app in the background.
-end_pages=$(mktemp -u /tmp/rotor-e2e-end-pages.XXXXXX)
+# The same name every time, so the app doesn't have to be built again for it.
+end_pages=/tmp/rotor-e2e-end-pages.$device
+rm -f "$end_pages"
 (
   while sleep 0.5; do
     [ -e "$end_pages" ] || continue
