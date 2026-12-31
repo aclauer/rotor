@@ -1,0 +1,43 @@
+# End-to-end tests
+
+`integration_test/` runs the real app in the iOS Simulator against a made-up Spotify, so playback can be tested where the Spotify app can't be installed.
+
+```sh
+tool/e2e.sh                          # every journey
+tool/e2e.sh --plain-name shuffle     # only the ones with "shuffle" in the name
+tool/e2e.sh play                     # the app on the made-up Spotify, to use by hand
+```
+
+The script makes a simulator called "Rotor E2E" the first time and boots it. The tests replace the app's settings and login, so they refuse to run on any other device. They need no Spotify account or Client ID. CI doesn't run them; it only analyzes them.
+
+## What is real and what isn't
+
+The app starts through `lib/main.dart`, unchanged, and nothing in `lib/` knows about the tests. Only what leaves the app is replaced (`support/fake_platform.dart`):
+
+| Replaced | By |
+|---|---|
+| HTTP requests (`http.runWithClient`) | `FakeSpotifyClient`: the Web API, the token endpoint and the cover images |
+| The Spotify bridge (`rotor/spotify_remote`) | `FakeSpotify.handleRemote`: the Spotify app |
+| The login page (`flutter_web_auth_2`) | a user who always agrees |
+| The Live Activity and the background keepalive, in the tests only | a record of what they were sent |
+
+Both sides of Spotify share one `FakePlayer` and one `FakeCatalog`. In the player, the position moves with real time, a song that ends starts the next one, episodes remember where they stopped, and changes can come from outside the app. A test can also close Spotify, drop the connection, take the network away, slow it down (`latency`) or refuse a request (`failNext`). Every name in the catalog is invented, and the covers are drawn from the item's ID.
+
+The settings, the listening history and the login are stored on the simulator as usual, so a test can check them after `RotorRobot.relaunch`.
+
+A release build can't include any of this: it's only reachable from `integration_test/`, which no app entry point imports, and `play_by_hand.dart` refuses to run in release mode.
+
+**What this can't show:** that Spotify behaves as the fake does. Real playback, the App Remote connection, switching apps, sound and haptics still need a phone.
+
+## Writing a journey
+
+`RotorRobot` (`support/rotor_robot.dart`) uses the app as a person does: it turns the wheel, presses its buttons and reads the screen.
+
+- Start with `RotorRobot.install`, which clears the app's data and opens it. `prepare` changes the made-up Spotify before the launch.
+- `go`, `choose` and `highlight` find rows by their title, at a turning speed that doesn't accelerate.
+- Never use `pumpAndSettle`: a playing song always draws another frame, so it never settles. Wait for what should show, with `seeScreen`, `see`, `seeNowPlaying` or `waitUntil`.
+- To see what follows a song, use `FakePlayer.skipToEnd` rather than waiting it out.
+
+## By hand
+
+`tool/e2e.sh play` keeps the real Live Activity. While it runs, the VM service extension `ext.rotor.spotify` changes the made-up Spotify: open the VM service URL that `flutter run` prints with `/ext.rotor.spotify?isolateId=<id>&do=<command>&value=<value>` added. The commands are `drop`, `running`, `installed`, `premium`, `online`, `latency` (ms), `pause`, `resume`, `next`, `end` and `seek` (seconds). Each answers with the player's state and the last calls to the bridge.

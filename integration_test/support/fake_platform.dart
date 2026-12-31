@@ -1,0 +1,147 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+
+import 'package:rotor/main.dart' as app;
+import 'package:rotor/src/playback/spotify_remote.dart';
+import 'package:rotor/src/spotify/spotify_config.dart';
+import 'package:rotor/src/spotify/spotify_tokens.dart';
+import 'package:rotor/src/spotify/token_store.dart';
+
+import 'fake_spotify.dart';
+
+/// Answers calls on a method channel.
+typedef ChannelHandler = Future<Object?> Function(MethodCall call);
+
+/// Makes [handler] answer the calls on [channel] instead of iOS.
+typedef Intercept = void Function(
+  MethodChannel channel,
+  ChannelHandler handler,
+);
+
+/// Runs the real app, `lib/main.dart` unchanged, against a [FakeSpotify].
+///
+/// Only the network and the platform channels to other apps are replaced:
+/// the Spotify bridge and the login page. The settings, the listening
+/// history and the login are stored on the device as usual, so they can be
+/// checked across launches.
+class FakeSpotifyHost {
+  FakeSpotifyHost(this.intercept) {
+    intercept(
+      const MethodChannel(MethodChannelSpotifyRemote.channelName),
+      _fromThisLaunch((MethodCall call) => spotify.handleRemote(call)),
+    );
+    // An event channel asks for its events through method calls.
+    intercept(const MethodChannel(_events), (MethodCall call) async => null);
+    intercept(const MethodChannel('flutter_web_auth_2'), _logIn);
+  }
+
+  final Intercept intercept;
+
+  static const String _events =
+      '${MethodChannelSpotifyRemote.channelName}/events';
+
+  static final Object _launchKey = Object();
+
+  /// The made-up Spotify. A new one can take its place before a launch.
+  FakeSpotify spotify = FakeSpotify(sendEvent: sendEvent);
+
+  FakeSpotifyClient? _client;
+  int _launch = 0;
+
+  static void sendEvent(Object? event) =>
+      ServicesBinding.instance.channelBuffers.push(
+        _events,
+        const StandardMethodCodec().encodeSuccessEnvelope(event),
+        (_) {},
+      );
+
+  /// The name of the simulator this may run in.
+  static const String simulatorName = 'Rotor E2E';
+
+  /// Fails anywhere but in the simulator kept for this, since it replaces
+  /// the app's login and settings, and without a made-up Client ID.
+  static void checkDevice() {
+    final String? name = Platform.environment['SIMULATOR_DEVICE_NAME'];
+    if (name != simulatorName) {
+      throw StateError(
+        'The made-up Spotify only runs in the simulator "$simulatorName", '
+        'not on ${name ?? 'this device'}. See docs/end-to-end-tests.md.',
+      );
+    }
+    if (SpotifyConfig.clientId.isEmpty) {
+      throw StateError(
+        'Pass any Client ID: --dart-define=SPOTIFY_CLIENT_ID=made-up',
+      );
+    }
+  }
+
+  /// Starts the app as a launch from the Home Screen does.
+  ///
+  /// An app started before can't be taken apart in the same process, so it
+  /// is cut off instead: its requests and calls to Spotify fail from now on.
+  Future<void> launch() async {
+    _client?.close();
+    final FakeSpotifyClient client = _client = spotify.client();
+    await runZoned(
+      () => http.runWithClient(app.main, () => client),
+      zoneValues: <Object?, Object?>{_launchKey: ++_launch},
+    );
+  }
+
+  /// Starts the app once, on the host that [setUp] makes, with a login
+  /// stored. The binding that [setUp] makes shares the app's zone.
+  static Future<void> launchByHand(FakeSpotifyHost Function() setUp) async {
+    checkDevice();
+    late final FakeSpotifyHost host;
+    await http.runWithClient(() async {
+      host = setUp();
+      await saveLogin();
+      await app.main();
+    }, () => host.spotify.client());
+  }
+
+  /// Stores a login, as left by an earlier launch.
+  static Future<void> saveLogin() => SecureTokenStore().write(
+    SpotifyTokens(
+      accessToken: FakeSpotify.accessToken,
+      refreshToken: 'made-up-refresh-token',
+      expiresAt: DateTime.now().add(const Duration(hours: 1)),
+      scope: SpotifyScopes.all.join(' '),
+    ),
+  );
+
+  static Future<void> clearLogin() => SecureTokenStore().clear();
+
+  /// Calls started by an earlier launch run in that launch's zone.
+  ChannelHandler fromThisLaunch(ChannelHandler handler) =>
+      _fromThisLaunch(handler);
+
+  ChannelHandler _fromThisLaunch(ChannelHandler handler) => (MethodCall call) {
+    final Object? launch = Zone.current[_launchKey];
+    if (launch != null && launch != _launch) {
+      throw PlatformException(code: SpotifyRemoteError.notConnected.name);
+    }
+    return handler(call);
+  };
+
+  /// Spotify's login page, where the user always agrees.
+  Future<Object?> _logIn(MethodCall call) async {
+    if (call.method != 'authenticate') {
+      return null;
+    }
+    final Map<Object?, Object?> arguments =
+        call.arguments as Map<Object?, Object?>;
+    final Uri url = Uri.parse(arguments['url']! as String);
+    return Uri.parse(url.queryParameters['redirect_uri']!)
+        .replace(
+          queryParameters: <String, String>{
+            'code': 'made-up-code',
+            'state': url.queryParameters['state']!,
+          },
+        )
+        .toString();
+  }
+}
