@@ -122,6 +122,7 @@ Future<void> main() async {
     playback: playback,
     widget: homeWidget,
     loggedIn: loggedIn,
+    refresh: playback.refresh,
   );
   // Kept for the app's life, like the account they follow.
   final AppForeground foreground = AppForeground();

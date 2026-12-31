@@ -11,9 +11,12 @@ import 'package:rotor/src/playback/playback.dart';
 /// The real one is [MethodChannelHomeWidget]; tests use a fake. No method
 /// throws.
 abstract interface class HomeWidget {
+  /// Whether the user has the widget on the home screen.
+  Future<bool> isAdded();
+
   /// Shows [player] as what plays now, with its [cover] as encoded image
   /// bytes. Without one, the widget keeps the cover it has if it's the same
-  /// image.
+  /// image. Completes once it's saved, so a redraw after that shows it.
   Future<void> show(PlayerState player, {Uint8List? cover});
 
   /// Shows the track it has as the last one played, for when Rotor no
@@ -26,6 +29,10 @@ abstract interface class HomeWidget {
   /// Answers the widget's buttons. It returns whether the button could do
   /// its job; if not, the widget stops offering them.
   set onCommand(Future<bool> Function(HomeWidgetCommand command) handler);
+
+  /// Called when a widget with no track to show was drawn, such as one just
+  /// added.
+  set onEmpty(void Function() handler);
 
   /// Each tap on the widget while it shows a track, including the one that
   /// launched Rotor.
@@ -51,6 +58,7 @@ class MethodChannelHomeWidget implements HomeWidget {
   // Not a broadcast stream: a tap that comes before anyone listens is kept.
   final StreamController<void> _taps = StreamController<void>();
   Future<bool> Function(HomeWidgetCommand command)? _onCommand;
+  void Function()? _onEmpty;
 
   @override
   Stream<void> get taps => _taps.stream;
@@ -58,6 +66,12 @@ class MethodChannelHomeWidget implements HomeWidget {
   @override
   set onCommand(Future<bool> Function(HomeWidgetCommand command) handler) =>
       _onCommand = handler;
+
+  @override
+  set onEmpty(void Function() handler) => _onEmpty = handler;
+
+  @override
+  Future<bool> isAdded() async => await _call<bool>('isAdded') ?? false;
 
   @override
   Future<void> show(PlayerState player, {Uint8List? cover}) => _call<void>(
@@ -89,6 +103,9 @@ class MethodChannelHomeWidget implements HomeWidget {
         final HomeWidgetCommand? command = HomeWidgetCommand.values
             .asNameMap()[call.arguments];
         return command != null && (await _onCommand?.call(command) ?? false);
+      case 'empty':
+        _onEmpty?.call();
+        return null;
       case 'tapped':
         _taps.add(null);
         return true;
@@ -123,14 +140,20 @@ class MethodChannelHomeWidget implements HomeWidget {
 ///
 /// iOS limits how often a widget redraws, so it's only told about changes
 /// that show: not the position moving on, and a new track together with its
-/// cover when that comes within [coverWait].
+/// cover when that comes within [coverWait]. While no widget is added, it's
+/// told nothing.
 class HomeWidgetController {
   HomeWidgetController({
     required this._playback,
     required this._widget,
     required this._loggedIn,
+    this._refresh,
   }) {
     _widget.onCommand = _run;
+    _widget.onEmpty = () {
+      _forget();
+      _changed();
+    };
     _playback.state.addListener(_changed);
     _loggedIn.addListener(_loginChanged);
     // What it shows is from before this launch.
@@ -145,17 +168,25 @@ class HomeWidgetController {
   /// counts as a seek.
   static const Duration seekTolerance = Duration(seconds: 2);
 
-  /// How often the widget is told again that a track still plays, for one
-  /// that runs long without a change. The widget stops saying it plays when
-  /// it hasn't heard for longer, such as after Rotor was closed.
+  /// How often a track that plays on without a change is asked for and saved
+  /// again. Only a state received since counts: the widget stops saying a
+  /// track plays when it has none this recent.
   static const Duration confirmEvery = Duration(minutes: 10);
 
   /// How long a button may take. The widget waits for the answer.
   static const Duration commandTimeout = Duration(seconds: 5);
 
+  /// How long a button that worked then waits for its result to be saved.
+  /// iOS redraws the widget as soon as it's answered.
+  static const Duration resultWait = Duration(milliseconds: 1500);
+
   final Playback _playback;
   final HomeWidget _widget;
   final ValueListenable<bool> _loggedIn;
+
+  /// Asks the player what plays now, if it can. The answer comes as a new
+  /// state in [_playback].
+  final Future<void> Function()? _refresh;
 
   /// When the connection was last missing. A player state from before then
   /// says nothing about now.
@@ -171,6 +202,9 @@ class HomeWidgetController {
   Uint8List? _cover;
 
   Timer? _confirmation;
+
+  /// The buttons that wait for a change to be saved.
+  final List<_Press> _awaitingChange = <_Press>[];
 
   bool _syncing = false;
   bool _dirty = false;
@@ -234,30 +268,60 @@ class HomeWidgetController {
       return;
     }
     final String? imageRef = player.imageRef;
+    final bool isChange = !_looksShown(player);
+    if (!isChange &&
+        (_shownCover || imageRef == null) &&
+        !_isConfirmation(player)) {
+      return;
+    }
+    if (!await _widget.isAdded()) {
+      if (_shown != null) {
+        _forget();
+        await _widget.clear();
+      }
+      return;
+    }
     if (imageRef != null && imageRef != _coverRef) {
       await _loadCover(imageRef);
-      if (_playback.state.value.player != player ||
-          !_connected ||
-          !_loggedIn.value) {
-        // Something newer to show.
-        _dirty = true;
-        return;
-      }
+    }
+    if (_playback.state.value.player != player ||
+        !_connected ||
+        !_loggedIn.value) {
+      // Something newer to show.
+      _dirty = true;
+      return;
     }
     final Uint8List? cover = imageRef == _coverRef ? _cover : null;
-    if (_looksShown(player) && (_shownCover || cover == null)) {
+    if (!isChange && cover == null && !_isConfirmation(player)) {
       return;
     }
     _shown = player;
     _shownCover = cover != null;
     _confirmation?.cancel();
-    _confirmation = player.isPaused
+    _confirmation = player.isPaused || _refresh == null
         ? null
-        : Timer.periodic(
-            confirmEvery,
-            (_) => unawaited(_widget.show(player, cover: cover)),
-          );
+        : Timer.periodic(confirmEvery, (_) => unawaited(_refresh()));
     await _widget.show(player, cover: cover);
+    if (isChange) {
+      for (final _Press press in _awaitingChange) {
+        // Not what was reported before the press, but saved only now.
+        if (!(player.reportedAt?.isBefore(press.at) ?? false) &&
+            !press.changed.isCompleted) {
+          press.changed.complete();
+        }
+      }
+    }
+  }
+
+  /// Whether [player] says that the track shown still plays, long enough
+  /// after the widget last heard so.
+  bool _isConfirmation(PlayerState player) {
+    final DateTime? from = _shown?.reportedAt;
+    final DateTime? to = player.reportedAt;
+    return !player.isPaused &&
+        from != null &&
+        to != null &&
+        to.difference(from) >= confirmEvery;
   }
 
   /// The widget shows nothing as playing now.
@@ -275,8 +339,9 @@ class HomeWidgetController {
         reportedAt.isBefore(disconnectedAt);
   }
 
-  /// Loads the cover, for up to [coverWait]. One that comes later is shown
-  /// then, if it's still the right one.
+  /// Loads the cover, for up to [coverWait], or not waiting for one that has
+  /// to load while a button waits. One that comes later is shown then, if
+  /// it's still the right one.
   Future<void> _loadCover(String imageRef) async {
     final Future<void> loaded = _playback.fetchImage(imageRef).then((
       Uint8List? cover,
@@ -289,7 +354,10 @@ class HomeWidgetController {
         _changed();
       }
     });
-    await loaded.timeout(coverWait, onTimeout: () {});
+    await loaded.timeout(
+      _awaitingChange.isEmpty ? coverWait : Duration.zero,
+      onTimeout: () {},
+    );
   }
 
   /// Whether the widget already looks as it would with [player]. While
@@ -319,16 +387,26 @@ class HomeWidgetController {
   /// Does what a button on the widget asks, through the same playback as
   /// the wheel. Only while connected: connecting may switch to the Spotify
   /// app, which can't be done from the home screen.
+  ///
+  /// iOS redraws the widget when this answers, so it first waits for what the
+  /// button changed to be saved, for up to [resultWait]. A button may also
+  /// change nothing that shows.
   Future<bool> _run(HomeWidgetCommand command) async {
     if (_disposed || !_connected || !_loggedIn.value) {
       return false;
     }
+    final _Press press = _Press(clock.now());
+    _awaitingChange.add(press);
     final Future<void> done = switch (command) {
       HomeWidgetCommand.playPause => _playback.togglePlayPause(),
       HomeWidgetCommand.next => _playback.skipNext(),
       HomeWidgetCommand.previous => _playback.skipPrevious(),
     };
     await done.timeout(commandTimeout, onTimeout: () {});
+    if (_connected) {
+      await press.changed.future.timeout(resultWait, onTimeout: () {});
+    }
+    _awaitingChange.remove(press);
     return _connected;
   }
 
@@ -338,4 +416,12 @@ class HomeWidgetController {
     _playback.state.removeListener(_changed);
     _loggedIn.removeListener(_loginChanged);
   }
+}
+
+/// A button on the widget that waits for its result to be saved.
+class _Press {
+  _Press(this.at);
+
+  final DateTime at;
+  final Completer<void> changed = Completer<void>();
 }
