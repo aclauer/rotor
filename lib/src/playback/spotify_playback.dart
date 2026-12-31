@@ -199,7 +199,7 @@ class SpotifyPlayback implements Playback {
 
   /// Whether Rotor has been used to control what plays, rather than only
   /// showing it. True from the first command on, and false again once
-  /// [showWhatPlays] connects to music that was started elsewhere. A
+  /// [showWhatPlays] finds music that was started elsewhere. A
   /// reconnect leaves it as it is.
   ValueListenable<bool> get hasCommands => _hasCommands;
   final ValueNotifier<bool> _hasCommands = ValueNotifier<bool>(false);
@@ -864,16 +864,11 @@ class SpotifyPlayback implements Playback {
       return;
     }
     if (await webPlayer.phoneIsPlaying() && isIdle()) {
-      _reconnectQuietly(
-        limit: showTimeout,
-        beforeConnected: () {
-          // This music wasn't started from Rotor, whatever Rotor was used for
-          // before. A command pressed meanwhile counts, though.
-          if (_queuedCommands == commands) {
-            _hasCommands.value = false;
-          }
-        },
-      );
+      // This music wasn't started from Rotor, whatever Rotor was used for
+      // before. Now rather than once connected: a connection that takes longer
+      // than [showTimeout] can still be made, and report what plays.
+      _hasCommands.value = false;
+      _reconnectQuietly(limit: showTimeout);
     }
   }
 
@@ -881,8 +876,7 @@ class SpotifyPlayback implements Playback {
   /// connecting, waiting for Spotify's return or already reconnecting.
   /// Never switches to Spotify and never reports an error. [limit] is how
   /// long the connection may take, by default [connectTimeout].
-  /// [beforeConnected] runs once it's made, before its state shows.
-  void _reconnectQuietly({Duration? limit, VoidCallback? beforeConnected}) {
+  void _reconnectQuietly({Duration? limit}) {
     _resumeReconnect = null;
     if (!_canReconnectQuietly || _reconnecting) {
       return;
@@ -893,7 +887,7 @@ class SpotifyPlayback implements Playback {
     final Future<void> done = _tail.then((_) async {
       try {
         if (_canReconnectQuietly) {
-          await _connectQuietly(limit: limit, beforeConnected: beforeConnected);
+          await _connectQuietly(limit: limit);
         }
       } on Object catch (error) {
         if (kDebugMode) {
@@ -918,10 +912,7 @@ class SpotifyPlayback implements Playback {
   ///
   /// With a [limit] shorter than usual, running out of it says nothing about
   /// Spotify, so the next command still tries the token first.
-  Future<void> _connectQuietly({
-    Duration? limit,
-    VoidCallback? beforeConnected,
-  }) async {
+  Future<void> _connectQuietly({Duration? limit}) async {
     if (_disposed || clientId.isEmpty) {
       return;
     }
@@ -933,15 +924,27 @@ class SpotifyPlayback implements Playback {
     if (token == null || _disposed) {
       return;
     }
+    final Stopwatch watch = clock.stopwatch()..start();
+    final Future<void> connected = _remote.connect(
+      clientId: clientId,
+      redirectUri: redirectUri,
+      accessToken: token,
+    );
     try {
-      await _remote
-          .connect(
-            clientId: clientId,
-            redirectUri: redirectUri,
-            accessToken: token,
-          )
-          .timeout(limit ?? connectTimeout);
+      await connected.timeout(limit ?? connectTimeout);
+      debugPrint(
+        'Playback: connected quietly in ${watch.elapsedMilliseconds} ms',
+      );
     } on TimeoutException {
+      unawaited(
+        connected.then(
+          (_) => debugPrint(
+            'Playback: connected quietly in ${watch.elapsedMilliseconds} ms, '
+            'after Rotor stopped waiting',
+          ),
+          onError: (Object _) {},
+        ),
+      );
       if (limit != null) {
         return;
       }
@@ -968,7 +971,6 @@ class SpotifyPlayback implements Playback {
       await _remote.disconnect().catchError((Object _) {});
       return;
     }
-    beforeConnected?.call();
     await _connected();
   }
 

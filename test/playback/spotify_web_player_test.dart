@@ -1187,6 +1187,34 @@ void main() {
         expect(playback.hasCommands.value, isTrue);
       });
 
+      test('still counts as unused when the connection comes late', () async {
+        await playback.skipNext();
+        remote.dropConnection();
+        await pumpEventQueue();
+        expect(playback.hasCommands.value, isTrue);
+
+        final Completer<void> gate = remote.connectGate = Completer<void>();
+        await playback.showWhatPlays();
+        await Future<void>.delayed(SpotifyPlayback.showTimeout * 2);
+        gate.complete();
+        await pumpEventQueue();
+        remote.report(
+          const PlayerState(
+            trackUri: 'spotify:track:a',
+            trackName: 'A',
+            artistName: 'Artist',
+            albumName: 'Album',
+            position: Duration.zero,
+            duration: Duration(minutes: 3),
+            isPaused: false,
+          ),
+        );
+        await pumpEventQueue();
+
+        expect(playback.state.value.player?.trackUri, 'spotify:track:a');
+        expect(playback.hasCommands.value, isFalse);
+      });
+
       test('a command pressed while it connects counts', () async {
         final Completer<void> gate = remote.connectGate = Completer<void>();
         await playback.showWhatPlays();
