@@ -960,7 +960,21 @@ class SpotifyWebPlayer {
     bool contextMayBeRefused = false,
   }) async {
     try {
-      await _send('PUT', url, attempt, body: body, onSend: attempt.playSent);
+      await _send(
+        'PUT',
+        url,
+        attempt,
+        body: <String, Object>{
+          ...body,
+          // Without a position, a given device may go on from where Spotify
+          // has the same track, which counts on after an app that was closed
+          // while it played.
+          if (attempt.path == WebPlayPath.givenDevice &&
+              !body.containsKey('position_ms'))
+            'position_ms': 0,
+        },
+        onSend: attempt.playSent,
+      );
       attempt.playUnanswered = false;
     } on SpotifyApiUnreachable {
       rethrow;

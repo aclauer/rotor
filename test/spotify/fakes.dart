@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:rotor/src/spotify/auth_browser.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
+import 'package:rotor/src/spotify/spotify_config.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_tokens.dart';
@@ -89,8 +90,8 @@ class FakeSpotifyAuth implements SpotifyAuth {
   /// How many [accessToken] calls asked for a refresh.
   int forceRefreshCalls = 0;
 
-  /// What [grantedScopes] answers.
-  Set<String>? scopes;
+  /// What [grantedScopes] answers: every permission, as after a new login.
+  Set<String>? scopes = SpotifyScopes.all.toSet();
 
   /// What [grantedScopes] answers after the next successful [logIn], if set.
   Set<String>? newScopes;
