@@ -27,6 +27,10 @@ abstract final class PermissionPrompt {
   /// user chose Not Now or MENU. The current login is kept until a new one
   /// succeeds, so a cancelled or failed one changes nothing, and the screen
   /// stays to try again.
+  ///
+  /// The new login may be another account. After a prompt, load again
+  /// anything the feature needs from Spotify: items loaded before it may
+  /// belong to the login before.
   static Future<bool> ensure(
     BuildContext context, {
     required SpotifyAccount account,
@@ -36,6 +40,7 @@ abstract final class PermissionPrompt {
   }) async {
     final NavigatorState navigator = Navigator.of(context);
     final ModalRoute<Object?>? route = ModalRoute.of(context);
+    final int session = account.session;
     if (await account.hasPermissions(scopes)) {
       return true;
     }
@@ -43,30 +48,39 @@ abstract final class PermissionPrompt {
     if (!navigator.mounted || !(route?.isCurrent ?? true)) {
       return false;
     }
-    return await navigator.push(
-          ScreenRoute<bool>(
-            ListSpec.source(
-              title: title,
-              source: (_) => PermissionPromptSource(
-                account: account,
-                scopes: scopes,
-                reason: reason,
-              ),
-            ),
-          ),
-        ) ??
-        false;
+    late final ScreenRoute<bool> prompt;
+    prompt = ScreenRoute<bool>(
+      ListSpec.source(
+        title: title,
+        source: (_) => PermissionPromptSource(
+          account: account,
+          session: session,
+          scopes: scopes,
+          reason: reason,
+          onGranted: () {
+            if (prompt.isCurrent) {
+              navigator.pop(true);
+            }
+          },
+        ),
+      ),
+    );
+    return await navigator.push(prompt) ?? false;
   }
 }
 
-/// The rows of the [PermissionPrompt] screen.
+/// The rows of the [PermissionPrompt] screen. Any login that succeeds while
+/// it's open counts, whether or not it was started here.
 class PermissionPromptSource extends ChangeNotifier implements ListSource {
   PermissionPromptSource({
     required this.account,
+    required this._session,
     required this.scopes,
     required this.reason,
-  }) : _session = account.session {
+    required this.onGranted,
+  }) : _sawLogin = account.isBusy {
     account.addListener(_accountChanged);
+    _checkSession();
   }
 
   final SpotifyAccount account;
@@ -77,18 +91,18 @@ class PermissionPromptSource extends ChangeNotifier implements ListSource {
   /// Why the feature needs them, for the user.
   final String reason;
 
+  /// Called once a new login has the permissions.
+  final VoidCallback onGranted;
+
+  // The login the permissions were last checked for.
   int _session;
   late ListRows _value = _rows();
   bool _disposed = false;
 
-  // Whether a login was started here: only its error is shown, not one left
-  // from an earlier login.
-  bool _tried = false;
+  // Whether a login ran while the screen was open: only its error is shown,
+  // not one left from an earlier login.
+  bool _sawLogin;
   bool _notGranted = false;
-
-  // The screen, to close once the permissions are there.
-  NavigatorState? _navigator;
-  ModalRoute<Object?>? _route;
 
   @override
   ListRows get value => _value;
@@ -96,25 +110,22 @@ class PermissionPromptSource extends ChangeNotifier implements ListSource {
   @override
   void request(int count) {}
 
-  void _logIn(BuildContext context) {
+  void _accountChanged() {
     if (account.isBusy) {
-      return;
+      _sawLogin = true;
+      _notGranted = false;
     }
-    _navigator = Navigator.of(context);
-    _route = ModalRoute.of(context);
-    _tried = true;
-    _notGranted = false;
-    unawaited(account.logIn());
+    _checkSession();
+    _update();
   }
 
-  void _accountChanged() {
+  void _checkSession() {
     if (account.session != _session) {
       _session = account.session;
       if (account.isLoggedIn) {
         unawaited(_checkNewLogin());
       }
     }
-    _update();
   }
 
   Future<void> _checkNewLogin() async {
@@ -124,9 +135,7 @@ class PermissionPromptSource extends ChangeNotifier implements ListSource {
       return;
     }
     if (granted) {
-      if (_route?.isCurrent ?? false) {
-        _navigator?.pop(true);
-      }
+      onGranted();
       return;
     }
     _notGranted = true;
@@ -141,22 +150,26 @@ class PermissionPromptSource extends ChangeNotifier implements ListSource {
   }
 
   ListRows _rows() {
-    final String? error = !_tried || account.isBusy
+    final String? error = !_sawLogin || account.isBusy
         ? null
         : account.error ??
               (_notGranted ? PermissionPrompt.notGrantedMessage : null);
     return ListRows(
       items: <ListItem>[
-        ListItem(title: PermissionPrompt.logInAgainTitle, onSelect: _logIn),
+        ListItem(
+          title: PermissionPrompt.logInAgainTitle,
+          // Does nothing while a login runs.
+          onSelect: (_) => unawaited(account.logIn()),
+        ),
         ListItem(
           title: PermissionPrompt.notNowTitle,
           onSelect: (BuildContext context) => Navigator.of(context).pop(false),
         ),
       ],
       isLoading: account.isBusy,
-      error: error,
-      errorMessage: error,
-      note: reason,
+      // In the note rather than as the list's error, whose one line would
+      // cut a long message off.
+      note: error == null ? reason : '$error\n\n$reason',
     );
   }
 

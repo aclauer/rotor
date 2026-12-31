@@ -573,6 +573,36 @@ void main() {
     expect(requests, isEmpty);
   });
 
+  test('a new login that can\'t be stored keeps the old one', () async {
+    final SpotifyTokens old = storedTokens(
+      expiresAt: now.add(const Duration(hours: 1)),
+    );
+    store
+      ..tokens = old
+      ..writeError = PlatformException(code: 'keychain');
+    final SpotifyAuthService auth = service(handler: (_) => tokenResponse());
+
+    await expectLater(auth.logIn(), throwsA(isA<PlatformException>()));
+
+    expect(await auth.accessToken(), 'access-old');
+    expect(store.tokens, old);
+  });
+
+  test('a refresh that can\'t be stored still counts', () async {
+    store
+      ..tokens = storedTokens(expiresAt: now)
+      ..writeError = PlatformException(code: 'keychain');
+    final SpotifyAuthService auth = service(handler: (_) => tokenResponse());
+
+    expect(await auth.accessToken(), 'access-new');
+
+    // The next refresh sends the new refresh token, and is stored.
+    store.writeError = null;
+    await auth.accessToken(forceRefresh: true);
+    expect(requests.last.bodyFields['refresh_token'], 'refresh-new');
+    expect(store.tokens!.refreshToken, 'refresh-new');
+  });
+
   test('reports the scopes of the stored grant, if known', () async {
     final SpotifyAuthService auth = service(handler: (_) => tokenResponse());
     expect(await auth.grantedScopes(), isNull);

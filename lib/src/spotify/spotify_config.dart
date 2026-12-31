@@ -88,9 +88,8 @@ abstract final class SpotifyScopes {
     // The subscription level (`product` in `GET /v1/me`), to check for
     // Premium before using App Remote. The display name needs no scope.
     'user-read-private',
-    // Playing through Spotify's Web Playback SDK, which also requires the
-    // email and `user-read-private` scopes. Rotor doesn't read the email.
     'streaming',
+    // Required together with `streaming`.
     'user-read-email',
   ];
 }

@@ -630,12 +630,26 @@ class ListScreenState extends State<ListScreen> {
                     left: ListRow.padding,
                     right: ListRow.padding,
                     bottom: 0,
-                    child: Text(
-                      note,
-                      key: ListScreen.noteKey,
-                      overflow: TextOverflow.fade,
-                      textScaler: TextScaler.noScaling,
-                      style: theme.listDetailTextStyle,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.topLeft,
+                      child: SizedBox(
+                        width: math.max(
+                          0,
+                          (constraints.maxWidth -
+                                  (art == null
+                                      ? 0
+                                      : constraints.maxWidth *
+                                            ListScreen.artPanelFraction)) -
+                              2 * ListRow.padding,
+                        ),
+                        child: Text(
+                          note,
+                          key: ListScreen.noteKey,
+                          textScaler: TextScaler.noScaling,
+                          style: theme.listDetailTextStyle,
+                        ),
+                      ),
                     ),
                   ),
                 ],
