@@ -9,6 +9,7 @@ import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/permission_prompt.dart';
+import 'package:rotor/src/library/song_artist_row.dart';
 import 'package:rotor/src/library/song_links.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
@@ -173,6 +174,7 @@ void main() {
       LibraryOptions.removeTitle,
       SongLinks.albumTitle,
       SongLinks.artistTitle,
+      SongArtistRow.addTitle,
     ]);
     // The hold didn't also play the song.
     expect(playback.requests, isEmpty);
@@ -214,6 +216,7 @@ void main() {
       GetInfo.title,
       LibraryOptions.addTitle,
       SongLinks.artistTitle,
+      SongArtistRow.addTitle,
     ]);
 
     await change(tester);
@@ -253,8 +256,8 @@ void main() {
     expect(_titles(tester), <String>[
       GetInfo.title,
       LibraryOptions.addTitle,
-      SongLinks.albumTitle,
       SongLinks.artistTitle,
+      SongArtistRow.addTitle,
     ]);
     await change(tester);
     await confirm(tester);
@@ -413,6 +416,7 @@ void main() {
       LibraryOptions.checkingTitle,
       SongLinks.albumTitle,
       SongLinks.artistTitle,
+      SongArtistRow.checkingTitle,
     ]);
     expect(_status(tester), isNull);
     expect(_selected(tester), 0);
@@ -433,6 +437,7 @@ void main() {
       LibraryOptions.removeTitle,
       SongLinks.albumTitle,
       SongLinks.artistTitle,
+      SongArtistRow.addTitle,
     ]);
     expect(_selected(tester), 0);
     await pressCenter(tester);
@@ -477,6 +482,7 @@ void main() {
       LibraryOptions.removeTitle,
       SongLinks.albumTitle,
       SongLinks.artistTitle,
+      SongArtistRow.addTitle,
     ]);
 
     // MENU cancels too.
@@ -512,7 +518,8 @@ void main() {
     await account.logOut();
     await account.logIn();
     await tester.pumpAndSettle();
-    expect(library.calls['isInLibrary'], checks + 1);
+    // The song and its artist.
+    expect(library.calls['isInLibrary'], checks + 2);
 
     await confirmRemove(tester);
     await tester.pumpAndSettle();
@@ -524,6 +531,7 @@ void main() {
       LibraryOptions.addTitle,
       SongLinks.albumTitle,
       SongLinks.artistTitle,
+      SongArtistRow.addTitle,
     ]);
   });
 
@@ -556,6 +564,7 @@ void main() {
       LibraryOptions.removeTitle,
       SongLinks.albumTitle,
       SongLinks.artistTitle,
+      SongArtistRow.addTitle,
     ]);
     await pressMenu(tester);
 
@@ -616,6 +625,7 @@ void main() {
       LibraryOptions.removeTitle,
       SongLinks.albumTitle,
       SongLinks.artistTitle,
+      SongArtistRow.addTitle,
     ]);
     // Not on the row that came back in the place of the one highlighted.
     expect(_selected(tester), 0);
@@ -637,6 +647,7 @@ void main() {
       LibraryOptions.removeTitle,
       SongLinks.albumTitle,
       SongLinks.artistTitle,
+      SongArtistRow.addTitle,
     ]);
     expect(_status(tester), 'Spotify request failed (HTTP 500).');
 
@@ -666,13 +677,15 @@ void main() {
     final int checks = library.calls['isInLibrary']!;
     await pressCenter(tester);
     expect(auth.logInCalls, 1);
-    expect(library.calls['isInLibrary'], checks + 1);
+    // The song and its artist.
+    expect(library.calls['isInLibrary'], checks + 2);
     expect(_title(tester), 'apple');
     expect(_titles(tester), <String>[
       GetInfo.title,
       LibraryOptions.removeTitle,
       SongLinks.albumTitle,
       SongLinks.artistTitle,
+      SongArtistRow.addTitle,
     ]);
 
     await change(tester);
@@ -714,6 +727,7 @@ void main() {
       LibraryOptions.removeTitle,
       SongLinks.albumTitle,
       SongLinks.artistTitle,
+      SongArtistRow.addTitle,
     ]);
     expect(_status(tester), const SpotifyApiForbidden().message);
   });
@@ -974,8 +988,10 @@ void main() {
         openedFrom: openedFrom,
       );
       addTearDown(source.dispose);
+      // Get Info, the library row, and the artist's own row last.
       return source.value.items
           .skip(2)
+          .where((ListItem item) => item.title != SongArtistRow.checkingTitle)
           .map((ListItem item) => '${item.title}: ${item.detail}')
           .toList();
     }

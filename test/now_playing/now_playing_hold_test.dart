@@ -168,7 +168,8 @@ void main() {
       await openNowPlaying(tester, _playing('spotify:track:drive'));
       library.tracks['drive'] = drive();
       await holdCenter(tester);
-      expect(library.calls['track'], isNull);
+      // Looked up once, for every row that needs it.
+      expect(library.calls['track'], 1);
 
       await choose(tester, SongLinks.albumTitle);
 
@@ -221,8 +222,8 @@ void main() {
     ) async {
       await openNowPlaying(tester, _playing('spotify:track:drive'));
       library.tracks['drive'] = drive();
-      await holdCenter(tester);
       final Completer<void> gate = library.gate = Completer<void>();
+      await holdCenter(tester);
       await choose(tester, SongLinks.albumTitle);
       expect(find.text(ListScreen.loadingMessage), findsOneWidget);
 
