@@ -119,7 +119,14 @@ class FakeSpotifyHost {
 
   static Future<void> clearLogin() => SecureTokenStore().clear();
 
-  /// Calls started by an earlier launch run in that launch's zone.
+  /// Whether an app launched here is running this code.
+  static bool get isInApp => Zone.current[_launchKey] != null;
+
+  /// Answers the app launched last, and fails calls of earlier ones.
+  ///
+  /// An app's own code runs in its launch's zone. Code the test or the
+  /// system starts doesn't, but only the app launched last hears from them
+  /// (see `JourneyBinding.forgetApp`).
   ChannelHandler fromThisLaunch(ChannelHandler handler) =>
       _fromThisLaunch(handler);
 
