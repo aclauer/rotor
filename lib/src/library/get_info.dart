@@ -72,15 +72,17 @@ abstract final class GetInfo {
   static const String yearLabel = 'Year';
   static const String dateAddedLabel = 'Date Added';
   static const String tracksLabel = 'Tracks';
-  static const String playsThisWeekLabel = 'Plays This Week';
   static const String albumsInLibraryLabel = 'Albums in Library';
   static const String followedLabel = 'Followed';
 
   /// The value of a row whose value is still loading.
   static const String loadingValue = 'Loading…';
 
-  /// Last Played for a song with no play in the history.
-  static const String neverPlayed = 'Never';
+  /// Last Played for a song with no play in an empty history.
+  static const String noHistory = '—';
+
+  /// What a screen reader reads for [noHistory].
+  static const String spokenNoHistory = 'Unknown';
 
   /// The row that opens Get Info for [subject], with [art] in the art
   /// panel. Without a [SpotifyScope], the screen says it isn't logged in.
@@ -119,10 +121,19 @@ abstract final class GetInfo {
   );
 
   /// The Plays label: "Plays since Dec 4", from the day of the oldest play
-  /// in the history, or "Plays" when the history is empty.
-  static String playsLabelSince(DateTime? firstPlay) => firstPlay == null
-      ? playsLabel
-      : '$playsLabel since ${DateFormat('MMM d', 'en_US').format(firstPlay.toLocal())}';
+  /// in the history, or "Plays" when the history is empty. Songs and
+  /// artists use the same label, so their counts read as the same window.
+  static String playsLabelSince(DateTime? firstPlay) =>
+      firstPlay == null ? playsLabel : '$playsLabel since ${_day(firstPlay)}';
+
+  /// Last Played for a song the history has no play of: "Not since Dec 4",
+  /// from the day of the oldest play in the history, since the history
+  /// can't tell what played before it, or [noHistory] when it's empty.
+  static String notPlayedSince(DateTime? firstPlay) =>
+      firstPlay == null ? noHistory : 'Not since ${_day(firstPlay)}';
+
+  static String _day(DateTime time) =>
+      DateFormat('MMM d', 'en_US').format(time.toLocal());
 
   /// When a play was, for Last Played: "Today 8:14 PM",
   /// "Yesterday 8:14 PM", else the weekday, such as "Mon 8:14 PM", which
@@ -272,8 +283,13 @@ class GetInfoSource extends ChangeNotifier implements ListSource {
     notifyListeners();
   }
 
-  ListItem _info(String label, String value) =>
-      ListItem(title: label, detail: value, speaksDetail: true);
+  ListItem _info(String label, String value) => ListItem(
+    title: label,
+    detail: value,
+    spokenDetail: value == GetInfo.noHistory ? GetInfo.spokenNoHistory : null,
+    speaksDetail: true,
+    shrinksToFit: true,
+  );
 
   ListRows _rows() {
     final ListeningHistory history = spotify.history;
@@ -324,15 +340,13 @@ class GetInfoSource extends ChangeNotifier implements ListSource {
     final String? albumName = _nonEmpty(album?.name);
     final String? artists = _nonEmpty(track.artistNames);
     final String? year = GetInfo.year(album?.releaseDate);
+    final DateTime? firstPlay = all.isEmpty ? null : all.first.playedAt;
     return <ListItem>[
-      _info(
-        GetInfo.playsLabelSince(all.isEmpty ? null : all.first.playedAt),
-        '${plays.length}',
-      ),
+      _info(GetInfo.playsLabelSince(firstPlay), '${plays.length}'),
       _info(
         GetInfo.lastPlayedLabel,
         plays.isEmpty
-            ? GetInfo.neverPlayed
+            ? GetInfo.notPlayedSince(firstPlay)
             : GetInfo.lastPlayed(plays.last.playedAt, spotify.clock()),
       ),
       if (track.duration > Duration.zero)
@@ -350,6 +364,9 @@ class GetInfoSource extends ChangeNotifier implements ListSource {
     required bool failed,
   }) {
     final String? year = GetInfo.year(album.releaseDate);
+    final String? artists = _nonEmpty(
+      album.artists.map((SpotifyArtist artist) => artist.name).join(', '),
+    );
     final List<SpotifyTrack> tracks = tracksReady
         ? spotify.albumTracks(album).items
         : const <SpotifyTrack>[];
@@ -369,6 +386,7 @@ class GetInfoSource extends ChangeNotifier implements ListSource {
       }
     }
     return <ListItem>[
+      if (artists != null) _info(GetInfo.artistLabel, artists),
       if (year != null) _info(GetInfo.yearLabel, year),
       if (count != null) _info(GetInfo.tracksLabel, '$count'),
       if (!tracksReady && !failed)
@@ -385,7 +403,8 @@ class GetInfoSource extends ChangeNotifier implements ListSource {
     bool albumsReady, {
     required bool failed,
   }) {
-    final int plays = history.plays
+    final List<HistoryPlay> all = history.plays;
+    final int plays = all
         .where((HistoryPlay play) => GetInfo.playedBy(play, artist))
         .length;
     final int albums = spotify.savedAlbums.items
@@ -396,7 +415,10 @@ class GetInfoSource extends ChangeNotifier implements ListSource {
         .length;
     final bool? followed = _followed;
     return <ListItem>[
-      _info(GetInfo.playsThisWeekLabel, '$plays'),
+      _info(
+        GetInfo.playsLabelSince(all.isEmpty ? null : all.first.playedAt),
+        '$plays',
+      ),
       if (albumsReady)
         _info(GetInfo.albumsInLibraryLabel, '$albums')
       else if (!failed)

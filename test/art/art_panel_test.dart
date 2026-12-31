@@ -661,6 +661,22 @@ void main() {
         ),
         cover,
       );
+      expect(
+        imagesOf(
+          StatsMenu.artistRow(spotify)(
+            SpotifyRanked<SpotifyArtist>(
+              1,
+              SpotifyArtist(
+                id: 'r',
+                uri: 'spotify:artist:r',
+                name: 'R',
+                images: cover,
+              ),
+            ),
+          ),
+        ),
+        cover,
+      );
       final SpotifyPlaylist playlist = SpotifyPlaylist(
         id: 'p',
         uri: 'spotify:playlist:p',
