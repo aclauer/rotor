@@ -207,6 +207,14 @@ void main() {
     });
   });
 
+  test('asks whether something else uses the sound', () async {
+    for (final Object? answered in <Object?>[true, false, null]) {
+      answer((MethodCall call) => answered);
+      expect(await player.isSoundInUse(), answered != false);
+    }
+    expect(calls.last.method, 'isSoundInUse');
+  });
+
   group('ready', () {
     test('gives the device ID, and goes away and comes back', () async {
       await player.load(accessToken);
