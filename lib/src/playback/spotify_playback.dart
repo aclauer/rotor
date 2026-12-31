@@ -53,8 +53,8 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 /// doesn't report it starting within [startCheckTimeout], it tries
 /// [PlayShuffled.alternativeContextUri], then
 /// [PlayShuffled.fallbackTrackUri]. If shuffle can't be turned on, nothing
-/// plays. A context that played already counts as started only with another
-/// track, or once its track starts over.
+/// plays. A context that played already may play on: that counts as started
+/// unless Spotify reports shuffle off.
 ///
 /// **Playing without a connection.** With a [SpotifyWebPlayer], a selection
 /// made while not connected first goes through the Web API, which starts
@@ -362,10 +362,12 @@ class SpotifyPlayback implements Playback {
               playedFrom = 0;
             }
           case PlayContext(:final String uri):
-            // Also after a switch: if shuffle was on, Spotify started it at
-            // a random track.
-            await _setShuffleOff();
-            await _remote.play(uri);
+            // After a switch, Spotify may have started it already, but at a
+            // random track if shuffle was on.
+            if (started != uri || !await _playsInOrder(uri)) {
+              await _setShuffleOff();
+              await _remote.play(uri);
+            }
           case PlayTrackList(:final String trackUri):
             // App Remote can't start a list of tracks: the selected one
             // plays on its own.
@@ -1087,33 +1089,64 @@ class SpotifyPlayback implements Playback {
     await _remote.play(fallback);
   }
 
-  /// Plays [contextUri] and answers whether Spotify started it: a player
-  /// state with another track than before, or from that context. When the
-  /// context played already, its state alone says nothing, so the track must
-  /// have started over. Throws the [SpotifyRemoteException] of a refused
-  /// context.
+  /// Whether Spotify surely plays the context [uri] with shuffle off.
+  Future<bool> _playsInOrder(String uri) async {
+    try {
+      final PlayerState? player = await _remote.playerState();
+      return player != null &&
+          player.contextUri == uri &&
+          !player.isPaused &&
+          player.isShuffling == false;
+    } on SpotifyRemoteException catch (error) {
+      if (error.error != SpotifyRemoteError.requestFailed) {
+        rethrow;
+      }
+      return false;
+    }
+  }
+
+  /// Plays [contextUri] and answers whether Spotify started it. Throws the
+  /// [SpotifyRemoteException] of a refused context.
+  ///
+  /// Another track than before, the context when another one played before,
+  /// a track that started over, or a paused player that plays now says so at
+  /// once. Spotify may also shuffle a context that plays already and let its
+  /// track play on. So without any of those, what plays after
+  /// [startCheckTimeout] decides: that context, unless shuffle is off.
   Future<bool> _playShuffledContext(String contextUri) {
     final PlayerState? before = _state.value.player;
     bool started(PlayerState player) =>
         player.trackUri != before?.trackUri ||
-        (player.contextUri == contextUri &&
-            (before?.contextUri != contextUri ||
-                _startedOver(player, before!)));
+        (_isSameContext(player.contextUri, contextUri) &&
+            !_isSameContext(before?.contextUri, contextUri)) ||
+        (before!.isPaused && !player.isPaused) ||
+        _startedOver(player, before);
     return _checkStart(
       () => _remote.play(contextUri),
       decide: (PlayerState player) => started(player) ? true : null,
-      onTimeout: (PlayerState? player) => player != null && started(player),
+      onTimeout: (PlayerState? player) =>
+          player != null &&
+          (started(player) ||
+              (_isSameContext(player.contextUri, contextUri) &&
+                  !player.isPaused &&
+                  player.isShuffling != false)),
     );
   }
 
+  /// Whether [a] and [b] name the same context. The liked songs go by more
+  /// than one URI.
+  static bool _isSameContext(String? a, String b) =>
+      a == b ||
+      (a != null &&
+          SpotifyWebPlayer.isQueueOnly(a) &&
+          SpotifyWebPlayer.isQueueOnly(b));
+
   /// Whether the track of [player] started over since [before], a state of the
-  /// same track. In its first [restartTolerance], where that can't be told,
-  /// it counts as started over.
+  /// same track: it's behind where it would have played on to.
   static bool _startedOver(PlayerState player, PlayerState before) {
     final DateTime now = clock.now();
-    final Duration playedOn = TrackProgress.positionAt(before, now);
-    return playedOn < restartTolerance ||
-        TrackProgress.positionAt(player, now) <= playedOn - restartTolerance;
+    return TrackProgress.positionAt(player, now) + restartTolerance <=
+        TrackProgress.positionAt(before, now);
   }
 
   /// Runs [command], watching the player states Spotify reports from before

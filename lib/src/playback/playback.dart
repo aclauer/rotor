@@ -102,6 +102,7 @@ class PlayerState {
     this.contextTitle,
     this.playbackSpeed = 1,
     this.canSeek = true,
+    this.isShuffling,
     this.reportedAt,
   });
 
@@ -138,6 +139,10 @@ class PlayerState {
           ? (map['playbackSpeed']! as num).toDouble()
           : 1,
       canSeek: map['canSeek'] != false,
+      isShuffling: switch (map['isShuffling']) {
+        final bool on => on,
+        _ => null,
+      },
     );
   }
 
@@ -156,6 +161,7 @@ class PlayerState {
     contextTitle: contextTitle,
     playbackSpeed: playbackSpeed,
     canSeek: canSeek,
+    isShuffling: isShuffling,
     reportedAt: time,
   );
 
@@ -188,6 +194,9 @@ class PlayerState {
   /// Whether Spotify allows seeking in this track.
   final bool canSeek;
 
+  /// Whether shuffle is on, or null when that isn't known.
+  final bool? isShuffling;
+
   /// When Rotor received this state, so the position can move on from
   /// [position] until the next one. Null for a state not received yet.
   final DateTime? reportedAt;
@@ -212,6 +221,7 @@ class PlayerState {
       other.contextTitle == contextTitle &&
       other.playbackSpeed == playbackSpeed &&
       other.canSeek == canSeek &&
+      other.isShuffling == isShuffling &&
       other.reportedAt == reportedAt;
 
   @override
@@ -229,6 +239,7 @@ class PlayerState {
     contextTitle,
     playbackSpeed,
     canSeek,
+    isShuffling,
     reportedAt,
   );
 }
