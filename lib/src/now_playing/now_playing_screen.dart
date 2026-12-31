@@ -542,6 +542,8 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
       _endScrub();
     } else if (_upNext.currentState?.select() ?? false) {
       // The highlighted song plays, or the press came too late for it.
+    } else if (_upNext.currentState?.tryAgain() ?? false) {
+      // The press was for the error Up Next shows.
     } else if (_hasPanels && _panels.length > 1) {
       final List<NowPlayingPanel> panels = _panels;
       setState(

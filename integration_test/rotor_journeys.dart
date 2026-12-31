@@ -1322,6 +1322,13 @@ void main() {
       expect(rotor.player.currentName, episode);
     });
 
+    /// Switches the panel through Up Next and off, and back to the lyrics.
+    Future<void> allRound(RotorRobot rotor) async {
+      for (int i = 0; i < NowPlayingPanel.values.length; i++) {
+        await rotor.center();
+      }
+    }
+
     testWidgets('a failure says why, and switching them on tries again', (
       WidgetTester tester,
     ) async {
@@ -1332,12 +1339,10 @@ void main() {
       await rotor.see(LyricsFailure.unreachable.message);
       rotor.spotify.online = true;
       lrclib.failWith = 500;
-      await rotor.center();
-      await rotor.center();
+      await allRound(rotor);
       await rotor.see(LyricsFailure.failed.message);
       lrclib.failWith = null;
-      await rotor.center();
-      await rotor.center();
+      await allRound(rotor);
       await seeInTime(rotor);
     });
 
@@ -1374,7 +1379,7 @@ void main() {
       final String song = FakeCatalog.nameOf(album(rotor.spotify).first);
       await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio', song]);
       await rotor.seeNowPlaying(song);
-      await rotor.center();
+      // The panel is as it was left.
       await seeInTime(rotor);
       expect(rotor.spotify.lrclib.requests, hasLength(1));
 
@@ -1531,7 +1536,7 @@ void main() {
       await seeFollowing(rotor);
     });
 
-    testWidgets('a failure shows, and opening it again tries again', (
+    testWidgets('a failure shows, and the center button tries again', (
       WidgetTester tester,
     ) async {
       final RotorRobot rotor = await RotorRobot.install(tester);
@@ -1547,8 +1552,9 @@ void main() {
         'the message',
         () => rotor.screenText().contains('HTTP 500'),
       );
-      await rotor.center();
-      await rotor.center();
+      await rotor.see(ListScreen.retryHint);
+      // Moments after the failure, a press asks nothing.
+      await tester.pump(const Duration(seconds: 2));
       await rotor.center();
       await seeFollowing(rotor);
     });

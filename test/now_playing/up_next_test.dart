@@ -1152,7 +1152,13 @@ void main() {
       WidgetTester tester,
     ) async {
       player.lateAnswers.addAll(<SpotifyUpNext>[late(), late(), late()]);
-      await open(tester);
+      await start(
+        tester,
+        withLyrics: false,
+        phone: narrowPhone,
+        largeText: true,
+      );
+      await pressCenter(tester);
       for (final Duration delay in UpNextSource.retryDelays) {
         await tester.pump(delay);
         await tester.pump();
@@ -1252,12 +1258,58 @@ void main() {
       await tester.pump(const Duration(minutes: 5));
       expect(player.reads, 2);
 
-      // Opening it again asks.
-      await pressCenter(tester);
+      // The wait Spotify asked for is over.
+      expect(find.text(ListScreen.retryHint), findsOneWidget);
       player.queueError = null;
       await pressCenter(tester);
+      await tester.pump();
       expect(player.reads, 3);
       expect(rows(tester).first, 'Amber');
+    });
+
+    testWidgets('that fail are asked for again with center, once', (
+      WidgetTester tester,
+    ) async {
+      player.queueError = const SpotifyApiFailed(500);
+      await start(
+        tester,
+        withLyrics: false,
+        phone: narrowPhone,
+        largeText: true,
+      );
+      await pressCenter(tester);
+      expect(find.text(ListScreen.retryHint), findsOneWidget);
+
+      // Moments after the failure, a press asks nothing and isn't used up.
+      await pressCenter(tester);
+      expect(find.text(ListScreen.loadingMessage), findsOneWidget);
+      expect(find.text(ListScreen.retryHint), findsNothing);
+      await tester.pump(RetryOffer.briefly);
+      expect(player.reads, 1);
+      expect(find.text(ListScreen.retryHint), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 2));
+      await pressCenter(tester);
+      await tester.pump();
+      expect(player.reads, 2);
+      expect(panel(tester), NowPlayingPanel.upNext);
+      expect(find.text(const SpotifyApiFailed(500).message), findsOneWidget);
+      expect(find.text(ListScreen.retryHint), findsNothing);
+
+      // It failed again, so center goes on.
+      await pressCenter(tester);
+      expect(panel(tester), NowPlayingPanel.none);
+    });
+
+    testWidgets('that fail for good offer no other try', (
+      WidgetTester tester,
+    ) async {
+      player.queueError = const SpotifyApiForbidden();
+      await open(tester);
+      expect(find.text(ListScreen.retryHint), findsNothing);
+      await pressCenter(tester);
+      expect(panel(tester), NowPlayingPanel.none);
+      expect(player.reads, 1);
     });
 
     testWidgets('with episodes and entries that can\'t be shown', (
