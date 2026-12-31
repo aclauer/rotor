@@ -204,8 +204,8 @@ class MethodChannelBackgroundKeepalive implements BackgroundKeepalive {
 ///
 /// The activity:
 /// - starts when Spotify plays while Rotor is in the foreground, as iOS
-///   requires. Player states only come while Rotor is connected, so this is
-///   playback Rotor controls.
+///   requires, and once Rotor has been used to control playback. Opening
+///   Rotor while Spotify plays only shows the song.
 /// - updates on every new player state: a new track, a pause, a seek.
 /// - ends once playback has been paused for [stopAfterPause], and on
 ///   logout.
@@ -213,7 +213,7 @@ class MethodChannelBackgroundKeepalive implements BackgroundKeepalive {
 /// The keepalive runs while Spotify plays and for [stopAfterPause] after it
 /// pauses, so the activity can still follow a resume from the lock screen,
 /// and only while connected, logged in and the [BoolSetting.keepalive]
-/// setting is on. Otherwise Rotor can be suspended in the background, and
+/// setting is on, and once Rotor has been used to control playback. Otherwise Rotor can be suspended in the background, and
 /// the activity keeps the last state it was given.
 class NowPlayingActivityController {
   NowPlayingActivityController({
@@ -223,11 +223,13 @@ class NowPlayingActivityController {
     required this._settings,
     required this._loggedIn,
     required this._inForeground,
+    required this._controls,
   }) {
     _playback.state.addListener(_playbackChanged);
     _settings.addListener(_changed);
     _loggedIn.addListener(_changed);
     _inForeground.addListener(_changed);
+    _controls.addListener(_changed);
     _playbackChanged();
   }
 
@@ -241,6 +243,9 @@ class NowPlayingActivityController {
   final RotorSettings _settings;
   final ValueListenable<bool> _loggedIn;
   final ValueListenable<bool> _inForeground;
+
+  /// Whether Rotor has been used to control playback.
+  final ValueListenable<bool> _controls;
 
   PlayerState? _player;
   DateTime? _playerAt;
@@ -315,7 +320,8 @@ class NowPlayingActivityController {
 
   Future<void> _syncActivity() async {
     final PlayerState? player = _player;
-    final bool wanted = !_disposed && _loggedIn.value && _recentlyPlaying;
+    final bool wanted =
+        !_disposed && _controls.value && _loggedIn.value && _recentlyPlaying;
     if (!wanted || player == null) {
       if (_shown != null) {
         _shown = null;
@@ -352,6 +358,7 @@ class NowPlayingActivityController {
   Future<void> _syncKeepalive() async {
     final bool wanted =
         !_disposed &&
+        _controls.value &&
         _settings[BoolSetting.keepalive] &&
         _loggedIn.value &&
         _playback.state.value.connection == PlaybackConnection.connected &&
@@ -380,6 +387,7 @@ class NowPlayingActivityController {
     _settings.removeListener(_changed);
     _loggedIn.removeListener(_changed);
     _inForeground.removeListener(_changed);
+    _controls.removeListener(_changed);
     await _sync();
   }
 }

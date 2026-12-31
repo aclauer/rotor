@@ -114,6 +114,7 @@ Future<void> main() async {
     settings: settings,
     loggedIn: loggedIn,
     inForeground: inForeground,
+    controls: playback.hasCommands,
   );
   // Kept for the app's life, like the account they follow.
   final AppForeground foreground = AppForeground();

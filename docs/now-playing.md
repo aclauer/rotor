@@ -128,7 +128,7 @@ NowPlayingActivity extension   the SwiftUI views                           ios/N
 
 | Event | Activity |
 |---|---|
-| Spotify plays, Rotor in the foreground, logged in | starts |
+| Spotify plays, Rotor in the foreground, logged in, used at least once since it opened | starts |
 | Spotify plays, Rotor in the background | waits: iOS only starts activities from the foreground. It starts on Rotor's return |
 | A new player state: a new track, a pause, a seek | updates |
 | Paused for 5 minutes (`stopAfterPause`) | ends |
@@ -137,7 +137,7 @@ NowPlayingActivity extension   the SwiftUI views                           ios/N
 | The keepalive starts or stops | updates, showing or hiding the buttons |
 | The connection to Spotify drops | stays, with the last state |
 
-Player states only come while Rotor is connected to Spotify, so the activity only follows playback that Rotor controls.
+The activity only follows playback that Rotor controls: it waits for the first command from Rotor (`SpotifyPlayback.hasCommands`). Opening Rotor while Spotify plays [shows the song](playback.md#showing-what-plays-already), but starts neither the activity nor the keepalive.
 
 ### Background keepalive
 
@@ -145,7 +145,7 @@ iOS suspends Rotor soon after it goes to the background, and a suspended Rotor h
 
 - `UIBackgroundModes: audio`, with the audio session in the `.playback` category and `.mixWithOthers`, so it never interrupts or ducks Spotify.
 - A looped one-second silent buffer on an `AVAudioEngine`. It only counts as running once the session and engine have started; if they don't, the next check tries again. It stops when an interruption (such as a phone call) begins and starts again when it ends, and restarts after route changes (headphones), engine configuration changes and media services resets.
-- It runs while Spotify plays and for 5 minutes after a pause, and only while connected and logged in. The 5 minutes let the activity follow a resume from the lock screen.
+- It runs while Spotify plays and for 5 minutes after a pause, and only while connected and logged in, once Rotor has been used to control playback. The 5 minutes let the activity follow a resume from the lock screen.
 - While it runs, `SpotifyRemoteBridge` stays connected in the background instead of disconnecting. When it stops in the background, the bridge disconnects.
 - **Settings → Background Updates** turns it off (on by default). Without it, the activity keeps the last state it was given, its times run on until the track should have ended, and it has no buttons.
 

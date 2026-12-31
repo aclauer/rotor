@@ -154,6 +154,10 @@ class SpotifyPlayback implements Playback {
   /// read as Rotor goes there. Without it, it never does.
   final bool Function()? staysConnectedInBackground;
 
+  /// How long [showWhatPlays] may take to connect. Short, as a command
+  /// pressed meanwhile waits for it.
+  static const Duration showTimeout = Duration(milliseconds: 1500);
+
   /// How many cover images are kept.
   static const int imageCacheSize = 12;
 
@@ -192,6 +196,11 @@ class SpotifyPlayback implements Playback {
 
   /// How many commands were queued so far.
   int _queuedCommands = 0;
+
+  /// Whether Rotor has been used to control playback since it opened, rather
+  /// than only showing what plays.
+  ValueListenable<bool> get hasCommands => _hasCommands;
+  final ValueNotifier<bool> _hasCommands = ValueNotifier<bool>(false);
 
   /// The last selection queued, while it can still be replaced: it hasn't
   /// started, and nothing was queued after it.
@@ -669,6 +678,7 @@ class SpotifyPlayback implements Playback {
   Future<void> _enqueue(Future<void> Function() command) {
     final int failedConnections = _failedConnections;
     _queuedCommands++;
+    _hasCommands.value = true;
     if (_reconnecting &&
         _state.value.connection == PlaybackConnection.disconnected) {
       // Someone waits for the quiet reconnect now: it isn't quiet anymore.
@@ -787,11 +797,16 @@ class SpotifyPlayback implements Playback {
             unawaited(_remote.cancelAuthorization().catchError((Object _) {}));
           });
         }
-        final bool reconnect = _wasInBackground && _connectedWhenLeft;
+        final bool cameBack = _wasInBackground;
+        final bool reconnect = cameBack && _connectedWhenLeft;
         _wasInBackground = false;
-        if (reconnect) {
+        if (reconnect || (cameBack && !_authorizing)) {
           _resumeReconnect?.cancel();
-          _resumeReconnect = Timer(resumeSettle, _reconnectQuietly);
+          _resumeReconnect = Timer(
+            resumeSettle,
+            // Music may have started in Spotify meanwhile.
+            reconnect ? _reconnectQuietly : () => unawaited(showWhatPlays()),
+          );
         }
       case AppLifecycleState.inactive:
         // Leaving the foreground: inactive comes first, while the bridge is
@@ -827,14 +842,15 @@ class SpotifyPlayback implements Playback {
     }
   }
 
-  /// Shows what the Spotify app plays already, for when Rotor opens. If the
-  /// Web API says that music plays on this phone, it connects as after a
-  /// return to the foreground: with Rotor's token, without a switch to
-  /// Spotify, without starting anything and without an error. Otherwise it
-  /// does nothing.
+  /// Shows what the Spotify app plays already, for when Rotor opens. It also
+  /// runs once after each return to the foreground that doesn't reconnect.
+  /// If the Web API says that music plays on this phone, it connects: with
+  /// Rotor's token, without a switch to Spotify, without starting anything
+  /// and without an error. Otherwise it does nothing.
   ///
   /// The question isn't in the command queue, so no command waits for it,
-  /// and one that comes meanwhile connects itself.
+  /// and one that comes meanwhile connects itself. The connection is, so it
+  /// gets only [showTimeout].
   Future<void> showWhatPlays() async {
     final int commands = _queuedCommands;
     bool isIdle() =>
@@ -846,14 +862,15 @@ class SpotifyPlayback implements Playback {
       return;
     }
     if (await webPlayer.phoneIsPlaying() && isIdle()) {
-      _reconnectQuietly();
+      _reconnectQuietly(limit: showTimeout);
     }
   }
 
   /// Reconnects with Rotor's token, in the command queue, unless connected,
   /// connecting, waiting for Spotify's return or already reconnecting.
-  /// Never switches to Spotify and never reports an error.
-  void _reconnectQuietly() {
+  /// Never switches to Spotify and never reports an error. [limit] is how
+  /// long the connection may take, by default [connectTimeout].
+  void _reconnectQuietly({Duration? limit}) {
     _resumeReconnect = null;
     if (!_canReconnectQuietly || _reconnecting) {
       return;
@@ -864,7 +881,7 @@ class SpotifyPlayback implements Playback {
     final Future<void> done = _tail.then((_) async {
       try {
         if (_canReconnectQuietly) {
-          await _connectQuietly();
+          await _connectQuietly(limit: limit);
         }
       } on Object catch (error) {
         if (kDebugMode) {
@@ -886,7 +903,10 @@ class SpotifyPlayback implements Playback {
   /// The token connect only: no app switch, no error. Stays disconnected
   /// if it fails, and the next command connects as usual. Not while Rotor
   /// is in the background: the bridge disconnects there, as the SDK asks.
-  Future<void> _connectQuietly() async {
+  ///
+  /// With a [limit] shorter than usual, running out of it says nothing about
+  /// Spotify, so the next command still tries the token first.
+  Future<void> _connectQuietly({Duration? limit}) async {
     if (_disposed || clientId.isEmpty) {
       return;
     }
@@ -905,8 +925,11 @@ class SpotifyPlayback implements Playback {
             redirectUri: redirectUri,
             accessToken: token,
           )
-          .timeout(connectTimeout);
+          .timeout(limit ?? connectTimeout);
     } on TimeoutException {
+      if (limit != null) {
+        return;
+      }
       // Spotify may be suspended. The attempt isn't ended here: a late
       // answer to a disconnect could fail the next command's connect in
       // the bridge. Instead the next command switches to Spotify straight

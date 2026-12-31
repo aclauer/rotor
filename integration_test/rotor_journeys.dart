@@ -41,6 +41,11 @@ void main() {
     await rotor.home();
   }
 
+  /// How often Rotor has read the player.
+  int playerReads(RotorRobot rotor) => rotor.spotify.requests
+      .where((String request) => request == 'GET me/player')
+      .length;
+
   /// Lets the song end, and checks that [song] follows.
   Future<void> followsWith(RotorRobot rotor, String song) async {
     rotor.player.skipToEnd();
@@ -890,30 +895,38 @@ void main() {
   });
 
   group('when Rotor opens', () {
-    /// Opens Rotor after an album has played in the Spotify app for a while,
-    /// and waits until Rotor has asked what plays. Answers the song.
+    /// Opens Rotor again after an album has played in the Spotify app for a
+    /// while, on the phone Rotor knows from an earlier play, and waits until
+    /// Rotor has asked what plays. Answers the song.
     Future<(RotorRobot, String)> openAfterMusic(
       WidgetTester tester, {
       void Function(FakeSpotify spotify)? then,
     }) async {
-      final RotorRobot rotor = await RotorRobot.install(
-        tester,
-        prepare: (FakeSpotify spotify) {
-          spotify.player.start(
-            spotify.catalog.albumSongs['album3']!
-                .map(FakeCatalog.uriOf)
-                .toList(),
-            context: 'spotify:album:album3',
-            at: const Duration(seconds: 40),
-          );
-          then?.call(spotify);
-        },
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      final FakeSpotify spotify = rotor.spotify;
+      await connect(rotor);
+      await rotor.waitUntil(
+        'the phone to be remembered',
+        () => playerReads(rotor) == 1,
       );
+      await tester.pump(const Duration(milliseconds: 500));
+      spotify.player.start(
+        spotify.catalog.albumSongs['album3']!.map(FakeCatalog.uriOf).toList(),
+        context: 'spotify:album:album3',
+        at: const Duration(seconds: 40),
+      );
+      then?.call(spotify);
+      // Quitting Rotor ends both.
+      rotor
+        ..activity = null
+        ..keepaliveRuns = false;
+      spotify.remoteCalls.clear();
+      await rotor.relaunch();
       await rotor.waitUntil(
         'Rotor to ask what plays',
-        () => rotor.spotify.requests.contains('GET me/player'),
+        () => playerReads(rotor) == 2,
       );
-      return (rotor, nameOf(rotor.spotify.catalog.albumSongs['album3']!.first));
+      return (rotor, nameOf(spotify.catalog.albumSongs['album3']!.first));
     }
 
     /// Checks that Rotor shows nothing playing and left Spotify alone.
@@ -935,7 +948,6 @@ void main() {
       // It only connected: the song plays on, and Spotify never opened.
       expect(rotor.spotify.remoteCalls, <String>['connect']);
       expect(rotor.spotify.appSwitches, 0);
-      expect(rotor.spotify.webPlays, isEmpty);
       expect(rotor.player.currentName, song);
       expect(rotor.player.paused, isFalse);
       expect(rotor.player.position, greaterThan(const Duration(seconds: 40)));
@@ -943,8 +955,16 @@ void main() {
       await rotor.choose('Now Playing');
       await rotor.seeNowPlaying(song);
       expect(rotor.elapsed, greaterThanOrEqualTo(const Duration(seconds: 40)));
-      await rotor.playPause();
-      await rotor.waitUntil('a pause', () => rotor.player.paused);
+      // Showing it starts nothing beside it, until Rotor is used.
+      await tester.pump(const Duration(seconds: 2));
+      expect(rotor.activity, isNull);
+      expect(rotor.keepaliveRuns, isFalse);
+
+      await rotor.next();
+      await rotor.waitUntil(
+        'the Live Activity',
+        () => rotor.activity != null && rotor.keepaliveRuns,
+      );
       expect(rotor.spotify.appSwitches, 0);
     });
 
@@ -986,16 +1006,13 @@ void main() {
     WidgetTester tester,
   ) async {
     final RotorRobot rotor = await RotorRobot.install(tester);
+    // Rotor reads the player a moment after a play, to remember the phone,
+    // and may have read it before.
+    final int before = playerReads(rotor);
     await connect(rotor);
-    // Rotor reads the player when it opens, and a moment after a play, to
-    // remember the phone.
     await rotor.waitUntil(
       'the phone to be remembered',
-      () =>
-          rotor.spotify.requests
-              .where((String request) => request == 'GET me/player')
-              .length >=
-          2,
+      () => playerReads(rotor) > before,
     );
     await rotor.go(<String>['Settings', 'Speakers']);
     await rotor.see('Kitchen Speaker');

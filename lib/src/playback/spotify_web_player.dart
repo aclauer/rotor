@@ -257,19 +257,26 @@ class SpotifyWebPlayer {
     <String, String>{'state': 'false', 'device_id': ?deviceId},
   );
 
-  /// Whether music plays on this phone now, by one `GET /me/player`: on the
-  /// saved phone, or on any phone while none is saved. Never fails: false
-  /// when Spotify doesn't say in time.
+  /// Whether music plays on the saved phone now, by one `GET /me/player`.
+  /// Without a saved phone, Rotor can't tell this phone from another, so it
+  /// asks nothing and answers false. Never fails: false too when Spotify
+  /// doesn't say in time, or the login changed meanwhile.
   Future<bool> phoneIsPlaying() async {
+    final String? phone = _devices.name;
+    final int generation = _devices.generation;
+    if (phone == null) {
+      return false;
+    }
     try {
       final Map<String, Object?>? player = await _api
           .send('GET', _api.endpoint('me/player'))
           .timeout(timeout);
       final Object? device = player?['device'];
-      return player?['is_playing'] == true &&
+      return generation == _devices.generation &&
+          player?['is_playing'] == true &&
           device is Map<String, Object?> &&
           device['type'] == smartphone &&
-          (_devices.name == null || device['name'] == _devices.name);
+          device['name'] == phone;
     } on Object catch (error) {
       debugPrint("Playback: couldn't ask what plays: ${error.runtimeType}");
       return false;
