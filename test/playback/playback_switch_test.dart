@@ -61,6 +61,12 @@ void main() {
   /// Each command sent to the Web API, as `path device`.
   late List<String> sent;
 
+  /// Each request to turn shuffle on or off, as `state device`.
+  late List<String> shuffles;
+
+  /// Whether Spotify refuses every play.
+  late bool refusesPlay;
+
   /// What `GET /me/player` answers, or null for no device.
   late Map<String, Object?>? elsewhere;
   late Duration lookDelay;
@@ -100,8 +106,13 @@ void main() {
           : http.Response('', 204);
     }
     final String? device = request.url.queryParameters['device_id'];
-    if (path != '/shuffle') {
+    if (path == '/shuffle') {
+      shuffles.add('${request.url.queryParameters['state']} $device');
+    } else {
       sent.add('$path ${device ?? 'active'}');
+    }
+    if (path == '/play' && refusesPlay) {
+      return http.Response('', 400);
     }
     if (path == '/play' && device != null && device == page.deviceId) {
       page.report(
@@ -144,6 +155,8 @@ void main() {
     page = FakeWebPlayer();
     steps = <String>[];
     sent = <String>[];
+    shuffles = <String>[];
+    refusesPlay = false;
     elsewhere = null;
     lookDelay = Duration.zero;
     final ValueNotifier<bool> inForeground = ValueNotifier<bool>(true);
@@ -379,6 +392,22 @@ void main() {
       elsewhere = playingOn('Kitchen');
       await playback.play(_song);
       expect(sent, <String>['/play rotor-device', '/play rotor-device']);
+    });
+
+    testLoggedIn('is not left shuffling by a shuffle it refused', () async {
+      const PlayRequest shuffle = PlayRequest.shuffle(
+        'spotify:user:me:collection',
+      );
+      elsewhere = playingOn('Kitchen');
+      refusesPlay = true;
+      await playback.play(shuffle);
+      expect(errors.single, isA<PlayRefused>());
+      expect(shuffles, <String>['true other', 'false other']);
+
+      refusesPlay = false;
+      shuffles.clear();
+      await playback.play(shuffle);
+      expect(shuffles, <String>['true other']);
     });
 
     testLoggedIn(
