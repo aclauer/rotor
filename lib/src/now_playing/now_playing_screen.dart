@@ -11,6 +11,8 @@ import 'package:rotor/src/device/device_layout.dart';
 import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
+import 'package:rotor/src/lyrics/lyrics_library.dart';
+import 'package:rotor/src/lyrics/lyrics_view.dart';
 import 'package:rotor/src/navigation/wheel_router.dart';
 import 'package:rotor/src/now_playing/album_art.dart';
 import 'package:rotor/src/now_playing/progress_bar.dart';
@@ -35,6 +37,11 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// After a seek, the bar shows its position until Spotify reports a state
 /// within [seekAgreement] of it, or for [seekSettle] at most. App Remote
 /// has no volume control, so the wheel doesn't set the volume.
+///
+/// **The center button** ends a scrub, or without one shows the lyrics of
+/// the song in place of the cover and the bar ([LyricsView]). There, the
+/// wheel scrolls the lyrics, and the other buttons work as here. MENU, or
+/// the center button, comes back. Without a [LyricsScope], there are none.
 ///
 /// **Holding the center button** opens the [LibraryOptions] of the song
 /// playing, to add it to the library or remove it. An episode or a local
@@ -139,13 +146,16 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   late final Ticker _ticker = createTicker((_) => _tick());
 
   // The position shown, and its fraction of the track for the bar.
-  Duration _position = Duration.zero;
+  final ValueNotifier<Duration> _shownPosition = ValueNotifier<Duration>(
+    Duration.zero,
+  );
   final ValueNotifier<double> _fraction = ValueNotifier<double>(0);
 
   // A scrub position not sent yet, and the last one sent with when.
   Duration? _pending;
   ({Duration position, DateTime at})? _sent;
   bool _scrubbing = false;
+  bool _lyricsOpen = false;
   Timer? _seekTimer;
   Timer? _idleTimer;
   Timer? _settleTimer;
@@ -160,6 +170,11 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
 
   /// The position shown.
   Duration get position => _position;
+  Duration get _position => _shownPosition.value;
+
+  /// Whether the lyrics show. They wait while nothing is loaded.
+  bool get showsLyrics =>
+      _lyricsOpen && !_starting && (_player?.hasTrack ?? false);
 
   /// Whether the scrub marker shows.
   bool get isScrubbing => _scrubbing;
@@ -200,6 +215,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     _startTimer?.cancel();
     _ticker.dispose();
     _fraction.dispose();
+    _shownPosition.dispose();
     super.dispose();
   }
 
@@ -284,7 +300,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   /// Sets the position shown. The caller rebuilds. Unless [force], the bar
   /// moves only by half a pixel or more.
   void _refresh({bool force = true}) {
-    _position = _currentPosition();
+    _shownPosition.value = _currentPosition();
     final double fraction = TrackProgress.fraction(
       _position,
       _player?.duration ?? Duration.zero,
@@ -299,7 +315,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   void _tick() {
     final int shown = _position.inSeconds;
     _refresh(force: false);
-    if (_position.inSeconds != shown) {
+    if (_position.inSeconds != shown && !showsLyrics) {
       setState(() {});
     }
   }
@@ -443,21 +459,68 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     }
   }
 
+  void _select() {
+    if (_scrubbing) {
+      _endScrub();
+    } else if (!_starting &&
+        (_player?.hasTrack ?? false) &&
+        LyricsScope.maybeOf(context) != null) {
+      setState(() => _lyricsOpen = true);
+    }
+  }
+
+  void _closeLyrics() => setState(() => _lyricsOpen = false);
+
+  bool _previous() => _skip(-TrackProgress.skipBack);
+
+  bool _next() => _skip(TrackProgress.skipForward);
+
   @override
   Widget build(BuildContext context) {
     final PlayerState? player = _player;
+    final LyricsLibrary? lyrics = LyricsScope.maybeOf(context);
+    final bool skips = _ownsSkipButtons(player);
+    final String? previousLabel = skips ? NowPlayingScreen.skipBackLabel : null;
+    final String? nextLabel = skips ? NowPlayingScreen.skipForwardLabel : null;
+    final bool showsLyrics = this.showsLyrics && lyrics != null;
+    return PopScope<Object?>(
+      // MENU leaves the lyrics first.
+      canPop: !showsLyrics,
+      onPopInvokedWithResult: (bool didPop, Object? result) {
+        if (!didPop) {
+          _closeLyrics();
+        }
+      },
+      child: showsLyrics
+          ? LyricsView(
+              player: player!,
+              position: _shownPosition,
+              library: lyrics,
+              onClose: _closeLyrics,
+              onHold: _hold,
+              onPrevious: _previous,
+              onNext: _next,
+              previousLabel: previousLabel,
+              nextLabel: nextLabel,
+            )
+          : _buildTrack(context, player, previousLabel, nextLabel),
+    );
+  }
+
+  Widget _buildTrack(
+    BuildContext context,
+    PlayerState? player,
+    String? previousLabel,
+    String? nextLabel,
+  ) {
     return WheelInput(
       onStep: _step,
-      onSelect: _endScrub,
+      onSelect: _select,
       onHold: _hold,
-      onPrevious: () => _skip(-TrackProgress.skipBack),
-      onNext: () => _skip(TrackProgress.skipForward),
-      previousLabel: _ownsSkipButtons(player)
-          ? NowPlayingScreen.skipBackLabel
-          : null,
-      nextLabel: _ownsSkipButtons(player)
-          ? NowPlayingScreen.skipForwardLabel
-          : null,
+      onPrevious: _previous,
+      onNext: _next,
+      previousLabel: previousLabel,
+      nextLabel: nextLabel,
       semanticsValue: _semanticsValue(player),
       child: ScreenPage(
         title: NowPlayingScreen.title,
