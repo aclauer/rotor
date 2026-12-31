@@ -328,7 +328,7 @@ void main() {
       expect(settings.podcastSpeed, PodcastSpeed.spotify);
       expect(settings.podcastSpeed.value, isNull);
       expect(PodcastSpeed.setting.labelIn(settings), "Spotify's Setting");
-      // Saved as before, so a speed saved by an older version still reads.
+      // The saved text doesn't depend on the label.
       expect(PodcastSpeed.spotify.saved, 'spotify');
       expect(PodcastSpeed.normal.value, 1);
     });

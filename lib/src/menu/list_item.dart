@@ -293,6 +293,11 @@ class ListItem {
     }
     return choice!.isChosenIn(settings) ? checkMark : null;
   }
+
+  /// A shorter text to show where [detailFor] doesn't fit, or null when the
+  /// row has none.
+  String? shortDetailFor(RotorSettings? settings) =>
+      settings == null ? null : showsChoiceOf?.shortLabelIn(settings);
 }
 
 /// The rows of a list at one moment.

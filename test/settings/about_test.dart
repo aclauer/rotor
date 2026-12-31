@@ -277,6 +277,11 @@ void main() {
       return settings;
     }
 
+    String? hint(WidgetTester tester) => tester
+        .widgetList<Text>(find.byKey(EngravingScreen.hintKey))
+        .firstOrNull
+        ?.data;
+
     testWidgets('types two lines and saves them', (WidgetTester tester) async {
       final RotorSettings settings = await openEngraving(tester);
       final EngravingScreenState screen = tester.state(
@@ -331,12 +336,25 @@ void main() {
     testWidgets('shows how full each line is and what center does', (
       WidgetTester tester,
     ) async {
+      final SemanticsHandle semantics = tester.ensureSemantics();
       await openEngraving(tester);
       const int most = RotorSettings.engravingLineLength;
-      String hint() =>
-          tester.widget<Text>(find.byKey(EngravingScreen.hintKey)).data!;
+      String lineLabel() => tester
+          .getSemantics(
+            find
+                .descendant(
+                  of: find.byKey(EngravingScreen.fieldKey(0)),
+                  matching: find.byType(EditableText),
+                )
+                .first,
+          )
+          .label;
       expect(find.text('0/$most'), findsNWidgets(2));
-      expect(hint(), 'Center: next line');
+      expect(hint(tester), 'Center: next line');
+      expect(
+        lineLabel(),
+        allOf(contains('Line 1'), contains('0 of $most characters')),
+      );
 
       await tester.enterText(
         find.descendant(
@@ -348,9 +366,48 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('11/$most'), findsOneWidget);
       expect(find.text('0/$most'), findsOneWidget);
+      expect(lineLabel(), contains('11 of $most characters'));
+      semantics.dispose();
+    });
+
+    testWidgets('the hint shows only for a press that does something', (
+      WidgetTester tester,
+    ) async {
+      await openEngraving(tester);
+      expect(hint(tester), 'Center: next line');
 
       await pressCenter(tester);
-      expect(hint(), 'Center: done');
+      expect(hint(tester), 'Center: done');
+
+      // Stops typing, and another press would do nothing.
+      await pressCenter(tester);
+      expect(
+        tester
+            .state<EditableTextState>(find.byType(EditableText).last)
+            .widget
+            .focusNode
+            .hasFocus,
+        isFalse,
+      );
+      expect(hint(tester), isNull);
+
+      await turnWheel(tester, -1);
+      expect(hint(tester), 'Center: next line');
+    });
+
+    testWidgets('no hint while the phone\'s keyboard is up', (
+      WidgetTester tester,
+    ) async {
+      await openEngraving(tester);
+      tester.view.viewInsets = FakeViewPadding(
+        bottom: 300 * tester.view.devicePixelRatio,
+      );
+      await tester.pumpAndSettle();
+      expect(hint(tester), isNull);
+
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      expect(hint(tester), 'Center: next line');
     });
 
     testWidgets('full lines and the hint fit a narrow phone with Large Text', (

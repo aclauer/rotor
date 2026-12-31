@@ -87,10 +87,10 @@ Settings → Backlight (`MenuTree.backlightOptions`) chooses how long the screen
 
 ## Podcast speed
 
-Settings → Podcasts (`MenuTree.podcastSettings`) has one row, Speed, with the current speed as its detail and a chevron. It opens the choices, Spotify's Setting, 0.5×, 0.8×, 1×, 1.2×, 1.5× and 2×, as a choice list like Sorting: a check mark on the current one, the highlight starting on it, and the center button picking one at once with one tick. A screen reader hears "Spotify's Setting, Selected".
+Settings → Podcasts (`MenuTree.podcastSettings`) has one row, Speed, with the current speed as its detail and a chevron. Where "Spotify's Setting" doesn't fit in the row, such as on a 320 pt phone with Large Text, the row says "Spotify" (`PodcastSpeed.shortLabel`). It opens the choices, Spotify's Setting, 0.5×, 0.8×, 1×, 1.2×, 1.5× and 2×, as a choice list like Sorting: a check mark on the current one, the highlight starting on it, and the center button picking one at once with one tick. A screen reader hears "Spotify's Setting, Selected".
 
 - `PodcastSpeed` (`lib/src/settings/rotor_settings.dart`) is the choices, each a `SettingChoice` with its rate and label. The first and default, Spotify's Setting (`PodcastSpeed.spotify`), has no rate: Rotor leaves the speed to Spotify and sends nothing. 1× is a choice of its own, which sets normal speed.
-- It's saved under `podcast_speed` as the rate's text (`PodcastSpeed.saved`, such as `1.5`), or `spotify`. A missing value, or one that isn't one of the choices, reads as Spotify.
+- It's saved under `podcast_speed` as the rate's text (`PodcastSpeed.saved`, such as `1.5`), or `spotify`. A missing value, or one that isn't one of the choices, reads as Spotify's Setting.
 - The list is fixed rather than read from Spotify, so it works while not connected. Spotify's own list (`getAvailablePodcastPlaybackSpeeds`) is only read when a speed is set: the bridge sets the closest one Spotify offers. See [Playback](playback.md#podcast-speed) for when it's sent.
 
 ## Large Text
@@ -144,7 +144,7 @@ The center button on Serial fades the screen into the back of the device (`Devic
 
 Settings → Engraving (`EngravingScreen`, `lib/src/settings/engraving_screen.dart`) has two lines to type, each a rounded field in the search field's style (`EngravingField`) with its placeholder ("Line 1", "Line 2") while empty. The first line has the keyboard when the screen opens.
 
-- A line holds up to 24 characters (`RotorSettings.engravingLineLength`), and shows how many it holds on its right, "12/24" (`EngravingScreen.count`). Below the lines, a hint says what the center button does: "Center: next line" on the first, "Center: done" on the second (`EngravingScreen.hint`). Every change is saved at once under `engraving`, as the two lines joined by a line break, without surrounding spaces; clearing both removes it.
+- A line holds up to 24 characters (`RotorSettings.engravingLineLength`), and shows how many it holds on its right, "12/24" (`EngravingScreen.count`). Below the lines, a hint says what the center button does: "Center: next line" on the first, "Center: done" on the second while typing in it (`EngravingScreen.hint`). It's hidden when a press would do nothing, and while the phone's keyboard is up, which has its own Next and Done. A screen reader hears the count with the line ("12 of 24 characters"). Every change is saved at once under `engraving`, as the two lines joined by a line break, without surrounding spaces; clearing both removes it.
 - The wheel moves between the lines, with one tick. The center button and the keyboard's Next go to the second line; on the second, they (and Done) put the keyboard away. Typing keeps the screen lit. MENU goes back.
 
 **Privacy.** The engraving and the serial number are kept in the settings store on the phone only. Rotor never sends them to Spotify or anywhere else.

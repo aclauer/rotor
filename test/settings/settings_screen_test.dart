@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -605,6 +606,55 @@ void main() {
         isTrue,
       );
     });
+
+    for (final Phone phone in <Phone>[narrowPhone, smallPhone, iPhone17Pro]) {
+      for (final bool largeText in <bool>[false, true]) {
+        testWidgets('${phone.name}${largeText ? ' with Large Text' : ''}: '
+            'every speed shows whole in its row and in the choices', (
+          WidgetTester tester,
+        ) async {
+          void expectWhole() {
+            for (final RenderParagraph text
+                in tester.renderObjectList<RenderParagraph>(
+                  find.descendant(
+                    of: find.byType(ListRow),
+                    matching: find.byType(RichText),
+                  ),
+                )) {
+              expect(
+                text.didExceedMaxLines,
+                isFalse,
+                reason: text.text.toPlainText(),
+              );
+            }
+          }
+
+          usePhone(tester, phone);
+          final RotorSettings settings = RotorSettings(store)
+            ..set(BoolSetting.largeText, largeText);
+          await tester.pumpWidget(
+            RotorApp(
+              root: MenuTree.podcastSettings,
+              haptics: FakeHaptics(),
+              settings: settings,
+            ),
+          );
+          for (final PodcastSpeed speed in PodcastSpeed.values) {
+            settings.setPodcastSpeed(speed);
+            await tester.pumpAndSettle();
+            expectWhole();
+          }
+
+          settings.setPodcastSpeed(PodcastSpeed.spotify);
+          await tester.pumpAndSettle();
+          // Screen readers hear the full name whichever shows.
+          expect(find.bySemanticsLabel(RegExp("Spotify's Setting")), findsOne);
+          await pressCenter(tester);
+          expect(find.text("Spotify's Setting"), findsOneWidget);
+          expectWhole();
+        });
+      }
+    }
 
     testWidgets('lists the speeds with Spotify checked and highlighted', (
       WidgetTester tester,

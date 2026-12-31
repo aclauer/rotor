@@ -257,6 +257,12 @@ Widget _bare(
   );
 }
 
+/// The drawn text [text].
+RenderParagraph _paragraph(WidgetTester tester, String text) =>
+    tester.renderObject<RenderParagraph>(
+      find.descendant(of: find.text(text), matching: find.byType(RichText)),
+    );
+
 /// Settings with Large Text on.
 RotorSettings _largeText() =>
     RotorSettings(MemorySettingsStore(<String, bool>{'large_text': true}));
@@ -984,13 +990,46 @@ void main() {
     );
 
     expect(tester.takeException(), isNull);
+    // The detail takes the space the short title leaves free, and no more:
+    // the title shows whole.
     final Rect row = tester.getRect(find.byType(ListRow));
-    final Rect detail = tester.getRect(find.text(artists));
+    final RenderParagraph detail = _paragraph(tester, artists);
+    expect(detail.didExceedMaxLines, isTrue);
     expect(
-      detail.width,
-      lessThanOrEqualTo(row.width * ListRow.detailMaxFraction + 0.001),
+      detail.size.width,
+      greaterThan(row.width * ListRow.detailMaxFraction),
     );
-    expect(tester.getRect(find.text('Song')).width, greaterThan(0));
+    expect(_paragraph(tester, 'Song').didExceedMaxLines, isFalse);
+  });
+
+  testWidgets('a long title keeps its room beside a long detail', (
+    WidgetTester tester,
+  ) async {
+    final String title = List<String>.filled(12, 'Long Title').join(' ');
+    final String artists = List<String>.filled(12, 'Long Artist').join(', ');
+    await tester.pumpWidget(
+      _bare(
+        ListSpec(
+          title: 'Songs',
+          items: <ListItem>[ListItem(title: title, detail: artists)],
+        ),
+      ),
+    );
+
+    final Rect row = tester.getRect(find.byType(ListRow));
+    expect(
+      _paragraph(tester, artists).size.width,
+      closeTo(row.width * ListRow.detailMaxFraction, 1),
+    );
+    expect(
+      _paragraph(tester, title).size.width,
+      closeTo(
+        row.width * (1 - ListRow.detailMaxFraction) -
+            2 * ListRow.padding -
+            ListRow.detailGap,
+        1,
+      ),
+    );
   });
 
   testWidgets('the center button runs a row\'s onSelect', (

@@ -748,10 +748,66 @@ class ListRow extends StatelessWidget {
   static String spokenTitle(ListItem item) =>
       item.explicit ? '${item.title}, ${ListItem.explicitLabel}' : item.title;
 
-  /// The widest the detail text gets, as a share of the row's width. Longer
-  /// detail text, such as a long artist name, ends with an ellipsis, so the
-  /// title always has room.
+  /// The gap between the title and the detail text.
+  static const double detailGap = 6;
+
+  /// The gap between the title and the explicit badge at the Classic row
+  /// height.
+  static const double badgeGap = 4;
+
+  /// The share of the row's width the detail text can always take. It gets
+  /// wider only into space the title leaves free, and ends with an ellipsis
+  /// past that, so the title always has room.
   static const double detailMaxFraction = 0.45;
+
+  /// The width [text] takes when none of it is cut off, drawn as a [Text]
+  /// with [style] at [context] draws it, in whole points.
+  static double _textWidth(BuildContext context, String text, TextStyle style) {
+    TextStyle drawn = DefaultTextStyle.of(context).style.merge(style);
+    if (MediaQuery.boldTextOf(context)) {
+      drawn = drawn.copyWith(fontWeight: FontWeight.bold);
+    }
+    final TextPainter painter = TextPainter(
+      text: TextSpan(text: text, style: drawn),
+      maxLines: 1,
+      textDirection: Directionality.of(context),
+      locale: Localizations.maybeLocaleOf(context),
+    )..layout();
+    final double width = painter.width.ceilToDouble();
+    painter.dispose();
+    return width;
+  }
+
+  /// How a row [rowWidth] wide shares its width between the title, with
+  /// [badgeWidth] after it, and [detail]: the detail text to draw,
+  /// [shortDetail] when there is one and [detail] doesn't fit whole, and
+  /// the widest it gets.
+  ({String detail, double detailWidth}) _fit(
+    BuildContext context,
+    String detail, {
+    required String? shortDetail,
+    required double rowWidth,
+    required double badgeWidth,
+    required double endWidth,
+    required TextStyle titleStyle,
+    required TextStyle detailStyle,
+  }) {
+    final double room = rowWidth - padding - detailGap - endWidth;
+    final double title =
+        _textWidth(context, item.title, titleStyle) + badgeWidth;
+    final double detailWidth = math.max(
+      rowWidth * detailMaxFraction,
+      room - title,
+    );
+    return (
+      detail:
+          shortDetail != null &&
+              _textWidth(context, detail, detailStyle) > detailWidth
+          ? shortDetail
+          : detail,
+      detailWidth: detailWidth,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -775,6 +831,16 @@ class ListRow extends StatelessWidget {
         ? item.detailFor(settings)
         : null;
     final double scale = theme.listRowHeight / RotorTheme.classic.listRowHeight;
+    // What ends the row. The check mark and the play marker grow with the
+    // row, so they fit at every text size.
+    final double endWidth = showsCheck || item.startsPlayback
+        ? chevronWidth * scale
+        : item.showsChevron
+        ? chevronWidth
+        : padding;
+    final double badgeWidth = item.explicit
+        ? badgeGap * scale + ExplicitBadge.sideFor(scale)
+        : 0;
 
     return Semantics(
       selected: selected,
@@ -785,97 +851,116 @@ class ListRow extends StatelessWidget {
           gradient: selected ? theme.selectionGradient : null,
         ),
         child: LayoutBuilder(
-          builder: (BuildContext context, BoxConstraints constraints) => Row(
-            children: <Widget>[
-              const SizedBox(width: padding),
-              Expanded(
-                child: Row(
-                  children: <Widget>[
-                    Flexible(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            final ({String detail, double detailWidth})? fit = detail == null
+                ? null
+                : _fit(
+                    context,
+                    detail,
+                    shortDetail: item.shortDetailFor(settings),
+                    rowWidth: constraints.maxWidth,
+                    badgeWidth: badgeWidth,
+                    endWidth: endWidth,
+                    titleStyle: titleStyle,
+                    detailStyle: detailStyle,
+                  );
+            return Row(
+              children: <Widget>[
+                const SizedBox(width: padding),
+                Expanded(
+                  child: Row(
+                    children: <Widget>[
+                      Flexible(
+                        child: Text(
+                          item.title,
+                          semanticsLabel: item.explicit
+                              ? spokenTitle(item)
+                              : null,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          // Rows have a fixed height, so the text doesn't grow
+                          // with the text size setting, like the title bar.
+                          textScaler: TextScaler.noScaling,
+                          style: titleStyle,
+                        ),
+                      ),
+                      // After the title, which ellipsizes before it, so the
+                      // badge always shows.
+                      if (item.explicit)
+                        Padding(
+                          padding: EdgeInsets.only(left: badgeGap * scale),
+                          child: ExplicitBadge(
+                            key: ListRow.explicitBadgeKey,
+                            color: selected
+                                ? foreground
+                                : detailStyle.color ?? foreground,
+                            letterColor: selected
+                                ? _firstColor(theme.selectionGradient) ??
+                                      theme.screenBackground
+                                : theme.screenBackground,
+                            scale: scale,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (detail != null)
+                  Padding(
+                    padding: const EdgeInsets.only(left: detailGap),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: fit!.detailWidth),
                       child: Text(
-                        item.title,
-                        semanticsLabel: item.explicit
-                            ? spokenTitle(item)
-                            : null,
+                        fit.detail,
+                        // Screen readers hear the full text whatever fits.
+                        semanticsLabel:
+                            item.spokenDetail ??
+                            (fit.detail == detail ? null : detail),
                         maxLines: 1,
                         softWrap: false,
                         overflow: TextOverflow.ellipsis,
-                        // Rows have a fixed height, so the text doesn't grow
-                        // with the text size setting, like the title bar.
                         textScaler: TextScaler.noScaling,
-                        style: titleStyle,
+                        style: detailStyle,
                       ),
                     ),
-                    // After the title, which ellipsizes before it, so the
-                    // badge always shows.
-                    if (item.explicit)
-                      Padding(
-                        padding: EdgeInsets.only(left: 4 * scale),
-                        child: ExplicitBadge(
-                          key: ListRow.explicitBadgeKey,
-                          color: selected
-                              ? foreground
-                              : detailStyle.color ?? foreground,
-                          letterColor: selected
-                              ? _firstColor(theme.selectionGradient) ??
-                                    theme.screenBackground
-                              : theme.screenBackground,
-                          scale: scale,
-                        ),
+                  ),
+                if (showsCheck)
+                  SizedBox(
+                    width: endWidth,
+                    height: theme.listRowHeight,
+                    child: CustomPaint(
+                      key: ListRow.checkMarkKey,
+                      painter: CheckMarkPainter(
+                        color: foreground,
+                        scale: scale,
                       ),
-                  ],
-                ),
-              ),
-              if (detail != null)
-                Padding(
-                  padding: const EdgeInsets.only(left: 6),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: constraints.maxWidth * detailMaxFraction,
                     ),
-                    child: Text(
-                      detail,
-                      semanticsLabel: item.spokenDetail,
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
-                      textScaler: TextScaler.noScaling,
-                      style: detailStyle,
+                  )
+                else if (item.startsPlayback)
+                  SizedBox(
+                    width: endWidth,
+                    height: theme.listRowHeight,
+                    child: CustomPaint(
+                      key: ListRow.playMarkerKey,
+                      painter: PlayMarkerPainter(
+                        color: foreground,
+                        scale: scale,
+                      ),
                     ),
-                  ),
-                ),
-              if (showsCheck)
-                SizedBox(
-                  // Grows with the row, so the check fits at every text
-                  // size.
-                  width: chevronWidth * scale,
-                  height: theme.listRowHeight,
-                  child: CustomPaint(
-                    key: ListRow.checkMarkKey,
-                    painter: CheckMarkPainter(color: foreground, scale: scale),
-                  ),
-                )
-              else if (item.startsPlayback)
-                SizedBox(
-                  width: chevronWidth * scale,
-                  height: theme.listRowHeight,
-                  child: CustomPaint(
-                    key: ListRow.playMarkerKey,
-                    painter: PlayMarkerPainter(color: foreground, scale: scale),
-                  ),
-                )
-              else if (item.showsChevron)
-                SizedBox(
-                  width: chevronWidth,
-                  height: theme.listRowHeight,
-                  child: CustomPaint(
-                    painter: ChevronPainter(color: foreground),
-                  ),
-                )
-              else
-                const SizedBox(width: padding),
-            ],
-          ),
+                  )
+                else if (item.showsChevron)
+                  SizedBox(
+                    width: endWidth,
+                    height: theme.listRowHeight,
+                    child: CustomPaint(
+                      painter: ChevronPainter(color: foreground),
+                    ),
+                  )
+                else
+                  SizedBox(width: endWidth),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -901,6 +986,9 @@ class ExplicitBadge extends StatelessWidget {
   /// The side of the badge at the Classic row height.
   static const double size = 11;
 
+  /// The side of the badge at [scale], in whole points.
+  static double sideFor(double scale) => (size * scale).roundToDouble();
+
   final Color color;
   final Color letterColor;
 
@@ -909,7 +997,7 @@ class ExplicitBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final double side = (size * scale).roundToDouble();
+    final double side = sideFor(scale);
     return ExcludeSemantics(
       child: Container(
         width: side,
