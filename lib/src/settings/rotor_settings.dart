@@ -74,6 +74,10 @@ enum LibrarySort {
 abstract interface class ChoiceSetting {
   /// The name of the current value in [settings], such as "Title".
   String labelIn(RotorSettings settings);
+
+  /// A shorter name for the current value, shown where [labelIn] doesn't
+  /// fit, or null when it has none.
+  String? shortLabelIn(RotorSettings settings);
 }
 
 /// One value of a [ChoiceSetting]. A row that [ListItem.chooses] it shows a
@@ -152,6 +156,9 @@ enum SortedList implements ChoiceSetting {
 
   @override
   String labelIn(RotorSettings settings) => settings.sortOf(this).label;
+
+  @override
+  String? shortLabelIn(RotorSettings settings) => null;
 }
 
 /// One choice in Settings → Sorting: showing [list] in [sort] order.
@@ -240,13 +247,17 @@ class _BacklightSetting implements ChoiceSetting {
 
   @override
   String labelIn(RotorSettings settings) => settings.backlight.label;
+
+  @override
+  String? shortLabelIn(RotorSettings settings) => null;
 }
 
 /// How fast podcast episodes play, chosen in Settings → Podcasts → Speed.
 /// It applies to episodes only: songs always play at their own speed.
-/// [spotify], the default, leaves the speed to Spotify.
+/// [spotify], the default, leaves the speed to Spotify. A choice is saved
+/// by [saved], never by its label, so a label can change.
 enum PodcastSpeed implements SettingChoice {
-  spotify(null, 'Spotify'),
+  spotify(null, "Spotify's Setting", shortLabel: 'Spotify'),
   half(0.5, '0.5×'),
   slow(0.8, '0.8×'),
   normal(1, '1×'),
@@ -254,7 +265,7 @@ enum PodcastSpeed implements SettingChoice {
   fast(1.5, '1.5×'),
   twice(2, '2×');
 
-  const PodcastSpeed(this.value, this.label);
+  const PodcastSpeed(this.value, this.label, {this.shortLabel});
 
   /// The playback rate, where 1 is normal speed, or null to leave Spotify's
   /// own speed.
@@ -262,6 +273,10 @@ enum PodcastSpeed implements SettingChoice {
 
   /// The name shown in the menu.
   final String label;
+
+  /// The name shown beside the setting where [label] doesn't fit, or null
+  /// when [label] is short enough.
+  final String? shortLabel;
 
   /// The key the speed is saved under.
   static const String key = 'podcast_speed';
@@ -287,6 +302,10 @@ class _PodcastSpeedSetting implements ChoiceSetting {
 
   @override
   String labelIn(RotorSettings settings) => settings.podcastSpeed.label;
+
+  @override
+  String? shortLabelIn(RotorSettings settings) =>
+      settings.podcastSpeed.shortLabel;
 }
 
 /// The user's settings.
