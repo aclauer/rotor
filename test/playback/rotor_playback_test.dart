@@ -28,7 +28,11 @@ WebPlayerState song(
   bool loading = false,
   bool canSkipPrevious = true,
   String? originalUri,
+  String? next,
+  String? previous,
 }) => WebPlayerState(
+  nextUri: next == null ? null : 'spotify:track:$next',
+  previousUri: previous == null ? null : 'spotify:track:$previous',
   uri: 'spotify:track:$id',
   originalUri: originalUri,
   contextUri: context,
@@ -151,7 +155,7 @@ void main() {
       web: SpotifyWebPlayer(
         api: api,
         devices: PhoneDeviceCache(FakeSettingsStore()),
-        timeout: const Duration(seconds: 6),
+        timeout: RotorPlayback.playTimeout,
         triesCollections: true,
       ),
       devices: SpotifyWebDevices(api),
@@ -165,6 +169,8 @@ void main() {
     takeovers = 0;
     playback.takeovers.listen((_) => takeovers++);
   });
+
+  int loads() => page.calls.where((String call) => call == 'load').length;
 
   const PlayRequest a = PlayRequest.track('spotify:track:a');
   const PlayRequest b = PlayRequest.track('spotify:track:b');
@@ -251,6 +257,7 @@ void main() {
             (403, 'Insufficient client scope', isA<LoginNeeded>()),
             (400, 'Bad request', isA<PlayRefused>()),
             (404, 'Not found', isA<PlayRefused>()),
+            (429, 'Too many requests', isA<SpotifyBusy>()),
             (502, 'Bad gateway', isA<ConnectionFailed>()),
           ]) {
         errors.clear();
@@ -258,6 +265,19 @@ void main() {
         await playback.play(a);
         expect(errors.single, matcher, reason: '$status $message');
       }
+    });
+
+    test('that worked despite a server error is not sent again', () async {
+      refuse = (_) {
+        Timer(
+          const Duration(milliseconds: 200),
+          () => page.report(WebPlayerStateChanged(song('a'))),
+        );
+        return error(502, 'Bad gateway');
+      };
+      await playback.play(a);
+      expect(plays(), hasLength(1));
+      expect(errors, isEmpty);
     });
 
     test('that Spotify did not answer may have worked', () async {
@@ -300,15 +320,18 @@ void main() {
       expect(player().trackUri, 'spotify:track:a');
     });
 
-    test('plays from the listed ones once Spotify refused', () async {
+    test('plays from the listed ones when Spotify refuses', () async {
       refuse = (http.Request request) => request.body.contains('context_uri')
           ? error(400, 'Invalid context uri')
           : null;
       await playback.play(likedSong('b', 1));
       expect(plays(), hasLength(2));
       expect(plays().last, contains('"uris"'));
+      // Tried once more, then no longer.
       await playback.play(likedSong('a', 0));
-      expect(plays(), hasLength(3));
+      expect(plays(), hasLength(4));
+      await playback.play(likedSong('b', 1));
+      expect(plays(), hasLength(5));
       expect(errors, isEmpty);
     });
 
@@ -320,6 +343,51 @@ void main() {
       await playback.play(likedSong('b', 1));
       expect(plays(), hasLength(2));
       expect(player().trackUri, 'spotify:track:b');
+      // One strike doesn't turn it off.
+      shows = usual;
+      await playback.play(likedSong('a', 0));
+      expect(plays().last, contains('context_uri'));
+    });
+
+    test('plays from the listed ones when nothing started', () async {
+      final WebPlayerState? Function(Map<String, Object?>) usual = shows;
+      shows = (Map<String, Object?> body) =>
+          body.containsKey('context_uri') ? null : usual(body);
+      await playback.play(likedSong('b', 1));
+      expect(plays(), hasLength(2));
+      expect(player().trackUri, 'spotify:track:b');
+    });
+
+    test('chosen quickly after another keeps the collection', () async {
+      final WebPlayerState? Function(Map<String, Object?>) usual = shows;
+      final Completer<http.Response?> first = Completer<http.Response?>();
+      refuse = (http.Request request) =>
+          request.url.path.endsWith('/play') ? first.future : null;
+      unawaited(playback.play(likedSong('a', 0)));
+      await pass(const Duration(milliseconds: 100));
+      refuse = (_) => null;
+      // The first song shows for a while after Spotify took the second.
+      shows = (Map<String, Object?> body) {
+        if ('${body['offset']}'.contains('track:b')) {
+          Timer(
+            const Duration(milliseconds: 100),
+            () => page.report(WebPlayerStateChanged(song('a', context: liked))),
+          );
+          Timer(
+            const Duration(seconds: 3),
+            () => page.report(WebPlayerStateChanged(usual(body))),
+          );
+        }
+        return null;
+      };
+      final Future<void> second = playback.play(likedSong('b', 1));
+      first.complete(null);
+      await second;
+      expect(player().trackUri, 'spotify:track:b');
+      expect(
+        plays().where((String play) => !play.contains('context_uri')),
+        isEmpty,
+      );
     });
 
     test('is not mistaken when the song before still reports', () async {
@@ -363,6 +431,23 @@ void main() {
       await pass();
       await playback.skipPrevious();
       expect(page.calls.skip(1), <String>['previous', 'seek 0', 'seek 0']);
+    });
+
+    test('pause and play again when pressed twice quickly', () async {
+      await Future.wait(<Future<void>>[
+        playback.togglePlayPause(),
+        playback.togglePlayPause(),
+      ]);
+      expect(page.calls.skip(1), <String>['pause', 'resume']);
+    });
+
+    test('pause never starts music, even with the player gone', () async {
+      await pass(const Duration(seconds: 1));
+      page.answerNotReady = true;
+      await playback.togglePlayPause();
+      await pass(const Duration(seconds: 10));
+      expect(plays(), hasLength(1));
+      expect(errors, isEmpty);
     });
 
     test('report a playback failure soon after, and not later', () async {
@@ -420,6 +505,52 @@ void main() {
       );
     });
 
+    test('seeking moves where play goes on, and starts nothing', () async {
+      await playback.play(a);
+      page.report(const WebPlayerStateChanged(null));
+      await pass();
+      await playback.seek(const Duration(seconds: 70));
+      expect(player().position, const Duration(seconds: 70));
+      expect(player().isPaused, isTrue);
+      expect(plays(), hasLength(1));
+      await playback.togglePlayPause();
+      expect(plays().last, contains('"position_ms":70000'));
+    });
+
+    test('skipping plays the song after or before', () async {
+      for (final bool next in <bool>[true, false]) {
+        await playback.play(next ? a : b);
+        page.report(
+          WebPlayerStateChanged(
+            song('c', context: 'spotify:album:x', next: 'n', previous: 'p'),
+          ),
+        );
+        await pass();
+        page.report(const WebPlayerStateChanged(null));
+        await pass();
+        await (next ? playback.skipNext() : playback.skipPrevious());
+        expect(
+          plays().last,
+          '{"context_uri":"spotify:album:x",'
+          '"offset":{"uri":"spotify:track:${next ? 'n' : 'p'}"}}',
+        );
+      }
+    });
+
+    test('does not count while a selection starts', () async {
+      await playback.play(a);
+      shows = (_) {
+        page.report(const WebPlayerStateChanged(null));
+        return null;
+      };
+      unawaited(playback.play(b));
+      await pass(const Duration(seconds: 3));
+      expect(takeovers, 0);
+      page.report(WebPlayerStateChanged(song('b')));
+      await pass(const Duration(seconds: 5));
+      expect(takeovers, 0);
+    });
+
     test('play goes on in a list without a context', () async {
       await playback.play(
         const PlayRequest.trackList(<String>[
@@ -459,6 +590,19 @@ void main() {
       await played;
       expect(errors.single, isA<ConnectionFailed>());
       expect(connection(), PlaybackConnection.disconnected);
+    });
+
+    test('that gets ready after all is not tried again', () async {
+      page.readyAs = null;
+      unawaited(playback.play(a));
+      await pass();
+      page.report(const WebPlayerFailed(WebPlayerError.start));
+      await pass(const Duration(seconds: 1));
+      page.report(const WebPlayerReady('late-device'));
+      await pass(const Duration(seconds: 10));
+      expect(loads(), 1);
+      expect(devices.last, 'late-device');
+      expect(errors, isEmpty);
     });
 
     test('that was slow to fail is not tried again', () async {
@@ -514,6 +658,41 @@ void main() {
       expect(plays().last, '{"uris":["spotify:track:a"],"position_ms":10000}');
     });
 
+    test('it shows paused meanwhile, and a press then decides', () async {
+      await playback.play(a);
+      await pass(const Duration(seconds: 10));
+      page.readyAs = null;
+      page.report(const WebPlayerEnded());
+      await pass();
+      expect(player().isPaused, isTrue);
+      unawaited(playback.play(b));
+      await pass(const Duration(seconds: 1));
+      page.report(const WebPlayerReady('new-device'));
+      await pass(const Duration(seconds: 1));
+      expect(plays(), hasLength(2));
+      expect(player().trackUri, 'spotify:track:b');
+    });
+
+    test('again and again, it stops loading by itself', () async {
+      await playback.play(a);
+      for (int i = 0; i < 5; i++) {
+        await pass(const Duration(seconds: 5));
+        page.report(const WebPlayerEnded());
+      }
+      await pass(const Duration(minutes: 1));
+      expect(loads(), 2);
+      expect(plays(), hasLength(2));
+      expect(connection(), PlaybackConnection.disconnected);
+
+      // A press loads it, and music that plays on earns another try.
+      await playback.togglePlayPause();
+      expect(loads(), 3);
+      await pass(RotorPlayback.provenAfter * 2);
+      page.report(const WebPlayerEnded());
+      await pass(const Duration(seconds: 1));
+      expect(loads(), 4);
+    });
+
     test('while paused, it loads and stays paused', () async {
       await playback.play(a);
       page.report(WebPlayerStateChanged(song('a', paused: true)));
@@ -541,13 +720,26 @@ void main() {
     test('told only after the return, it stays paused too', () async {
       await playback.play(a);
       inForeground.value = false;
-      await pass(const Duration(minutes: 5));
+      await pass(const Duration(minutes: 1));
       inForeground.value = true;
       await pass();
       page.report(const WebPlayerEnded());
       await pass(const Duration(seconds: 1));
       expect(page.calls, <String>['load', 'load']);
       expect(plays(), hasLength(1));
+    });
+
+    test('each time a selection starts, that fails', () async {
+      shows = (_) {
+        Timer(
+          const Duration(milliseconds: 100),
+          () => page.report(const WebPlayerEnded()),
+        );
+        return null;
+      };
+      await playback.play(a);
+      expect(loads(), 2);
+      expect(errors.single, isA<ConnectionFailed>());
     });
 
     test('while a selection starts, it starts on the new one', () async {
@@ -588,37 +780,62 @@ void main() {
       expect(plays(), hasLength(1));
     });
 
-    test('a device Spotify still knows is kept', () async {
-      await goOffline();
+    test('while paused, the player is replaced at once', () async {
+      await playback.play(a);
       page
-        ..report(const WebPlayerReady('rotor-device'))
-        ..report(WebPlayerStateChanged(song('a', paused: true)));
-      await pass(const Duration(minutes: 10));
-      expect(requests.where((String r) => r == '/devices'), hasLength(1));
-      expect(page.calls, <String>['load']);
-    });
-
-    test('a lost one is replaced at once while paused', () async {
-      await goOffline();
-      listed = <String>[];
-      page
-        ..report(const WebPlayerReady('rotor-device'))
-        ..report(WebPlayerStateChanged(song('a', paused: true)));
-      await pass(const Duration(seconds: 5));
-      expect(page.calls, <String>['load', 'load']);
+        ..report(WebPlayerStateChanged(song('a', paused: true)))
+        ..report(const WebPlayerNotReady());
+      await pass(const Duration(seconds: 10));
+      page.report(const WebPlayerReady('rotor-device'));
+      await pass(const Duration(seconds: 1));
+      expect(loads(), 2);
       expect(plays(), hasLength(1));
+      await playback.togglePlayPause();
+      expect(plays(), hasLength(2));
     });
 
-    test('a lost one is left alone while it plays, then plays on', () async {
+    test('in the background, it is replaced on return', () async {
+      await playback.play(a);
+      page.report(WebPlayerStateChanged(song('a', paused: true)));
+      inForeground.value = false;
+      page
+        ..report(const WebPlayerNotReady())
+        ..report(const WebPlayerReady('rotor-device'));
+      await pass(const Duration(minutes: 1));
+      expect(loads(), 1);
+      inForeground.value = true;
+      await pass(const Duration(seconds: 1));
+      expect(loads(), 2);
+    });
+
+    test('music from the buffer is left alone, then plays on', () async {
+      shows = (_) => song('a', context: 'spotify:album:x', next: 'n');
       await goOffline();
-      listed = <String>[];
       page.report(const WebPlayerReady('rotor-device'));
       await pass(const Duration(minutes: 2));
-      expect(page.calls, <String>['load']);
+      expect(loads(), 1);
       await pass(const Duration(minutes: 1, seconds: 10));
-      expect(page.calls, <String>['load', 'load']);
-      expect(plays().last, contains('"position_ms":180000'));
+      expect(loads(), 2);
+      expect(plays().last, contains('"uri":"spotify:track:n"'));
     });
+
+    test('music that goes on by itself is left alone', () async {
+      await goOffline();
+      page.report(const WebPlayerReady('rotor-device'));
+      await pass(const Duration(minutes: 2, seconds: 50));
+      page.report(WebPlayerStateChanged(song('b')));
+      await pass(const Duration(minutes: 2));
+      expect(loads(), 1);
+      expect(plays(), hasLength(1));
+    });
+  });
+
+  test('music stuck while loading plays on in a new player', () async {
+    await playback.play(a);
+    page.report(WebPlayerStateChanged(song('b', loading: true)));
+    await pass(RotorPlayback.stuckAfter * 1.5);
+    expect(loads(), 2);
+    expect(plays().last, contains('spotify:track:b'));
   });
 
   test('unloading stops everything and forgets', () async {
@@ -631,6 +848,21 @@ void main() {
       ..value = true;
     await pass(const Duration(minutes: 1));
     expect(page.calls, hasLength(2));
+  });
+
+  test('a button waiting while the player unloads does nothing', () async {
+    page.readyAs = null;
+    unawaited(playback.play(a));
+    await pass();
+    unawaited(playback.skipNext());
+    unawaited(playback.togglePlayPause());
+    unawaited(playback.seek(const Duration(seconds: 5)));
+    await playback.unload();
+    page.readyAs = 'rotor-device';
+    await pass(const Duration(minutes: 1));
+    expect(page.calls, <String>['load', 'unload']);
+    expect(requests, isEmpty);
+    expect(errors, isEmpty);
   });
 
   test('unloading ends a selection that is starting', () async {
