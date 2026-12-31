@@ -44,16 +44,18 @@ class RotorRobot {
   }
 
   /// Installs the app afresh and opens it, logged in unless [loggedIn] is
-  /// false. [prepare] can change the made-up Spotify before the app starts.
+  /// false, with every permission but [without]. [prepare] can change the
+  /// made-up Spotify before the app starts.
   static Future<RotorRobot> install(
     WidgetTester tester, {
     bool loggedIn = true,
+    Set<String> without = const <String>{},
     void Function(FakeSpotify spotify)? prepare,
   }) async {
     FakeSpotifyHost.checkDevice();
     await SharedPreferencesAsync().clear();
     await (loggedIn
-        ? FakeSpotifyHost.saveLogin()
+        ? FakeSpotifyHost.saveLogin(without: without)
         : FakeSpotifyHost.clearLogin());
     final RotorRobot rotor = RotorRobot._(tester);
     addTearDown(rotor._close);

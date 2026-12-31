@@ -117,15 +117,19 @@ class FakeSpotifyHost {
     spotify.dispose();
   }
 
-  /// Stores a login, as left by an earlier launch.
-  static Future<void> saveLogin() => SecureTokenStore().write(
-    SpotifyTokens(
-      accessToken: FakeSpotify.accessToken,
-      refreshToken: 'made-up-refresh-token',
-      expiresAt: DateTime.now().add(const Duration(hours: 1)),
-      scope: SpotifyScopes.all.join(' '),
-    ),
-  );
+  /// Stores a login, as left by an earlier launch, with every permission
+  /// but [without].
+  static Future<void> saveLogin({Set<String> without = const <String>{}}) =>
+      SecureTokenStore().write(
+        SpotifyTokens(
+          accessToken: FakeSpotify.accessToken,
+          refreshToken: 'made-up-refresh-token',
+          expiresAt: DateTime.now().add(const Duration(hours: 1)),
+          scope: SpotifyScopes.all
+              .where((String scope) => !without.contains(scope))
+              .join(' '),
+        ),
+      );
 
   static Future<void> clearLogin() => SecureTokenStore().clear();
 
