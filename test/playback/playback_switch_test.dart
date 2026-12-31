@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart' hide test;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'package:rotor/src/art/art_cache.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/playback/connect_playback.dart';
 import 'package:rotor/src/playback/playback.dart';
@@ -188,6 +189,7 @@ void main() {
       ),
       connect: ConnectPlayback(
         api: api,
+        covers: ArtCache(fetch: (Uri url) async => Uint8List(1)),
         playOn:
             (
               PlayRequest request,

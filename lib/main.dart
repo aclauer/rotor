@@ -133,6 +133,7 @@ Future<void> main() async {
     ),
     connect: ConnectPlayback(
       api: deviceApi,
+      covers: art,
       playOn:
           (
             PlayRequest request,
