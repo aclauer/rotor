@@ -358,11 +358,15 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     final SpotifyTrack song = info.track;
     final SpotifyAlbum? album = song.album;
     final List<SpotifyArtist> artists = _otherArtists(song.artists);
+    // Every song is on an album, also when this copy doesn't say which.
+    final bool fromAlbum =
+        (openedFrom?.startsWith('spotify:album:') ?? false) &&
+        (album == null || album.uri == openedFrom);
     return <ListItem>[
-      if (album != null && album.uri != openedFrom)
+      if (!fromAlbum)
         ListItem(
           title: SongLinks.albumTitle,
-          detail: album.name.isEmpty ? null : album.name,
+          detail: (album?.name.isEmpty ?? true) ? null : album!.name,
           onSelect: (BuildContext context) => unawaited(
             _follow(context, song, (SpotifyTrack song) {
               final SpotifyAlbum? album = SongLinks.albumOf(song);

@@ -567,6 +567,7 @@ void main() {
       expect(titles(tester), <String>[
         GetInfo.title,
         LibraryOptions.removeTitle,
+        SongLinks.albumTitle,
         SongLinks.artistTitle,
       ]);
 
@@ -584,6 +585,7 @@ void main() {
       expect(titles(tester), <String>[
         GetInfo.title,
         LibraryOptions.removeTitle,
+        SongLinks.albumTitle,
         SongLinks.artistTitle,
       ]);
     });

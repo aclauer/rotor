@@ -166,6 +166,7 @@ void main() {
     expect(_titles(tester), <String>[
       GetInfo.title,
       LibraryOptions.removeTitle,
+      SongLinks.albumTitle,
       SongLinks.artistTitle,
     ]);
     // The hold didn't also play the song.
@@ -247,6 +248,7 @@ void main() {
     expect(_titles(tester), <String>[
       GetInfo.title,
       LibraryOptions.addTitle,
+      SongLinks.albumTitle,
       SongLinks.artistTitle,
     ]);
     await change(tester);
@@ -404,6 +406,7 @@ void main() {
     expect(_titles(tester), <String>[
       GetInfo.title,
       LibraryOptions.checkingTitle,
+      SongLinks.albumTitle,
       SongLinks.artistTitle,
     ]);
     expect(_status(tester), isNull);
@@ -423,6 +426,7 @@ void main() {
     expect(_titles(tester), <String>[
       GetInfo.title,
       LibraryOptions.removeTitle,
+      SongLinks.albumTitle,
       SongLinks.artistTitle,
     ]);
     expect(_selected(tester), 0);
@@ -466,6 +470,7 @@ void main() {
     expect(_titles(tester), <String>[
       GetInfo.title,
       LibraryOptions.removeTitle,
+      SongLinks.albumTitle,
       SongLinks.artistTitle,
     ]);
 
@@ -512,6 +517,7 @@ void main() {
     expect(_titles(tester), <String>[
       GetInfo.title,
       LibraryOptions.addTitle,
+      SongLinks.albumTitle,
       SongLinks.artistTitle,
     ]);
   });
@@ -543,6 +549,7 @@ void main() {
     expect(_titles(tester), <String>[
       GetInfo.title,
       LibraryOptions.removeTitle,
+      SongLinks.albumTitle,
       SongLinks.artistTitle,
     ]);
     await pressMenu(tester);
@@ -589,15 +596,20 @@ void main() {
 
     await holdCenter(tester);
     // Get Info doesn't need the check, so it stays.
-    expect(_titles(tester), <String>[GetInfo.title, SongLinks.artistTitle]);
+    expect(_titles(tester), <String>[
+      GetInfo.title,
+      SongLinks.albumTitle,
+      SongLinks.artistTitle,
+    ]);
     expect(find.text('Could not reach Spotify.'), findsOneWidget);
 
     library.errors.remove('isInLibrary');
-    await highlight(tester, 1);
+    await highlight(tester, 2);
     await turnWheel(tester, 1);
     expect(_titles(tester), <String>[
       GetInfo.title,
       LibraryOptions.removeTitle,
+      SongLinks.albumTitle,
       SongLinks.artistTitle,
     ]);
     // Not on the row that came back in the place of the one highlighted.
@@ -618,6 +630,7 @@ void main() {
     expect(_titles(tester), <String>[
       GetInfo.title,
       LibraryOptions.removeTitle,
+      SongLinks.albumTitle,
       SongLinks.artistTitle,
     ]);
     expect(_status(tester), 'Spotify request failed (HTTP 500).');
@@ -653,6 +666,7 @@ void main() {
     expect(_titles(tester), <String>[
       GetInfo.title,
       LibraryOptions.removeTitle,
+      SongLinks.albumTitle,
       SongLinks.artistTitle,
     ]);
 
@@ -693,6 +707,7 @@ void main() {
     expect(_titles(tester), <String>[
       GetInfo.title,
       LibraryOptions.removeTitle,
+      SongLinks.albumTitle,
       SongLinks.artistTitle,
     ]);
     expect(_status(tester), const SpotifyApiForbidden().message);
@@ -817,6 +832,14 @@ void main() {
       await open(tester, 3);
       expect(_title(tester), 'The Fakes');
       expect(_titles(tester), contains(SpotifyMenus.allAlbumsTitle));
+    });
+
+    test('to an album that this copy of the song doesn\'t name', () {
+      expect(rows(fakeTrack('Song')), <String>[
+        'Go to Album: null',
+        'Go to Artist: Test Artist',
+      ]);
+      expect(rows(fakeTrack('Song'), openedFrom: _saved.uri), hasLength(1));
     });
 
     test('nowhere for an album', () {
