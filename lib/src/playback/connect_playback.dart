@@ -191,8 +191,9 @@ class ConnectPlayback implements Playback {
   );
   final StreamController<PlayerState> _playerStates =
       StreamController<PlayerState>.broadcast();
+  // Synchronous, so a command's error arrives before the command ends.
   final StreamController<PlaybackError> _errors =
-      StreamController<PlaybackError>.broadcast();
+      StreamController<PlaybackError>.broadcast(sync: true);
 
   bool _following = false;
 
