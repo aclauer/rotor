@@ -1,6 +1,6 @@
 # Playing in Rotor
 
-`RotorPlayback` (`lib/src/playback/rotor_playback.dart`) is a [`Playback`](playback.md#layers) that plays in the app itself and never opens the Spotify app. The app doesn't use it yet. The [web player](web-player.md) makes the sound, and the Web API chooses what it plays, through the same `SpotifyWebPlayer` requests as for the phone's Spotify app, with the web player's device ID.
+`RotorPlayback` (`lib/src/playback/rotor_playback.dart`) is a [`Playback`](playback.md#layers) that plays in the app itself and never opens the Spotify app. It's used only with the [Play in Rotor](play-in-rotor.md) setting on. The [web player](web-player.md) makes the sound, and the Web API chooses what it plays, through the same `SpotifyWebPlayer` requests as for the phone's Spotify app, with the web player's device ID.
 
 ## Selections
 

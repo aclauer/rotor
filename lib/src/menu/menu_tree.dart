@@ -9,6 +9,7 @@ import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/search/search_screen.dart';
 import 'package:rotor/src/settings/about_menu.dart';
 import 'package:rotor/src/settings/engraving_screen.dart';
+import 'package:rotor/src/settings/play_in_rotor.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/settings/speakers_menu.dart';
 import 'package:rotor/src/stats/stats_menu.dart';
@@ -138,6 +139,7 @@ abstract final class MenuTree {
         title: 'Spotify',
         opens: ListSpec.source(title: 'Spotify', source: SpotifyMenus.account),
       ),
+      PlayInRotor.row,
     ],
   );
 

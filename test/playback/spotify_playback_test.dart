@@ -1035,6 +1035,40 @@ void main() {
     });
   });
 
+  group('letting go of the Spotify app', () {
+    const PlayRequest song = PlayRequest.track('spotify:track:a');
+
+    test('disconnects, and a return does not connect again', () async {
+      await playback.play(song);
+      await playback.release();
+      expect(remote.connected, isFalse);
+      expect(playback.state.value.connection, PlaybackConnection.disconnected);
+      expect(playback.state.value.player!.isPaused, isTrue);
+
+      remote.calls.clear();
+      for (final AppLifecycleState state in const <AppLifecycleState>[
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.resumed,
+      ]) {
+        lifecycle.add(state);
+        await Future<void>.delayed(Duration.zero);
+      }
+      await Future<void>.delayed(_settle * 5);
+      expect(remote.calls, isEmpty);
+
+      await playback.play(song);
+      expect(remote.connected, isTrue);
+      expect(errors, isEmpty);
+    });
+
+    test('does nothing when it was never connected', () async {
+      await playback.release();
+      expect(remote.calls, isEmpty);
+    });
+  });
+
   group('a lost connection', () {
     test('a disconnect is shown, and the next command reconnects', () async {
       await playback.play(const PlayRequest.track('spotify:track:a'));

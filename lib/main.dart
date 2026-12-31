@@ -12,10 +12,15 @@ import 'package:rotor/src/library/album_of_the_day.dart';
 import 'package:rotor/src/library/library_warmer.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
+import 'package:rotor/src/playback/connect_playback.dart';
 import 'package:rotor/src/playback/now_playing_activity.dart';
+import 'package:rotor/src/playback/playback.dart';
+import 'package:rotor/src/playback/playback_switch.dart';
+import 'package:rotor/src/playback/rotor_playback.dart';
 import 'package:rotor/src/playback/spotify_playback.dart';
 import 'package:rotor/src/playback/spotify_remote.dart';
 import 'package:rotor/src/playback/spotify_web_player.dart';
+import 'package:rotor/src/playback/web_player.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/settings/settings_store.dart';
@@ -57,13 +62,14 @@ Future<void> main() async {
     requestTimeout: const Duration(milliseconds: 1500),
     maxRateLimitRetries: 0,
   );
+  final ArtCache art = ArtCache.http(httpClient);
   final RotorSpotify spotify = RotorSpotify(
     account: account,
     library: SpotifyWebLibrary(api),
     quickLibrary: SpotifyWebLibrary(playbackApi),
     search: SpotifyWebSearch(api),
     stats: SpotifyWebStats(api),
-    art: ArtCache.http(httpClient),
+    art: art,
     devices: SpotifyWebDevices(api),
     historyStore: SharedPreferencesHistoryStore(),
     albumOfTheDayStore: SharedPreferencesAlbumOfTheDayStore(),
@@ -73,7 +79,7 @@ Future<void> main() async {
   // Where there's no Spotify bridge (Android), every command fails
   // with "Spotify isn't available on this device."
   late final NowPlayingActivityController activityController;
-  final SpotifyPlayback playback = SpotifyPlayback(
+  final SpotifyPlayback spotifyApp = SpotifyPlayback(
     remote: MethodChannelSpotifyRemote(),
     auth: auth,
     clientId: SpotifyConfig.clientId,
@@ -86,7 +92,7 @@ Future<void> main() async {
   // Spotify plays episodes at the speed chosen in Settings, from the start
   // and whenever it changes.
   void followPodcastSpeed() =>
-      playback.podcastSpeed = settings.podcastSpeed.value;
+      spotifyApp.podcastSpeed = settings.podcastSpeed.value;
   followPodcastSpeed();
   settings.addListener(followPodcastSpeed);
   unawaited(account.start());
@@ -98,6 +104,44 @@ Future<void> main() async {
   AppLifecycleListener(
     onStateChange: (AppLifecycleState state) =>
         inForeground.value = state == AppLifecycleState.resumed,
+  );
+  // Playing in Rotor itself, or on a speaker: nothing here is used while the
+  // setting is off.
+  final SpotifyWebApi deviceApi = SpotifyWebApi(
+    auth: auth,
+    httpClient: httpClient,
+    requestTimeout: const Duration(seconds: 4),
+    maxRateLimitRetries: 0,
+  );
+  final SpotifyWebPlayer devicePlayer = SpotifyWebPlayer(
+    api: deviceApi,
+    devices: phoneDevice,
+    timeout: const Duration(seconds: 6),
+    triesCollections: true,
+  );
+  final PlaybackSwitch playback = PlaybackSwitch(
+    spotifyApp: spotifyApp,
+    releaseSpotifyApp: spotifyApp.release,
+    rotor: RotorPlayback(
+      player: WebViewWebPlayer(),
+      web: devicePlayer,
+      devices: SpotifyWebDevices(deviceApi),
+      accessToken: auth.accessToken,
+      loadImage: art.load,
+      inForeground: inForeground,
+      beforeLoad: () => activityController.hold(),
+    ),
+    connect: ConnectPlayback(
+      api: deviceApi,
+      playOn: (PlayRequest request, String deviceId) async {
+        await devicePlayer.playOrThrow(request, deviceId);
+        return true;
+      },
+      inForeground: inForeground,
+    ),
+    playsInRotor: PlaysInRotor(settings: settings, account: account),
+    hold: () => activityController.hold(),
+    letGo: () => activityController.release(),
   );
   activityController = NowPlayingActivityController(
     playback: playback,

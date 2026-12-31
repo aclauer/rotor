@@ -675,6 +675,29 @@ class SpotifyPlayback implements Playback {
     unawaited(_errors.close());
   }
 
+  /// Lets go of the Spotify app, without pausing it, as something else plays
+  /// from now on: ends the connection, if any, and doesn't make it again
+  /// until the next command.
+  Future<void> release() async {
+    _connectedWhenLeft = false;
+    _resumeReconnect?.cancel();
+    _resumeReconnect = null;
+    if (_authorizing) {
+      await _remote.cancelAuthorization().catchError((Object _) {});
+    }
+    await _enqueue(() async {
+      final PlayerState? player = _state.value.player;
+      if (player != null && !player.isPaused) {
+        // What it plays is no longer known, so nothing waits for it.
+        _setPlayer(player.pausedAt(player.position));
+      }
+      if (_state.value.connection != PlaybackConnection.disconnected) {
+        await _remote.disconnect().catchError((Object _) {});
+        _setConnection(PlaybackConnection.disconnected);
+      }
+    });
+  }
+
   /// Runs [command] after the ones before it. Never fails: a
   /// [PlaybackError] goes to [errors], and anything else shows as
   /// [PlayRefused]. A command queued before a connection failed is dropped.

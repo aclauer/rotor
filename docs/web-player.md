@@ -1,6 +1,6 @@
 # Web player
 
-Rotor has a player that plays Spotify in the app itself, without the Spotify app. It runs Spotify's [Web Playback SDK](https://developer.spotify.com/documentation/web-playback-sdk) in a hidden `WKWebView`, which becomes a Spotify Connect device named "Rotor". Only [`RotorPlayback`](rotor-playback.md) uses it, which the app doesn't use yet, and until its first `load` there is no web view, no request and no change to the audio session. [Playback](playback.md) goes through the Spotify app.
+Rotor has a player that plays Spotify in the app itself, without the Spotify app. It runs Spotify's [Web Playback SDK](https://developer.spotify.com/documentation/web-playback-sdk) in a hidden `WKWebView`, which becomes a Spotify Connect device named "Rotor". [`RotorPlayback`](rotor-playback.md) uses it, and until its first `load` there is no web view, no request and no change to the audio session. [Playback](playback.md) goes through the Spotify app.
 
 ```
 WebPlayer (interface)      load, commands, events                lib/src/playback/web_player.dart
@@ -11,7 +11,7 @@ WebPlayerBridge            Swift, the web view and its limits    ios/Runner/WebP
 player.html                Spotify's SDK                         assets/web_player/player.html
 ```
 
-It needs iOS, a Premium account and a login with the `streaming` scope, which Rotor's login doesn't ask for. On Android there is no bridge: `load` answers false and nothing else happens.
+It needs iOS, a Premium account and a login with the `streaming` scope, which logins made before Rotor asked for it lack. On Android there is no bridge: `load` answers false and nothing else happens.
 
 ## Using it
 

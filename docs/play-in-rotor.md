@@ -1,0 +1,30 @@
+# The Play in Rotor setting
+
+Settings → Play in Rotor makes songs play in Rotor itself instead of the Spotify app. It's off by default, and only Rotor Dev offers it: in any other build the row is hidden and the setting counts as off (`PlayInRotor`, `lib/src/settings/play_in_rotor.dart`). While it's off, playback works exactly as described in [Playback](playback.md), and nothing below runs.
+
+## Who plays
+
+`PlaybackSwitch` (`lib/src/playback/playback_switch.dart`) is the app's `Playback`. It passes everything to the one player in charge.
+
+| Selected | Plays in |
+|---|---|
+| A song, album, playlist or Shuffle Songs, from any menu | Rotor ([`RotorPlayback`](rotor-playback.md)) |
+| The same, while another device plays, such as a speaker | that device ([`ConnectPlayback`](playback.md)), where the music stays |
+| An episode | the Spotify app, which can change its speed |
+
+- **Looking for a device** is one `GET /me/player` before a selection, unless Rotor has a song loaded. It's given a second; without an answer, Rotor plays. A paused device, one that takes no commands, a phone (its Spotify app is what Rotor plays in place of) and an earlier Rotor that Spotify still lists don't count.
+- **The buttons** go to whatever played last.
+- **When another device takes over** from Rotor, Now Playing and the buttons follow it. Rotor is in charge again when it plays, or when no device is active.
+- **Covers** with a web address come from the art cache, and others from the Spotify app.
+
+The setting takes effect with a login that has the `streaming` and `user-read-email` permissions (`PlaysInRotor`). Turning it on with a login that lacks them asks for a [new login](menus/permissions.md) first. If it's on already, choosing a song asks, once per launch; after Not Now, songs play in the Spotify app. After a login with another account, the song chosen before it doesn't play.
+
+## The keepalive and the Live Activity
+
+The web player must not run beside the [background keepalive](now-playing.md#background-keepalive), whose audio session would interrupt it, and iOS shows its own lock-screen controls for it. So from before the player loads until it's gone, both are held off (`NowPlayingActivityController.hold` and `release`). For an episode, the player is removed and they work as usual; the next song loads it again.
+
+## Tests
+
+- `test/playback/playback_switch_test.dart`: who plays what, and the order in which the keepalive stops and the player loads, on a fake web player and a fake HTTP client, in fake time.
+- `test/settings/play_in_rotor_test.dart`: the row, the builds that offer it, and the login prompts.
+- `test/playback/now_playing_activity_test.dart`: holding the keepalive and the Live Activity.

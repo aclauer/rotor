@@ -338,22 +338,16 @@ class RotorPlayback implements Playback {
               return isWanted() ? _loadError : null;
             }
           } else {
-            return const ConnectionFailed();
+            return SpotifyWebPlayer.errorOf(failure!);
           }
           if (!isWanted()) {
             return null;
           }
-        case WebPlayFailure.premium:
-          return const PremiumRequired();
-        case WebPlayFailure.login:
-          return const LoginNeeded();
-        case WebPlayFailure.refused:
-          return const PlayRefused();
-        case WebPlayFailure.unreachable || WebPlayFailure.timedOut:
-          return const ConnectionFailed();
         case null:
           // Spotify took it, but the player hasn't shown it yet.
           return null;
+        case _:
+          return SpotifyWebPlayer.errorOf(failure);
       }
     }
   }

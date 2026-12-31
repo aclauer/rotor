@@ -322,6 +322,9 @@ class WebViewWebPlayer implements WebPlayer {
 
   static const String channelName = 'rotor/web_player';
 
+  /// The name Spotify lists the player under, which the page sets.
+  static const String deviceName = 'Rotor';
+
   /// The page that runs Spotify's SDK.
   static const String asset = 'assets/web_player/player.html';
 
