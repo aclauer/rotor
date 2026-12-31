@@ -6,10 +6,12 @@ import 'package:integration_test/integration_test.dart';
 import 'package:rotor/src/device/status_icons.dart';
 import 'package:rotor/src/lyrics/lrclib.dart';
 import 'package:rotor/src/lyrics/lyrics_library.dart';
-import 'package:rotor/src/lyrics/lyrics_view.dart';
+import 'package:rotor/src/lyrics/lyrics_panel.dart';
 import 'package:rotor/src/now_playing/album_art.dart';
 import 'package:rotor/src/now_playing/now_playing_screen.dart';
 import 'package:rotor/src/now_playing/up_next.dart';
+import 'package:rotor/src/now_playing/up_next_panel.dart';
+import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/search/search_screen.dart';
 import 'package:rotor/src/stats/charts/chart_screen.dart';
 import 'package:rotor/src/stats/charts/chart_views.dart';
@@ -952,7 +954,7 @@ void main() {
     /// The line highlighted, or null.
     String? highlighted(WidgetTester tester) {
       final Finder line = find.descendant(
-        of: find.byKey(LyricsView.currentLineKey),
+        of: find.byKey(LyricsPanel.currentLineKey),
         matching: find.byType(Text),
       );
       return line.evaluate().isEmpty ? null : tester.widget<Text>(line).data;
@@ -976,7 +978,6 @@ void main() {
     testWidgets('the lines follow the song', (WidgetTester tester) async {
       final RotorRobot rotor = await play(tester);
       await rotor.center();
-      await rotor.seeScreen(rotor.player.currentName!);
       await seeInTime(rotor);
 
       // How far each line is from when the player gets to it.
@@ -1019,53 +1020,46 @@ void main() {
       }
     });
 
-    testWidgets('the wheel reads ahead, and the lines come back', (
+    testWidgets('the wheel scrubs, and the lines follow', (
       WidgetTester tester,
     ) async {
       final RotorRobot rotor = await play(tester);
       await rotor.center();
-      rotor.player.seek(const Duration(seconds: 60));
       await seeInTime(rotor);
-      final List<String> calls = List<String>.of(rotor.spotify.remoteCalls);
-
-      await rotor.turn(12);
-      final LyricsViewState view = tester.state(find.byType(LyricsView));
-      expect(view.isReading, isTrue);
-      expect(rotor.spotify.remoteCalls, calls);
-      await rotor.waitUntil(
-        'the lines to come back',
-        () => !view.isReading,
-        patience: LyricsView.returnDelay + const Duration(seconds: 2),
-      );
-      await seeInTime(rotor);
-    });
-
-    testWidgets('MENU and center lead back, and the wheel still scrubs', (
-      WidgetTester tester,
-    ) async {
-      final RotorRobot rotor = await play(tester);
-      await rotor.center();
-      await rotor.seeScreen(rotor.player.currentName!);
-      await rotor.menu();
-      await rotor.seeScreen(NowPlayingScreen.title);
-
-      // The first press ends the scrub, and the next opens the lyrics there.
       await rotor.turn(12);
       await rotor.center();
       await rotor.waitUntil(
         'the seek',
         () => rotor.player.position >= const Duration(seconds: 55),
       );
-      expect(rotor.title, NowPlayingScreen.title);
+      await seeInTime(rotor);
+      expect(find.byType(LyricsPanel), findsOneWidget);
+    });
+
+    testWidgets('center switches them, and they stay on until it does', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await play(tester);
+      expect(find.byType(LyricsPanel), findsNothing);
       await rotor.center();
       await seeInTime(rotor);
+      expect(rotor.title, NowPlayingScreen.title);
+      await rotor.see('Kitchen Radio');
 
-      await rotor.center();
-      await rotor.seeScreen(NowPlayingScreen.upNextTitle);
-      await rotor.center();
-      await rotor.seeScreen(NowPlayingScreen.title);
+      // MENU leaves at once, and they're on again on return.
       await rotor.menu();
       await rotor.seeScreen('Kitchen Radio');
+      await rotor.home();
+      await rotor.go(<String>[NowPlayingScreen.title]);
+      await seeInTime(rotor);
+      await rotor.relaunch();
+      await rotor.go(<String>[NowPlayingScreen.title]);
+      await rotor.waitUntil(
+        'the lyrics',
+        () => find.byType(LyricsPanel).evaluate().isNotEmpty,
+      );
+      await rotor.center();
+      expect(find.byType(LyricsPanel), findsNothing);
     });
 
     testWidgets('holding center opens the library options and comes back', (
@@ -1091,7 +1085,7 @@ void main() {
 
       // The end of a song.
       rotor.player.skipToEnd();
-      await rotor.seeScreen(FakeCatalog.nameOf(album(rotor.spotify)[1]));
+      await rotor.seeNowPlaying(FakeCatalog.nameOf(album(rotor.spotify)[1]));
       await seeInTime(rotor);
       expect(lrclib.requests, hasLength(2));
 
@@ -1099,7 +1093,7 @@ void main() {
       for (int i = 0; i < 3; i++) {
         await rotor.next();
       }
-      await rotor.seeScreen(FakeCatalog.nameOf(album(rotor.spotify)[4]));
+      await rotor.seeNowPlaying(FakeCatalog.nameOf(album(rotor.spotify)[4]));
       await seeInTime(rotor);
       expect(lrclib.requests, hasLength(3));
 
@@ -1129,16 +1123,16 @@ void main() {
         },
       );
       await rotor.center();
-      await rotor.see(LyricsView.noLyricsMessage);
+      await rotor.see(LyricsPanel.noLyricsMessage);
 
       await rotor.next();
-      await rotor.see(LyricsView.instrumentalMessage);
+      await rotor.see(LyricsPanel.instrumentalMessage);
 
       await rotor.next();
       await rotor.see(FakeLrclib.line(rotor.player.currentName!, 1));
+      await rotor.see(LyricsPanel.unsyncedLabel);
       await rotor.turn(8);
-      await tester.pump(LyricsView.returnDelay + const Duration(seconds: 1));
-      final LyricsViewState view = tester.state(find.byType(LyricsView));
+      final LyricsPanelState view = tester.state(find.byType(LyricsPanel));
       expect(view.offset, greaterThan(0));
       expect(highlighted(tester), isNull);
 
@@ -1155,7 +1149,7 @@ void main() {
       await rotor.go(<String>['Podcasts', 'The Lost Umbrella', episode]);
       await rotor.seeNowPlaying(episode);
       await rotor.center();
-      await rotor.see(LyricsView.episodeMessage);
+      await rotor.see(LyricsPanel.episodeMessage);
       expect(rotor.spotify.lrclib.requests, isEmpty);
 
       await rotor.next();
@@ -1166,31 +1160,21 @@ void main() {
       expect(rotor.player.currentName, episode);
     });
 
-    testWidgets('center tries again after a failure', (
+    testWidgets('a failure says why, and switching them on tries again', (
       WidgetTester tester,
     ) async {
       final RotorRobot rotor = await play(tester);
       final FakeLrclib lrclib = rotor.spotify.lrclib;
       rotor.spotify.online = false;
       await rotor.center();
-      await rotor.waitUntil(
-        'the message',
-        () => rotor.screenText().contains(LyricsFailure.unreachable.message),
-      );
+      await rotor.see(LyricsFailure.unreachable.message);
       rotor.spotify.online = true;
       lrclib.failWith = 500;
       await rotor.center();
-      await rotor.waitUntil(
-        'the message',
-        () => rotor.screenText().contains(LyricsFailure.failed.message),
-      );
-
-      // A second failure doesn't block the way to the next page, and coming
-      // back tries again.
       await rotor.center();
-      await rotor.seeScreen(NowPlayingScreen.upNextTitle);
+      await rotor.see(LyricsFailure.failed.message);
       lrclib.failWith = null;
-      await rotor.menu();
+      await rotor.center();
       await rotor.center();
       await seeInTime(rotor);
     });
@@ -1211,7 +1195,7 @@ void main() {
       rotor.player.next();
       await Future<void>.delayed(const Duration(seconds: 3));
       await rotor.comeBack();
-      await rotor.seeScreen(FakeCatalog.nameOf(album(rotor.spotify)[1]));
+      await rotor.seeNowPlaying(FakeCatalog.nameOf(album(rotor.spotify)[1]));
       await seeInTime(rotor);
     });
 
@@ -1268,15 +1252,26 @@ void main() {
         nameOf(rotor.spotify.catalog.tracks[uri]),
     ];
 
-    /// Waits until the rows are the songs that follow, as many as fit.
+    /// Waits until the rows are the songs that follow: every one, or as many
+    /// as fit in the panel.
     Future<void> seeFollowing(RotorRobot rotor) =>
         rotor.waitUntil('the songs that follow', () {
+          final Finder panel = find.byType(UpNextPanel);
           final List<String> rows = rotor.rowTitles;
+          if (panel.evaluate().isEmpty || rows.isEmpty) {
+            return false;
+          }
+          final int fit =
+              rotor.tester.getSize(panel).height ~/
+              rotor.tester.getSize(find.byType(ListRow).first).height;
           final List<String> songs = following(rotor);
-          return rows.isNotEmpty &&
-              rows.length <= songs.length &&
-              listEquals(rows, songs.sublist(0, rows.length));
+          return listEquals(rows, songs.take(fit).toList());
         });
+
+    Future<void> seePanel(RotorRobot rotor) => rotor.waitUntil(
+      'Up Next',
+      () => find.byType(UpNextPanel).evaluate().isNotEmpty,
+    );
 
     /// Installs the app, plays song [index] of an album and opens Up Next.
     Future<RotorRobot> open(WidgetTester tester, {int index = 1}) async {
@@ -1294,7 +1289,7 @@ void main() {
       expect(reads(rotor), 0);
       await rotor.center();
       await rotor.center();
-      await rotor.seeScreen(NowPlayingScreen.upNextTitle);
+      await seePanel(rotor);
       return rotor;
     }
 
@@ -1303,22 +1298,25 @@ void main() {
     ) async {
       final RotorRobot rotor = await open(tester);
       await seeFollowing(rotor);
-      expect(rotor.rowTitles, hasLength(9));
       expect(reads(rotor), 1);
 
-      await rotor.turn(3);
+      expect(rotor.highlighted, isNull);
+      await rotor.turn(4);
       final String? song = rotor.highlighted;
-      rotor.player.skipToEnd();
-      await rotor.waitUntil('the next song', () => rotor.rowTitles.length == 8);
-      expect(rotor.highlighted, song);
+      expect(song, following(rotor)[3]);
+      final String ended = rotor.player.currentName!;
+      rotor.player.next();
+      await rotor.waitUntil(
+        'the next song',
+        () => rotor.player.currentName != ended && rotor.highlighted == song,
+      );
       await seeFollowing(rotor);
 
       // Starting the song over changes nothing.
       rotor.player.seek(const Duration(seconds: 40));
       await rotor.previous();
       await tester.pump(const Duration(seconds: 2));
-      expect(rotor.rowTitles, hasLength(8));
-      expect(rotor.highlighted, song);
+      await seeFollowing(rotor);
       expect(reads(rotor), 2);
 
       await rotor.center();
@@ -1364,14 +1362,14 @@ void main() {
       await rotor.seeScreen(NowPlayingScreen.title);
       await rotor.center();
       await rotor.center();
-      await rotor.seeScreen(NowPlayingScreen.upNextTitle);
+      await seePanel(rotor);
       rotor.player.next();
       await seeFollowing(rotor);
       await tester.pump(const Duration(seconds: 3));
       await seeFollowing(rotor);
     });
 
-    testWidgets('a failure shows, and turning the wheel tries again', (
+    testWidgets('a failure shows, and opening it again tries again', (
       WidgetTester tester,
     ) async {
       final RotorRobot rotor = await RotorRobot.install(tester);
@@ -1387,9 +1385,44 @@ void main() {
         'the message',
         () => rotor.screenText().contains('HTTP 500'),
       );
-      await tester.pump(const Duration(seconds: 3));
-      await rotor.turn(1);
+      await rotor.center();
+      await rotor.center();
+      await rotor.center();
       await seeFollowing(rotor);
+    });
+
+    testWidgets('quick presses go through every panel while it loads', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio']);
+      await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 1);
+      await rotor.center();
+      await rotor.seeScreen(NowPlayingScreen.title);
+      final String song = rotor.player.currentName!;
+
+      // Three choices, so three presses close the panel again.
+      rotor.spotify.answerLate(read, const Duration(seconds: 2));
+      await rotor.centerQuickly(3);
+      await rotor.seeScreen(NowPlayingScreen.title);
+      await rotor.see(song);
+      // The answer comes after the panel has closed, and changes nothing.
+      await tester.pump(const Duration(seconds: 3));
+      expect(rotor.title, NowPlayingScreen.title);
+      expect(rotor.player.currentName, song);
+      expect(rotor.player.paused, isFalse);
+
+      // Once round and on to Up Next, with both answers late.
+      rotor.spotify
+        ..answerLate(read, const Duration(seconds: 2))
+        ..answerLate(read, const Duration(seconds: 2));
+      await rotor.centerQuickly(5);
+      await seePanel(rotor);
+      await seeFollowing(rotor);
+      await tester.pump(const Duration(seconds: 3));
+      await seeFollowing(rotor);
+      expect(reads(rotor), 3);
+      expect(rotor.player.currentName, song);
     });
   });
 }

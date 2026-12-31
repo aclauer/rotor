@@ -12,21 +12,35 @@ import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/lyrics/lyrics_library.dart';
-import 'package:rotor/src/lyrics/lyrics_view.dart';
+import 'package:rotor/src/lyrics/lyrics_panel.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/navigation/wheel_router.dart';
 import 'package:rotor/src/now_playing/album_art.dart';
 import 'package:rotor/src/now_playing/page_dots.dart';
 import 'package:rotor/src/now_playing/progress_bar.dart';
 import 'package:rotor/src/now_playing/track_progress.dart';
-import 'package:rotor/src/now_playing/up_next.dart';
+import 'package:rotor/src/now_playing/up_next_panel.dart';
 import 'package:rotor/src/playback/playback.dart';
-import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/screens/screen_page.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/spotify/spotify_queue.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
-/// The pages of [NowPlayingScreen], in order.
-enum NowPlayingPage { cover, lyrics, upNext }
+/// What the panel under the progress bar shows, in the order the center
+/// button goes through them.
+enum NowPlayingPanel {
+  none(value: 'none', label: 'Panel closed'),
+  lyrics(value: 'lyrics', label: 'Lyrics'),
+  upNext(value: 'up_next', label: 'Up Next');
+
+  const NowPlayingPanel({required this.value, required this.label});
+
+  /// The text it's saved as.
+  final String value;
+
+  /// What a screen reader calls it.
+  final String label;
+}
 
 /// The Now Playing screen: the cover, title, artist and album of what
 /// Spotify plays, and a progress bar with the elapsed and remaining time.
@@ -45,12 +59,15 @@ enum NowPlayingPage { cover, lyrics, upNext }
 /// within [seekAgreement] of it, or for [seekSettle] at most. App Remote
 /// has no volume control, so the wheel doesn't set the volume.
 ///
-/// **The center button** ends a scrub, or without one goes on to the next
-/// of the [NowPlayingPage]s: the cover and the bar, the lyrics
-/// ([LyricsView]), what plays next ([UpNextSource]), and the cover again.
-/// Dots at the bottom show the pages. On the others, the wheel scrolls, ⏯ ⏮
-/// ⏭ work as here, and MENU comes back to the cover. A page without what it
-/// needs, a [LyricsScope] or a login with a queue, is left out.
+/// **The center button** ends a scrub, or without one switches what the
+/// [NowPlayingPanel] under the bar shows: nothing, the lyrics
+/// ([LyricsPanel]), or what plays next ([UpNextPanel]). The cover, the details and the bar stay, higher up and,
+/// where there's little room, with a smaller cover. Dots at the bottom show
+/// that there is more. The choice is kept in the settings, for the next song
+/// and the next time. The wheel still scrubs, except over lyrics without
+/// times that don't fit, which it scrolls, and over what plays next, where it
+/// moves a highlight. Without a [LyricsScope], there are no lyrics, and
+/// without a login with a queue, nothing plays next.
 ///
 /// **Holding the center button** opens the [LibraryOptions] of the song
 /// playing, to add it to the library or remove it. An episode or a local
@@ -98,9 +115,6 @@ class NowPlayingScreen extends StatefulWidget {
   /// The title in the title bar.
   static const String title = 'Now Playing';
 
-  /// The title of the page with what plays next.
-  static const String upNextTitle = 'Up Next';
-
   /// Shown when no track is loaded.
   static const String emptyMessage = 'Nothing playing';
 
@@ -116,6 +130,10 @@ class NowPlayingScreen extends StatefulWidget {
 
   /// The share of the content's width the cover takes.
   static const double artFraction = 0.42;
+
+  /// How many list rows high an open panel is at least, where the cover can
+  /// give way.
+  static const double panelRows = 4.6;
 
   /// The gap between the screen's edges and the content.
   static const double margin = 14;
@@ -167,10 +185,10 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   Duration? _pending;
   ({Duration position, DateTime at})? _sent;
   bool _scrubbing = false;
-  NowPlayingPage _page = NowPlayingPage.cover;
-
-  // The Up Next list while its page is open.
-  ListSpec? _upNext;
+  NowPlayingPanel _panel = NowPlayingPanel.none;
+  bool _hasReadPanel = false;
+  final GlobalKey<LyricsPanelState> _lyrics = GlobalKey<LyricsPanelState>();
+  final GlobalKey<UpNextPanelState> _upNext = GlobalKey<UpNextPanelState>();
   Timer? _seekTimer;
   Timer? _idleTimer;
   Timer? _settleTimer;
@@ -187,22 +205,34 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   Duration get position => _position;
   Duration get _position => _shownPosition.value;
 
-  /// The page shown. While nothing is loaded, it's the cover's.
-  NowPlayingPage get page =>
-      _hasPages && _pages.contains(_page) ? _page : NowPlayingPage.cover;
+  /// What the panel shows. Nothing while no track is loaded.
+  NowPlayingPanel get panel =>
+      _hasPanels && _panels.contains(_panel) ? _panel : NowPlayingPanel.none;
 
-  bool get _hasPages => !_starting && (_player?.hasTrack ?? false);
+  bool get _hasPanels => !_starting && (_player?.hasTrack ?? false);
 
-  List<NowPlayingPage> get _pages {
+  List<NowPlayingPanel> get _panels => <NowPlayingPanel>[
+    NowPlayingPanel.none,
+    if (LyricsScope.maybeOf(context) != null) NowPlayingPanel.lyrics,
+    if (_playback != null && _queue != null) NowPlayingPanel.upNext,
+  ];
+
+  /// Spotify's queue, or null while logged out or without one.
+  SpotifyQueue? get _queue {
     final RotorSpotify? spotify = SpotifyScope.maybeOf(context);
-    return <NowPlayingPage>[
-      NowPlayingPage.cover,
-      if (LyricsScope.maybeOf(context) != null) NowPlayingPage.lyrics,
-      if (_playback != null &&
-          spotify?.queue != null &&
-          spotify!.account.isLoggedIn)
-        NowPlayingPage.upNext,
-    ];
+    return (spotify?.account.isLoggedIn ?? false) ? spotify!.queue : null;
+  }
+
+  /// Up Next, while it has rows for the wheel.
+  UpNextPanelState? get _upNextRows {
+    final UpNextPanelState? upNext = _upNext.currentState;
+    return (upNext?.hasRows ?? false) ? upNext : null;
+  }
+
+  /// The lyrics, while the wheel scrolls them rather than the song.
+  LyricsPanelState? get _scrolledLyrics {
+    final LyricsPanelState? lyrics = _lyrics.currentState;
+    return (lyrics?.scrolls ?? false) ? lyrics : null;
   }
 
   /// Whether the scrub marker shows.
@@ -224,6 +254,14 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (!_hasReadPanel) {
+      _hasReadPanel = true;
+      final String? saved = RotorSettings.maybeRead(context)?.nowPlayingPanel;
+      _panel = NowPlayingPanel.values.firstWhere(
+        (NowPlayingPanel panel) => panel.value == saved,
+        orElse: () => NowPlayingPanel.none,
+      );
+    }
     final Playback? playback = PlaybackScope.maybeOf(context);
     if (playback != _playback) {
       _playback?.state.removeListener(_stateChanged);
@@ -344,7 +382,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   void _tick() {
     final int shown = _position.inSeconds;
     _refresh(force: false);
-    if (_position.inSeconds != shown && page == NowPlayingPage.cover) {
+    if (_position.inSeconds != shown) {
       setState(() {});
     }
   }
@@ -460,6 +498,12 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   /// nor with nothing shown or while logged out, as Spotify may still play
   /// after a logout.
   bool _hold() {
+    // The options of the row highlighted in Up Next, if there is one.
+    final ListItem? row = _upNextRows?.highlighted;
+    if (row != null) {
+      row.onHold?.call(context);
+      return row.onHold != null;
+    }
     final PlayerState? player = _player;
     if (_starting ||
         player == null ||
@@ -491,35 +535,24 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   void _select() {
     if (_scrubbing) {
       _endScrub();
-    } else {
-      _nextPage();
-    }
-  }
-
-  void _nextPage() {
-    if (_hasPages) {
-      final List<NowPlayingPage> pages = _pages;
-      _show(pages[(pages.indexOf(page) + 1) % pages.length]);
-    }
-  }
-
-  void _show(NowPlayingPage page) => setState(() {
-    _page = page;
-    _upNext = page == NowPlayingPage.upNext ? _upNextSpec() : null;
-  });
-
-  ListSpec _upNextSpec() => ListSpec.source(
-    title: NowPlayingScreen.upNextTitle,
-    source: (BuildContext context) {
-      final RotorSpotify spotify = SpotifyScope.maybeOf(context)!;
-      return UpNextSource(
-        queue: spotify.queue!,
-        playback: _playback!,
-        onSelect: _nextPage,
-        onError: spotify.loadFailed,
+    } else if (_hasPanels && _panels.length > 1) {
+      final List<NowPlayingPanel> panels = _panels;
+      setState(
+        () => _panel = panels[(panels.indexOf(panel) + 1) % panels.length],
       );
-    },
-  );
+      RotorSettings.maybeRead(context)?.setNowPlayingPanel(_panel.value);
+    }
+  }
+
+  bool _turn(int direction) =>
+      _scrolledLyrics?.step(direction) ??
+      _upNextRows?.step(direction) ??
+      _step(direction);
+
+  bool _adjust(int direction) =>
+      _scrolledLyrics?.adjust(direction) ??
+      _upNextRows?.step(direction) ??
+      _step(direction);
 
   bool _previous() => _skip(-TrackProgress.skipBack);
 
@@ -529,71 +562,19 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   Widget build(BuildContext context) {
     final PlayerState? player = _player;
     final bool skips = _ownsSkipButtons(player);
-    final String? previousLabel = skips ? NowPlayingScreen.skipBackLabel : null;
-    final String? nextLabel = skips ? NowPlayingScreen.skipForwardLabel : null;
-    final List<NowPlayingPage> pages = _pages;
-    final NowPlayingPage page = this.page;
-    final Widget content = switch (page) {
-      NowPlayingPage.cover => _buildTrack(
-        context,
-        player,
-        previousLabel,
-        nextLabel,
-      ),
-      NowPlayingPage.lyrics => LyricsView(
-        player: player!,
-        position: _shownPosition,
-        library: LyricsScope.maybeOf(context)!,
-        onNextPage: _nextPage,
-        onHold: _hold,
-        onPrevious: _previous,
-        onNext: _next,
-        previousLabel: previousLabel,
-        nextLabel: nextLabel,
-      ),
-      NowPlayingPage.upNext => ListScreen(
-        spec: _upNext!,
-        onSelectNothing: _nextPage,
-        onPrevious: _previous,
-        onNext: _next,
-        previousLabel: previousLabel,
-        nextLabel: nextLabel,
-      ),
-    };
-    return PopScope<Object?>(
-      // MENU goes back to the cover first.
-      canPop: page == NowPlayingPage.cover,
-      onPopInvokedWithResult: (bool didPop, Object? result) {
-        if (!didPop) {
-          _show(NowPlayingPage.cover);
-        }
-      },
-      child: pages.length > 1 && (_starting || _hasPages)
-          ? Column(
-              children: <Widget>[
-                Expanded(child: content),
-                PageDots(count: pages.length, index: pages.indexOf(page)),
-              ],
-            )
-          : content,
-    );
-  }
-
-  Widget _buildTrack(
-    BuildContext context,
-    PlayerState? player,
-    String? previousLabel,
-    String? nextLabel,
-  ) {
     return WheelInput(
-      onStep: _step,
+      onStep: _turn,
+      onAdjust: _adjust,
       onSelect: _select,
       onHold: _hold,
       onPrevious: _previous,
       onNext: _next,
-      previousLabel: previousLabel,
-      nextLabel: nextLabel,
-      semanticsValue: _semanticsValue(player),
+      previousLabel: skips ? NowPlayingScreen.skipBackLabel : null,
+      nextLabel: skips ? NowPlayingScreen.skipForwardLabel : null,
+      semanticsValue:
+          _scrolledLyrics?.semanticsValue ??
+          _upNextRows?.semanticsValue ??
+          _semanticsValue(player),
       child: ScreenPage(
         title: NowPlayingScreen.title,
         child: _starting
@@ -643,11 +624,17 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     final ({String artist, String album}) labels = NowPlayingScreen.labelsOf(
       player,
     );
-    final Widget details = Column(
+    final NowPlayingPanel panel = this.panel;
+    final List<NowPlayingPanel> panels = _panels;
+    Widget details({required int titleLines}) => Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: textAlignment,
       children: <Widget>[
-        line(player.trackName, theme.nowPlayingTitleStyle, maxLines: 2),
+        line(
+          player.trackName,
+          theme.nowPlayingTitleStyle,
+          maxLines: titleLines,
+        ),
         if (labels.artist.isNotEmpty) ...<Widget>[
           const SizedBox(height: 4),
           line(labels.artist, theme.nowPlayingArtistStyle),
@@ -664,20 +651,37 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
         final double width = constraints.maxWidth - NowPlayingScreen.margin * 2;
         // Only read by the ticker, so no rebuild.
         _barWidth = width * MediaQuery.devicePixelRatioOf(context);
-        // The cover never crowds out the progress bar on a short screen.
-        final double art = math.max(
-          0,
-          math.min(
-            width * NowPlayingScreen.artFraction,
-            constraints.maxHeight - 90,
-          ),
+        final bool isOpen = panel != NowPlayingPanel.none;
+        final double height =
+            constraints.maxHeight - (panels.length > 1 ? PageDots.height : 0);
+        // The cover never crowds out the progress bar on a short screen, nor
+        // an open panel, down to a cover as high as the details beside it.
+        double art = math.min(
+          width * NowPlayingScreen.artFraction,
+          height - 90,
         );
-        return Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: NowPlayingScreen.margin,
+        if (isOpen) {
+          art = math.min(
+            art,
+            math.max(
+              height - 74 - theme.listRowHeight * NowPlayingScreen.panelRows,
+              theme.listRowHeight * 2.4,
+            ),
+          );
+        }
+        art = math.max(0, art);
+        final Widget about = details(
+          titleLines: isOpen && art < theme.listRowHeight * 3.4 ? 1 : 2,
+        );
+        final Widget track = Padding(
+          padding: EdgeInsets.fromLTRB(
+            NowPlayingScreen.margin,
+            isOpen ? 12 : 0,
+            NowPlayingScreen.margin,
+            isOpen ? 6 : 0,
           ),
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               if (showsArt && art > 0)
@@ -689,12 +693,12 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
                       child: AlbumArt(imageRef: player.imageRef),
                     ),
                     const SizedBox(width: 12),
-                    Expanded(child: details),
+                    Expanded(child: about),
                   ],
                 )
               else
-                details,
-              const SizedBox(height: 18),
+                about,
+              SizedBox(height: isOpen ? 10 : 18),
               ProgressBar(
                 key: NowPlayingScreen.progressKey,
                 fraction: _fraction,
@@ -720,6 +724,49 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
               ),
             ],
           ),
+        );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Expanded(
+              child: Column(
+                mainAxisAlignment: isOpen
+                    ? MainAxisAlignment.start
+                    : MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  track,
+                  if (isOpen) ...<Widget>[
+                    Container(height: 1, color: theme.titleBarDividerColor),
+                    Expanded(
+                      child: panel == NowPlayingPanel.upNext
+                          ? UpNextPanel(
+                              key: _upNext,
+                              queue: _queue!,
+                              playback: _playback!,
+                              onError: SpotifyScope.maybeOf(context)
+                                  ?.loadFailed,
+                              onChanged: () => setState(() {}),
+                            )
+                          : LyricsPanel(
+                              key: _lyrics,
+                              player: player,
+                              position: _shownPosition,
+                              library: LyricsScope.maybeOf(context)!,
+                              onChanged: () => setState(() {}),
+                            ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (panels.length > 1)
+              PageDots(
+                count: panels.length,
+                index: panels.indexOf(panel),
+                label: panel.label,
+              ),
+          ],
         );
       },
     );

@@ -14,9 +14,9 @@ import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_queue.dart';
 
-/// What plays after the current song, for the Up Next page of Now Playing.
+/// What plays after the current song, for the Up Next panel of Now Playing.
 ///
-/// Spotify's queue is read once when the page opens, and once after each new
+/// Spotify's queue is read once when the panel opens, and once after each new
 /// song, when it has played for [settleDelay], so skipping through songs
 /// doesn't read it for each. It's never polled.
 ///
@@ -26,21 +26,14 @@ import 'package:rotor/src/spotify/spotify_queue.dart';
 /// rather than a wrong list. When the new song is the first row, that row
 /// goes at once, and the others stay while the answer is on its way.
 class UpNextSource extends ChangeNotifier implements ListSource {
-  UpNextSource({
-    required this.queue,
-    required this.playback,
-    required this.onSelect,
-    this.onError,
-  }) : _player = playback.state.value.player {
+  UpNextSource({required this.queue, required this.playback, this.onError})
+    : _player = playback.state.value.player {
     playback.state.addListener(_stateChanged);
     _value = _rows();
   }
 
   final SpotifyQueue queue;
   final Playback playback;
-
-  /// Called when the center button is pressed on a row.
-  final VoidCallback onSelect;
 
   /// Hears about each failed request.
   final void Function(Object error)? onError;
@@ -69,8 +62,26 @@ class UpNextSource extends ChangeNotifier implements ListSource {
   Timer? _timer;
   DateTime? _retryFrom;
 
+  /// Changes when the rows become those of another list.
+  int get order => _order;
   int _order = 0;
+
+  /// How many rows have left the top so far, as their songs started.
+  int get removed => _removed;
   int _removed = 0;
+
+  /// Whether the list can be seen. While it can't, the queue isn't read:
+  /// that waits until it can.
+  bool get isInFront => _isInFront;
+  bool _isInFront = true;
+  bool _isWaiting = false;
+  set isInFront(bool value) {
+    _isInFront = value;
+    if (value && _isWaiting) {
+      _read();
+    }
+  }
+
   late ListRows _value;
 
   @override
@@ -155,7 +166,12 @@ class UpNextSource extends ChangeNotifier implements ListSource {
     _order++;
   }
 
-  void _read() => unawaited(_ask(0));
+  void _read() {
+    _isWaiting = !_isInFront;
+    if (_isInFront) {
+      unawaited(_ask(0));
+    }
+  }
 
   Future<void> _ask(int attempt) async {
     _cancel();
@@ -244,7 +260,6 @@ class UpNextSource extends ChangeNotifier implements ListSource {
       },
       emptyMessage: emptyMessage,
       order: _order,
-      removedFromTop: _removed,
     );
   }
 
@@ -255,7 +270,6 @@ class UpNextSource extends ChangeNotifier implements ListSource {
       detail: artists.isEmpty ? null : artists,
       art: SpotifyArt(track.images),
       explicit: track.explicit && !track.isEpisode,
-      onSelect: (_) => onSelect(),
       onHold: SpotifyMenus.libraryOptions(track),
     );
   }
