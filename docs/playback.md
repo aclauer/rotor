@@ -205,7 +205,7 @@ Commands run one at a time, in order. A command never fails: an unexpected error
 
 ## Podcast speed
 
-Episodes play at the speed chosen in Settings → Podcasts → Speed ([Feedback and settings](feedback-and-settings.md#podcast-speed)). The default choice, Spotify, leaves the speed to Spotify: Rotor sends nothing. Songs aren't affected: the SDK's podcast speed applies to podcasts only.
+Episodes play at the speed chosen in Settings → Podcasts → Speed ([Feedback and settings](feedback-and-settings.md#podcast-speed)). The default choice, Spotify's Setting, leaves the speed to Spotify: Rotor sends nothing. Songs aren't affected: the SDK's podcast speed applies to podcasts only.
 
 - **Where it's set.** `main` sets `SpotifyPlayback.podcastSpeed` from `RotorSettings.podcastSpeed` at launch and whenever the settings change. The Spotify choice is null, as is the default in `SpotifyPlayback`: nothing is sent, so Spotify's own speed, including one chosen in the Spotify app, stays. Choosing Spotify after a speed stops sending, without restoring anything: the episode keeps the last speed sent until it's changed in Spotify.
 - **When it's sent.** Only while App Remote is connected, outside the command queue, so it never connects or switches to Spotify itself:

@@ -16,11 +16,40 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 ///
 /// Both sides keep the same width whether their icon shows or not, so the
 /// title stays centered and still, and ellipsizes between them.
+///
+/// A [longTitle], such as the title with what it belongs to, shows in
+/// place of [title] when it fits on the line whole; otherwise [title]
+/// shows, so the bar never cuts the context into the screen's own name.
 class TitleBar extends StatelessWidget {
-  const TitleBar({required this.title, super.key});
+  const TitleBar({required this.title, this.longTitle, super.key});
 
   /// The name of the current screen.
   final String title;
+
+  /// A fuller name shown only when it fits whole, or null.
+  final String? longTitle;
+
+  /// The title shown in [width] with [style], the style the text is drawn
+  /// with: [longTitle] if it fits on one line, else [title].
+  static String _shownTitle(
+    String title,
+    String? longTitle,
+    TextStyle style,
+    double width,
+  ) {
+    if (longTitle == null) {
+      return title;
+    }
+    final TextPainter painter = TextPainter(
+      text: TextSpan(text: longTitle, style: style),
+      maxLines: 1,
+      textDirection: TextDirection.ltr,
+      textScaler: TextScaler.noScaling,
+    )..layout(maxWidth: width);
+    final bool fits = !painter.didExceedMaxLines;
+    painter.dispose();
+    return fits ? longTitle : title;
+  }
 
   /// The width of each side of the bar, beside the title.
   static const double sideWidth = 34;
@@ -60,16 +89,32 @@ class TitleBar extends StatelessWidget {
                   : _PlayIndicatorView(playback: playback, theme: theme),
             ),
             Expanded(
-              child: Center(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  // The bar has a fixed height, so its text doesn't grow with
-                  // the text size setting.
-                  textScaler: TextScaler.noScaling,
-                  style: theme.titleTextStyle,
-                ),
+              child: LayoutBuilder(
+                builder: (BuildContext context, BoxConstraints constraints) =>
+                    Center(
+                      child: Text(
+                        _shownTitle(
+                          title,
+                          longTitle,
+                          DefaultTextStyle.of(context).style
+                              .merge(theme.titleTextStyle)
+                              .merge(
+                                MediaQuery.boldTextOf(context)
+                                    ? const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                      )
+                                    : null,
+                              ),
+                          constraints.maxWidth,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        // The bar has a fixed height, so its text doesn't
+                        // grow with the text size setting.
+                        textScaler: TextScaler.noScaling,
+                        style: theme.titleTextStyle,
+                      ),
+                    ),
               ),
             ),
             SizedBox(

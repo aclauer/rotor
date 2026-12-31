@@ -13,11 +13,14 @@ import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/settings/settings_store.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
 import '../support/fake_battery.dart';
 import '../support/fake_haptics.dart';
 import '../support/fake_playback.dart';
+import '../support/fake_settings_store.dart';
 import '../support/golden_comparator.dart';
 import '../support/phones.dart';
 
@@ -42,11 +45,14 @@ Widget _app({
   Playback? playback,
   BatterySource? battery,
   String title = 'Rotor',
+  String? longTitle,
+  SettingsStore? settings,
 }) => RotorApp(
   haptics: FakeHaptics(),
   playback: playback,
   battery: battery,
-  root: ListSpec(title: title, items: const <ListItem>[]),
+  settings: settings == null ? null : RotorSettings(settings),
+  root: ListSpec(title: title, longTitle: longTitle, items: const <ListItem>[]),
 );
 
 Finder get _indicator => find.byKey(TitleBar.playIndicatorKey);
@@ -457,6 +463,32 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    testWidgets('a fuller title shows only when it fits whole', (
+      WidgetTester tester,
+    ) async {
+      usePhone(tester, narrowPhone);
+      final FakeSettingsStore store = FakeSettingsStore();
+      RotorSettings(store).set(BoolSetting.largeText, true);
+
+      await tester.pumpWidget(
+        _app(title: 'Songs', longTitle: 'Abc · Songs', settings: store),
+      );
+      expect(find.text('Abc · Songs'), findsOneWidget);
+      expect(
+        tester
+            .renderObject<RenderParagraph>(find.text('Abc · Songs'))
+            .didExceedMaxLines,
+        isFalse,
+      );
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        _app(title: 'Songs', longTitle: '$_longTitle · Songs', settings: store),
+      );
+      expect(find.text('Songs'), findsOneWidget);
+      expect(find.text('$_longTitle · Songs'), findsNothing);
+    });
 
     testWidgets('a short title is centered whether the icons show or not', (
       WidgetTester tester,
