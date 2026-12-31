@@ -161,6 +161,7 @@ class UpNextPanelState extends State<UpNextPanel> with RetryOffer<UpNextPanel> {
 
   void _touchChanged() {
     if (_isTouched!.value) {
+      // The newest touch is the press; one before it may only be resting.
       _press = (id: _selectedId, isLate: _hasJustGone);
       _highlightTimer?.cancel();
       return;

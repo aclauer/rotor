@@ -21,15 +21,15 @@ class WheelRouter extends ChangeNotifier {
 
   /// Whether a finger is on the wheel, for a screen that must not change what
   /// a press does while one is under way. It turns true before the wheel acts
-  /// on the touch.
+  /// on the touch, and notifies again for each further finger that lands.
   ValueListenable<bool> get isTouched => _isTouched;
-  final ValueNotifier<bool> _isTouched = ValueNotifier<bool>(false);
+  final _Touch _isTouched = _Touch();
   final Set<int> _pointers = <int>{};
 
   /// A finger landed on the wheel.
   void pointerDown(int pointer) {
     _pointers.add(pointer);
-    _isTouched.value = true;
+    _isTouched.land();
   }
 
   /// A finger lifted, or its touch was cancelled.
@@ -136,6 +136,20 @@ class WheelRouter extends ChangeNotifier {
     _disposed = true;
     _isTouched.dispose();
     super.dispose();
+  }
+}
+
+/// Whether the wheel is touched. Notifies for every finger that lands, also
+/// when another one is on the wheel already.
+class _Touch extends ValueNotifier<bool> {
+  _Touch() : super(false);
+
+  void land() {
+    if (value) {
+      notifyListeners();
+    } else {
+      value = true;
+    }
   }
 }
 

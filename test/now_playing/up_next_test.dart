@@ -946,6 +946,29 @@ void main() {
       await finish(tester);
     });
 
+    testWidgets('goes by its own touch while another finger rests', (
+      WidgetTester tester,
+    ) async {
+      await open(tester);
+      // The other finger lands after the first, so the wheel ignores it.
+      final TestGesture first = await tester.startGesture(
+        wheelPoint(tester, 0),
+      );
+      final TestGesture resting = await tester.startGesture(
+        wheelPoint(tester, 180),
+      );
+      await first.cancel();
+      await turnWheel(tester, 2);
+      expect(highlighted(tester), 'Bridges');
+      await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
+      await tester.pump();
+      await tester.pump();
+      expect(player.current.name, 'Bridges');
+      expect(panel(tester), NowPlayingPanel.upNext);
+      await resting.cancel();
+      await finish(tester);
+    });
+
     testWidgets('a finger resting on the wheel keeps the highlight', (
       WidgetTester tester,
     ) async {
