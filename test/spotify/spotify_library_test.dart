@@ -134,6 +134,19 @@ void main() {
       expect(pages.expand((SpotifyPage<SpotifyTrack> p) => p.items).length, 3);
     });
 
+    test('loads the page at an offset', () async {
+      final SpotifyLibrary lib = library(<String, http.Response Function()>{
+        'me/tracks?market=from_token&offset=3&limit=3': () =>
+            fixture('saved_tracks_page2'),
+      }, pageSize: 3);
+
+      final SpotifyPage<SpotifyTrack> page = await lib.savedTracksFrom(3);
+
+      expect(page.total, 6);
+      expect(page.items, isNotEmpty);
+      expect(page.items.first.position, greaterThanOrEqualTo(3));
+    });
+
     test('an empty library has one empty page', () async {
       final SpotifyLibrary lib = library(<String, http.Response Function()>{
         'me/tracks?market=from_token&limit=50': () => fixture('empty'),
