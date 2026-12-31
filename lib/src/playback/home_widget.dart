@@ -150,10 +150,7 @@ class HomeWidgetController {
     this._refresh,
   }) {
     _widget.onCommand = _run;
-    _widget.onEmpty = () {
-      _forget();
-      _changed();
-    };
+    _widget.onEmpty = _drawnEmpty;
     _playback.state.addListener(_changed);
     _loggedIn.addListener(_loginChanged);
     // What it shows is from before this launch.
@@ -180,6 +177,11 @@ class HomeWidgetController {
   /// iOS redraws the widget as soon as it's answered.
   static const Duration resultWait = Duration(milliseconds: 1500);
 
+  /// The least time between two answers to a widget drawn without a track,
+  /// and how long such a widget counts as proof that one is added, since iOS
+  /// may list a new one late.
+  static const Duration emptyInterval = Duration(minutes: 1);
+
   final Playback _playback;
   final HomeWidget _widget;
   final ValueListenable<bool> _loggedIn;
@@ -203,8 +205,22 @@ class HomeWidgetController {
 
   Timer? _confirmation;
 
-  /// The buttons that wait for a change to be saved.
-  final List<_Press> _awaitingChange = <_Press>[];
+  /// The buttons that wait for their results to be saved, how many were
+  /// pressed since the first of them, and how many changes came since then.
+  /// Each button waits for all of them, so quick presses end on the last
+  /// one's result.
+  final List<Completer<void>> _waiting = <Completer<void>>[];
+  int _presses = 0;
+  int _changes = 0;
+
+  /// The last player state received.
+  PlayerState? _received;
+
+  /// When a widget was last drawn without a track, and when and with which
+  /// track that was last answered.
+  DateTime? _emptyAt;
+  DateTime? _emptyAnsweredAt;
+  String? _emptyAnsweredWith;
 
   bool _syncing = false;
   bool _dirty = false;
@@ -226,7 +242,43 @@ class HomeWidgetController {
     if (!_connected) {
       _disconnectedAt = clock.now();
     }
+    final PlayerState? player = _playback.state.value.player;
+    if (player != null && player != _received) {
+      if (_waiting.isNotEmpty && !_looksSame(_received, player)) {
+        _changes++;
+      }
+      _received = player;
+    }
     unawaited(_sync());
+  }
+
+  /// A widget has no track to show, such as one just added: saves what
+  /// plays for it. At most once for each track and in each [emptyInterval],
+  /// so a widget that can't get the track doesn't ask forever.
+  void _drawnEmpty() {
+    final DateTime now = clock.now();
+    _emptyAt = now;
+    final PlayerState? player = _playback.state.value.player;
+    final DateTime? answeredAt = _emptyAnsweredAt;
+    if (!_connected ||
+        player == null ||
+        !player.hasTrack ||
+        player.trackUri == _emptyAnsweredWith ||
+        (answeredAt != null && now.difference(answeredAt) < emptyInterval)) {
+      return;
+    }
+    _emptyAnsweredAt = now;
+    _emptyAnsweredWith = player.trackUri;
+    _forget();
+    _changed();
+  }
+
+  /// Whether a widget is added, or was just drawn.
+  Future<bool> _isAdded() async {
+    final DateTime? emptyAt = _emptyAt;
+    return (emptyAt != null &&
+            clock.now().difference(emptyAt) < emptyInterval) ||
+        await _widget.isAdded();
   }
 
   /// Brings the widget in line with the playback, one platform call at a
@@ -268,19 +320,22 @@ class HomeWidgetController {
       return;
     }
     final String? imageRef = player.imageRef;
-    final bool isChange = !_looksShown(player);
+    final bool isChange = !_looksSame(_shown, player);
     if (!isChange &&
         (_shownCover || imageRef == null) &&
         !_isConfirmation(player)) {
+      _answerPresses();
       return;
     }
-    if (!await _widget.isAdded()) {
+    if (!await _isAdded()) {
+      // One added again later is new, whatever plays then.
+      _emptyAnsweredWith = null;
       if (_shown != null) {
         _forget();
         await _widget.clear();
       }
       // There's nothing to save for them.
-      _answerPresses(player);
+      _answerPresses();
       return;
     }
     if (imageRef != null && imageRef != _coverRef) {
@@ -295,6 +350,7 @@ class HomeWidgetController {
     }
     final Uint8List? cover = imageRef == _coverRef ? _cover : null;
     if (!isChange && cover == null && !_isConfirmation(player)) {
+      _answerPresses();
       return;
     }
     _shown = player;
@@ -304,18 +360,20 @@ class HomeWidgetController {
         ? null
         : Timer.periodic(confirmEvery, (_) => unawaited(_refresh()));
     await _widget.show(player, cover: cover);
-    if (isChange) {
-      _answerPresses(player);
+    if (_playback.state.value.player == player) {
+      _answerPresses();
     }
   }
 
-  /// Lets the buttons pressed before [player] was reported answer. One
-  /// pressed after it still waits for its own result.
-  void _answerPresses(PlayerState player) {
-    for (final _Press press in _awaitingChange) {
-      if (!(player.reportedAt?.isBefore(press.at) ?? false) &&
-          !press.changed.isCompleted) {
-        press.changed.complete();
+  /// Lets the buttons answer, once the widget has what changed for the last
+  /// of them.
+  void _answerPresses() {
+    if (_changes < _presses) {
+      return;
+    }
+    for (final Completer<void> waiting in _waiting) {
+      if (!waiting.isCompleted) {
+        waiting.complete();
       }
     }
   }
@@ -362,15 +420,14 @@ class HomeWidgetController {
       }
     });
     await loaded.timeout(
-      _awaitingChange.isEmpty ? coverWait : Duration.zero,
+      _waiting.isEmpty ? coverWait : Duration.zero,
       onTimeout: () {},
     );
   }
 
-  /// Whether the widget already looks as it would with [player]. While
-  /// playing, the position moves on in the widget by itself.
-  bool _looksShown(PlayerState player) {
-    final PlayerState? shown = _shown;
+  /// Whether the widget looks the same with [shown] and, later, [player].
+  /// While playing, the position moves on in the widget by itself.
+  static bool _looksSame(PlayerState? shown, PlayerState player) {
     if (shown == null ||
         shown.trackUri != player.trackUri ||
         shown.trackName != player.trackName ||
@@ -402,8 +459,13 @@ class HomeWidgetController {
     if (_disposed || !_connected || !_loggedIn.value) {
       return false;
     }
-    final _Press press = _Press(clock.now());
-    _awaitingChange.add(press);
+    if (_waiting.isEmpty) {
+      _presses = 0;
+      _changes = 0;
+    }
+    _presses++;
+    final Completer<void> changed = Completer<void>();
+    _waiting.add(changed);
     final Future<void> done = switch (command) {
       HomeWidgetCommand.playPause => _playback.togglePlayPause(),
       HomeWidgetCommand.next => _playback.skipNext(),
@@ -411,9 +473,9 @@ class HomeWidgetController {
     };
     await done.timeout(commandTimeout, onTimeout: () {});
     if (_connected) {
-      await press.changed.future.timeout(resultWait, onTimeout: () {});
+      await changed.future.timeout(resultWait, onTimeout: () {});
     }
-    _awaitingChange.remove(press);
+    _waiting.remove(changed);
     return _connected;
   }
 
@@ -423,12 +485,4 @@ class HomeWidgetController {
     _playback.state.removeListener(_changed);
     _loggedIn.removeListener(_loginChanged);
   }
-}
-
-/// A button on the widget that waits for its result to be saved.
-class _Press {
-  _Press(this.at);
-
-  final DateTime at;
-  final Completer<void> changed = Completer<void>();
 }

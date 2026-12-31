@@ -232,6 +232,77 @@ void main() {
       });
     });
 
+    test('what plays on a widget just added that iOS doesn\'t list yet', () {
+      run((FakeAsync async) {
+        widget.added = false;
+        playback.report(_player());
+        async.flushMicrotasks();
+        widget.draw();
+        async.flushMicrotasks();
+        playback.report(_player(uri: 'spotify:track:b'));
+        async.flushMicrotasks();
+        expect(widget.calls, <String>['show', 'show']);
+      });
+    });
+
+    test('nothing when a widget is drawn empty with nothing loaded', () {
+      run((FakeAsync async) {
+        playback.report(_player(uri: ''));
+        async.flushMicrotasks();
+        widget.calls.clear();
+        for (int i = 0; i < 100; i++) {
+          widget.draw();
+          async.elapse(const Duration(seconds: 5));
+        }
+        expect(widget.calls, isEmpty);
+      });
+    });
+
+    test('a track once for a widget that keeps being drawn empty', () {
+      run((FakeAsync async) {
+        playback.report(_player());
+        async.flushMicrotasks();
+        widget.calls.clear();
+        // Right after a save, and for as long as it can't read the track.
+        for (int i = 0; i < 100; i++) {
+          widget.draw();
+          async.elapse(const Duration(seconds: 1));
+        }
+        expect(widget.calls, <String>['show']);
+
+        // Another track is shown anyway, and answered once more at most.
+        playback.report(_player(uri: 'spotify:track:b'));
+        async.flushMicrotasks();
+        widget.calls.clear();
+        for (int i = 0; i < 100; i++) {
+          widget.draw();
+          async.elapse(const Duration(seconds: 1));
+        }
+        expect(widget.calls, <String>['show']);
+      });
+    });
+
+    test('at most one answer a minute, whatever plays', () {
+      run((FakeAsync async) {
+        playback.report(_player());
+        async.flushMicrotasks();
+        widget.draw();
+        async.flushMicrotasks();
+        playback.report(_player(uri: 'spotify:track:b'));
+        async.flushMicrotasks();
+        widget.calls.clear();
+
+        widget.draw();
+        async.flushMicrotasks();
+        expect(widget.calls, isEmpty);
+
+        async.elapse(HomeWidgetController.emptyInterval);
+        widget.draw();
+        async.flushMicrotasks();
+        expect(widget.calls, <String>['show']);
+      });
+    });
+
     test('nothing more once the widget is removed, and no track is kept', () {
       run((FakeAsync async) {
         playback.report(_player());
@@ -432,6 +503,52 @@ void main() {
         playback.report(_player(uri: 'spotify:track:b'));
         async.flushMicrotasks();
         expect(answers, <bool>[true]);
+      });
+    });
+
+    test('pressed quickly end on the last one\'s result', () {
+      run((FakeAsync async) {
+        playback.report(_player());
+        async.flushMicrotasks();
+        final List<String> answers = <String>[];
+        void press() => unawaited(
+          widget
+              .press(HomeWidgetCommand.next)
+              .then((_) => answers.add(widget.shown!.trackUri)),
+        );
+        press();
+        async.elapse(const Duration(milliseconds: 100));
+        press();
+        async.elapse(const Duration(milliseconds: 100));
+        playback.report(_player(uri: 'spotify:track:b'));
+        async.elapse(const Duration(milliseconds: 100));
+        expect(answers, isEmpty);
+
+        playback.report(_player(uri: 'spotify:track:c'));
+        async.flushMicrotasks();
+        expect(answers, <String>['spotify:track:c', 'spotify:track:c']);
+      });
+    });
+
+    test('that undo each other answer without a save', () {
+      run((FakeAsync async) {
+        playback.report(_player());
+        async.flushMicrotasks();
+        widget.saveGate = Completer<void>();
+        final List<bool> answers = <bool>[];
+        for (int i = 0; i < 2; i++) {
+          unawaited(
+            widget.press(HomeWidgetCommand.playPause).then(answers.add),
+          );
+        }
+        async.flushMicrotasks();
+        playback
+          ..report(_player(paused: true))
+          ..report(_player());
+        widget.saveGate!.complete();
+        async.elapse(const Duration(milliseconds: 1));
+        expect(widget.shown!.isPaused, isFalse);
+        expect(answers, <bool>[true, true]);
       });
     });
 

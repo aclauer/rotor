@@ -516,7 +516,6 @@ void main() {
         finish(async, playback.skipNext());
         expect(remote.calls, <String>['skipNext']);
         expect(connection(), PlaybackConnection.disconnected);
-        expect(errors, <Matcher>[isA<ConnectionLost>()]);
         remote.calls.clear();
 
         // Known to be gone.
@@ -524,7 +523,8 @@ void main() {
         finish(async, playback.skipPrevious());
         expect(remote.calls, isEmpty);
         expect(connection(), PlaybackConnection.disconnected);
-        expect(errors, hasLength(3));
+        // Nothing to show once Rotor is opened again.
+        expect(errors, isEmpty);
       });
     });
 

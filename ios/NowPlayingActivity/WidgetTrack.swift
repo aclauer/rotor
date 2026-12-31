@@ -87,17 +87,21 @@ enum WidgetTrackStore {
     return try? PropertyListDecoder().decode(WidgetTrack.self, from: data)
   }
 
-  /// Saves [track], or removes whatever is saved when nil. Answers whether it
-  /// did. A failure is logged by its code only.
+  /// Removes whatever is saved. Answers whether there was something, so a
+  /// widget that already shows nothing isn't redrawn.
   @discardableResult
-  static func save(_ track: WidgetTrack?) -> Bool {
+  static func remove() -> Bool {
+    guard let query = query else { return false }
+    let status = SecItemDelete(query as CFDictionary)
+    return status != errSecItemNotFound && succeeded(status, "removing")
+  }
+
+  /// Saves [track]. Answers whether it did. A failure is logged by its code
+  /// only.
+  static func save(_ track: WidgetTrack) -> Bool {
     guard let query = query else {
       logger.error("No keychain group to save the track in")
       return false
-    }
-    guard let track = track else {
-      let status = SecItemDelete(query as CFDictionary)
-      return succeeded(status == errSecItemNotFound ? errSecSuccess : status, "removing")
     }
     let encoder = PropertyListEncoder()
     encoder.outputFormat = .binary

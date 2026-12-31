@@ -21,7 +21,7 @@ A little iPod for the iPhone's home screen: its screen shows the track, and its 
 
 ⏮ ⏯ ⏭ run without opening Rotor, through the same `Playback` as the wheel in the app, so they control whichever player Rotor uses. Each icon on the wheel is inside its own touch area; on the small widget, the areas reach out to the edges.
 
-The answer to a button waits until its result is saved, for up to 1.5 seconds (`resultWait`), since iOS redraws the widget as soon as it has the answer. A cover that still loads comes with a later redraw.
+The answer to a button waits until its result is saved, for up to 1.5 seconds (`resultWait`), since iOS redraws the widget as soon as it has the answer. Quick presses all wait for the last one's result. A cover that still loads comes with a later redraw.
 
 They need Rotor connected to the player. In the background it only stays connected while the [keepalive](now-playing.md#background-keepalive) runs, so with Settings → Background Updates off, or 5 minutes after a pause, the widget says "Last Played" and has no buttons.
 
@@ -33,7 +33,7 @@ Rotor tells iOS to redraw the widget when something visible changes: a new track
 
 - **iOS decides when.** It gives a widget that's looked at often about 40 to 70 redraws a day. Apple says redraws don't count while the app is open, for a button's own result, or while the app has an active audio session. The keepalive's session may not qualify, as it only plays silence that mixes with other audio, and Apple doesn't say. So don't count on free redraws in the background: once the day's are used up, changes may show late.
 - **Without news**, the widget stops saying a track plays 10 seconds after it should have ended, or 15 minutes after Spotify last said what plays (`confirmedLimit`). During a long track, Rotor asks Spotify again every 10 minutes (`confirmEvery`), and only an answer counts: being connected isn't enough. A player that can't be asked, and says nothing by itself, becomes "Last Played". If Rotor crashes or iOS closes it, the widget can be wrong for up to those 15 minutes. Closing Rotor by hand while it's running changes the widget at once, if iOS tells Rotor in time.
-- **While no widget is added**, Rotor saves nothing and loads no covers for it. A widget just added shows what plays at once if Rotor is awake, since the extension tells it so (`emptyNotification`), and otherwise the next time Rotor hears what plays.
+- **While no widget is added**, Rotor saves nothing and loads no covers for it. A widget just added shows what plays at once if Rotor is awake, since the extension tells it so (`emptyNotification`), and otherwise the next time Rotor hears what plays. Rotor answers that at most once for each track and once a minute (`emptyInterval`), and only redraws a widget when it saved or removed a track, so the two can't keep each other going.
 
 ## How long the track is kept
 

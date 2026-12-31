@@ -33,7 +33,7 @@ struct PodProvider: TimelineProvider {
           CFNotificationCenterGetDarwinNotifyCenter(), name, nil, nil, true)
       }
     } else if entries[0].phase == .idle {
-      WidgetTrackStore.save(nil)
+      WidgetTrackStore.remove()
     }
     // Looks again when the timeline would give up on what plays, in case iOS
     // put off a reload the app asked for, and when the track is too old to

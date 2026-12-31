@@ -554,7 +554,8 @@ class SpotifyPlayback implements Playback {
 
   /// Runs a button's [command]. One pressed while Rotor is in the background,
   /// such as on a home screen widget, only runs on the connection there is:
-  /// connecting could switch to the Spotify app.
+  /// connecting could switch to the Spotify app. If it fails, no error is
+  /// reported, as Rotor would show it later, out of place.
   Future<void> _press(Future<void> Function(String? started) command) {
     final bool mayConnect = switch (_lifecycle) {
       AppLifecycleState.resumed || AppLifecycleState.inactive => true,
@@ -563,6 +564,7 @@ class SpotifyPlayback implements Playback {
     return _enqueue(
       // An empty URI: Spotify resumes what it last played.
       () => _withConnection(() => '', command, mayConnect: mayConnect),
+      isQuiet: !mayConnect,
     );
   }
 
@@ -693,8 +695,12 @@ class SpotifyPlayback implements Playback {
 
   /// Runs [command] after the ones before it. Never fails: a
   /// [PlaybackError] goes to [errors], and anything else shows as
-  /// [PlayRefused]. A command queued before a connection failed is dropped.
-  Future<void> _enqueue(Future<void> Function() command) {
+  /// [PlayRefused], unless it [isQuiet]. A command queued before a connection
+  /// failed is dropped.
+  Future<void> _enqueue(
+    Future<void> Function() command, {
+    bool isQuiet = false,
+  }) {
     final int failedConnections = _failedConnections;
     _queuedCommands++;
     if (_reconnecting &&
@@ -709,10 +715,14 @@ class SpotifyPlayback implements Playback {
       try {
         await command();
       } on PlaybackError catch (error) {
-        _report(error);
+        if (!isQuiet) {
+          _report(error);
+        }
       } on Object catch (error, stack) {
         debugPrint('Playback command failed: $error\n$stack');
-        _report(const PlayRefused());
+        if (!isQuiet) {
+          _report(const PlayRefused());
+        }
       }
     });
     // [done] never fails, but keep the queue going whatever happens.

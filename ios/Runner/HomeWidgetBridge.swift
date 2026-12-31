@@ -77,7 +77,7 @@ final class HomeWidgetBridge: NSObject {
     case "showLastPlayed":
       inOrder(Self.showLastPlayed) { result(nil) }
     case "clear":
-      inOrder({ Self.save(nil) }) { result(nil) }
+      inOrder(Self.clear) { result(nil) }
     case "takeTap":
       result(tapPending)
       tapPending = false
@@ -127,10 +127,22 @@ final class HomeWidgetBridge: NSObject {
     queue.sync(execute: Self.showLastPlayed)
   }
 
-  private static func save(_ track: WidgetTrack?) {
-    if WidgetTrackStore.save(track) {
-      WidgetCenter.shared.reloadTimelines(ofKind: WidgetTrackStore.kind)
+  /// Only redraws the widget if a track was removed: a widget drawn without
+  /// one says so to Rotor, which must not end in another redraw.
+  private static func clear() {
+    if WidgetTrackStore.remove() {
+      redraw()
     }
+  }
+
+  private static func save(_ track: WidgetTrack) {
+    if WidgetTrackStore.save(track) {
+      redraw()
+    }
+  }
+
+  private static func redraw() {
+    WidgetCenter.shared.reloadTimelines(ofKind: WidgetTrackStore.kind)
   }
 
   /// [data] as a JPEG small enough for the keychain and a widget's memory,
