@@ -10,6 +10,7 @@ import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/menu/menu_tree.dart';
 import 'package:rotor/src/navigation/device_shell.dart';
+import 'package:rotor/src/navigation/screen_stack.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/screens/clock_screen.dart';
 import 'package:rotor/src/screens/screen_route.dart';
@@ -82,6 +83,7 @@ class RotorApp extends StatefulWidget {
 
 class _RotorAppState extends State<RotorApp> {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  final ScreenStack _screens = ScreenStack();
   late final bool _ownsSettings;
   late final RotorSettings _settings;
   late WheelFeedback _feedback;
@@ -165,6 +167,7 @@ class _RotorAppState extends State<RotorApp> {
                 color: theme.screenBackground,
                 debugShowCheckedModeBanner: false,
                 navigatorKey: _navigatorKey,
+                navigatorObservers: <NavigatorObserver>[_screens],
                 // The root screen can't be popped, so MENU and the Android
                 // back gesture do nothing there, instead of closing the
                 // app.
@@ -187,6 +190,7 @@ class _RotorAppState extends State<RotorApp> {
                       style: RotorTheme.of(context).listTextStyle,
                       child: DeviceShell(
                         navigatorKey: _navigatorKey,
+                        screens: _screens,
                         haptics: _feedback,
                         screen: navigator!,
                       ),

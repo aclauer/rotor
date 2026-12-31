@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -11,6 +13,7 @@ import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/clock_screen.dart';
 import 'package:rotor/src/screens/empty_screen.dart';
 import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/stats/stats_menu.dart';
 
 import '../support/fake_haptics.dart';
@@ -134,6 +137,86 @@ void main() {
     await holdMenu(tester);
     expect(_title(tester), 'Rotor');
     expect(haptics.ticks, ticks + 1);
+  });
+
+  testWidgets('a held MENU slides only the top screen away', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    // Music, then Albums.
+    await pressCenter(tester);
+    await turnWheel(tester, 3);
+    await pressCenter(tester);
+    expect(_title(tester), 'Albums');
+
+    final TestGesture gesture = await tester.startGesture(
+      wheelPoint(tester, -90),
+    );
+    await tester.pump(ClickWheel.defaultHoldDuration);
+    // Partway through the slide.
+    await tester.pump(ScreenRoute.duration ~/ 2);
+    expect(
+      tester
+          .widgetList<ListScreen>(find.byType(ListScreen))
+          .map((ListScreen screen) => screen.spec.title),
+      <String>['Rotor', 'Albums'],
+    );
+    final double top = tester.getTopLeft(find.byType(ListScreen).last).dx;
+    final double main = tester.getTopLeft(find.byType(ListScreen).first).dx;
+    expect(top, greaterThan(main));
+
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(find.byType(ListScreen), findsOneWidget);
+    expect(_title(tester), 'Rotor');
+  });
+
+  testWidgets('a held MENU answers whatever waits for a closed screen', (
+    WidgetTester tester,
+  ) async {
+    final List<bool?> answers = <bool?>[];
+    late final ListSpec deeper;
+    deeper = ListSpec(
+      title: 'Question',
+      items: <ListItem>[
+        ListItem(
+          title: 'Ask',
+          onSelect: (BuildContext context) => unawaited(
+            Navigator.of(context)
+                .push(ScreenRoute<bool>(deeper))
+                .then(answers.add),
+          ),
+        ),
+      ],
+    );
+    await start(tester, root: deeper);
+    for (int i = 0; i < 3; i++) {
+      await pressCenter(tester);
+    }
+
+    await holdMenu(tester);
+
+    // Two in between and the top one, all without an answer.
+    expect(answers, <bool?>[null, null, null]);
+    expect(find.byType(ListScreen), findsOneWidget);
+  });
+
+  testWidgets('a screen reader has Main Menu only away from it', (
+    WidgetTester tester,
+  ) async {
+    final SemanticsHandle semantics = tester.ensureSemantics();
+    await start(tester);
+    bool offered() => tester
+        .getSemantics(find.bySemanticsLabel('Menu'))
+        .getSemanticsData()
+        .hasAction(SemanticsAction.customAction);
+
+    expect(offered(), isFalse);
+    await pressCenter(tester);
+    expect(offered(), isTrue);
+    await pressMenu(tester);
+    expect(offered(), isFalse);
+    semantics.dispose();
   });
 
   testWidgets('a title with a colon opens, and MENU goes back', (

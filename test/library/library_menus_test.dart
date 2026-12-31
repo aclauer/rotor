@@ -1269,6 +1269,22 @@ void main() {
       expect(auth.logOutCalls, 0);
     });
 
+    testWidgets('holding MENU on Log Out? logs nothing out', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester, 4);
+      await open(tester, spotifyRow);
+      await open(tester, 1);
+      expect(_title(tester), 'Log Out?');
+      await turnWheel(tester, 1);
+
+      await holdMenu(tester);
+
+      expect(_title(tester), 'Rotor');
+      expect(auth.logOutCalls, 0);
+    });
+
     testWidgets('Log Out does nothing while a logout runs', (
       WidgetTester tester,
     ) async {

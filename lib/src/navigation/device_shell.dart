@@ -8,6 +8,7 @@ import 'package:rotor/src/device/device_frame.dart';
 import 'package:rotor/src/device/device_layout.dart';
 import 'package:rotor/src/device/wheel_face.dart';
 import 'package:rotor/src/haptics/haptics.dart';
+import 'package:rotor/src/navigation/screen_stack.dart';
 import 'package:rotor/src/navigation/wheel_router.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/playback/playback_buttons.dart';
@@ -34,6 +35,7 @@ import 'package:rotor/src/settings/rotor_settings.dart';
 class DeviceShell extends StatefulWidget {
   const DeviceShell({
     required this.navigatorKey,
+    required this.screens,
     required this.screen,
     this.haptics = const SystemHaptics(),
     super.key,
@@ -41,6 +43,9 @@ class DeviceShell extends StatefulWidget {
 
   /// The navigator that MENU pops.
   final GlobalKey<NavigatorState> navigatorKey;
+
+  /// The navigator's screens, all closed by a held MENU.
+  final ScreenStack screens;
 
   /// What the screen shows: the navigator.
   final Widget screen;
@@ -113,11 +118,10 @@ class _DeviceShellState extends State<DeviceShell> with WidgetsBindingObserver {
     if (!_backlight.accepts()) {
       return false;
     }
-    final NavigatorState? navigator = widget.navigatorKey.currentState;
-    if (navigator == null || !navigator.canPop()) {
+    if (!widget.screens.isDeep) {
       return false;
     }
-    navigator.popUntil((Route<Object?> route) => route.isFirst);
+    widget.screens.backToFirst();
     return true;
   }
 
@@ -164,7 +168,10 @@ class _DeviceShellState extends State<DeviceShell> with WidgetsBindingObserver {
               onCenter: _gate(_router.select),
               onCenterHold: _hold,
               onMenu: _gate(_menu),
-              onMenuHold: _menuHold,
+              // Only where there's somewhere to go, so a screen reader doesn't
+              // offer it on the first screen. The router notifies when the
+              // screen on top changes.
+              onMenuHold: widget.screens.isDeep ? _menuHold : null,
               onPlayPause: _gate(buttons.playPause),
               onPrevious: _gate(() {
                 if (!_router.previous()) {
