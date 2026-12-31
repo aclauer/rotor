@@ -60,8 +60,8 @@ class NowPlayingGateSource extends ValueNotifier<ListRows>
 }
 
 /// Plays [request] on the [Playback] above [context], then opens Now
-/// Playing over the screen at [context], as the hardware does after a
-/// selection.
+/// Playing over the screen at [context], or with [closesScreen] in its place,
+/// as the hardware does after a selection.
 ///
 /// It opens only if the play didn't fail, and only while that screen is
 /// still the one on top, so a slow start doesn't open it over a screen the
@@ -69,8 +69,9 @@ class NowPlayingGateSource extends ValueNotifier<ListRows>
 /// shows in the error bar. Without a [Playback], it does nothing.
 Future<void> playAndOpenNowPlaying(
   BuildContext context,
-  PlayRequest request,
-) async {
+  PlayRequest request, {
+  bool closesScreen = false,
+}) async {
   final Playback? playback = PlaybackScope.maybeOf(context);
   if (playback == null) {
     return;
@@ -105,9 +106,12 @@ Future<void> playAndOpenNowPlaying(
     },
     PlayInContext() => const <String>{},
   };
+  final Route<void> nowPlaying = ScreenRoute<void>(
+    NowPlayingSpec(startingUris: startingUris),
+  );
   unawaited(
-    navigator.push(
-      ScreenRoute<void>(NowPlayingSpec(startingUris: startingUris)),
-    ),
+    closesScreen
+        ? navigator.pushReplacement(nowPlaying)
+        : navigator.push(nowPlaying),
   );
 }

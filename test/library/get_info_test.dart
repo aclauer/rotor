@@ -9,6 +9,7 @@ import 'package:rotor/src/history/history_store.dart';
 import 'package:rotor/src/history/listening_history.dart';
 import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_options.dart';
+import 'package:rotor/src/library/shuffle_list.dart';
 import 'package:rotor/src/library/song_links.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
@@ -590,7 +591,7 @@ void main() {
       ]);
     });
 
-    testWidgets('holding an artist opens options with only Get Info', (
+    testWidgets('holding an artist opens options with nothing to add', (
       WidgetTester tester,
     ) async {
       await start(tester);
@@ -598,7 +599,7 @@ void main() {
       await openRow(tester, 'Artists');
       await holdCenter(tester);
       expect(title(tester), 'The Fakes');
-      expect(titles(tester), <String>[GetInfo.title]);
+      expect(titles(tester), <String>[GetInfo.title, ShuffleList.title]);
       expect(library.calls['isInLibrary'], isNull);
 
       await openRow(tester, GetInfo.title);

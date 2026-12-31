@@ -275,11 +275,15 @@ class FakeSpotify {
     player.start(uris, context: uri, startsAnywhere: true);
   }
 
-  /// The songs of the album, playlist, show or liked songs at [context], or
-  /// null if there is no such list.
+  /// The songs of the album, artist, playlist, show or liked songs at
+  /// [context], or null if there is no such list.
   List<String>? _urisIn(String context) {
     final List<Json>? items = switch (context.split(':')) {
       ['spotify', 'album', final String id] => catalog.albumSongs[id],
+      ['spotify', 'artist', final String id] => <Json>[
+        for (final Json song in catalog.songs)
+          if (_isBy(song, id)) song,
+      ],
       ['spotify', 'playlist', final String id] => catalog.playlistSongs[id],
       ['spotify', 'show', final String id] => catalog.episodes[id],
       ['spotify', 'user', FakeCatalog.userId, 'collection'] => <Json>[

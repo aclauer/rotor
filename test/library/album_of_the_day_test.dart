@@ -8,6 +8,7 @@ import 'package:rotor/src/history/listening_history.dart';
 import 'package:rotor/src/library/album_of_the_day.dart';
 import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_options.dart';
+import 'package:rotor/src/library/shuffle_list.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/menu/menu_tree.dart';
@@ -513,6 +514,7 @@ void main() {
       expect(title(tester), expected.name);
       expect(rows(tester).map((ListItem row) => row.title), <String>[
         GetInfo.title,
+        ShuffleList.title,
         LibraryOptions.removeTitle,
       ]);
       expect(playback.requests, isEmpty);

@@ -9,6 +9,7 @@ import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_options.dart';
+import 'package:rotor/src/library/shuffle_list.dart';
 import 'package:rotor/src/library/song_links.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
@@ -130,8 +131,14 @@ void main() {
   const int songs = 4;
   const int likedSongs = 5;
 
+  // All Albums on an artist's screen, below Shuffle.
+  const int allAlbums = 2;
+
   /// Selects the options' add or remove row, after Get Info.
   Future<void> change(WidgetTester tester) => open(tester, 1);
+
+  /// The same for an album, whose options have Shuffle in between.
+  Future<void> changeAlbum(WidgetTester tester) => open(tester, 2);
 
   /// On the screen that asks before removing, checks that Cancel comes
   /// first and highlighted, then selects Remove from Library.
@@ -200,8 +207,7 @@ void main() {
     await pressMenu(tester);
     await open(tester, artists);
     await open(tester, 0);
-    // All Albums.
-    await open(tester, 1);
+    await open(tester, allAlbums);
     await open(tester, 1);
     expect(_title(tester), 'Mocks');
 
@@ -241,11 +247,11 @@ void main() {
     await pressMenu(tester);
     await open(tester, artists);
     await open(tester, 0);
-    // All Albums.
-    await open(tester, 1);
+    await open(tester, allAlbums);
     await open(tester, 0);
-    expect(_titles(tester), <String>['Mocked', 'apple']);
+    expect(_titles(tester), <String>[ShuffleList.title, 'Mocked', 'apple']);
 
+    await highlight(tester, 1);
     await holdCenter(tester);
     expect(_titles(tester), <String>[
       GetInfo.title,
@@ -297,24 +303,28 @@ void main() {
     await pressMenu(tester);
     await open(tester, artists);
     await open(tester, 0);
-    // All Albums.
-    await open(tester, 1);
+    await open(tester, allAlbums);
     expect(_titles(tester), <String>['Stubs', 'Mocks']);
 
     await highlight(tester, 1);
     await holdCenter(tester);
     expect(_title(tester), 'Mocks');
-    expect(_titles(tester), <String>[GetInfo.title, LibraryOptions.addTitle]);
-    await change(tester);
+    expect(_titles(tester), <String>[
+      GetInfo.title,
+      ShuffleList.title,
+      LibraryOptions.addTitle,
+    ]);
+    await changeAlbum(tester);
     await confirm(tester);
 
     await highlight(tester, 0);
     await holdCenter(tester);
     expect(_titles(tester), <String>[
       GetInfo.title,
+      ShuffleList.title,
       LibraryOptions.removeTitle,
     ]);
-    await change(tester);
+    await changeAlbum(tester);
     await confirmRemove(tester);
     await confirm(tester);
 
@@ -528,12 +538,11 @@ void main() {
     await open(tester, 0);
     await open(tester, artists);
     await open(tester, 0);
-    // All Albums.
-    await open(tester, 1);
+    await open(tester, allAlbums);
     await highlight(tester, 1);
     await holdCenter(tester);
 
-    await change(tester);
+    await changeAlbum(tester);
 
     expect(_titles(tester), <String>[LibraryOptions.addedTitle]);
     expect(library.libraryChanges, <String>['+spotify:album:alb2']);
@@ -769,7 +778,7 @@ void main() {
       ).onHold,
       isNotNull,
     );
-    // An artist's options have only Get Info.
+    // An artist's options have nothing to add or remove.
     expect(SpotifyMenus.artistRow(spotify)(_artist).onHold, isNotNull);
     expect(
       StatsMenu.artistRow(spotify)(SpotifyRanked<SpotifyArtist>(1, _artist))

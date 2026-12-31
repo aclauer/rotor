@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_sources.dart';
+import 'package:rotor/src/library/shuffle_list.dart';
 import 'package:rotor/src/library/song_links.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
@@ -18,7 +19,9 @@ import 'package:rotor/src/spotify/spotify_models.dart';
 /// the center button on its row: for a song or an album, a row that adds
 /// it to the library or removes it, then [GetInfo]; for a song, also rows
 /// that lead to its album and artists ([SongLinks]); for an artist, only
-/// [GetInfo]. The art panel shows the item's art, as on its row.
+/// [GetInfo]. An artist or an album also has a row that shuffles it
+/// ([ShuffleList]), after [GetInfo]. The art panel shows the item's art, as
+/// on its row.
 ///
 /// For a song or an album, the rows show at once: [GetInfo.title] first,
 /// where the highlight starts, then [checkingTitle], which does nothing,
@@ -158,8 +161,8 @@ enum _Stage { checking, ready, changing, done, failed, infoOnly }
 /// The rows of the [LibraryOptions] screen for the item with Spotify URI
 /// [uri].
 ///
-/// An item that can't be saved, such as an artist, has only the
-/// [GetInfo] row, and Spotify isn't asked about it.
+/// An item that can't be saved, such as an artist, has no row for that, and
+/// Spotify isn't asked about it.
 class LibraryOptionsSource extends ChangeNotifier implements ListSource {
   LibraryOptionsSource(
     this.spotify,
@@ -345,9 +348,12 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     onSelect: (_) => unawaited(_check()),
   );
 
-  /// The [GetInfo] row, if there is one.
-  List<ListItem> get _infoRow => <ListItem>[
+  /// The rows that change nothing: [GetInfo], if there is one, and
+  /// [ShuffleList] for an artist or an album.
+  List<ListItem> get _topRows => <ListItem>[
     if (info case final InfoSubject info) GetInfo.row(info, art: art),
+    if (ShuffleList.canShuffle(uri) && spotify.account.isLoggedIn)
+      ShuffleList.row(uri, closesScreen: true),
   ];
 
   /// The rows that lead to the song's album and artists, or none for
@@ -470,13 +476,13 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     final SpotifyAccount account = spotify.account;
     switch (_stage) {
       case _Stage.infoOnly:
-        return ListRows(items: _infoRow);
+        return ListRows(items: _topRows);
       case _Stage.checking:
-        return _withLinks(<ListItem>[..._infoRow, _checking]);
+        return _withLinks(<ListItem>[..._topRows, _checking]);
       case _Stage.ready:
-        return _withLinks(<ListItem>[..._infoRow, _action]);
+        return _withLinks(<ListItem>[..._topRows, _action]);
       case _Stage.changing:
-        return _withLinks(<ListItem>[..._infoRow, _action], isLoading: true);
+        return _withLinks(<ListItem>[..._topRows, _action], isLoading: true);
       case _Stage.done:
         return ListRows(
           items: <ListItem>[
@@ -509,7 +515,7 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
           // A failed change keeps its row, so selecting it tries again.
           // After a failed check, a row that checks again takes its place, so
           // no other row moves under the highlight.
-          <ListItem>[..._infoRow, if (_checkFailed) _tryAgain else _action],
+          <ListItem>[..._topRows, if (_checkFailed) _tryAgain else _action],
           error: error,
         );
     }

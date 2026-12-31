@@ -1313,6 +1313,22 @@ void main() {
       expect(errors, isEmpty);
     });
 
+    for (final String uri in <String>[
+      'spotify:artist:a',
+      'spotify:playlist:a',
+      'spotify:album:a',
+    ]) {
+      test('plays $uri, or says so when Spotify refuses it', () async {
+        await playback.play(PlayRequest.shuffle(uri));
+        expect(remote.calls.skip(2), <String>['setShuffle true', 'play $uri']);
+        expect(errors, isEmpty);
+
+        remote.refusedUris.add(uri);
+        await playback.play(PlayRequest.shuffle(uri));
+        expect(errors, <PlaybackError>[const PlayRefused()]);
+      });
+    }
+
     test('plays the context again after a switch to Spotify', () async {
       remote.running = false;
 

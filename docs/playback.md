@@ -30,7 +30,7 @@ SpotifyiOS (App Remote SDK) → the Spotify app
   - `inContext(contextUri, trackUri, index)`: a playlist, album or collection from the track at `index`.
   - `trackList(uris, index:)`: a list Spotify has no URI for, in order, from the track at `index`. See [Playing a list of tracks](#playing-a-list-of-tracks).
   - `context(uri)`: a whole playlist.
-  - `shuffle(contextUri, alternativeContextUri, fallbackTrackUri)`: a whole playlist or collection with shuffle on. See [Shuffle Songs](#shuffle-songs).
+  - `shuffle(contextUri, alternativeContextUri, fallbackTrackUri)`: a whole playlist, album, artist or collection with shuffle on. See [Shuffle Songs](#shuffle-songs).
 - **`SpotifyRemote`** is a thin wrapper over the SDK. All the logic lives in `SpotifyPlayback`, which is unit-tested on a fake remote. `MethodChannelSpotifyRemote` turns bridge errors into `SpotifyRemoteException`s. Where there's no bridge (Android, and tests), every call fails as `unavailable`, so no platform check is needed.
 
 ## Playing through the Web API first
@@ -190,6 +190,8 @@ Main → Shuffle Songs plays a `PlayRequest.shuffle` of Liked Songs (see [Menus]
 It's one request rather than a separate shuffle command, so it connects once, switches to Spotify at most once, replaces a selection still waiting like any other, and fails with one message. Shuffle stays on in Spotify afterwards, until a song in a playlist, album or Liked Songs is chosen, which turns it off (see [Playing a selection](#playing-a-selection)).
 
 The start check and the context check of a song share `SpotifyPlayback._checkStart`.
+
+**An artist, a playlist or an album** shuffles the same way (see [Menus](menus/library.md#shuffling-an-artist-a-playlist-or-an-album)): a `PlayRequest.shuffle` of its URI, with no second URI and no fallback track. Rotor needs none of its songs for that, so it also works for a playlist whose songs Spotify won't share.
 
 ## Wheel buttons
 
