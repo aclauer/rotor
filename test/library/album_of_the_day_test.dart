@@ -276,6 +276,46 @@ void main() {
       expect(AlbumOfTheDayRules.finishedDays(five, shuffled.skip(1)), isEmpty);
     });
 
+    test('a long break in the album doesn\'t lose the day', () {
+      final Map<DateTime, DayPick> four = <DateTime, DayPick>{
+        monday: _pick('a', tracks: 4),
+      };
+      Set<DateTime> finished(List<(String, DateTime)> plays) =>
+          AlbumOfTheDayRules.finishedDays(four, <HistoryPlay>[
+            for (final (String song, DateTime at) in plays)
+              _play(song, at, context: 'spotify:album:a'),
+          ]);
+      final DateTime morning = DateTime(2026, 12, 7, 9);
+      final DateTime evening = DateTime(2026, 12, 7, 20);
+      expect(
+        finished(<(String, DateTime)>[
+          ('a-1', morning),
+          ('a-2', morning.add(const Duration(minutes: 3))),
+          ('a-3', evening),
+          ('a-last', evening.add(const Duration(minutes: 3))),
+        ]),
+        <DateTime>{monday},
+      );
+      // Shuffled, with the last song before the break.
+      expect(
+        finished(<(String, DateTime)>[
+          ('a-last', morning),
+          ('a-1', evening),
+          ('a-3', evening.add(const Duration(minutes: 3))),
+        ]),
+        <DateTime>{monday},
+      );
+      // The next day's plays belong to that day.
+      expect(
+        finished(<(String, DateTime)>[
+          ('a-1', evening),
+          ('a-2', evening.add(const Duration(minutes: 3))),
+          ('a-last', morning.add(const Duration(days: 1))),
+        ]),
+        isEmpty,
+      );
+    });
+
     test('an album started in its second half doesn\'t count', () {
       expect(
         AlbumOfTheDayRules.finishedDays(
@@ -293,7 +333,7 @@ void main() {
       );
     });
 
-    test('without a context, most of the album in one session counts', () {
+    test('without a context, most of the album in one day counts', () {
       expect(
         AlbumOfTheDayRules.finishedDays(
           <DateTime, DayPick>{monday: _pick('a', tracks: 3)},

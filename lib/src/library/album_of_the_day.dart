@@ -307,7 +307,7 @@ abstract final class AlbumOfTheDayRules {
   /// counts for its day, and each play for that one day only.
   ///
   /// The last song counts when it played from the album, or doesn't say where
-  /// it played from, and the session also played more than half of the
+  /// it played from, and the day's sessions also played more than half of the
   /// album's songs: shuffled, the last song may come first. A play from
   /// somewhere else, such as the liked songs, never does.
   static Set<DateTime> finishedDays(
@@ -320,37 +320,39 @@ abstract final class AlbumOfTheDayRules {
       ..sort(
         (HistoryPlay a, HistoryPlay b) => a.playedAt.compareTo(b.playedAt),
       );
-    final Set<DateTime> finished = <DateTime>{};
+    final Map<DateTime, List<HistoryPlay>> playsOf =
+        <DateTime, List<HistoryPlay>>{};
     for (final HistorySession session in HistoryRules.sessions(sorted)) {
       final DateTime day = HistoryRules.dateOf(session.start, local);
-      final DayPick? pick = picks[day];
-      final String? last = pick?.lastTrackUri;
-      if (pick == null || last == null) {
-        continue;
-      }
-      for (final HistoryPlay play in session.plays) {
-        if (play.trackUri != last) {
-          continue;
-        }
-        final String? context = play.contextUri;
-        if ((context == null || context == pick.albumUri) &&
-            _mostOfAlbum(session, pick)) {
-          finished.add(day);
-        }
-      }
+      (playsOf[day] ??= <HistoryPlay>[]).addAll(session.plays);
     }
-    return finished;
+    return <DateTime>{
+      for (final MapEntry<DateTime, List<HistoryPlay>>(key: day, value: played)
+          in playsOf.entries)
+        if (picks[day] case final DayPick pick when _finished(pick, played))
+          day,
+    };
   }
 
-  // Whether [session] played more than half of [pick]'s songs, counted by
-  // the plays from the album, or from an album of its name.
-  static bool _mostOfAlbum(HistorySession session, DayPick pick) {
+  // Whether the [plays] of a day finished its [pick].
+  static bool _finished(DayPick pick, List<HistoryPlay> plays) =>
+      pick.lastTrackUri != null &&
+      _mostOfAlbum(plays, pick) &&
+      plays.any(
+        (HistoryPlay play) =>
+            play.trackUri == pick.lastTrackUri &&
+            (play.contextUri == null || play.contextUri == pick.albumUri),
+      );
+
+  // Whether [plays] have more than half of [pick]'s songs, counted by the
+  // plays from the album, or from an album of its name.
+  static bool _mostOfAlbum(List<HistoryPlay> plays, DayPick pick) {
     final int? count = pick.trackCount;
     if (count == null || count == 0) {
       return false;
     }
     final Set<String> songs = <String>{
-      for (final HistoryPlay play in session.plays)
+      for (final HistoryPlay play in plays)
         if (play.contextUri == pick.albumUri || play.album == pick.album.name)
           play.trackUri,
     };
