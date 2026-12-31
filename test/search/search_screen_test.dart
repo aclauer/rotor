@@ -969,6 +969,18 @@ void main() {
       expect(_titles(tester), <String>['Songs']);
     });
 
+    testWidgets('holding MENU leaves for the main menu with the keyboard '
+        'up', (WidgetTester tester) async {
+      await openSearch(tester);
+      showKeyboard(tester, 300);
+      expect(_search(tester).isFieldFocused, isTrue);
+
+      await holdMenu(tester);
+
+      expect(_title(tester), 'Rotor');
+      expect(tester.testTextInput.isVisible, isFalse);
+    });
+
     testWidgets('the center button opens a row with the keyboard up', (
       WidgetTester tester,
     ) async {

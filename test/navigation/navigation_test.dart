@@ -114,6 +114,28 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('holding MENU goes straight to the main menu', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    // Music → Songs, two screens deep.
+    await pressCenter(tester);
+    await turnWheel(tester, 4);
+    await pressCenter(tester);
+    expect(_title(tester), 'Songs');
+    final int ticks = haptics.ticks;
+
+    await holdMenu(tester);
+
+    expect(_title(tester), 'Rotor');
+    expect(haptics.ticks, ticks + 1);
+
+    // On the main menu, it does nothing.
+    await holdMenu(tester);
+    expect(_title(tester), 'Rotor');
+    expect(haptics.ticks, ticks + 1);
+  });
+
   testWidgets('a title with a colon opens, and MENU goes back', (
     WidgetTester tester,
   ) async {

@@ -20,7 +20,8 @@ import 'package:rotor/src/settings/rotor_settings.dart';
 /// The wheel's steps and center button go to the current screen through a
 /// [WheelRouter]. MENU calls [NavigatorState.maybePop] on [navigatorKey],
 /// the same as the Android back gesture, so both go back one screen, and
-/// both do what the route allows.
+/// both do what the route allows. Holding MENU goes straight back to the
+/// first screen, the main menu.
 ///
 /// ⏯ ⏮ ⏭ control the [Playback] from the [PlaybackScope] above, through
 /// [PlaybackButtons], on every screen. A screen can take ⏮ and ⏭ for
@@ -106,6 +107,20 @@ class _DeviceShellState extends State<DeviceShell> with WidgetsBindingObserver {
     }
   }
 
+  /// Goes back to the first screen, whatever screens are open. Returns
+  /// whether there was one to leave.
+  bool _menuHold() {
+    if (!_backlight.accepts()) {
+      return false;
+    }
+    final NavigatorState? navigator = widget.navigatorKey.currentState;
+    if (navigator == null || !navigator.canPop()) {
+      return false;
+    }
+    navigator.popUntil((Route<Object?> route) => route.isFirst);
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) {
     final DeviceLayout layout = DeviceLayout.of(context);
@@ -149,6 +164,7 @@ class _DeviceShellState extends State<DeviceShell> with WidgetsBindingObserver {
               onCenter: _gate(_router.select),
               onCenterHold: _hold,
               onMenu: _gate(_menu),
+              onMenuHold: _menuHold,
               onPlayPause: _gate(buttons.playPause),
               onPrevious: _gate(() {
                 if (!_router.previous()) {

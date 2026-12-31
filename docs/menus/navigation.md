@@ -19,6 +19,7 @@ The shell owns a `WheelRouter` (`lib/src/navigation/wheel_router.dart`).
 ## Going back
 
 - MENU calls `Navigator.maybePop`, which is also what the Android back gesture does, so the two always behave the same. A screen that needs to handle going back itself can use a `PopScope`, and both MENU and back follow it.
+- **Holding MENU** closes every screen and goes straight to the main menu, with one tick, as on the iPod. It also leaves Search while the keyboard is up. On the main menu it does nothing.
 - The root route is wrapped in `PopScope(canPop: false)`. On the main menu, MENU and the back gesture do nothing, and the back gesture doesn't close the app.
 
 ## Tests
