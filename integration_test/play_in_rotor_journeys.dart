@@ -571,31 +571,30 @@ void playInRotorJourneys() {
     expect(rotor.detailOf(PlayInRotor.title), 'On');
   });
 
-  testWidgets(
-    'a setting turned off stays off, and turns on and off',
-    (WidgetTester tester) async {
-      final RotorRobot rotor = await RotorRobot.install(tester);
-      await playAlbumSong(rotor);
-      await rotor.waitUntil('the keepalive', () => rotor.keepaliveRuns);
-      expect(rotor.page.loads, 0);
-      expect(rotor.spotify.connected, isTrue);
+  testWidgets('a setting turned off stays off, and turns on and off', (
+    WidgetTester tester,
+  ) async {
+    final RotorRobot rotor = await RotorRobot.install(tester);
+    await playAlbumSong(rotor);
+    await rotor.waitUntil('the keepalive', () => rotor.keepaliveRuns);
+    expect(rotor.page.loads, 0);
+    expect(rotor.spotify.connected, isTrue);
 
-      await rotor.home();
-      await rotor.go(<String>['Settings', PlayInRotor.title]);
-      await rotor.waitUntil('the page', () => rotor.page.isReady);
-      expect(rotor.detailOf(PlayInRotor.title), 'On');
-      expect(rotor.keepaliveRuns, isFalse);
-      expect(rotor.ranBesidePage, isEmpty);
+    await rotor.home();
+    await rotor.go(<String>['Settings', PlayInRotor.title]);
+    await rotor.waitUntil('the page', () => rotor.page.isReady);
+    expect(rotor.detailOf(PlayInRotor.title), 'On');
+    expect(rotor.keepaliveRuns, isFalse);
+    expect(rotor.ranBesidePage, isEmpty);
 
-      await rotor.home();
-      await playAlbumSong(rotor);
-      expect(rotor.page.isPlaying, isTrue);
+    await rotor.home();
+    await playAlbumSong(rotor);
+    expect(rotor.page.isPlaying, isTrue);
 
-      await rotor.home();
-      await rotor.go(<String>['Settings', PlayInRotor.title]);
-      await rotor.waitUntil('the page to go', () => !rotor.page.isLoaded);
-      expect(rotor.detailOf(PlayInRotor.title), 'Off');
-      expect(rotor.player.paused, isTrue);
-    },
-  );
+    await rotor.home();
+    await rotor.go(<String>['Settings', PlayInRotor.title]);
+    await rotor.waitUntil('the page to go', () => !rotor.page.isLoaded);
+    expect(rotor.detailOf(PlayInRotor.title), 'Off');
+    expect(rotor.player.paused, isTrue);
+  });
 }
