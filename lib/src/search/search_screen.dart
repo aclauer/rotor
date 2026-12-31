@@ -87,7 +87,8 @@ class SearchRoute extends PageRouteBuilder<void> {
 }
 
 /// The state of a [SearchScreen]. Public so tests can read it.
-class SearchScreenState extends State<SearchScreen> {
+class SearchScreenState extends State<SearchScreen>
+    with RetryOffer<SearchScreen> {
   final TextEditingController _text = TextEditingController();
   final FocusNode _focus = FocusNode(debugLabel: 'Search field');
   final ValueNotifier<String> _query = ValueNotifier<String>('');
@@ -309,7 +310,17 @@ class SearchScreenState extends State<SearchScreen> {
     return true;
   }
 
+  // Whether the center button tries the search again: it failed with no
+  // rows, and no new text waits to be searched.
+  bool get _retriesOnSelect =>
+      !_waiting && !showsBriefLoading && offersRetryOf(_source.value);
+
   void _open() {
+    if (_retriesOnSelect) {
+      _focus.unfocus();
+      retry(_source, _visibleRows);
+      return;
+    }
     if (_selected >= _items.length) {
       return;
     }
@@ -387,7 +398,7 @@ class SearchScreenState extends State<SearchScreen> {
   String? get _status {
     final ListRows rows = _source.value;
     // Text waiting to be searched replaces the last search's error.
-    if (_waiting) {
+    if (_waiting || (showsBriefLoading && rows.error != null)) {
       return ListScreen.loadingMessage;
     }
     if (rows.error != null) {
@@ -436,6 +447,8 @@ class SearchScreenState extends State<SearchScreen> {
                     : null,
                 decreased: _selected > 0 ? _spoken(items[_selected - 1]) : null,
               )
+            : _retriesOnSelect
+            ? ListScreen.retrySemantics(rows)
             : null,
         child: ScreenPage(
           title: SearchScreen.title,
@@ -478,14 +491,25 @@ class SearchScreenState extends State<SearchScreen> {
                           physics: const NeverScrollableScrollPhysics(),
                           padding: EdgeInsets.zero,
                           itemExtent: rowHeight,
-                          itemCount: items.length + (status == null ? 0 : 1),
+                          itemCount:
+                              items.length +
+                              (status == null ? 0 : 1) +
+                              (_retriesOnSelect ? 1 : 0),
                           itemBuilder: (BuildContext context, int index) =>
                               index < items.length
                               ? ListRow(
                                   item: items[index],
                                   selected: index == _selected,
                                 )
-                              : _StatusLine(text: status!),
+                              : index == items.length
+                              ? _StatusLine(
+                                  textKey: SearchScreen.statusKey,
+                                  text: status!,
+                                )
+                              : const _StatusLine(
+                                  textKey: ListScreen.retryHintKey,
+                                  text: ListScreen.retryHint,
+                                ),
                         ),
                       ),
                     );
@@ -642,10 +666,12 @@ class _MagnifierPainter extends CustomPainter {
       oldDelegate.color != color;
 }
 
-/// The line after the rows: "Loading…", an error, or "No results". It
-/// can't be highlighted.
+/// A line after the rows: "Loading…", an error, how to try again, or
+/// "No results". It can't be highlighted.
 class _StatusLine extends StatelessWidget {
-  const _StatusLine({required this.text});
+  const _StatusLine({required this.text, required this.textKey});
+
+  final Key textKey;
 
   final String text;
 
@@ -658,7 +684,7 @@ class _StatusLine extends StatelessWidget {
         alignment: Alignment.centerLeft,
         child: Text(
           text,
-          key: SearchScreen.statusKey,
+          key: textKey,
           maxLines: 1,
           softWrap: false,
           overflow: TextOverflow.ellipsis,

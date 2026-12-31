@@ -505,7 +505,7 @@ class AlbumOfTheDaySource extends ChangeNotifier implements ListSource {
 
   @override
   void request(int count) {
-    // Only a turn past the last row asks after an error: try again.
+    // The screen asks after an error only for the user: try again.
     if (_value.error != null && !_running) {
       unawaited(_run());
     }
