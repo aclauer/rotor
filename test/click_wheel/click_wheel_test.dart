@@ -23,6 +23,9 @@ class _Harness {
   /// What onCenterHold returns, or null for a wheel without it.
   bool? holdResult;
 
+  /// What onMenuHold returns, or null for a wheel without it.
+  bool? menuHoldResult;
+
   int get total => steps.fold(0, (int sum, int step) => sum + step);
 
   Widget build({Key? key, double degreesPerStep = 15}) {
@@ -58,6 +61,12 @@ class _Harness {
                     : () {
                         taps.add('hold');
                         return holdResult!;
+                      },
+                onMenuHold: menuHoldResult == null
+                    ? null
+                    : () {
+                        taps.add('menuHold');
+                        return menuHoldResult!;
                       },
               ),
             ),
@@ -589,6 +598,92 @@ void main() {
       expect(harness.steps, isEmpty);
       expect(harness.haptics.ticks, 0);
       expect(harness.taps, isEmpty);
+    });
+  });
+
+  group('holding MENU', () {
+    const Duration hold = ClickWheel.defaultHoldDuration;
+
+    Future<TestGesture> pressDown(WidgetTester tester) => tester.startGesture(
+      _pointAt(tester.getCenter(find.byType(ClickWheel)), -90),
+    );
+
+    testWidgets('calls onMenuHold, ticks once, and ends the touch', (
+      WidgetTester tester,
+    ) async {
+      final _Harness harness = _Harness()..menuHoldResult = true;
+      await tester.pumpWidget(harness.build());
+      final Offset center = tester.getCenter(find.byType(ClickWheel));
+
+      final TestGesture gesture = await pressDown(tester);
+      await tester.pump(hold);
+      expect(harness.taps, <String>['menuHold']);
+      expect(harness.haptics.ticks, 1);
+
+      // Neither turning nor letting go does anything more.
+      for (int degrees = -90; degrees <= 90; degrees += 5) {
+        await gesture.moveTo(_pointAt(center, degrees.toDouble()));
+      }
+      await gesture.up();
+      expect(harness.steps, isEmpty);
+      expect(harness.taps, <String>['menuHold']);
+      expect(harness.haptics.ticks, 1);
+    });
+
+    testWidgets('a short press, or a hold nothing takes, is a press', (
+      WidgetTester tester,
+    ) async {
+      final _Harness harness = _Harness()..menuHoldResult = false;
+      await tester.pumpWidget(harness.build());
+
+      TestGesture gesture = await pressDown(tester);
+      await tester.pump(hold ~/ 2);
+      await gesture.up();
+      expect(harness.taps, <String>['menu']);
+
+      harness.taps.clear();
+      gesture = await pressDown(tester);
+      await tester.pump(hold * 2);
+      await gesture.up();
+      expect(harness.taps, <String>['menuHold', 'menu']);
+      expect(harness.haptics.ticks, 0);
+    });
+
+    testWidgets('a turn that starts on MENU is not a hold', (
+      WidgetTester tester,
+    ) async {
+      final _Harness harness = _Harness()..menuHoldResult = true;
+      await tester.pumpWidget(harness.build());
+      final Offset center = tester.getCenter(find.byType(ClickWheel));
+
+      final TestGesture gesture = await pressDown(tester);
+      for (int degrees = -90; degrees <= -45; degrees += 5) {
+        await gesture.moveTo(_pointAt(center, degrees.toDouble()));
+      }
+      await tester.pump(hold * 2);
+      await gesture.up();
+
+      expect(harness.taps, isEmpty);
+      expect(harness.total, greaterThan(0));
+    });
+
+    testWidgets('a screen reader has it as a long press and as a named '
+        'action', (WidgetTester tester) async {
+      final SemanticsHandle semantics = tester.ensureSemantics();
+      final _Harness harness = _Harness()..menuHoldResult = true;
+      await tester.pumpWidget(harness.build());
+
+      final FinderBase<SemanticsNode> menu = find.semantics.byLabel('Menu');
+      tester.semantics.longPress(menu);
+      expect(harness.taps, <String>['menuHold']);
+
+      tester.semantics.customAction(
+        menu,
+        const CustomSemanticsAction(label: 'Main Menu'),
+      );
+      expect(harness.taps, <String>['menuHold', 'menuHold']);
+      expect(harness.haptics.ticks, 0);
+      semantics.dispose();
     });
   });
 
