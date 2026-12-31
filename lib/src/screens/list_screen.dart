@@ -16,6 +16,7 @@ import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_retry.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
+import 'package:rotor/src/theme/text_direction.dart';
 
 /// A list screen: the title bar, then one row per item, with the
 /// highlighted row filled with the theme's selection gradient.
@@ -949,6 +950,11 @@ class ListRow extends StatelessWidget {
   /// past that, so the title always has room.
   static const double detailMaxFraction = 0.45;
 
+  /// The share of the row's width a detail that gives way to the title
+  /// ([ListItem.titleFirst]) can always take. A longer one shows only when
+  /// the title leaves at least this much free.
+  static const double detailMinFraction = 0.25;
+
   /// The smallest an [ListItem.shrinksToFit] row draws its text, as a share
   /// of its usual size. Text that needs to be smaller than that stays at its
   /// usual size and ends with an ellipsis.
@@ -975,8 +981,8 @@ class ListRow extends StatelessWidget {
   /// How a row [rowWidth] wide shares its width between the title, with
   /// [badgeWidth] after it, and [detail]: the scale to draw both at, the
   /// detail text to draw, [shortDetail] when there is one and [detail]
-  /// doesn't fit whole, or null for none ([ListItem.dropsDetail]), and the
-  /// widest it gets.
+  /// doesn't fit whole, or null for none ([ListItem.dropsDetail] and
+  /// [ListItem.titleFirst]), and the widest it gets.
   ({double scale, String? detail, double detailWidth}) _fit(
     BuildContext context,
     String detail, {
@@ -989,6 +995,13 @@ class ListRow extends StatelessWidget {
   }) {
     final double room = rowWidth - padding - badgeWidth - detailGap - endWidth;
     final double title = _textWidth(context, item.title, titleStyle);
+    if (item.titleFirst) {
+      final double least = rowWidth * detailMinFraction;
+      final double free = room - title;
+      return free < least && _textWidth(context, detail, detailStyle) > least
+          ? (scale: 1, detail: null, detailWidth: 0)
+          : (scale: 1, detail: detail, detailWidth: math.max(least, free));
+    }
     double scale = 1;
     if (item.shrinksToFit) {
       final double needed = title + _textWidth(context, detail, detailStyle);
@@ -1100,6 +1113,7 @@ class ListRow extends StatelessWidget {
                           maxLines: 1,
                           softWrap: false,
                           overflow: TextOverflow.ellipsis,
+                          textDirection: directionOf(item.title),
                           textScaler: textScaler,
                           style: titleStyle,
                         ),
@@ -1138,6 +1152,7 @@ class ListRow extends StatelessWidget {
                         maxLines: 1,
                         softWrap: false,
                         overflow: TextOverflow.ellipsis,
+                        textDirection: directionOf(shown),
                         textScaler: textScaler,
                         style: detailStyle,
                       ),
