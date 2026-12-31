@@ -370,6 +370,13 @@ class PlaybackSwitch implements Playback {
 
   void _setActive(Playback player, {bool forSelection = false}) {
     _active = player;
+    debugPrint(
+      identical(player, _rotor)
+          ? 'Playback: Rotor is in charge'
+          : identical(player, _connect)
+          ? 'Playback: another device is in charge'
+          : 'Playback: the Spotify app is in charge',
+    );
     _outdated = forSelection ? player.state.value.player : null;
     _show();
   }
