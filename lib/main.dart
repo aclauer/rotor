@@ -98,13 +98,8 @@ Future<void> main() async {
   final LyricsLibrary lyrics = LyricsLibrary(
     source: LrclibSource(httpClient),
     store: SharedPreferencesLyricsStore(),
+    loggedIn: loggedIn,
   );
-  // The kept lyrics tell what the user listened to, so they go at logout.
-  loggedIn.addListener(() {
-    if (!loggedIn.value) {
-      unawaited(lyrics.clear());
-    }
-  });
   // Until the first lifecycle change, counted as in the foreground: the
   // bridge checks again before it starts an activity.
   final ValueNotifier<bool> inForeground = ValueNotifier<bool>(true);

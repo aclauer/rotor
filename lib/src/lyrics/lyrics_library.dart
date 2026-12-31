@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'dart:convert';
 
 import 'package:clock/clock.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/lyrics/lrclib.dart';
@@ -55,7 +56,8 @@ class SharedPreferencesLyricsStore implements LyricsStore {
       : _preferences.setString(key, document);
 }
 
-typedef _Kept = ({LyricsText lyrics, DateTime at});
+// Whether [saved] or only kept in memory.
+typedef _Kept = ({LyricsText lyrics, DateTime at, bool saved});
 
 /// The lyrics of songs, looked up in a [LyricsSource] once each and kept on
 /// the phone.
@@ -63,13 +65,32 @@ typedef _Kept = ({LyricsText lyrics, DateTime at});
 /// The most recently shown are kept, up to [maxSongs] songs and
 /// [maxCharacters] characters in all. Lyrics are kept for [keepFor], so
 /// corrections arrive, and a song without any only for [keepMissesFor],
-/// since someone may add them. A failed lookup isn't kept.
+/// since someone may add them. A failed lookup isn't kept, and neither is
+/// one song larger than [maxSongCharacters], which would push out many.
+///
+/// The lyrics kept tell what the user listened to, so logging out, when
+/// [loggedIn] turns false, forgets them all, and lyrics opened while logged
+/// out stay in memory only.
 class LyricsLibrary {
-  LyricsLibrary({required this._source, LyricsStore? store})
-    : _store = store ?? MemoryLyricsStore();
+  LyricsLibrary({required this._source, LyricsStore? store, this.loggedIn})
+    : _store = store ?? MemoryLyricsStore() {
+    loggedIn?.addListener(_loginChanged);
+  }
+
+  /// Whether the user is logged in. Without it, they always count as such.
+  final ValueListenable<bool>? loggedIn;
+
+  bool get _isLoggedIn => loggedIn?.value ?? true;
+
+  void _loginChanged() {
+    if (!_isLoggedIn) {
+      unawaited(clear());
+    }
+  }
 
   static const int maxSongs = 50;
   static const int maxCharacters = 200000;
+  static const int maxSongCharacters = 50000;
   static const Duration keepFor = Duration(days: 30);
   static const Duration keepMissesFor = Duration(days: 1);
 
@@ -90,7 +111,8 @@ class LyricsLibrary {
     if (song == null || _isStale(song)) {
       return null;
     }
-    // Now the most recently shown.
+    // Now the most recently shown. Saved with the next song looked up:
+    // writing the whole document for the order alone isn't worth it.
     _songs[uri] = song;
     return song.lyrics.parse();
   }
@@ -114,15 +136,18 @@ class LyricsLibrary {
 
   Future<Lyrics> _load(String uri, SongFacts song) async {
     final int session = _session;
+    final bool saved = _isLoggedIn;
     final Lyrics? known = await kept(uri);
     if (known != null) {
       return known;
     }
     final LyricsText found = await _source.find(song);
-    if (session == _session) {
-      _songs[uri] = (lyrics: found, at: clock.now());
+    if (session == _session && found.text.length <= maxSongCharacters) {
+      _songs[uri] = (lyrics: found, at: clock.now(), saved: saved);
       _trim();
-      await _save();
+      if (saved) {
+        await _save();
+      }
     }
     return found.parse();
   }
@@ -182,6 +207,7 @@ class LyricsLibrary {
             _songs[uri] = (
               lyrics: LyricsText(known, text),
               at: DateTime.fromMillisecondsSinceEpoch(at),
+              saved: true,
             );
           }
         }
@@ -194,9 +220,12 @@ class LyricsLibrary {
   }
 
   Future<void> _save() async {
+    final List<MapEntry<String, _Kept>> songs = _songs.entries
+        .where((MapEntry<String, _Kept> song) => song.value.saved)
+        .toList();
     try {
       await _store.write(
-        _songs.isEmpty
+        songs.isEmpty
             ? null
             : jsonEncode(<String, Object?>{
                 'songs': <Object?>[
@@ -204,7 +233,7 @@ class LyricsLibrary {
                         key: String uri,
                         value: _Kept song,
                       )
-                      in _songs.entries)
+                      in songs)
                     <String, Object?>{
                       'uri': uri,
                       'at': song.at.millisecondsSinceEpoch,

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart' hide test;
 
 import 'package:rotor/src/lyrics/lrclib.dart';
@@ -97,13 +98,58 @@ void main() {
     expect(await library.kept('0'), isNotNull);
     expect(await library.kept('1'), isNull);
 
+    // Songs that fill the cache together push out the oldest.
     source.answer = LyricsText(
       LyricsKind.plain,
-      'x' * LyricsLibrary.maxCharacters,
+      'x' * LyricsLibrary.maxSongCharacters,
     );
-    await library.load('long', _song('long'));
-    expect(await library.kept('long'), isNotNull);
-    expect(await library.kept('0'), isNull);
+    const int fits =
+        LyricsLibrary.maxCharacters ~/ LyricsLibrary.maxSongCharacters;
+    for (int i = 0; i <= fits; i++) {
+      await library.load('long $i', _song('long $i'));
+    }
+    expect(await library.kept('long 0'), isNull);
+    expect(await library.kept('long 1'), isNotNull);
+    expect(await library.kept('new'), isNull);
+  });
+
+  test('a song that is too large is shown but pushes nothing out', () async {
+    await library.load('a', _song('A'));
+    source.answer = LyricsText(
+      LyricsKind.plain,
+      'x' * (LyricsLibrary.maxSongCharacters + 1),
+    );
+    expect(await library.load('b', _song('B')), isA<PlainLyrics>());
+    expect(await library.kept('b'), isNull);
+    expect(await library.kept('a'), isNotNull);
+  });
+
+  test('logging out deletes the lyrics kept', () async {
+    final ValueNotifier<bool> loggedIn = ValueNotifier<bool>(true);
+    library = LyricsLibrary(source: source, store: store, loggedIn: loggedIn);
+    await library.load('a', _song('A'));
+    expect(store.document, contains('made up'));
+
+    loggedIn.value = false;
+    await Future<void>.delayed(Duration.zero);
+    expect(store.document, isNull);
+    expect(await library.kept('a'), isNull);
+  });
+
+  test('lyrics opened while logged out are never saved', () async {
+    final ValueNotifier<bool> loggedIn = ValueNotifier<bool>(false);
+    library = LyricsLibrary(source: source, store: store, loggedIn: loggedIn);
+    await library.load('a', _song('A'));
+    expect(store.document, isNull);
+    // Still one lookup per song.
+    await library.load('a', _song('A'));
+    expect(source.lookups, <String>['A']);
+
+    // Nor after a login, with the next song that is.
+    loggedIn.value = true;
+    await library.load('b', _song('B'));
+    expect(store.document, contains('"b"'));
+    expect(store.document, isNot(contains('"a"')));
   });
 
   test('clear forgets everything, and lookups under way', () async {
