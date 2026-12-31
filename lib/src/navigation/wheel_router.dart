@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
@@ -17,6 +18,32 @@ import 'package:rotor/src/click_wheel/click_wheel.dart';
 class WheelRouter extends ChangeNotifier {
   final List<_WheelInputState> _inputs = <_WheelInputState>[];
   bool _notifyScheduled = false;
+
+  /// Whether a finger is on the wheel, for a screen that must not change what
+  /// a press does while one is under way. It turns true before the wheel acts
+  /// on the touch.
+  ValueListenable<bool> get isTouched => _isTouched;
+  final ValueNotifier<bool> _isTouched = ValueNotifier<bool>(false);
+  final Set<int> _pointers = <int>{};
+
+  /// A finger landed on the wheel.
+  void pointerDown(int pointer) {
+    _pointers.add(pointer);
+    _isTouched.value = true;
+  }
+
+  /// A finger lifted, or its touch was cancelled.
+  void pointerUp(int pointer) {
+    _pointers.remove(pointer);
+    _isTouched.value = _pointers.isNotEmpty;
+  }
+
+  /// Forgets the fingers, for when their ends may never arrive.
+  void forgetPointers() {
+    _pointers.clear();
+    _isTouched.value = false;
+  }
+
   bool _disposed = false;
 
   /// The router from the closest [WheelRouterScope] above [context], or
@@ -107,6 +134,7 @@ class WheelRouter extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _isTouched.dispose();
     super.dispose();
   }
 }

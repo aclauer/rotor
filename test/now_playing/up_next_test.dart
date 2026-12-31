@@ -183,6 +183,7 @@ void main() {
       expect(highlighted(tester), 'Amber');
       // Without a highlight, center goes on, and plays nothing.
       await tester.pump(UpNextPanel.highlightDelay);
+      await tester.pump(UpNextPanel.pressRest);
       await pressCenter(tester);
       expect(panel(tester), NowPlayingPanel.none);
       expect(player.commands, isEmpty);
@@ -256,6 +257,22 @@ void main() {
       await turnWheel(tester, 2);
       await tester.pump(UpNextPanel.highlightDelay * 10);
       expect(highlighted(tester), 'Bridges');
+
+      // Back past the first row takes the highlight away, so center switches
+      // the panel again.
+      ClickWheel wheel() => tester.widget(find.byType(ClickWheel));
+      wheel().onAdjust!(-1);
+      await tester.pumpAndSettle();
+      expect(highlighted(tester), 'Amber');
+      expect(wheel().semanticsValue?.decreased, 'Up Next, 4 songs');
+      expect(wheel().onAdjust!(-1), isTrue);
+      await tester.pumpAndSettle();
+      expect(highlighted(tester), isNull);
+      expect(wheel().semanticsValue?.value, 'Up Next, 4 songs');
+      expect(wheel().onAdjust!(-1), isFalse);
+      await pressCenter(tester);
+      expect(panel(tester), NowPlayingPanel.none);
+      expect(player.commands, isEmpty);
     });
 
     testWidgets('isn\'t read while something else is in front', (
@@ -818,6 +835,130 @@ void main() {
       ]);
       expect(player.isPaused, isFalse);
       await stop(tester);
+    });
+  });
+
+  group('a press as the highlight goes', () {
+    Future<TestGesture> touchCenter(WidgetTester tester) =>
+        tester.startGesture(tester.getCenter(find.byType(ClickWheel)));
+
+    /// Highlights the second row, and waits until just before that ends.
+    Future<void> almostGone(WidgetTester tester) async {
+      await open(tester);
+      // Settling would take some of the time.
+      await turnWheel(tester, 2, settle: false);
+      await tester.pump(
+        UpNextPanel.highlightDelay - const Duration(milliseconds: 100),
+      );
+      expect(highlighted(tester), 'Bridges');
+    }
+
+    /// Lets a song start, if one was chosen, and stops the music.
+    Future<void> finish(WidgetTester tester) async {
+      await tester.pump(UpNextJump.settle);
+      await tester.pump();
+      player
+        ..isPaused = true
+        ..reportCurrent();
+      await tester.pump(const Duration(seconds: 5));
+    }
+
+    testWidgets('plays the song highlighted when it began', (
+      WidgetTester tester,
+    ) async {
+      await almostGone(tester);
+      final TestGesture finger = await touchCenter(tester);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(highlighted(tester), 'Bridges');
+      await finger.up();
+      await tester.pump();
+      await tester.pump();
+      expect(player.current.name, 'Bridges');
+      expect(panel(tester), NowPlayingPanel.upNext);
+      await finish(tester);
+    });
+
+    testWidgets('that becomes a hold opens that song\'s options', (
+      WidgetTester tester,
+    ) async {
+      await almostGone(tester);
+      await holdCenter(tester);
+      expect(title(tester), 'Bridges');
+      expect(player.commands, isEmpty);
+    });
+
+    testWidgets('does nothing when that song started meanwhile', (
+      WidgetTester tester,
+    ) async {
+      for (final bool holds in <bool>[false, true]) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        player = FakeQueuePlayer(
+          fakeTrack('Midnight Drive'),
+          songs(<String>['Amber', 'Bridges']),
+        );
+        await open(tester);
+        await turnWheel(tester, 1);
+        final TestGesture finger = await touchCenter(tester);
+        await advance(tester);
+        if (holds) {
+          await tester.pump(ClickWheel.defaultHoldDuration);
+        }
+        await finger.up();
+        await tester.pumpAndSettle();
+        expect(player.commands, isEmpty);
+        expect(panel(tester), NowPlayingPanel.upNext);
+        expect(title(tester), NowPlayingScreen.title);
+      }
+    });
+
+    testWidgets('does nothing right after, and then switches the panel', (
+      WidgetTester tester,
+    ) async {
+      await almostGone(tester);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(highlighted(tester), isNull);
+      await pressCenter(tester);
+      await holdCenter(tester);
+      expect(panel(tester), NowPlayingPanel.upNext);
+      expect(title(tester), NowPlayingScreen.title);
+      expect(player.commands, isEmpty);
+
+      await tester.pump(UpNextPanel.pressRest);
+      await pressCenter(tester);
+      expect(panel(tester), NowPlayingPanel.none);
+    });
+
+    testWidgets('twice on the first row plays it and stays', (
+      WidgetTester tester,
+    ) async {
+      await open(tester);
+      await turnWheel(tester, 1);
+      for (int i = 0; i < 2; i++) {
+        await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(player.current.name, 'Amber');
+      expect(panel(tester), NowPlayingPanel.upNext);
+      expect(
+        player.commands.where((Object command) => command == 'next'),
+        hasLength(1),
+      );
+      await finish(tester);
+    });
+
+    testWidgets('a finger resting on the wheel keeps the highlight', (
+      WidgetTester tester,
+    ) async {
+      await open(tester);
+      await turnWheel(tester, 1);
+      final TestGesture finger = await tester.startGesture(
+        wheelPoint(tester, 0),
+      );
+      await tester.pump(UpNextPanel.highlightDelay * 3);
+      expect(highlighted(tester), 'Amber');
+      await finger.cancel();
+      await tester.pump(UpNextPanel.highlightDelay);
+      expect(highlighted(tester), isNull);
     });
   });
 

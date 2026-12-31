@@ -1747,5 +1747,43 @@ void main() {
       await rotor.seeNowPlaying(song);
       expect(following(rotor), after);
     });
+
+    testWidgets('two quick presses on the first row play it once', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await open(tester);
+      await seeFollowing(rotor);
+      await rotor.turn(1);
+      final String song = rotor.highlighted!;
+      final List<String> after = following(rotor).sublist(1);
+      await rotor.centerQuickly(2);
+      await rotor.seeNowPlaying(song);
+      await tester.pump(const Duration(seconds: 2));
+      expect(rotor.player.currentName, song);
+      expect(following(rotor), after);
+      await seePanel(rotor);
+      await seeFollowing(rotor);
+    });
+
+    testWidgets('a press just as the highlight goes switches nothing', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await open(tester);
+      await seeFollowing(rotor);
+      final String playing = rotor.player.currentName!;
+      await rotor.turn(2);
+      await rotor.waitUntil(
+        'the highlight to go',
+        () => rotor.highlighted == null,
+      );
+      await rotor.centerQuickly(1);
+      await tester.pump(UpNextPanel.pressRest);
+      await seePanel(rotor);
+      expect(rotor.player.currentName, playing);
+
+      await rotor.center();
+      expect(find.byType(UpNextPanel), findsNothing);
+      expect(rotor.player.currentName, playing);
+    });
   });
 }

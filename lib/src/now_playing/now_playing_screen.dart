@@ -13,7 +13,6 @@ import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/lyrics/lyrics_library.dart';
 import 'package:rotor/src/lyrics/lyrics_panel.dart';
-import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/navigation/wheel_router.dart';
 import 'package:rotor/src/now_playing/album_art.dart';
 import 'package:rotor/src/now_playing/page_dots.dart';
@@ -506,10 +505,9 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   /// after a logout.
   bool _hold() {
     // The options of the row highlighted in Up Next, if there is one.
-    final ListItem? row = _upNextRows?.highlighted;
-    if (row != null) {
-      row.onHold?.call(context);
-      return row.onHold != null;
+    final bool? held = _upNext.currentState?.hold(context);
+    if (held != null) {
+      return held;
     }
     final PlayerState? player = _player;
     if (_starting ||
@@ -542,8 +540,8 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   void _select() {
     if (_scrubbing) {
       _endScrub();
-    } else if (_upNextRows?.select() ?? false) {
-      // The highlighted song plays.
+    } else if (_upNext.currentState?.select() ?? false) {
+      // The highlighted song plays, or the press came too late for it.
     } else if (_hasPanels && _panels.length > 1) {
       final List<NowPlayingPanel> panels = _panels;
       setState(

@@ -72,6 +72,7 @@ class _DeviceShellState extends State<DeviceShell> with WidgetsBindingObserver {
     // Touches can end unheard while the app isn't in front, and coming
     // back is input too.
     _backlight.reset();
+    _router.forgetPointers();
   }
 
   @override
@@ -89,6 +90,11 @@ class _DeviceShellState extends State<DeviceShell> with WidgetsBindingObserver {
     _backlight.dispose();
     _router.dispose();
     super.dispose();
+  }
+
+  void _pointerUp(PointerEvent event) {
+    _backlight.pointerUp(event.pointer);
+    _router.pointerUp(event.pointer);
   }
 
   /// [action], unless the input only wakes the screen.
@@ -149,12 +155,12 @@ class _DeviceShellState extends State<DeviceShell> with WidgetsBindingObserver {
           ),
         ),
         wheel: Listener(
-          onPointerDown: (PointerDownEvent event) =>
-              _backlight.pointerDown(event.pointer),
-          onPointerUp: (PointerUpEvent event) =>
-              _backlight.pointerUp(event.pointer),
-          onPointerCancel: (PointerCancelEvent event) =>
-              _backlight.pointerUp(event.pointer),
+          onPointerDown: (PointerDownEvent event) {
+            _backlight.pointerDown(event.pointer);
+            _router.pointerDown(event.pointer);
+          },
+          onPointerUp: _pointerUp,
+          onPointerCancel: _pointerUp,
           child: ListenableBuilder(
             listenable: _router,
             builder: (BuildContext context, Widget? face) => ClickWheel(
