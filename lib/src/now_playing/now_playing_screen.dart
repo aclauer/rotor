@@ -691,6 +691,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   }
 
   ArtistsAndAlbumPanel? _linksPanel;
+  final SongLookup _songLookup = SongLookup();
 
   ArtistsAndAlbumPanel _linksPanelFor(PlayerState player) {
     final RotorSpotify spotify = _spotify!;
@@ -701,6 +702,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
             key: _links,
             player: player,
             spotify: spotify,
+            lookup: _songLookup,
             onChanged: _panelChanged,
           );
   }
@@ -829,7 +831,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
           final int count = math.max(
             1,
             _links.currentState?.rowCount(player) ??
-                ArtistsAndAlbumPanel.rowsAtFirst(player),
+                ArtistsAndAlbumPanel.rowsAtFirst(player, _songLookup),
           );
           final int fits = ListScreen.rowsThatFit(
             height - constraints.maxHeight * (1 - share!) - 1,

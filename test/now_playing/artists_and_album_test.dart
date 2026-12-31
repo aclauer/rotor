@@ -18,8 +18,10 @@ import 'package:rotor/src/now_playing/panel_rows.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
+import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 
 import '../spotify/fakes.dart';
@@ -37,12 +39,13 @@ PlayerState _playing({
   String id = 'drive',
   String title = 'Midnight Drive',
   String album = 'Night Routes',
+  String artist = 'The Placeholders',
   bool isEpisode = false,
   String? uri,
 }) => PlayerState(
   trackUri: uri ?? 'spotify:${isEpisode ? 'episode' : 'track'}:$id',
   trackName: title,
-  artistName: 'The Placeholders',
+  artistName: artist,
   albumName: album,
   imageRef: 'spotify:image:drive',
   position: const Duration(minutes: 1),
@@ -72,6 +75,18 @@ SpotifyTrack _full({
 class _Library extends FakeSpotifyLibrary {
   Completer<void>? songGate;
 
+  /// The IDs of the artists whose albums were asked for.
+  final List<String> artistsAsked = <String>[];
+
+  @override
+  Future<SpotifyPage<SpotifyAlbum>> artistAlbums(
+    SpotifyArtist artist,
+    SpotifyAlbumGroup group,
+  ) {
+    artistsAsked.add(artist.id);
+    return super.artistAlbums(artist, group);
+  }
+
   @override
   Future<SpotifyTrack> track(String id) async {
     await songGate?.future;
@@ -100,6 +115,7 @@ void main() {
     bool loggedIn = true,
     bool withQueue = true,
     bool withLyrics = true,
+    ScreenSpec root = const NowPlayingSpec(),
   }) async {
     usePhone(tester, phone, devicePixelRatio: devicePixelRatio);
     haptics = FakeHaptics();
@@ -122,7 +138,7 @@ void main() {
                 ),
               )
             : null,
-        root: const NowPlayingSpec(),
+        root: root,
       ),
     );
     await tester.pumpAndSettle();
@@ -292,6 +308,37 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('are kept for when the panel opens again', (
+      WidgetTester tester,
+    ) async {
+      await open(tester);
+      for (int i = 0; i < NowPlayingPanel.values.length; i++) {
+        await press(tester);
+      }
+      expect(rows(tester), all);
+      await tester.pump(ArtistsAndAlbumPanel.settleDelay * 2);
+      expect(lookups(), 1);
+    });
+
+    testWidgets('without a name say why once the lookup fails', (
+      WidgetTester tester,
+    ) async {
+      library.errors['track'] = const SpotifyApiFailed(500);
+      settings.setNowPlayingPanel(NowPlayingPanel.artistsAndAlbum.value);
+      await start(
+        tester,
+        playing: _playing(artist: '', album: ''),
+      );
+      expect(find.text(ListScreen.loadingMessage), findsOneWidget);
+      await tester.pump(ArtistsAndAlbumPanel.settleDelay);
+      await tester.pump();
+      expect(find.text(ListScreen.loadingMessage), findsNothing);
+      expect(find.text(const SpotifyApiFailed(500).message), findsOneWidget);
+      await press(tester);
+      expect(panel(tester), NowPlayingPanel.lyrics);
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('of a late answer for the song before aren\'t shown', (
       WidgetTester tester,
     ) async {
@@ -341,6 +388,24 @@ void main() {
       await tester.pumpAndSettle();
       expect(wheel().semanticsValue?.value, 'The Placeholders, Artist');
       expect(wheel().semanticsValue?.increased, 'Guest, Artist');
+    });
+
+    testWidgets('a screen reader hears them at once, also paused and without '
+        'an answer', (WidgetTester tester) async {
+      library.errors['track'] = const SpotifyApiFailed(500);
+      ClickWheel wheel() => tester.widget(find.byType(ClickWheel));
+      await start(tester);
+      await press(tester);
+      await press(tester);
+      expect(panel(tester), NowPlayingPanel.artistsAndAlbum);
+      await tester.pumpAndSettle();
+      expect(wheel().semanticsValue?.value, 'Artists and Album');
+      expect(wheel().semanticsValue?.increased, 'The Placeholders, Artist');
+
+      player.report(_playing(id: 'next', artist: 'Someone Else'));
+      await tester.pumpAndSettle();
+      expect(wheel().semanticsValue?.value, 'Artists and Album');
+      expect(wheel().semanticsValue?.increased, 'Someone Else, Artist');
     });
   });
 
@@ -437,21 +502,147 @@ void main() {
     testWidgets('a turn, a hold or MENU meanwhile calls it off', (
       WidgetTester tester,
     ) async {
-      for (final Future<void> Function() act in <Future<void> Function()>[
-        () => turnWheel(tester, -1, settle: false),
-        () => holdCenter(tester),
-      ]) {
-        await tester.pumpWidget(const SizedBox.shrink());
-        library.songGate = Completer<void>();
-        await open(tester, settled: false);
-        await turnWheel(tester, 2, settle: false);
-        await press(tester);
-        await act();
-        final String before = title(tester);
-        library.songGate!.complete();
-        await tester.pumpAndSettle();
-        expect(title(tester), before);
+      const ScreenSpec menu = ListSpec(
+        title: 'Menu',
+        items: <ListItem>[
+          ListItem(title: 'Now Playing', opens: NowPlayingSpec()),
+        ],
+      );
+      Future<void> hold() async {
+        final TestGesture finger = await tester.startGesture(
+          tester.getCenter(find.byType(ClickWheel)),
+        );
+        await tester.pump(ClickWheel.defaultHoldDuration);
+        await finger.up();
       }
+
+      for (final (String name, Future<void> Function() act, String after)
+          in <(String, Future<void> Function(), String)>[
+            (
+              'turn',
+              () => turnWheel(tester, -1, settle: false),
+              NowPlayingScreen.title,
+            ),
+            ('hold', hold, 'Midnight Drive'),
+            ('MENU', () => tester.tapAt(wheelPoint(tester, -90)), 'Menu'),
+          ]) {
+        // The answer comes in the middle of the slide, and after it.
+        for (final Duration wait in <Duration>[
+          ScreenRoute.duration ~/ 2,
+          ScreenRoute.duration * 2,
+        ]) {
+          await tester.pumpWidget(const SizedBox.shrink());
+          library.songGate = Completer<void>();
+          settings.setNowPlayingPanel(NowPlayingPanel.artistsAndAlbum.value);
+          await start(tester, root: menu);
+          await pressCenter(tester);
+          await turnWheel(tester, 2, settle: false);
+          await press(tester);
+          expect(
+            rows(tester).last,
+            'Night Routes, ${ListScreen.loadingMessage}',
+          );
+          await act();
+          await tester.pump();
+          await tester.pump(wait);
+          library.songGate!.complete();
+          await tester.pumpAndSettle();
+          expect(title(tester), after, reason: '$name, $wait');
+          expect(find.text('Night Routes, Album'), findsNothing);
+        }
+      }
+    });
+
+    testWidgets('pressed again after that opens it once', (
+      WidgetTester tester,
+    ) async {
+      library.songGate = Completer<void>();
+      await open(tester, settled: false);
+      await turnWheel(tester, 2, settle: false);
+      await press(tester);
+      await turnWheel(tester, -1, settle: false);
+      await turnWheel(tester, 1, settle: false);
+      await tester.pump();
+      expect(rows(tester).last, 'Night Routes, Album');
+      await press(tester);
+      library.songGate!.complete();
+      await tester.pumpAndSettle();
+      expect(title(tester), 'Night Routes');
+      expect(lookups(), 1);
+      await pressMenu(tester);
+      expect(title(tester), NowPlayingScreen.title);
+    });
+
+    testWidgets('shares a lookup that runs', (WidgetTester tester) async {
+      library.songGate = Completer<void>();
+      await open(tester);
+      await turnWheel(tester, 1, settle: false);
+      await press(tester);
+      library.songGate!.complete();
+      await tester.pumpAndSettle();
+      expect(title(tester), 'The Placeholders');
+      expect(lookups(), 1);
+    });
+
+    testWidgets('waits as long as Spotify asks', (WidgetTester tester) async {
+      library.errors['track'] = const SpotifyRateLimited(
+        retryAfter: Duration(seconds: 30),
+      );
+      await open(tester);
+      expect(lookups(), 1);
+      library.errors.clear();
+      await turnWheel(tester, 2);
+      await pressCenter(tester);
+      expect(find.text(const SpotifyRateLimited().message), findsOneWidget);
+      expect(title(tester), NowPlayingScreen.title);
+
+      // Opening the panel again doesn't get around it.
+      await tester.pump(const Duration(seconds: 5));
+      for (int i = 0; i < NowPlayingPanel.values.length; i++) {
+        await press(tester);
+      }
+      await tester.pump(ArtistsAndAlbumPanel.settleDelay);
+      expect(lookups(), 1);
+
+      await tester.pump(const Duration(seconds: 60));
+      await turnWheel(tester, 2);
+      await pressCenter(tester);
+      expect(lookups(), 2);
+      expect(title(tester), 'Night Routes');
+    });
+
+    testWidgets('tells artists of the same name apart', (
+      WidgetTester tester,
+    ) async {
+      library.tracks['drive'] = SpotifyTrack(
+        id: 'drive',
+        uri: 'spotify:track:drive',
+        name: 'Midnight Drive',
+        duration: const Duration(minutes: 3),
+        artists: <SpotifyArtist>[
+          for (final String id in <String>['one', 'two'])
+            SpotifyArtist(
+              id: id,
+              uri: 'spotify:artist:$id',
+              name: 'The Placeholders',
+            ),
+        ],
+        album: _full().album,
+      );
+      await open(tester);
+      await turnWheel(tester, 2);
+      expect(
+        tester
+            .widgetList<ListRow>(find.byType(ListRow))
+            .map((ListRow row) => row.selected),
+        <bool>[false, true, false],
+      );
+      await pressCenter(tester);
+      await turnWheel(tester, 1);
+      await pressCenter(tester);
+      await tester.pumpAndSettle();
+      expect(library.artistsAsked, contains('two'));
+      expect(library.artistsAsked, isNot(contains('one')));
     });
 
     testWidgets('says why it can\'t, and asks again', (
