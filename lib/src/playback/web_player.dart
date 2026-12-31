@@ -48,6 +48,10 @@ abstract interface class WebPlayer {
   /// Goes to the previous track, however far into the current one playback
   /// is.
   Future<WebPlayerCommandResult> previous();
+
+  /// Whether a call or another app uses the sound now, or it isn't known, so
+  /// music shouldn't start without a press.
+  Future<bool> isSoundInUse();
 }
 
 /// How far a command of a [WebPlayer] got.
@@ -442,6 +446,10 @@ class WebViewWebPlayer implements WebPlayer {
 
   @override
   Future<WebPlayerCommandResult> previous() => _command('previousTrack');
+
+  @override
+  Future<bool> isSoundInUse() async =>
+      await _invokeInTime('isSoundInUse') != false;
 
   Future<WebPlayerCommandResult> _command(String name, [int? argument]) async {
     if (!_started) {

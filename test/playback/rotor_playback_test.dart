@@ -250,6 +250,23 @@ void main() {
       expect(errors.single, isA<ConnectionFailed>());
     });
 
+    test('whose new player fails too says so, and shows paused', () async {
+      await playback.play(a);
+      refuse = (_) {
+        page.readyAs = null;
+        return error(404, 'Device not found');
+      };
+      final Future<void> played = playback.play(b);
+      for (int i = 0; i < 2; i++) {
+        await pass(const Duration(seconds: 4));
+        page.report(const WebPlayerFailed(WebPlayerError.start));
+      }
+      await played;
+      expect(errors.single, isA<ConnectionFailed>());
+      expect(connection(), PlaybackConnection.disconnected);
+      expect(player().isPaused, isTrue);
+    });
+
     test('says why it failed', () async {
       for (final (int status, String message, Matcher matcher)
           in <(int, String, Matcher)>[
@@ -658,6 +675,29 @@ void main() {
       expect(plays().last, '{"uris":["spotify:track:a"],"position_ms":10000}');
     });
 
+    test('just after a pause, it stays paused', () async {
+      await playback.play(a);
+      await pass(const Duration(seconds: 10));
+      unawaited(playback.togglePlayPause());
+      page.report(const WebPlayerEnded());
+      await pass(const Duration(seconds: 5));
+      expect(loads(), 2);
+      expect(plays(), hasLength(1));
+      await playback.togglePlayPause();
+      expect(plays(), hasLength(2));
+    });
+
+    test('during a call or another app, it stays paused', () async {
+      await playback.play(a);
+      await pass(const Duration(seconds: 10));
+      page
+        ..soundInUse = true
+        ..report(const WebPlayerEnded());
+      await pass(const Duration(seconds: 5));
+      expect(loads(), 2);
+      expect(plays(), hasLength(1));
+    });
+
     test('it shows paused meanwhile, and a press then decides', () async {
       await playback.play(a);
       await pass(const Duration(seconds: 10));
@@ -774,10 +814,57 @@ void main() {
 
     test('a selection waits a moment, then fails', () async {
       await goOffline();
+      refuse = (_) => throw http.ClientException('No network');
       await playback.play(b);
       expect(errors.single, isA<ConnectionFailed>());
       expect(page.calls, <String>['load']);
       expect(plays(), hasLength(1));
+    });
+
+    test('and used again from the lock screen, it is left alone', () async {
+      await playback.play(a);
+      inForeground.value = false;
+      page
+        ..report(const WebPlayerNotReady())
+        ..report(const WebPlayerReady('rotor-device'));
+      await pass();
+      page.report(WebPlayerStateChanged(song('a', paused: true, seconds: 5)));
+      await pass(const Duration(seconds: 5));
+      page.report(WebPlayerStateChanged(song('a', seconds: 5)));
+      await pass(const Duration(seconds: 5));
+      inForeground.value = true;
+      await pass(const Duration(seconds: 5));
+      expect(loads(), 1);
+      expect(player().isPaused, isFalse);
+    });
+
+    test('once another song loaded, a pause replaces nothing', () async {
+      await goOffline();
+      page
+        ..report(const WebPlayerReady('rotor-device'))
+        ..report(WebPlayerStateChanged(song('b')))
+        ..report(WebPlayerStateChanged(song('b', paused: true)));
+      await pass(const Duration(seconds: 5));
+      expect(loads(), 1);
+    });
+
+    test('unloading while a selection waits loads nothing', () async {
+      await goOffline();
+      final Future<void> played = playback.play(b);
+      await pass(const Duration(seconds: 1));
+      await playback.unload();
+      await played;
+      await pass(const Duration(minutes: 1));
+      expect(page.calls, <String>['load', 'unload']);
+      expect(errors, isEmpty);
+    });
+
+    test('that the page missed the end of, a press loads another', () async {
+      await goOffline();
+      await playback.play(b);
+      expect(loads(), 2);
+      expect(player().trackUri, 'spotify:track:b');
+      expect(errors, isEmpty);
     });
 
     test('while paused, the player is replaced at once', () async {
@@ -828,6 +915,26 @@ void main() {
       expect(loads(), 1);
       expect(plays(), hasLength(1));
     });
+  });
+
+  test('the last song that ended is not started again', () async {
+    await playback.play(a);
+    await pass(const Duration(minutes: 5));
+    expect(plays(), hasLength(1));
+    expect(player().isPaused, isTrue);
+    expect(player().position, player().duration);
+  });
+
+  test('music that stopped while the app was away stays paused', () async {
+    shows = (_) => song('a', context: 'spotify:album:x', next: 'n');
+    await playback.play(a);
+    inForeground.value = false;
+    await pass(const Duration(minutes: 3, seconds: 9));
+    inForeground.value = true;
+    await pass(const Duration(seconds: 20));
+    expect(loads(), 2);
+    expect(plays(), hasLength(1));
+    expect(player().isPaused, isTrue);
   });
 
   test('music stuck while loading plays on in a new player', () async {

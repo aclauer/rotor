@@ -123,4 +123,10 @@ class FakeWebPlayer implements WebPlayer {
 
   @override
   Future<WebPlayerCommandResult> previous() => _command('previous');
+
+  /// What [isSoundInUse] answers.
+  bool soundInUse = false;
+
+  @override
+  Future<bool> isSoundInUse() async => soundInUse;
 }

@@ -158,6 +158,10 @@ class RotorPlayback implements Playback {
   /// Whether Spotify may have dropped the device while it was offline.
   bool _mayBeLost = false;
 
+  /// The track that was loaded when it came back online. Another one after it
+  /// can only have come from Spotify.
+  String? _trackWhenBack;
+
   /// Whether the page is taken for lost, so the next command loads another.
   bool _isLost = false;
   int _ends = 0;
@@ -167,6 +171,7 @@ class RotorPlayback implements Playback {
   bool _hasItem = false;
   Timer? _takeoverTimer;
   Timer? _stuckTimer;
+  DateTime? _stuckAt;
   DateTime? _foregroundSince;
 
   /// What was last selected, to play on after a new load.
@@ -216,7 +221,7 @@ class RotorPlayback implements Playback {
     _wanted = true;
     final int life = _life;
     _startLoad();
-    await _until(() => !_isLoading || life != _life, loadLimit);
+    await _loaded(() => life != _life);
   }
 
   /// Stops the music, removes the player and forgets what it played. What
@@ -621,20 +626,59 @@ class RotorPlayback implements Playback {
         () => !isWanted() || deviceId != null || !_isOffline,
         onlineTimeout,
       );
-      if (_isOffline && isWanted()) {
-        _setConnection(PlaybackConnection.connected);
-        _loadError = const ConnectionFailed();
+      if (!isWanted()) {
         return null;
+      }
+      if (_isOffline) {
+        final bool isOnline = await _isOnline();
+        if (!isWanted()) {
+          return null;
+        }
+        if (_isOffline && !isOnline) {
+          _setConnection(PlaybackConnection.connected);
+          _loadError = const ConnectionFailed();
+          return null;
+        }
+        if (_isOffline) {
+          // The page missed coming back online, and would wait forever.
+          _isOffline = false;
+          _isLost = true;
+        }
       }
     }
     _startLoad();
-    await _until(() => !isWanted() || !_isLoading, loadLimit);
+    await _loaded(() => !isWanted());
     return deviceId;
+  }
+
+  /// Whether Spotify can be reached, whatever it answers.
+  Future<bool> _isOnline() async {
+    try {
+      await _devices.devices();
+      return true;
+    } on SpotifyApiUnreachable {
+      return false;
+    } on SpotifyAuthFailed {
+      return false;
+    } on Object {
+      return true;
+    }
+  }
+
+  /// Waits until a load that is running has ended, or [isDone]. One that
+  /// takes longer than [loadLimit] counts as failed.
+  Future<void> _loaded(bool Function() isDone) async {
+    await _until(() => !_isLoading || isDone(), loadLimit);
+    if (_isLoading && !isDone()) {
+      _loads++;
+      _reloadTimer?.cancel();
+      _loadFailed(const ConnectionFailed(), canRetry: false);
+    }
   }
 
   /// Loads the player unless it's loaded and working, or loading.
   void _startLoad() {
-    if (deviceId == null && !_isLoading && !_isOffline) {
+    if (_wanted && deviceId == null && !_isLoading && !_isOffline) {
       _isLoading = true;
       unawaited(_loadPage());
     }
@@ -645,6 +689,7 @@ class RotorPlayback implements Playback {
   Future<void> _loadPage() async {
     final int load = ++_loads;
     _reloadTimer?.cancel();
+    _publishStopped();
     _forgetPage();
     _loadedAt = clock.now();
     await _beforeLoad();
@@ -711,7 +756,14 @@ class RotorPlayback implements Playback {
   /// the player was unloaded meanwhile.
   Future<void> _recover({required bool playsOn}) async {
     final PlayerState? player = _state.value.player;
-    final PlayRequest? request = playsOn && player != null && player.hasTrack
+    // A pause that the player didn't get to answer still counts, and a list
+    // that is over isn't started again.
+    final PlayRequest? request =
+        playsOn &&
+            _pausing != true &&
+            player != null &&
+            player.hasTrack &&
+            !(_hasEnded(player) && _last?.nextUri == null)
         ? _requestFrom(player, _positionOf(player))
         : null;
     final int presses = _presses;
@@ -726,15 +778,23 @@ class RotorPlayback implements Playback {
     }
     debugPrint('Playback: loading the web player again');
     _startLoad();
-    await _until(() => !_isLoading || life != _life, loadLimit);
-    if (request != null &&
+    await _loaded(() => life != _life);
+    bool mayPlay() =>
         life == _life &&
         presses == _presses &&
         _starting == null &&
-        deviceId != null) {
+        deviceId != null;
+    // Nobody pressed anything, so a call or another app comes first.
+    if (request != null &&
+        mayPlay() &&
+        !await _player.isSoundInUse() &&
+        mayPlay()) {
       await _start(request);
     }
   }
+
+  static bool _hasEnded(PlayerState player) =>
+      player.duration > Duration.zero && _positionOf(player) >= player.duration;
 
   /// Expects news from the player by when the track should have ended, or
   /// soon while it loads one. Without any, it's stuck: what was buffered is
@@ -745,27 +805,32 @@ class RotorPlayback implements Playback {
     if (last == null || !_hasItem || last.isPaused || _isOffline) {
       return;
     }
+    final Duration wait;
     if (last.isLoading) {
-      _stuckTimer = Timer(stuckAfter, _stuck);
+      wait = stuckAfter;
     } else if (last.duration > Duration.zero) {
       final PlayerState player = _state.value.player!;
-      _stuckTimer = Timer(
-        player.duration - _positionOf(player) + stuckAfter,
-        _stuck,
-      );
+      wait = player.duration - _positionOf(player) + stuckAfter;
+    } else {
+      return;
     }
+    _stuckAt = clock.now().add(wait);
+    _stuckTimer = Timer(wait, _stuck);
   }
 
-  void _stuck() {
+  /// No news came in time. If this runs late, the app was suspended: news may
+  /// still come, and without any, the music stopped long ago and stays paused.
+  void _stuck({bool wasLate = false}) {
     if (_starting != null) {
       return;
     }
-    if (_cameBackJustNow) {
-      // The timer ran late, as the app was suspended. News may still come.
-      _stuckTimer = Timer(lateNews, _stuck);
+    final bool isLate =
+        _cameBackJustNow || clock.now().difference(_stuckAt!) >= lateNews;
+    if (isLate && !wasLate) {
+      _stuckTimer = Timer(lateNews, () => _stuck(wasLate: true));
       return;
     }
-    unawaited(_recover(playsOn: true));
+    unawaited(_recover(playsOn: !wasLate));
   }
 
   bool get _cameBackJustNow {
@@ -815,6 +880,7 @@ class RotorPlayback implements Playback {
     if (_isOffline) {
       _isOffline = false;
       _mayBeLost = true;
+      _trackWhenBack = _last?.uri;
       if (!_replaceIfPaused()) {
         _watchForNews();
       }
@@ -854,6 +920,13 @@ class RotorPlayback implements Playback {
     _takeoverTimer?.cancel();
     _hasItem = true;
     _last = state;
+    if (!state.isPaused && !state.isLoading) {
+      // It works after all, such as when resumed from the lock screen.
+      _isLost = false;
+    }
+    if (!_isOffline && !state.isLoading && state.uri != _trackWhenBack) {
+      _mayBeLost = false;
+    }
     _publish(
       PlayerState(
         // The row the user chose has the track asked for, not the version

@@ -32,14 +32,15 @@ Whatever is left over is `ConnectionFailed`.
 
 ## Keeping the player usable
 
-The player stays loaded from `load()`, or the first command, to `unload()`. When it stops working, `_recover` shows the track paused, loads the player again and, if music was playing, plays on. It doesn't if the user pressed anything meanwhile.
+The player stays loaded from `load()`, or the first command, to `unload()`. When it stops working, `_recover` shows the track paused, loads the player again and, if music was playing, plays on. It stays paused if the user paused or pressed anything meanwhile, if the last song had ended with none after it, and during a call or while another app plays (`WebPlayer.isSoundInUse`).
 
 | When | Then |
 |---|---|
 | iOS ends its page in the foreground | It recovers |
 | iOS ends it in the background, or the news comes within 3 seconds of returning | It loads on the return and stays paused |
-| Music should have moved on 10 seconds ago (`stuckAfter`): the track should have ended, or is still loading | It recovers. Spotify can lose the player's device without saying so, which shows only once the buffer is over |
-| It comes back online while paused, or is paused after that | It loads again, in the background on the return, since Spotify may have dropped the device |
+| Music should have moved on 10 seconds ago (`stuckAfter`): the track should have ended, or is still loading | It recovers. Spotify can lose the player's device without saying so, which shows only once the buffer is over. If that comes late, as the app was suspended, it loads but stays paused |
+| It comes back online while paused, or is paused after that | It loads again, in the background on the return, since Spotify may have dropped the device. Not once another song has loaded, or it plays again |
+| It never says that it's back online | A selection waits 3 seconds, and loads it again if Spotify can be reached |
 | It doesn't start | It is loaded once more after 2 seconds, unless it took 10 seconds to fail or gets ready meanwhile |
 | The login is refused | The token is refreshed once and the player loaded again, then `LoginNeeded` |
 | Another device takes over | The track stays, paused, and `takeovers` tells after a second |
