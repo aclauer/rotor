@@ -172,6 +172,7 @@ void main() {
             'playlist-read-private',
             'playlist-read-collaborative',
             'user-follow-read',
+            'user-follow-modify',
             'user-top-read',
             'user-read-recently-played',
             'user-read-playback-state',
