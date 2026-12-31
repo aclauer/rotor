@@ -153,8 +153,11 @@ class RotorSpotify {
     history.userChanged();
   }
 
-  CachedList<T> _list<T>(String key, Future<SpotifyPage<T>> Function() load) =>
-      cache.list<T>(key, load, onError: loadFailed);
+  CachedList<T> _list<T>(
+    String key,
+    Future<SpotifyPage<T>> Function() load, {
+    Object Function(T item)? idOf,
+  }) => cache.list<T>(key, load, onError: loadFailed, idOf: idOf);
 
   /// Handles a failed Spotify request: a login that ended shows the menus
   /// as logged out.
@@ -175,11 +178,17 @@ class RotorSpotify {
   );
 
   /// Liked songs, shared by Liked Songs and Songs.
-  CachedList<SpotifyTrack> get savedTracks =>
-      _list('savedTracks', library.savedTracks);
+  CachedList<SpotifyTrack> get savedTracks => _list(
+    'savedTracks',
+    library.savedTracks,
+    idOf: (SpotifyTrack track) => track.uri,
+  );
 
-  CachedList<SpotifyAlbum> get savedAlbums =>
-      _list('savedAlbums', library.savedAlbums);
+  CachedList<SpotifyAlbum> get savedAlbums => _list(
+    'savedAlbums',
+    library.savedAlbums,
+    idOf: (SpotifyAlbum album) => album.uri,
+  );
 
   /// The songs of [album]. A saved album starts with the songs Spotify
   /// sent with it, so only later pages are requested.
@@ -190,8 +199,11 @@ class RotorSpotify {
     first: album is SpotifySavedAlbum ? album.firstTracks : null,
   );
 
-  CachedList<SpotifyArtist> get followedArtists =>
-      _list('followedArtists', library.followedArtists);
+  CachedList<SpotifyArtist> get followedArtists => _list(
+    'followedArtists',
+    library.followedArtists,
+    idOf: (SpotifyArtist artist) => artist.uri,
+  );
 
   /// The releases of [artist] in [group], in Spotify's order.
   CachedList<SpotifyAlbum> artistAlbums(
@@ -226,26 +238,47 @@ class RotorSpotify {
       );
 
   /// Whether the song, album or artist with Spotify URI [uri] is in the
-  /// library.
-  Future<bool> isInLibrary(String uri) =>
-      _reportingErrors(() => library.isInLibrary(uri));
+  /// library. A change Spotify confirmed counts until its own list shows
+  /// it, as it may answer with what was true before for a while.
+  Future<bool> isInLibrary(String uri) async =>
+      _libraryList(uri)?.confirmed(uri) ??
+      await _reportingErrors(() => library.isInLibrary(uri));
+
+  /// The library list that has the item with Spotify URI [uri], which is
+  /// `spotify:<type>:<id>`, or null for another kind of item.
+  CachedList<Object?>? _libraryList(String uri) => switch (uri.split(':')) {
+    [_, 'track', _] => savedTracks,
+    [_, 'album', _] => savedAlbums,
+    [_, 'artist', _] => followedArtists,
+    _ => null,
+  };
 
   /// Adds the song, album or artist with Spotify URI [uri] to the library
   /// if [saved] is true, else removes it. Then Songs and Liked Songs,
-  /// Albums, or Artists load again, so they show the change.
-  Future<void> setInLibrary(String uri, {required bool saved}) async {
+  /// Albums, or Artists show the change at once and load again
+  /// ([CachedList.confirm]). [item] is the item, so an added one can show
+  /// before Spotify's own list has it.
+  Future<void> setInLibrary(
+    String uri, {
+    required bool saved,
+    InfoSubject? item,
+  }) async {
     await _reportingErrors(
       () => saved ? library.addToLibrary(uri) : library.removeFromLibrary(uri),
     );
-    // Spotify URIs are `spotify:<type>:<id>`.
-    final String? key = switch (uri.split(':')) {
-      [_, 'track', _] => 'savedTracks',
-      [_, 'album', _] => 'savedAlbums',
-      [_, 'artist', _] => 'followedArtists',
-      _ => null,
-    };
-    if (key != null) {
-      cache.refresh(key);
+    switch (item) {
+      case SongInfo(:final SpotifyTrack track):
+        savedTracks.confirm(
+          uri,
+          present: saved,
+          item: track.savedAt(clock().toUtc()),
+        );
+      case AlbumInfo(:final SpotifyAlbum album):
+        savedAlbums.confirm(uri, present: saved, item: album);
+      case ArtistInfo(:final SpotifyArtist artist):
+        followedArtists.confirm(uri, present: saved, item: artist);
+      case null:
+        _libraryList(uri)?.confirm(uri, present: saved);
     }
   }
 

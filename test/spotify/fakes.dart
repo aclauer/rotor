@@ -305,6 +305,24 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
     return _saved(uri);
   }
 
+  /// Whether Spotify takes a change but goes on answering with the lists
+  /// from before it, until [catchUp].
+  bool answersLate = false;
+
+  final List<void Function()> _lateChanges = <void Function()>[];
+
+  void _changeLists(void Function() change) =>
+      answersLate ? _lateChanges.add(change) : change();
+
+  /// Makes the lists show every change made while [answersLate].
+  void catchUp() {
+    answersLate = false;
+    for (final void Function() change in _lateChanges) {
+      change();
+    }
+    _lateChanges.clear();
+  }
+
   bool _saved(String uri) =>
       savedTrackList.any((SpotifyTrack track) => track.uri == uri) ||
       savedAlbumList.any((SpotifyAlbum album) => album.uri == uri) ||
@@ -314,6 +332,10 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
   Future<void> addToLibrary(String uri) async {
     await _libraryCall('addToLibrary');
     libraryChanges.add('+$uri');
+    _changeLists(() => _add(uri));
+  }
+
+  void _add(String uri) {
     if (_saved(uri)) {
       return;
     }
@@ -345,6 +367,10 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
   Future<void> removeFromLibrary(String uri) async {
     await _libraryCall('removeFromLibrary');
     libraryChanges.add('-$uri');
+    _changeLists(() => _remove(uri));
+  }
+
+  void _remove(String uri) {
     savedTrackList.removeWhere((SpotifyTrack track) => track.uri == uri);
     savedAlbumList.removeWhere((SpotifyAlbum album) => album.uri == uri);
     artistList.removeWhere((SpotifyArtist artist) => artist.uri == uri);

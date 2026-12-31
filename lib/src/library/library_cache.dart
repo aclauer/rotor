@@ -22,12 +22,15 @@ import 'package:rotor/src/spotify/spotify_library.dart';
 /// up ([SpotifyQuotaExceeded]), it waits [quotaRetryGap] instead.
 ///
 /// [refresh] loads it again from the start, after it changed in Spotify.
+/// [confirm] does too, and keeps a change Spotify confirmed in the list
+/// until Spotify's own answer shows it, which may take a while.
 class CachedList<T> extends ChangeNotifier {
   CachedList(
     this._loadFirst, {
     this.onError,
     this.retryGap = defaultRetryGap,
     this.quotaRetryGap = defaultQuotaRetryGap,
+    this.idOf,
     SpotifyPage<T>? first,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now {
@@ -47,6 +50,18 @@ class CachedList<T> extends ChangeNotifier {
   static const Duration defaultQuotaRetryGap = Duration(seconds: 60);
 
   final Future<SpotifyPage<T>> Function() _loadFirst;
+
+  /// What tells an item from the others, such as its Spotify URI, for a
+  /// list that takes [confirm].
+  final Object Function(T item)? idOf;
+
+  // Changes Spotify confirmed that its own list may not show yet, by ID:
+  // whether the item is in the list, and the item, if known.
+  final Map<Object, ({bool present, T? item})> _confirmed =
+      <Object, ({bool present, T? item})>{};
+
+  // The removed items Spotify still listed since the last first page.
+  final Set<Object> _stillListed = <Object>{};
 
   /// How long requests are ignored after a failure.
   final Duration retryGap;
@@ -84,7 +99,8 @@ class CachedList<T> extends ChangeNotifier {
   /// The items loaded so far, in Spotify's order.
   List<T> get items => UnmodifiableListView<T>(_items);
 
-  /// Changes each time [refresh] replaces the items. Until then, items are
+  /// Changes each time [refresh] replaces the items or [confirm] changes
+  /// them. Until then, items are
   /// only ever added at the end, so a view of them only needs the new ones;
   /// after a change, it has to be made again.
   int get generation => _generation;
@@ -298,6 +314,91 @@ class CachedList<T> extends ChangeNotifier {
     }
   }
 
+  /// Whether the item with [id] is in the list, as last confirmed, or null
+  /// once Spotify's own list agreed or without a confirmed change.
+  bool? confirmed(Object id) => _confirmed[id]?.present;
+
+  /// Records that the item with [id] was added to the list, or removed from
+  /// it, unless [present] is true, and loads the list again ([refresh]).
+  ///
+  /// The loaded items change at once. Spotify may go on answering with the
+  /// list from before for a while, so what loads is corrected too, until
+  /// Spotify's own list agrees. An added [item] shows first until then;
+  /// without one, it shows once Spotify lists it.
+  void confirm(Object id, {required bool present, T? item}) {
+    final Object Function(T item)? idOf = this.idOf;
+    if (_cancelled || idOf == null) {
+      return;
+    }
+    _confirmed[id] = (present: present, item: item);
+    if (_last != null) {
+      final int before = _items.length;
+      _items.removeWhere((T other) => !present && idOf(other) == id);
+      if (_items.length != before || _putFirst(_items)) {
+        _generation++;
+      }
+    }
+    refresh();
+  }
+
+  /// Puts the confirmed new items missing from [items] first, and returns
+  /// whether there were any.
+  bool _putFirst(List<T> items) {
+    bool changed = false;
+    for (final MapEntry<Object, ({bool present, T? item})> entry
+        in _confirmed.entries) {
+      final T? item = entry.value.item;
+      if (entry.value.present &&
+          item != null &&
+          !items.any((T other) => idOf!(other) == entry.key)) {
+        items.insert(0, item);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  /// Adds [page]'s items to [loaded], corrected by the changes confirmed,
+  /// and forgets the changes Spotify's list now shows. [first] is whether
+  /// it's the list's first page.
+  void _addPage(List<T> loaded, SpotifyPage<T> page, {required bool first}) {
+    if (first) {
+      _stillListed.clear();
+    }
+    if (_confirmed.isEmpty) {
+      loaded.addAll(page.items);
+      return;
+    }
+    for (final T item in page.items) {
+      final Object id = idOf!(item);
+      final bool? present = confirmed(id);
+      if (present == false) {
+        _stillListed.add(id);
+        continue;
+      }
+      if (present ?? false) {
+        // Spotify's own item, in its own place, replaces the one put first.
+        _confirmed.remove(id);
+        final int before = loaded.length;
+        loaded.removeWhere((T other) => idOf!(other) == id);
+        if (loaded.length != before) {
+          _generation++;
+        }
+      }
+      loaded.add(item);
+    }
+    if (first) {
+      _putFirst(loaded);
+    }
+    if (!page.hasNext) {
+      // The whole list is in: a removed item it no longer has is gone.
+      _confirmed.removeWhere(
+        (Object id, ({bool present, T? item}) change) =>
+            !change.present && !_stillListed.contains(id),
+      );
+    }
+  }
+
   /// Whether [cancel] was called.
   bool get isCancelled => _cancelled;
 
@@ -325,7 +426,7 @@ class CachedList<T> extends ChangeNotifier {
         if (!current()) {
           return;
         }
-        loaded.addAll(page.items);
+        _addPage(loaded, page, first: last == null);
         last = page;
         pages++;
         skipped += page.skipped;
@@ -430,6 +531,7 @@ class LibraryCache {
     Future<SpotifyPage<T>> Function() load, {
     void Function(Object error)? onError,
     SpotifyPage<T>? first,
+    Object Function(T item)? idOf,
   }) {
     final CachedList<Object?>? cached = _lists.remove(key);
     if (cached is CachedList<T>) {
@@ -443,6 +545,7 @@ class LibraryCache {
       retryGap: retryGap,
       quotaRetryGap: quotaRetryGap,
       first: first,
+      idOf: idOf,
       clock: _clock,
     );
     _lists[key] = list;

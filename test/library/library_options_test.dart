@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/art/list_art_panel.dart';
+import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_options.dart';
@@ -709,6 +710,86 @@ void main() {
       await confirm(tester);
       expect(_title(tester), 'Artists');
       expect(_titles(tester), isEmpty);
+    });
+
+    testWidgets('pressing again while a change runs does nothing more', (
+      WidgetTester tester,
+    ) async {
+      await openArtists(tester);
+      library.artistList.clear();
+      await holdCenter(tester);
+      await highlight(tester, 1);
+      library.gate = Completer<void>();
+      await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
+      await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
+      library.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(library.libraryChanges, <String>['+spotify:artist:art1']);
+      await confirm(tester);
+      expect(_title(tester), 'Artists');
+    });
+
+    testWidgets('pressing twice on the removal row asks once', (
+      WidgetTester tester,
+    ) async {
+      await openArtists(tester);
+      await holdCenter(tester);
+      await highlight(tester, 1);
+      await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
+      await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
+      await tester.pumpAndSettle();
+      expect(library.libraryChanges, isEmpty);
+      expect(_title(tester), LibraryOptions.confirmRemoveTitle);
+      // Only one question: Cancel leads straight back to the options.
+      await pressCenter(tester);
+      expect(_title(tester), 'The Fakes');
+      expect(library.libraryChanges, isEmpty);
+    });
+
+    for (final bool largeText in <bool>[false, true]) {
+      testWidgets('narrow phone${largeText ? ' with Large Text' : ''}: the '
+          'question says what removing does, readable and whole', (
+        WidgetTester tester,
+      ) async {
+        await start(
+          tester,
+          settings: RotorSettings.inMemory()
+            ..set(BoolSetting.largeText, largeText),
+        );
+        usePhone(tester, narrowPhone);
+        auth.scopes = <String>{SpotifyLibrary.followModifyScope};
+        await open(tester, 0);
+        await open(tester, artists);
+        await holdCenter(tester);
+        await change(tester);
+
+        final String note = LibraryOptions.unfollowNote('The Fakes');
+        expect(note, "You'll stop following The Fakes in Spotify.");
+        final Finder text = find.byKey(ListScreen.noteKey);
+        expect(tester.widget<Text>(text).data, note);
+        expect(tester.takeException(), isNull);
+        final Rect drawn = tester.getRect(text);
+        final Rect screen = tester.getRect(find.byType(ListScreen).last);
+        expect(
+          drawn.top,
+          greaterThan(tester.getRect(find.byType(ListRow).last).bottom),
+        );
+        expect(drawn.bottom, lessThanOrEqualTo(screen.bottom));
+        // Drawn at its own size, not made smaller to fit.
+        expect(drawn.width, closeTo(tester.getSize(text).width, 0.01));
+      });
+    }
+
+    testWidgets('removing a song has no such note', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester, 0);
+      await open(tester, songs);
+      await holdCenter(tester);
+      await change(tester);
+      expect(_title(tester), LibraryOptions.confirmRemoveTitle);
+      expect(find.byKey(ListScreen.noteKey), findsNothing);
     });
 
     testWidgets('is added from their own menu, and Followed says so', (

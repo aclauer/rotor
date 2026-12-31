@@ -433,10 +433,11 @@ abstract interface class ListSource implements ValueListenable<ListRows> {
 }
 
 /// A [ListSource] of fixed rows, such as a menu. It leaves out
-/// [ListItem.hidden] rows.
+/// [ListItem.hidden] rows. It can have a [ListRows.note].
 class StaticListSource implements ListSource {
-  StaticListSource(List<ListItem> items)
+  StaticListSource(List<ListItem> items, {String? note})
     : value = ListRows(
+        note: note,
         items: List<ListItem>.unmodifiable(
           items.where((ListItem item) => !item.hidden),
         ),

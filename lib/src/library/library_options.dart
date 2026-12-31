@@ -33,8 +33,8 @@ import 'package:rotor/src/spotify/spotify_library.dart';
 /// before Rotor asked for it, shows [logInAgainTitle] with the reason below
 /// it; logging in again asks for every permission, and the screen checks
 /// the item again with the new login. Changing an artist needs a permission
-/// of its own ([SpotifyLibrary.followModifyScope]), so a login known to lack it is asked for a
-/// new one ([PermissionPrompt]) before anything changes.
+/// of its own ([SpotifyLibrary.followModifyScope]), so a login known to lack
+/// it is asked for a new one ([PermissionPrompt]) before anything changes.
 abstract final class LibraryOptions {
   static const String addTitle = 'Add to Library';
   static const String removeTitle = 'Remove from Library';
@@ -52,23 +52,31 @@ abstract final class LibraryOptions {
   /// Asks before removing an item from the library, as Log Out asks
   /// ([SpotifyMenus.confirmLogOut]): Cancel first, so a stray press of the
   /// center button changes nothing, then [removeTitle], which goes back to
-  /// the options and runs [remove]. MENU cancels.
-  static ListSpec confirmRemove(VoidCallback remove) => ListSpec(
-    title: confirmRemoveTitle,
-    items: <ListItem>[
-      ListItem(
-        title: SpotifyMenus.cancelTitle,
-        onSelect: (BuildContext context) => Navigator.of(context).pop(),
-      ),
-      ListItem(
-        title: removeTitle,
-        onSelect: (BuildContext context) {
-          Navigator.of(context).pop();
-          remove();
-        },
-      ),
-    ],
-  );
+  /// the options and runs [remove]. MENU cancels. A [note] below the rows
+  /// says what removing the item does, when that isn't plain from the title.
+  static ListSpec confirmRemove(VoidCallback remove, {String? note}) =>
+      ListSpec.source(
+        title: confirmRemoveTitle,
+        source: (_) => StaticListSource(<ListItem>[
+          ListItem(
+            title: SpotifyMenus.cancelTitle,
+            onSelect: (BuildContext context) => Navigator.of(context).pop(),
+          ),
+          ListItem(
+            title: removeTitle,
+            onSelect: (BuildContext context) {
+              Navigator.of(context).pop();
+              remove();
+            },
+          ),
+        ], note: note),
+      );
+
+  /// What removing the artist named [name] does in Spotify, for the
+  /// question that asks first.
+  static String unfollowNote(String name) =>
+      "You'll stop following ${name.isEmpty ? 'this artist' : name} "
+      'in Spotify.';
 
   /// Whether the item with Spotify URI [uri] can be saved to the library:
   /// a Spotify song, album or artist, not a local file or an episode.
@@ -251,6 +259,9 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
         ScreenRoute<void>(
           LibraryOptions.confirmRemove(
             () => unawaited(_change(navigator, route, save: false)),
+            note: LibraryOptions.isArtist(uri)
+                ? LibraryOptions.unfollowNote(info?.name ?? '')
+                : null,
           ),
         ),
       ),
@@ -272,7 +283,7 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     final int session = _session;
     _set(_Stage.changing);
     try {
-      await spotify.setInLibrary(uri, saved: save);
+      await spotify.setInLibrary(uri, saved: save, item: info);
     } on Exception catch (error) {
       if (session == _session) {
         _checkFailed = false;

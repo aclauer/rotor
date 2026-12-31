@@ -157,8 +157,8 @@ abstract interface class SpotifyLibrary {
   /// name as its artist.
   Future<SpotifyPage<SpotifyTrack>> showEpisodes(SpotifyShow show);
 
-  /// Whether the song, album or artist with Spotify URI [uri] is in the library.
-  /// Throws [SpotifyPermissionMissing] when the login may not read it.
+  /// Whether the song, album or artist with Spotify URI [uri] is in the
+  /// library. Throws [SpotifyPermissionMissing] when the login may not read it.
   Future<bool> isInLibrary(String uri);
 
   /// Adds the song, album or artist with Spotify URI [uri] to the library:
