@@ -450,7 +450,8 @@ class SpotifyWebPlayer {
   ///
   /// Albums and playlists start at the track's URI, which is exact, unless
   /// the track is in the list more than once. Other contexts start at its
-  /// position, as does an album or playlist that refuses the URI.
+  /// position, as does an album or playlist that refuses the URI. A position
+  /// that isn't certain is never sent, as it could start another track.
   Future<void> _playInContext(
     Uri url,
     PlayInContext request,
@@ -466,7 +467,8 @@ class SpotifyWebPlayer {
               contextUri.startsWith('spotify:playlist:'));
       for (final Map<String, Object> offset in <Map<String, Object>>[
         if (startsAtUri) <String, Object>{'uri': request.trackUri},
-        <String, Object>{'position': request.index},
+        if (request case PlayInContext(isIndexCertain: true, :final int index))
+          <String, Object>{'position': index},
       ]) {
         try {
           await _put(

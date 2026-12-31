@@ -22,23 +22,27 @@ void main() {
     trackNumber: number,
   );
 
-  const PlayRequest inAlbum = PlayRequest.inContext(
+  PlayRequest inAlbum({int? index}) => PlayRequest.inContext(
     contextUri: 'spotify:album:album',
     trackUri: 'spotify:track:song',
-    index: 3,
+    index: index,
+    isIndexCertain: false,
     trackName: 'Song',
   );
   const PlayRequest alone = PlayRequest.track('spotify:track:song');
 
   test('plays the album from the song', () {
-    expect(SpotifyMenus.playInAlbum(song()), inAlbum);
-    expect(SpotifyMenus.playInAlbum(song(disc: null)), inAlbum);
+    expect(SpotifyMenus.playInAlbum(song()), inAlbum(index: 3));
+    expect(SpotifyMenus.playInAlbum(song(disc: null)), inAlbum(index: 3));
   });
 
-  test('plays a song alone when its place in the album is not known', () {
-    expect(SpotifyMenus.playInAlbum(song(disc: 2)), alone);
-    expect(SpotifyMenus.playInAlbum(song(number: null)), alone);
-    expect(SpotifyMenus.playInAlbum(song(number: 0)), alone);
+  test('leaves out the place when the track does not tell it', () {
+    expect(SpotifyMenus.playInAlbum(song(disc: 2)), inAlbum());
+    expect(SpotifyMenus.playInAlbum(song(number: null)), inAlbum());
+    expect(SpotifyMenus.playInAlbum(song(number: 0)), inAlbum());
+  });
+
+  test('plays a song without an album alone', () {
     expect(SpotifyMenus.playInAlbum(song(withAlbum: false)), alone);
   });
 

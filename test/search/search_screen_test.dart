@@ -110,6 +110,7 @@ PlayRequest _playsInAlbum(int i) => PlayRequest.inContext(
   contextUri: 'spotify:album:alb9',
   trackUri: 'spotify:track:Mock Song $i',
   index: i - 1,
+  isIndexCertain: false,
   trackName: 'Mock Song $i',
 );
 

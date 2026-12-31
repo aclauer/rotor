@@ -293,7 +293,8 @@ class SpotifyPlayback implements Playback {
       // connects after it, and a newer one that replaced it plays next.
       while (webPlayer != null && _triesWebApi(pending.request)) {
         final PlayRequest request = pending.request;
-        // While connected, only a list comes here, and it plays wherever
+        // While connected, only what App Remote can't start comes here, and
+        // it plays wherever
         // Spotify plays now, such as a speaker the phone casts to.
         final WebPlayPath? path = await webPlayer.play(
           request,
@@ -346,9 +347,10 @@ class SpotifyPlayback implements Playback {
             } else {
               playedFrom = 0;
             }
-          case PlayTrackList(:final String trackUri):
-            // App Remote can't start a list of tracks: the selected one
-            // plays on its own.
+          case PlayTrackList(:final String trackUri) ||
+              PlayInContext(:final String trackUri, index: null):
+            // App Remote can't start a list of tracks, or a context at a
+            // track whose place isn't known: the track plays on its own.
             if (started != trackUri) {
               await _remote.play(trackUri);
             } else {
@@ -386,11 +388,12 @@ class SpotifyPlayback implements Playback {
   }
 
   /// Whether [request] goes through the Web API first: any selection while
-  /// not connected, and a list of tracks always, since only the Web API
-  /// plays one.
+  /// not connected. A list of tracks, and a track whose place in its context
+  /// isn't known, always do, since only the Web API can start those.
   bool _triesWebApi(PlayRequest request) =>
       _state.value.connection != PlaybackConnection.connected ||
-      request is PlayTrackList;
+      request is PlayTrackList ||
+      (request is PlayInContext && request.index == null);
 
   /// Stops [pending] from being replaced by a newer selection.
   void _take(_PendingPlay pending) {
@@ -1147,7 +1150,7 @@ class SpotifyPlayback implements Playback {
     // What played before, so a late report of it isn't taken as the start.
     final String? before = _state.value.player?.trackUri;
     final bool ok = await _checkStart(
-      () => _remote.playInContext(contextUri, request.index),
+      () => _remote.playInContext(contextUri, request.index!),
       decide: (PlayerState player) {
         if (matches(player)) {
           return true;

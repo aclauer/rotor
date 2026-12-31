@@ -49,14 +49,14 @@ What each selection sends:
 |---|---|
 | `track(uri)`, a song or episode | `{"uris": [uri]}` |
 | `context(uri)` | `{"context_uri": uri}` |
-| `inContext(...)` in an album or playlist | `{"context_uri": contextUri, "offset": {"uri": trackUri}}`, which starts at exactly that track. If refused, or if the track is in the loaded list more than once (`PlayInContext.trackRepeats`), `"offset": {"position": index}` |
+| `inContext(...)` in an album or playlist | `{"context_uri": contextUri, "offset": {"uri": trackUri}}`, which starts at exactly that track. If refused, or if the track is in the loaded list more than once (`PlayInContext.trackRepeats`), `"offset": {"position": index}`, unless the index isn't certain (`isIndexCertain`) |
 | `inContext(...)` in another context, such as a show | `{"context_uri": contextUri, "offset": {"position": index}}` |
 | `trackList(uris, index:)` | `{"uris": uris, "offset": {"position": index}}`, after shuffle off as for `inContext`. While App Remote is connected, on the active device, without `device_id` |
 | `inContext(...)` in a collection, such as Liked Songs | `{"uris": queueUris, "offset": {"position": queueIndex}}`: up to 50 liked songs around the track in saved order, with up to 10 before it, more near the end (`PlayInContext.queueUris`), since `context_uri` only takes albums, artists, playlists and shows. Without a queue, the track on its own |
 
 - **Refusals.** A 400, or a 404 that isn't about the device, moves on: to the position offset, then `alternativeContextUri`, then the track on its own. Only a 404 for the track on its own, or one about the device, counts as a stale device and starts a lookup; the saved ID is forgotten only when the 404 is about the device. Whether a 404 is about the device comes from Spotify's `error.reason` (such as `NO_ACTIVE_DEVICE`), or from its message when the reason is missing or `UNKNOWN`.
 - **Shuffling** (`shuffle(...)`) skips the Web API and connects as below, since only App Remote turns shuffle on and tries its fallbacks.
-- **The index** is the track's place in the Web API list, which is what `offset.position` counts.
+- **The index** is the track's place in the Web API list, which is what `offset.position` counts. One that isn't certain is never sent: after a refused URI, the track plays on its own.
 - **Shuffle.** For `inContext` and `trackList`, Rotor first sends `PUT /me/player/shuffle?state=false&device_id=<id>` and waits for it, so the selected track plays on in order. An idle device may refuse it; then the play goes on. Once the play has succeeded, shuffle off is asked once more on its own: its answer never turns the play into a fallback, it isn't bound by the 2 seconds, and it isn't sent after a newer selection or a login change.
 
 **Newer selections.** The selection stays replaceable while the Web API tries it and while Rotor connects after it. If a newer one replaced it, the newer one plays next, the same way.
@@ -129,7 +129,8 @@ When Rotor returns to the foreground, it reconnects quietly, so the buttons work
 | Music → [Album of the Day](menus/library.md#album-of-the-day) | the album from its first song, as selecting that song in the album does |
 | A song in Liked Songs, Songs, or the Recently Added and Liked This Year [smart playlists](menus/library.md#smart-playlists) | Liked Songs from that song, in saved order, also from Songs (which is A–Z). Rotor tries `spotify:user:<id>:collection`, then `spotify:collection:tracks`, since it isn't documented which one App Remote takes; debug builds log a refused one |
 | A podcast episode | the episode on its own (in a playlist, the playlist from it) |
-| A song in Search, a Stats top tracks list, Recently Played, a History session, or the Top 25 and Recently Played smart playlists | the list in order from that song, as a list of tracks: these lists have no context Rotor can play. See [Playing a list of tracks](#playing-a-list-of-tracks) |
+| A song in Search | its album from that song. See [Playing a song from Search](#playing-a-song-from-search) |
+| A song in a Stats top tracks list, Recently Played, a History session, or the Top 25 and Recently Played smart playlists | the list in order from that song, as a list of tracks: these lists have no context Rotor can play. See [Playing a list of tracks](#playing-a-list-of-tracks) |
 | A playlist Spotify won't share the songs of | the whole playlist (`SpotifyMenus.unreadablePlaylist`) |
 
 - **The index** is the track's `SpotifyTrack.position`: its place in the Web API list, counting the entries Rotor skips (local files, unplayable tracks). It should match Spotify's own index.
@@ -157,7 +158,9 @@ Some lists have no Spotify URI to play them by: the Stats top tracks and Recentl
 
 Search results share words, not a style, so they never follow a song chosen among them. `SpotifyMenus.playInAlbum` plays the song's album from that song instead, as `PlayRequest.inContext`, with the place from Spotify's `track_number`. An album is the one context Spotify documents that starts at a chosen song, and both the Web API and App Remote can play it, so it also works before the phone's device is known.
 
-- **On its own.** A song without an album or a track number, or on a later disc, plays as `PlayRequest.track`. Spotify numbers the songs of each disc from 1, so its place in the whole album isn't known, and App Remote needs the place.
+- **Always the chosen song.** The Web API starts the album at the song's URI. If Spotify refuses that, the song plays on its own, never whatever is at the position its number suggests (`PlayInContext.isIndexCertain` is false).
+- **App Remote** can only start an album at a position. For a song on the first disc, that is likely its number less one, and Rotor [checks the start](#playing-a-selection) as for any context. Spotify numbers the songs of each disc from 1, so on a later disc the place isn't known (`index` is null). Such a song goes through the Web API also while connected, as a list of tracks does, and App Remote plays it on its own if that fails.
+- **Without an album,** the song plays as `PlayRequest.track`.
 - **After the album.** Spotify decides what follows the album's last song, as for any album. Its documentation promises nothing for a player that is started from outside.
 
 ## Resuming an episode

@@ -390,6 +390,33 @@ void main() {
       );
     });
 
+    test('plays the track on its own when only a position that is not certain '
+        'is left', () async {
+      await devices.remember('phone-1', 'Phone');
+      spotify.refusesUriOffset = true;
+
+      for (final int? index in <int?>[3, null]) {
+        spotify.calls.clear();
+        await player.play(
+          PlayRequest.inContext(
+            contextUri: 'spotify:album:a',
+            trackUri: 'spotify:track:t',
+            index: index,
+            isIndexCertain: false,
+          ),
+        );
+
+        expect(
+          spotify.calls.where((String call) => call.startsWith(playUrl)),
+          <String>[
+            '$playUrl {"context_uri":"spotify:album:a",'
+                '"offset":{"uri":"spotify:track:t"}}',
+            '$playUrl {"uris":["spotify:track:t"]}',
+          ],
+        );
+      }
+    });
+
     test('a track in the list more than once starts at its position', () async {
       await devices.remember('phone-1', 'Phone');
 
