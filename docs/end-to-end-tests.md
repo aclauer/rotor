@@ -9,7 +9,7 @@ tool/e2e.sh --dart-define=PACE_MS=600    # slow enough to watch
 tool/e2e.sh play                     # the app on the made-up Spotify, to use by hand
 ```
 
-The script makes a simulator called "Rotor E2E" the first time and boots it. The tests replace the app's settings and login, so they refuse to run on any other device. They need no Spotify account or Client ID. CI doesn't run them; it only analyzes them.
+The script makes a simulator called "Rotor E2E" the first time and boots it. The tests replace the app's settings and login, so they refuse to run on any other device. They need no Spotify account or Client ID. CI doesn't run them; it only analyzes them. A journey marked `skip` shows a known gap, with the reason above it.
 
 ## What is real and what isn't
 

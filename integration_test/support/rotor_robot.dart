@@ -87,6 +87,9 @@ class RotorRobot {
   }
 
   Future<void> _open() async {
+    // The test binding forgets the state between tests, and the app only
+    // refreshes and loads ahead in the foreground.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await host.launch();
     await seeScreen('Rotor');
   }
@@ -106,7 +109,7 @@ class RotorRobot {
     )!.account;
     await account.logOut();
     await account.logIn();
-    await tester.pump();
+    await _pump();
   }
 
   /// Leaves the app, as to the Home Screen.
@@ -135,7 +138,20 @@ class RotorRobot {
     ]) {
       tester.binding.handleAppLifecycleStateChanged(state);
     }
-    await tester.pump();
+    await _pump();
+  }
+
+  /// Lets [time] pass and waits for a frame, drawing one itself if the
+  /// simulator doesn't ask for any, as when nothing shows its screen.
+  Future<void> _pump([Duration time = Duration.zero]) {
+    final Future<void> frame = tester.pump(time);
+    return frame.timeout(
+      time + const Duration(seconds: 2),
+      onTimeout: () {
+        tester.binding.scheduleWarmUpFrame();
+        return frame;
+      },
+    );
   }
 
   // ---- Reading the screen ----
@@ -152,7 +168,7 @@ class RotorRobot {
       if (waited.elapsed > patience) {
         fail('Waited for $what, but the screen shows: ${screenText()}');
       }
-      await tester.pump(const Duration(milliseconds: 20));
+      await _pump(const Duration(milliseconds: 20));
     }
   }
 
@@ -261,17 +277,17 @@ class RotorRobot {
     ]) {
       await finger.moveTo(wheelPoint(tester, degrees - 7.0 * steps.sign));
       await finger.moveTo(wheelPoint(tester, degrees + 4.0 * steps.sign));
-      await tester.pump(const Duration(milliseconds: 30));
+      await _pump(const Duration(milliseconds: 30));
     }
     await finger.up();
-    await tester.pump(_pace);
+    await _pump(_pace);
   }
 
   Future<void> _press(Offset at) async {
     await tester.tapAt(at);
-    await tester.pump(const Duration(milliseconds: 50));
+    await _pump(const Duration(milliseconds: 50));
     await waitUntil('the screen to settle', () => _isStill);
-    await tester.pump(_pace);
+    await _pump(_pace);
   }
 
   Future<void> center() => _press(tester.getCenter(find.byType(ClickWheel)));
@@ -284,13 +300,13 @@ class RotorRobot {
     final TestGesture finger = await tester.startGesture(
       tester.getCenter(find.byType(ClickWheel)),
     );
-    await tester.pump(
+    await _pump(
       ClickWheel.defaultHoldDuration + const Duration(milliseconds: 100),
     );
     await finger.up();
-    await tester.pump(const Duration(milliseconds: 50));
+    await _pump(const Duration(milliseconds: 50));
     await waitUntil('the screen to settle', () => _isStill);
-    await tester.pump(_pace);
+    await _pump(_pace);
   }
 
   /// Turns the wheel until the row called [row] is highlighted, looking
@@ -316,7 +332,7 @@ class RotorRobot {
         // At the end of the list, more rows may still be loading.
         stuck = moved ? 0 : stuck + 1;
         if (!moved) {
-          await tester.pump(const Duration(milliseconds: 40));
+          await _pump(const Duration(milliseconds: 40));
         }
       }
       if (highlighted == row) {

@@ -222,26 +222,26 @@ class FakeCatalog {
       'total_episodes': list.length,
     };
     shows.add(show);
-    episodes[id] = <Json>[
-      for (final (String title, int minutes, Duration? stoppedAt, bool finished)
-          in list)
-        <String, Object?>{
-          'id': 'episode${tracks.length + 1}',
-          'uri': 'spotify:episode:episode${tracks.length + 1}',
-          'name': title,
-          'type': 'episode',
-          'duration_ms': Duration(minutes: minutes).inMilliseconds,
-          'images': _images(id),
-          'show': show,
-          'is_playable': true,
-          'resume_point': <String, Object?>{
-            'fully_played': finished,
-            'resume_position_ms': stoppedAt?.inMilliseconds ?? 0,
-          },
+    final List<Json> all = episodes[id] = <Json>[];
+    for (final (String title, int minutes, Duration? stoppedAt, bool finished)
+        in list) {
+      final String episodeId = 'episode${tracks.length + 1}';
+      final Json episode = <String, Object?>{
+        'id': episodeId,
+        'uri': 'spotify:episode:$episodeId',
+        'name': title,
+        'type': 'episode',
+        'duration_ms': Duration(minutes: minutes).inMilliseconds,
+        'images': _images(id),
+        'show': show,
+        'is_playable': true,
+        'resume_point': <String, Object?>{
+          'fully_played': finished,
+          'resume_position_ms': stoppedAt?.inMilliseconds ?? 0,
         },
-    ];
-    for (final Json episode in episodes[id]!) {
+      };
       tracks[uriOf(episode)] = episode;
+      all.add(episode);
     }
   }
 
