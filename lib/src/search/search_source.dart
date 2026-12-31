@@ -106,7 +106,6 @@ class SearchResultsSource extends ChangeNotifier implements ListSource {
           items: items,
           error: error,
           errorMessage: libraryErrorMessage(error),
-          canRetry: !list.isErrorPermanent,
         );
       }
     }

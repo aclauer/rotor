@@ -275,6 +275,43 @@ void main() {
     expect(_titles(tester).first, 'Today');
   });
 
+  testWidgets('the center button retries a failed first load', (
+    WidgetTester tester,
+  ) async {
+    stats.error = const SpotifyApiUnreachable('No connection to Spotify.');
+    await openHistory(tester);
+    expect(find.text(ListScreen.retryHint), findsOneWidget);
+    stats.error = null;
+
+    await pressCenter(tester);
+    await tester.pump(BriefLoading.briefly);
+    expect(stats.loads, hasLength(1));
+
+    now = now.add(const Duration(seconds: 2));
+    await pressCenter(tester);
+    await tester.pumpAndSettle();
+    expect(stats.loads, hasLength(2));
+    expect(_titles(tester).first, 'Today');
+  });
+
+  testWidgets('a used-up quota is waited for, and offers no retry', (
+    WidgetTester tester,
+  ) async {
+    stats.error = const SpotifyQuotaExceeded();
+    await openHistory(tester);
+    expect(find.text(ListScreen.retryHint), findsNothing);
+    stats.error = null;
+
+    now = now.add(const Duration(seconds: 59));
+    await turnWheel(tester, 1);
+    expect(stats.loads, hasLength(1));
+
+    now = now.add(const Duration(seconds: 1));
+    await turnWheel(tester, 1);
+    await tester.pumpAndSettle();
+    expect(stats.loads, hasLength(2));
+  });
+
   testWidgets('days before the last 7 are not shown', (
     WidgetTester tester,
   ) async {

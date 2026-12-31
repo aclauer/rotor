@@ -245,7 +245,16 @@ class CachedList<T> extends ChangeNotifier {
   /// How long requests are ignored after [error]: [retryGap], or
   /// [quotaRetryGap] after [SpotifyQuotaExceeded], or longer when Spotify
   /// asked to wait longer.
-  Duration retryGapAfter(Object error) {
+  Duration retryGapAfter(Object error) =>
+      waitAfter(error, retryGap: retryGap, quotaRetryGap: quotaRetryGap);
+
+  /// The wait [retryGapAfter] describes, for any list that loads from
+  /// Spotify.
+  static Duration waitAfter(
+    Object error, {
+    Duration retryGap = defaultRetryGap,
+    Duration quotaRetryGap = defaultQuotaRetryGap,
+  }) {
     final (Duration gap, Duration? retryAfter) = switch (error) {
       SpotifyQuotaExceeded(:final Duration? retryAfter) => (
         quotaRetryGap,

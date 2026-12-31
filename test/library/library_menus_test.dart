@@ -1047,6 +1047,7 @@ void main() {
 
       library.errors.clear();
       await pressCenter(tester);
+      await tester.pump(BriefLoading.briefly);
       expect(library.calls['savedTracks'], 1);
 
       now = now.add(const Duration(seconds: 2));

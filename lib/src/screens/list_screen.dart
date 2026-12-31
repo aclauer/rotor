@@ -101,10 +101,12 @@ class ListScreen extends StatefulWidget {
 
   /// What a screen reader reads as the wheel's value while
   /// [retriesOnSelect]: the error, and how to try again.
-  static WheelSemanticsValue retrySemantics(ListRows rows) =>
-      WheelSemanticsValue(
-        '${rows.errorMessage ?? ListRows.defaultErrorMessage} $retryHint',
-      );
+  static WheelSemanticsValue retrySemantics(ListRows rows) {
+    final String message = rows.errorMessage ?? ListRows.defaultErrorMessage;
+    // A sentence end makes the screen reader pause before the hint.
+    final String end = message.endsWith('.') ? '' : '.';
+    return WheelSemanticsValue('$message$end $retryHint');
+  }
 
   /// The key of the art panel's box, for tests.
   static const Key artPanelKey = Key('list-art-panel');
@@ -135,8 +137,40 @@ class ListScreen extends StatefulWidget {
   State<ListScreen> createState() => ListScreenState();
 }
 
+/// Answers a retry that the source ignores, as it failed moments ago: the
+/// screen shows "Loading…" for [briefly], so the press doesn't seem lost.
+mixin BriefLoading<T extends StatefulWidget> on State<T> {
+  /// How long "Loading…" shows.
+  static const Duration briefly = Duration(milliseconds: 400);
+
+  Timer? _brief;
+
+  /// Whether to show the list as loading.
+  bool get showsBriefLoading => _brief != null;
+
+  /// Asks [source] for [count] rows after its error, unless the last press
+  /// is still being answered.
+  void retry(ListSource source, int count) {
+    if (showsBriefLoading) {
+      return;
+    }
+    source.request(count);
+    if (source.value.error != null) {
+      setState(() {
+        _brief = Timer(briefly, () => setState(() => _brief = null));
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _brief?.cancel();
+    super.dispose();
+  }
+}
+
 /// The state of a [ListScreen]. Public so tests can read the highlight.
-class ListScreenState extends State<ListScreen> {
+class ListScreenState extends State<ListScreen> with BriefLoading<ListScreen> {
   late ListSource _source = widget.spec.createSource(context);
   final ScrollController _scroll = ScrollController();
   int _selected = 0;
@@ -291,7 +325,8 @@ class ListScreenState extends State<ListScreen> {
   /// Asks for a screenful past the highlight, and while the wheel turns
   /// fast, enough for a spin at the fastest level to keep going while the
   /// next rows load. Never after an error: only a turn past the last row or
-  /// the center button retries, so a failing source isn't asked again and again with no input.
+  /// the center button retries, so a failing source isn't asked again and
+  /// again with no input.
   void _requestRows() {
     if (_source.value.error == null) {
       // Based on the speed rather than the rows per step, so a list that is
@@ -393,7 +428,7 @@ class ListScreenState extends State<ListScreen> {
 
   void _open() {
     if (ListScreen.retriesOnSelect(_source.value)) {
-      _source.request(_visibleRows);
+      retry(_source, _visibleRows);
       return;
     }
     if (_selected >= _items.length) {
@@ -511,7 +546,9 @@ class ListScreenState extends State<ListScreen> {
   Widget build(BuildContext context) {
     final RotorTheme theme = RotorTheme.of(context);
     final DeviceLayout layout = DeviceLayout.of(context);
-    final ListRows rows = _source.value;
+    final ListRows rows = showsBriefLoading && _source.value.error != null
+        ? ListRows.loading
+        : _source.value;
     final List<ListItem> items = rows.items;
     final Widget? art = layout.showsArtPanel
         ? widget.artPanel ??
@@ -614,6 +651,7 @@ class ListScreenState extends State<ListScreen> {
                         status,
                         key: ListScreen.statusKey,
                         textAlign: TextAlign.center,
+                        textScaler: TextScaler.noScaling,
                         style: theme.listDetailTextStyle,
                       ),
                       if (ListScreen.retriesOnSelect(rows))
@@ -623,6 +661,7 @@ class ListScreenState extends State<ListScreen> {
                             ListScreen.retryHint,
                             key: ListScreen.retryHintKey,
                             textAlign: TextAlign.center,
+                            textScaler: TextScaler.noScaling,
                             style: theme.listDetailTextStyle,
                           ),
                         ),

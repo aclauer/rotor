@@ -14,6 +14,8 @@ import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/settings/settings_store.dart';
+import 'package:rotor/src/spotify/spotify_api_exception.dart';
+import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
 import '../support/fake_haptics.dart';
@@ -779,7 +781,7 @@ void main() {
       expect(find.text(ListScreen.retryHint), findsOneWidget);
       expect(
         router.semanticsValue?.value,
-        '${ListRows.defaultErrorMessage} ${ListScreen.retryHint}',
+        '${ListRows.defaultErrorMessage}. ${ListScreen.retryHint}',
       );
 
       for (int press = 1; press <= 2; press++) {
@@ -813,7 +815,61 @@ void main() {
       expect(source.loads, 0);
     });
 
-    testWidgets('does nothing when trying again can\'t help', (
+    test('is offered by the kind of error', () {
+      for (final Object error in <Object>[
+        const SpotifyApiUnreachable('offline'),
+        const SpotifyApiFailed(500),
+        const SpotifyUnexpectedResponse(),
+        const SpotifyAuthFailed('offline'),
+      ]) {
+        expect(ListRows(error: error).canRetry, isTrue, reason: '$error');
+      }
+      for (final Object error in <Object>[
+        const SpotifyQuotaExceeded(),
+        const SpotifyRateLimited(),
+        const SpotifyApiUnauthorized(),
+        const SpotifyApiForbidden(),
+        const SpotifyPremiumRequired(),
+        const SpotifyPermissionMissing(),
+        const SpotifyPlaylistNotReadable(),
+        const SpotifyApiNotFound(),
+        const SpotifySessionExpired(),
+        const SpotifyNotLoggedIn(),
+        StateError('not set up'),
+      ]) {
+        expect(ListRows(error: error).canRetry, isFalse, reason: '$error');
+      }
+      expect(const ListRows().canRetry, isFalse);
+    });
+
+    for (final Exception error in <Exception>[
+      const SpotifyQuotaExceeded(),
+      const SpotifyApiUnauthorized(),
+    ]) {
+      testWidgets('does nothing after ${error.runtimeType}', (
+        WidgetTester tester,
+      ) async {
+        final FakeListSource source = FakeListSource();
+        final WheelRouter router = WheelRouter();
+        addTearDown(router.dispose);
+        await tester.pumpWidget(
+          _bare(
+            ListSpec.source(title: 'Mix', source: (_) => source),
+            router: router,
+          ),
+        );
+        source.rows = ListRows(error: error);
+        await tester.pump();
+        source.requests.clear();
+
+        expect(find.byKey(ListScreen.statusKey), findsOneWidget);
+        expect(find.text(ListScreen.retryHint), findsNothing);
+        router.select();
+        expect(source.requests, isEmpty);
+      });
+    }
+
+    testWidgets('shows Loading… briefly when the source ignores it', (
       WidgetTester tester,
     ) async {
       final FakeListSource source = FakeListSource();
@@ -821,18 +877,25 @@ void main() {
       addTearDown(router.dispose);
       await tester.pumpWidget(
         _bare(
-          ListSpec.source(title: 'Mix', source: (_) => source),
+          ListSpec.source(title: 'Offline', source: (_) => source),
           router: router,
         ),
       );
-      source.rows = const ListRows(error: 'forbidden', canRetry: false);
+      source.rows = const ListRows(error: 'offline');
       await tester.pump();
       source.requests.clear();
 
-      expect(find.byKey(ListScreen.statusKey), findsOneWidget);
+      router
+        ..select()
+        ..select();
+      await tester.pump();
+      expect(source.requests, hasLength(1));
+      expect(find.text(ListScreen.loadingMessage), findsOneWidget);
       expect(find.text(ListScreen.retryHint), findsNothing);
-      router.select();
-      expect(source.requests, isEmpty);
+
+      await tester.pump(BriefLoading.briefly);
+      expect(find.text(ListScreen.loadingMessage), findsNothing);
+      expect(find.text(ListScreen.retryHint), findsOneWidget);
     });
 
     testWidgets('its hint fits with Large Text and a long message', (
@@ -846,7 +909,7 @@ void main() {
         ),
       );
       source.rows = const ListRows(
-        error: 'forbidden',
+        error: 'offline',
         errorMessage:
             'Spotify refused the request (HTTP 403). The account may not be '
             'allowed to use this app.',

@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/spotify/spotify_retry.dart';
 import 'package:rotor/src/stats/charts/stats_charts.dart';
 
 /// What a screen shows. Selecting a [ListItem] opens one.
@@ -297,7 +298,6 @@ class ListRows {
     this.isLoading = false,
     this.error,
     this.errorMessage,
-    this.canRetry = true,
     this.emptyMessage,
     this.order = 0,
     this.letters,
@@ -335,9 +335,11 @@ class ListRows {
   final String? errorMessage;
 
   /// Whether trying again after [error] can help. When it can and there are
-  /// no [items], the list screen offers it. A source sets it to false for
-  /// an error that stays, such as a playlist Spotify won't share.
-  final bool canRetry;
+  /// no [items], the list screen offers it.
+  bool get canRetry => switch (error) {
+    null => false,
+    final Object error => offersRetry(error),
+  };
 
   /// What a complete list with no [items] says, such as "No songs", or
   /// null to show nothing.
@@ -361,7 +363,6 @@ class ListRows {
           isLoading: isLoading,
           error: error,
           errorMessage: errorMessage,
-          canRetry: canRetry,
           emptyMessage: emptyMessage,
           order: order,
           letters: letters,
