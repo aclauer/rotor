@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart' hide test;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'package:rotor/src/art/art_cache.dart';
 import 'package:rotor/src/playback/connect_playback.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
@@ -139,6 +140,7 @@ void main() {
             await playGate?.future;
             return plays;
           },
+      covers: ArtCache.http(MockClient(speaker.handle)),
       inForeground: foreground,
     );
     playback.playerStates.listen(states.add);
@@ -404,6 +406,39 @@ void main() {
     expect(errors, <PlaybackError>[const DeviceUnavailable()]);
   });
 
+  test('Play/Pause before the first read asks whether it plays', () async {
+    playback.start();
+    await playback.togglePlayPause();
+    expect(speaker.calls.last, 'PUT /v1/me/player/pause');
+    expect(speaker.calls, isNot(contains('PUT /v1/me/player/play')));
+
+    speaker
+      ..gone = true
+      ..calls.clear();
+    playback
+      ..stop()
+      ..start();
+    await playback.togglePlayPause();
+    await pumpEventQueue();
+    expect(speaker.calls, isNot(contains(startsWith('PUT'))));
+    expect(errors, <PlaybackError>[const DeviceUnavailable()]);
+  });
+
+  test('stop during the first read sends no command', () async {
+    final Completer<void> hang = Completer<void>();
+    speaker.hangNext = hang;
+    playback.start();
+    final Future<void> pressed = playback.togglePlayPause();
+    await pumpEventQueue();
+
+    playback.stop();
+    hang.complete();
+    await pressed;
+
+    expect(speaker.calls, isNot(contains(startsWith('PUT'))));
+    expect(errors, isEmpty);
+  });
+
   test('only the newest of quick selections plays', () async {
     await follow();
     playGate = Completer<void>();
@@ -563,7 +598,7 @@ void main() {
     });
   }
 
-  test('loads a cover without a token, and keeps it', () async {
+  test('loads a cover through the app\'s images, without a token', () async {
     final Uint8List? cover = await playback.fetchImage('https://img.test/l');
     await playback.fetchImage('https://img.test/l');
 
