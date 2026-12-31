@@ -214,7 +214,7 @@ class _Queue implements ShuffleQueue {
   List<String> uris = const <String>[];
 
   @override
-  Future<List<String>> draw() async {
+  Future<List<String>> draw({required bool Function() isWanted}) async {
     draws++;
     await Future<void>.delayed(delay);
     return uris = _tracks;
@@ -941,6 +941,31 @@ void main() {
         });
       });
 
+      test('a shuffle that plays keeps the shuffle one before it left '
+          'on', () async {
+        for (final bool answered in <bool>[true, false]) {
+          spotify.playServerErrors = 2;
+          expect(await player.play(shuffle(queue)), isNull);
+
+          if (!answered) {
+            spotify
+              ..hangPlay = Completer<void>()
+              ..player = <String, Object?>{
+                ..._playing(
+                  'spotify:track:x',
+                  contextUri: 'spotify:user:me:collection',
+                ),
+                'is_playing': true,
+                'progress_ms': 300,
+              };
+          }
+          expect(await player.play(shuffle(queue)), WebPlayPath.cachedDevice);
+          await player.undoShuffle();
+
+          expect(spotify.calls, isNot(contains(shuffleOff)));
+        }
+      });
+
       test('a shuffle that was never answered is undone too', () async {
         spotify.hangNext = Completer<void>();
 
@@ -1534,6 +1559,31 @@ void main() {
 
         expect(errors, <PlaybackError>[const PlayRefused()]);
         expect(spotify.calls.last, shuffleOff);
+      });
+
+      test('stays on when a second press shuffles', () async {
+        spotify.playServerErrors = 0;
+        final Completer<void> hang = Completer<void>();
+        spotify.hangNext = hang;
+        final Future<void> first = playback.play(shuffle);
+        await pumpEventQueue();
+        final Future<void> second = playback.play(
+          // Equal to the first, as for a double press, but a new selection.
+          PlayRequest.shuffle(
+            'spotify:collection:tracks',
+            queue: _Queue(const <String>[]),
+          ),
+        );
+        hang.complete();
+        await Future.wait(<Future<void>>[first, second]);
+        await pumpEventQueue();
+
+        expect(spotify.calls, <String>[
+          shuffleOn,
+          shuffleOn,
+          '$playUrl {"context_uri":"spotify:collection:tracks"}',
+        ]);
+        expect(errors, isEmpty);
       });
 
       test('isn\'t left on for a newer track', () async {

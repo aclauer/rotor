@@ -440,8 +440,9 @@ abstract interface class ShuffleQueue {
   /// The tracks last drawn, or empty before [draw] answered.
   List<String> get uris;
 
-  /// Draws tracks from all of the collection, in a random order.
-  Future<List<String>> draw();
+  /// Draws tracks from all of the collection, in a random order. Once
+  /// [isWanted] answers false, it asks for nothing more.
+  Future<List<String>> draw({required bool Function() isWanted});
 }
 
 final class PlayShuffled extends PlayRequest {

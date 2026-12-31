@@ -75,6 +75,7 @@ What each selection sends:
 - `Playback: played through the Web API on the active device` (a list of tracks while connected)
 - `Playback: played through the Web API on the given device`
 - `Playback: played through App Remote`
+- `Playback: shuffle: …`, for how Shuffle Songs went: the context plays or how it was refused, shuffle refused, or how many drawn tracks play
 - `Playback: played after switching to Spotify`
 
 **Limits.**
@@ -181,11 +182,11 @@ Main → Shuffle Songs plays a `PlayRequest.shuffle` of Liked Songs (see [Menus]
 3. If Spotify refuses the collection (a 400, a 403 or a 404) or shuffle (a refusal or a server error, as an idle phone may answer), Rotor draws random songs itself (`PlayShuffled.queue`, `RandomLikedSongs`) and plays them as `{"uris": [...]}` with shuffle off, so the order is random whatever Spotify does. After refusing the collection, Spotify is asked for shuffle off while the songs load; after refusing shuffle, once the songs play.
 4. With no saved phone, no answer in time, or any other failure, it goes on through App Remote as below. A 403 about Premium or a missing scope ends the attempt at once.
 
-**Drawing the songs.** `RandomLikedSongs` picks 4 random pages of 50 across all of Liked Songs, mixes them and keeps 50. The number of pages comes from the first page, usually loaded already. Pages already loaded aren't asked for again and the rest load at the same time, so a draw is at most 5 requests, 4 of them in parallel. If a page fails or is late, nothing is played this way.
+**Drawing the songs.** `RandomLikedSongs` picks 4 random pages of 50 across all of Liked Songs, mixes them and keeps 50. The number of pages comes from the first page, usually loaded already. Pages already loaded aren't asked for again and the rest load at the same time, so a draw is at most 5 requests, 4 of them in parallel. A page that fails is left out. After 700 ms (`RandomLikedSongs.pageWait`), Rotor goes on with the pages that are in, or waits for the first one. The requests use the Web API client for playback, so they don't go on long after the attempt has ended.
 
 **A play without an answer.** Spotify may have taken it, and App Remote would then start a second, different song. So if a play was sent and not answered, Rotor reads `GET /me/player` once, for up to 500 ms (`SpotifyWebPlayer.checkTimeout`). If the phone just started the shuffle, that counts as played. A play that starts after this check still leads to two songs, one after the other.
 
-**Shuffle isn't left on when nothing shuffled plays.** An attempt that may have turned shuffle on but played nothing leaves it to `SpotifyPlayback`. If App Remote then shuffles, it stays on, with no request in between. If App Remote fails too, or a newer selection that isn't a shuffle replaced this one, Rotor turns it off, waiting up to a second (`undoShuffle`, `undoTimeout`). Rotor doesn't know whether shuffle was already on before, so it ends up off then too.
+**Shuffle isn't left on when nothing shuffled plays.** An attempt that may have turned shuffle on but played nothing leaves it to `SpotifyPlayback`. If App Remote or a newer Shuffle Songs then shuffles, it stays on, with no request in between. If App Remote fails too, or a newer selection that isn't a shuffle replaced this one, Rotor turns it off, waiting up to a second (`undoShuffle`, `undoTimeout`). Rotor doesn't know whether shuffle was already on before, so it ends up off then too.
 
 **The added wait.** Before App Remote starts, the attempt takes at most 2 seconds, plus the 500 ms check when a play wasn't answered. Without a saved phone it takes no time.
 

@@ -40,13 +40,15 @@ class RotorSpotify {
     required this.account,
     required this.library,
     required this.stats,
+    SpotifyLibrary? quickLibrary,
     this.devices,
     this.search,
     this.art,
     HistoryStore? historyStore,
     AlbumOfTheDayStore? albumOfTheDayStore,
     DateTime Function()? clock,
-  }) : clock = clock ?? DateTime.now,
+  }) : quickLibrary = quickLibrary ?? library,
+       clock = clock ?? DateTime.now,
        cache = LibraryCache(clock: clock),
        _historyStore = historyStore ?? MemoryHistoryStore(),
        _albumOfTheDayStore = albumOfTheDayStore ?? MemoryAlbumOfTheDayStore(),
@@ -56,6 +58,10 @@ class RotorSpotify {
 
   final SpotifyAccount account;
   final SpotifyLibrary library;
+
+  /// The same library for requests that are worth little when late: they
+  /// fail fast instead of waiting and retrying. Defaults to [library].
+  final SpotifyLibrary quickLibrary;
 
   /// The listening stats behind Main → Stats.
   final SpotifyStats stats;

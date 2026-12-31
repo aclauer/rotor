@@ -248,7 +248,7 @@ class SpotifyWebPlayer {
         }
       }
       if (path != null) {
-        return path;
+        return _played(request, path);
       }
     } on TimeoutException {
       debugPrint('Playback: the Web API took too long');
@@ -266,13 +266,23 @@ class SpotifyWebPlayer {
     if (request is PlayShuffled && attempt.playUnanswered && isStillWanted()) {
       final WebPlayPath? path = attempt.path;
       if (path != null && await _justStarted(request, attempt)) {
-        return path;
+        debugPrint('Playback: shuffle: the player started it unanswered');
+        return _played(request, path);
       }
     }
     if (attempt.mayHaveShuffled) {
       _shuffleToUndo = (deviceId: attempt.shuffledDevice, login: generation);
     }
     return null;
+  }
+
+  /// Notes that [request] plays, by [path]. A shuffle that plays takes over
+  /// the shuffle an attempt before it left on, so nothing undoes it.
+  WebPlayPath _played(PlayRequest request, WebPlayPath path) {
+    if (request is PlayShuffled) {
+      keepShuffle();
+    }
+    return path;
   }
 
   /// The shuffle an attempt that played nothing may have turned on.
@@ -574,17 +584,20 @@ class SpotifyWebPlayer {
             attempt,
             contextMayBeRefused: true,
           );
+          debugPrint('Playback: shuffle: the context plays');
           return;
         } on SpotifyApiForbidden catch (error) {
           if (_isAboutAccount(error)) {
             rethrow;
           }
+          debugPrint('Playback: shuffle: the context was refused (403)');
         } on SpotifyApiFailed catch (error) {
           if (error.statusCode != 400) {
             rethrow;
           }
+          debugPrint('Playback: shuffle: the context was refused (400)');
         } on _ContextNotFound {
-          // Try the next way.
+          debugPrint('Playback: shuffle: the context was refused (404)');
         }
       }
     }
@@ -593,7 +606,7 @@ class SpotifyWebPlayer {
     }
     attempt.check();
     final (List<String> uris, bool shuffleOff) = await (
-      queue.draw(),
+      queue.draw(isWanted: () => attempt.isLive),
       // A device that just refused shuffle is asked once it plays.
       shuffles ? _shuffleOff(deviceId, attempt) : Future<bool>.value(false),
     ).wait;
@@ -605,6 +618,7 @@ class SpotifyWebPlayer {
     }
     attempt.retryShuffleOn(deviceId, needed: !shuffleOff);
     await _put(url, <String, Object>{'uris': uris}, attempt);
+    debugPrint('Playback: shuffle: ${uris.length} drawn tracks play');
   }
 
   /// Whether Spotify refused because of the account or the login, which no
@@ -633,7 +647,8 @@ class SpotifyWebPlayer {
       rethrow;
     } on SpotifyApiException catch (error) {
       debugPrint(
-        "Playback: the Web API didn't turn shuffle on: ${error.runtimeType}",
+        'Playback: shuffle: refused '
+        '(${error is SpotifyApiFailed ? error.statusCode : error.runtimeType})',
       );
       if (error is SpotifyApiFailed && error.statusCode >= 500) {
         // It may have worked all the same.
