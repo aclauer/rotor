@@ -5,7 +5,7 @@ import 'package:intl/intl.dart' show Bidi;
 /// comes later. Drawn that way, mixed text reads in its own order, and text
 /// that's cut off loses its end rather than its start.
 TextDirection directionOf(String text) =>
-    // [Bidi] takes the halves of emoji for letters.
-    Bidi.startsWithRtl(text.replaceAll(RegExp(r'[\uD800-\uDFFF]'), ''))
+    // [Bidi] takes the halves of emoji and variation selectors for letters.
+    Bidi.startsWithRtl(text.replaceAll(RegExp(r'[\uD800-\uDFFF︀-️]'), ''))
     ? TextDirection.rtl
     : TextDirection.ltr;
