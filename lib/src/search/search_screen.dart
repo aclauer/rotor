@@ -17,9 +17,9 @@ import 'package:rotor/src/search/search_cache.dart';
 import 'package:rotor/src/search/search_source.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
-/// Music → Search: a text field typed with the phone keyboard, above a row
-/// per kind of result (Songs, Albums, Artists, Playlists) with how many
-/// there are. A row opens the full list of that kind.
+/// Music → Search: a text field typed with the phone keyboard, above the
+/// first few results of each kind (songs, albums, artists, playlists) and a
+/// row for all of a kind with more ([SearchResultsSource]).
 ///
 /// - **Typing** searches once the text stops changing for [debounce], with
 ///   at least [minQueryLength] characters. Until then, "Loading…" shows
@@ -28,7 +28,11 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// - **The wheel** moves the highlight over the rows even while the field
 ///   has focus. A turn hides the keyboard, so the wheel, which the keyboard
 ///   covers, is free again; tapping the field brings it back. The center
-///   button opens the highlighted row.
+///   button plays or opens the highlighted row, and holding it opens a
+///   result's options, as in every list. It does nothing while typed text
+///   waits to be searched, nor for [replacedPause] after other results took
+///   the place of the last ones, so it never plays a song the user hadn't
+///   seen there.
 /// - **MENU** (and the back gesture) first hides the keyboard while it's
 ///   up, then goes back.
 /// - **The keyboard** never covers the rows: only the rows above it show.
@@ -42,6 +46,10 @@ class SearchScreen extends StatefulWidget {
 
   /// How long typing must pause before searching.
   static const Duration debounce = Duration(milliseconds: 350);
+
+  /// How long the center button does nothing after new results replaced the
+  /// rows: about as long as it takes to see that they changed.
+  static const Duration replacedPause = Duration(milliseconds: 400);
 
   /// The fewest characters searched for.
   static const int minQueryLength = 2;
@@ -114,6 +122,24 @@ class SearchScreenState extends State<SearchScreen>
     }
   }
 
+  // Runs for [SearchScreen.replacedPause] after new results showed.
+  Timer? _replaced;
+
+  // Whether the results of a new query haven't shown yet.
+  bool _awaitsResults = false;
+
+  /// Starts [_replaced] once a new query's results show.
+  void _checkReplaced() {
+    if (_awaitsResults && _items.isNotEmpty) {
+      _awaitsResults = false;
+      _replaced?.cancel();
+      _replaced = Timer(SearchScreen.replacedPause, () => _replaced = null);
+    }
+  }
+
+  // Whether the rows may have changed under the user's thumb.
+  bool get _ignoresCenter => _waiting || _replaced != null;
+
   int _selected = 0;
   ListRows? _retried;
   int _visibleRows = 20;
@@ -160,6 +186,7 @@ class SearchScreenState extends State<SearchScreen>
   @override
   void dispose() {
     _debounce?.cancel();
+    _replaced?.cancel();
     _spotify?.account.removeListener(_accountChanged);
     _source
       ..removeListener(_rowsChanged)
@@ -187,6 +214,7 @@ class SearchScreenState extends State<SearchScreen>
       });
       return;
     }
+    _checkReplaced();
     setState(() {
       _selected = math.max(0, math.min(_selected, _items.length - 1));
     });
@@ -198,6 +226,9 @@ class SearchScreenState extends State<SearchScreen>
   }
 
   void _queryChanged() {
+    // Results from the cache show already.
+    _awaitsResults = true;
+    _checkReplaced();
     setState(() {
       _selected = 0;
       _retried = null;
@@ -321,7 +352,7 @@ class SearchScreenState extends State<SearchScreen>
       retry(_source, _visibleRows);
       return;
     }
-    if (_selected >= _items.length) {
+    if (_selected >= _items.length || _ignoresCenter) {
       return;
     }
     final ListItem item = _items[_selected];
@@ -335,6 +366,19 @@ class SearchScreenState extends State<SearchScreen>
     if (spec != null) {
       unawaited(Navigator.of(context).push(ScreenRoute<void>(spec)));
     }
+  }
+
+  bool _hold() {
+    final void Function(BuildContext context)? onHold =
+        _selected < _items.length && !_ignoresCenter
+        ? _items[_selected].onHold
+        : null;
+    if (onHold == null) {
+      return false;
+    }
+    _focus.unfocus();
+    onHold(context);
+    return true;
   }
 
   void _reveal() {
@@ -387,11 +431,13 @@ class SearchScreenState extends State<SearchScreen>
     }
   }
 
-  /// What a screen reader reads for a row: its title and count, such as
-  /// "Songs, 10+".
+  /// What a screen reader reads for a row: its title and its detail, such as
+  /// a song's artist or how many results there are.
   static String _spoken(ListItem item) {
+    final String title = ListRow.spokenTitle(item);
     final String? detail = item.detail;
-    return detail == null ? item.title : '${item.title}, $detail';
+    final String text = detail == null ? title : '$title, $detail';
+    return item.startsPlayback ? '$text, ${ListItem.playsHint}' : text;
   }
 
   // The line after the rows, or null.
@@ -439,6 +485,7 @@ class SearchScreenState extends State<SearchScreen>
       child: WheelInput(
         onStep: _step,
         onSelect: _open,
+        onHold: _hold,
         semanticsValue: _selected < items.length
             ? WheelSemanticsValue(
                 _spoken(items[_selected]),
