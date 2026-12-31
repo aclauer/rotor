@@ -87,7 +87,8 @@ final class HomeWidgetBridge: NSObject {
         duration: number("durationMs") / 1000, position: number("positionMs") / 1000,
         positionDate: Date(timeIntervalSince1970: number("positionAtMs") / 1000),
         speed: speed > 0 ? speed : 1, isPaused: args["isPaused"] as? Bool ?? false,
-        trackUri: args["trackUri"] as? String, imageId: imageId, artwork: artwork, isLive: true))
+        trackUri: args["trackUri"] as? String, imageId: imageId, artwork: artwork, isLive: true,
+        confirmedAt: Date()))
   }
 
   /// Rotor no longer knows what plays, so the widget stops saying it does.

@@ -33,6 +33,9 @@ struct WidgetTrack: Codable, Equatable {
   /// work. Otherwise this is only the last track it knew of.
   var isLive: Bool
 
+  /// When Rotor last said that [isLive] holds.
+  var confirmedAt: Date
+
   /// When the track would have started, had it played without pauses.
   var startDate: Date { positionDate.addingTimeInterval(-position / speed) }
 

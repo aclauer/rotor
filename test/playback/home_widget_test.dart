@@ -171,6 +171,23 @@ void main() {
       });
     });
 
+    test('a long track again and again, until it pauses', () {
+      run((FakeAsync async) {
+        playback.report(_player());
+        async.flushMicrotasks();
+        widget.calls.clear();
+
+        async.elapse(HomeWidgetController.confirmEvery * 2);
+        expect(widget.calls, <String>['show', 'show']);
+
+        playback.report(_player(paused: true));
+        async.flushMicrotasks();
+        widget.calls.clear();
+        async.elapse(HomeWidgetController.confirmEvery * 2);
+        expect(widget.calls, isEmpty);
+      });
+    });
+
     test('no track once Spotify has none loaded', () {
       run((FakeAsync async) {
         playback.report(_player());
@@ -188,7 +205,7 @@ void main() {
         playback.report(_player());
         async.flushMicrotasks();
         playback.setConnection(PlaybackConnection.disconnected);
-        async.flushMicrotasks();
+        async.elapse(HomeWidgetController.confirmEvery);
         expect(widget.calls, <String>['show', 'lastPlayed']);
       });
     });

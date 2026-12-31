@@ -145,6 +145,11 @@ class HomeWidgetController {
   /// counts as a seek.
   static const Duration seekTolerance = Duration(seconds: 2);
 
+  /// How often the widget is told again that a track still plays, for one
+  /// that runs long without a change. The widget stops saying it plays when
+  /// it hasn't heard for longer, such as after Rotor was closed.
+  static const Duration confirmEvery = Duration(minutes: 10);
+
   /// How long a button may take. The widget waits for the answer.
   static const Duration commandTimeout = Duration(seconds: 5);
 
@@ -165,6 +170,8 @@ class HomeWidgetController {
   String? _coverRef;
   Uint8List? _cover;
 
+  Timer? _confirmation;
+
   bool _syncing = false;
   bool _dirty = false;
   bool _disposed = false;
@@ -176,7 +183,7 @@ class HomeWidgetController {
     if (_loggedIn.value) {
       _changed();
     } else {
-      _shown = null;
+      _forget();
       unawaited(_widget.clear());
     }
   }
@@ -212,7 +219,7 @@ class HomeWidgetController {
     }
     if (!_connected) {
       if (_shown != null) {
-        _shown = null;
+        _forget();
         await _widget.showLastPlayed();
       }
       return;
@@ -222,7 +229,7 @@ class HomeWidgetController {
       return;
     }
     if (!player.hasTrack) {
-      _shown = null;
+      _forget();
       await _widget.clear();
       return;
     }
@@ -243,7 +250,21 @@ class HomeWidgetController {
     }
     _shown = player;
     _shownCover = cover != null;
+    _confirmation?.cancel();
+    _confirmation = player.isPaused
+        ? null
+        : Timer.periodic(
+            confirmEvery,
+            (_) => unawaited(_widget.show(player, cover: cover)),
+          );
     await _widget.show(player, cover: cover);
+  }
+
+  /// The widget shows nothing as playing now.
+  void _forget() {
+    _shown = null;
+    _confirmation?.cancel();
+    _confirmation = null;
   }
 
   bool _isOutdated(PlayerState player) {
@@ -313,6 +334,7 @@ class HomeWidgetController {
 
   void dispose() {
     _disposed = true;
+    _forget();
     _playback.state.removeListener(_changed);
     _loggedIn.removeListener(_loginChanged);
   }
