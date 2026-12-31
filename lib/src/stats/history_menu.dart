@@ -123,7 +123,8 @@ class HistoryDaysSource extends ChangeNotifier implements ListSource {
 
   final ListeningHistory history;
 
-  /// How long after a failure a request doesn't try again.
+  /// How long after a failure a request doesn't try again, unless Spotify
+  /// needs longer ([CachedList.waitAfter]).
   final Duration retryGap;
 
   /// Starts the timer that names the days again at midnight.
@@ -172,10 +173,12 @@ class HistoryDaysSource extends ChangeNotifier implements ListSource {
   @override
   void request(int count) {
     final DateTime? failedAt = history.failedAt;
-    if (history.error == null || history.isRefreshing || failedAt == null) {
+    final Object? error = history.error;
+    if (error == null || history.isRefreshing || failedAt == null) {
       return;
     }
-    if (history.clock().difference(failedAt) >= retryGap) {
+    if (history.clock().difference(failedAt) >=
+        CachedList.waitAfter(error, retryGap: retryGap)) {
       unawaited(history.refresh());
     } else {
       // Ignored for now: a new value lets a later turn try again.

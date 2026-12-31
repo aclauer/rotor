@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/library_sources.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
@@ -54,6 +55,7 @@ abstract final class SpeakersMenu {
         devices,
         onError: spotify.loadFailed,
         recent: _recent[spotify] ??= RecentTransfer(clock: spotify.clock),
+        clock: spotify.clock,
       ),
       null => MessageListSource(
         StateError(unavailableMessage),
@@ -114,10 +116,16 @@ class RecentTransfer {
 /// highlight.
 ///
 /// When loading or moving fails, the rows stay with the error below them,
-/// and the screen's retry loads the devices again.
+/// and the screen's retry loads the devices again, but not until
+/// [CachedList.waitAfter] the failure, as for other lists.
 class SpeakersSource extends ChangeNotifier implements ListSource {
-  SpeakersSource(this.devices, {this.onError, RecentTransfer? recent})
-    : recent = recent ?? RecentTransfer() {
+  SpeakersSource(
+    this.devices, {
+    this.onError,
+    RecentTransfer? recent,
+    DateTime Function()? clock,
+  }) : recent = recent ?? RecentTransfer(),
+       _clock = clock ?? DateTime.now {
     unawaited(_load());
   }
 
@@ -134,6 +142,8 @@ class SpeakersSource extends ChangeNotifier implements ListSource {
   bool _loaded = false;
   bool _busy = false;
   Object? _error;
+  DateTime? _failedAt;
+  final DateTime Function() _clock;
   bool _disposed = false;
   ListRows _value = ListRows.loading;
 
@@ -146,8 +156,16 @@ class SpeakersSource extends ChangeNotifier implements ListSource {
 
   @override
   void request(int count) {
-    if (_error != null && !_busy) {
+    final Object? error = _error;
+    final DateTime? failedAt = _failedAt;
+    if (error == null || failedAt == null || _busy) {
+      return;
+    }
+    if (_clock().difference(failedAt) >= CachedList.waitAfter(error)) {
       unawaited(_load());
+    } else {
+      // Ignored for now: a new value lets a later turn try again.
+      _update();
     }
   }
 
@@ -198,6 +216,7 @@ class SpeakersSource extends ChangeNotifier implements ListSource {
       onError?.call(error);
       if (!_disposed) {
         _error = error;
+        _failedAt = _clock();
       }
     } finally {
       _busy = false;
