@@ -14,6 +14,7 @@ import 'package:rotor/src/now_playing/album_art.dart';
 import 'package:rotor/src/now_playing/now_playing_screen.dart';
 import 'package:rotor/src/now_playing/up_next.dart';
 import 'package:rotor/src/now_playing/up_next_panel.dart';
+import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/search/search_screen.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
@@ -76,6 +77,31 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(tester.view.viewInsets.bottom, greaterThan(0));
+  }
+
+  /// Lays the app out for a 320 x 568 pt phone. The simulator can't show
+  /// that: its screen stands still until the journey ends.
+  Future<void> useSmallScreen(WidgetTester tester) async {
+    usePhone(tester, narrowPhone);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(tester.getSize(find.byType(RotorApp)), narrowPhone.size);
+  }
+
+  /// Expects [text] on the screen without an ellipsis.
+  void expectWhole(WidgetTester tester, String text) {
+    // A text with a label of its own for screen readers is wrapped in it.
+    final RenderParagraph drawn = tester.renderObject(
+      find.descendant(
+        of: find.text(text),
+        matching: find.byType(RichText),
+        matchRoot: true,
+      ),
+    );
+    expect(
+      drawn.getMaxIntrinsicWidth(double.infinity),
+      lessThanOrEqualTo(drawn.size.width + 1),
+      reason: text,
+    );
   }
 
   /// Lets the song end, and checks that [song] follows.
@@ -1125,6 +1151,131 @@ void main() {
       expect(find.text(ListScreen.retryHint), findsNothing);
     });
   }
+
+  group('a song\'s options', () {
+    testWidgets('show whole on a small screen with Large Text', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      await rotor.go(<String>['Settings', 'Large Text']);
+      await rotor.home();
+      await useSmallScreen(tester);
+      // The album and the artist with the longest names.
+      await rotor.go(<String>[
+        'Music',
+        'Artists',
+        'Dr. Hollis Wren and the Extraordinarily Long Band Name',
+        'All Songs',
+      ]);
+      await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 1);
+      await rotor.holdCenter();
+      await rotor.see('Remove from Library');
+      expectWhole(tester, 'Remove from Library');
+      expectWhole(tester, 'Go to Album');
+      await rotor.menu();
+      await rotor.home();
+
+      // From Liked Songs, with the way to the artist too.
+      final Json song = rotor.spotify.catalog.albumSongs['album9']!.first;
+      await rotor.go(<String>['Music', 'Songs']);
+      await rotor.highlight(nameOf(song));
+      await rotor.holdCenter();
+      await rotor.see('Remove from Library');
+      for (final String row in <String>[
+        'Get Info',
+        'Remove from Library',
+        'Add to Up Next',
+        'Go to Album',
+        'Go to Artist',
+      ]) {
+        expectWhole(tester, row);
+      }
+    });
+
+    testWidgets('lead from a playlist to its album and its artist, and MENU '
+        'comes back', (WidgetTester tester) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      final Json song = rotor.spotify.catalog.playlistSongs['playlist1']![1];
+      await rotor.go(<String>['Music', 'Playlists', 'Rainy Commute']);
+      await rotor.highlight(nameOf(song));
+
+      await rotor.holdCenter();
+      await rotor.choose('Go to Album');
+      await rotor.seeScreen(nameOf(song['album']));
+      await rotor.see(nameOf(song));
+      await rotor.menu();
+      await rotor.seeScreen('Rainy Commute');
+      expect(rotor.highlighted, nameOf(song));
+
+      await rotor.holdCenter();
+      await rotor.choose('Go to Artist');
+      await rotor.seeScreen(nameOf((song['artists']! as List<Object?>).single));
+      await rotor.see('All Albums');
+      await rotor.menu();
+      await rotor.seeScreen('Rainy Commute');
+      expect(rotor.highlighted, nameOf(song));
+    });
+
+    testWidgets('on Now Playing, let one of several artists be picked', (
+      WidgetTester tester,
+    ) async {
+      const List<String> credited = <String>[
+        'The Paper Lanterns',
+        'Vector Gardens',
+      ];
+      final RotorRobot rotor = await RotorRobot.install(
+        tester,
+        prepare: (FakeSpotify spotify) {
+          final Json song = spotify.catalog.albumSongs['album1']!.first;
+          song['artists'] = <Json>[
+            for (final Json artist in spotify.catalog.artists.values)
+              if (credited.contains(nameOf(artist))) artist,
+          ];
+        },
+      );
+      final Json song = rotor.spotify.catalog.albumSongs['album1']!.first;
+      await rotor.go(<String>['Music', 'Albums', nameOf(song['album'])]);
+      await rotor.choose(nameOf(song));
+      await rotor.seeNowPlaying(nameOf(song));
+
+      await rotor.holdCenter();
+      await rotor.choose('Go to Artist');
+      await rotor.seeScreen('Artists');
+      expect(rotor.rowTitles, credited);
+      await rotor.choose('Vector Gardens');
+      await rotor.seeScreen('Vector Gardens');
+
+      await rotor.menu();
+      await rotor.seeScreen('Artists');
+      await rotor.menu();
+      await rotor.seeScreen('Now Playing');
+    });
+
+    testWidgets('offline, Try Again keeps its place and works once back '
+        'online', (WidgetTester tester) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      await rotor.go(<String>['Music', 'Liked Songs']);
+      await rotor.waitUntil('the songs', () => rotor.highlighted != null);
+      rotor.spotify.online = false;
+      await rotor.holdCenter();
+      await rotor.see('Try Again');
+      final List<String> rows = rotor.rowTitles;
+      expect(rows, <String>[
+        'Get Info',
+        'Try Again',
+        'Add to Up Next',
+        'Go to Album',
+        'Go to Artist',
+      ]);
+
+      await rotor.highlight('Try Again');
+      rotor.spotify.online = true;
+      await rotor.center();
+      await rotor.see('Remove from Library');
+      expect(rotor.rowTitles.indexOf('Remove from Library'), 1);
+      expect(rotor.highlighted, 'Remove from Library');
+    });
+  });
 
   group('lyrics:', () {
     /// The songs of the album the journeys play.

@@ -425,6 +425,9 @@ class FakeSpotify {
               },
             },
         ]);
+      case ('GET', ['tracks', final String id]):
+        final Json? track = catalog.tracks['spotify:track:$id'];
+        return track == null ? _refuse(404) : _json(track);
       case ('GET', ['albums', final String id, 'tracks']):
         return page(catalog.albumSongs[id]!);
       case ('GET', ['me', 'following']):
