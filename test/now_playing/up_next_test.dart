@@ -69,12 +69,13 @@ void main() {
     Phone phone = iPhone17Pro,
     double devicePixelRatio = 3,
     bool largeText = false,
+    String saved = 'none',
   }) async {
     usePhone(tester, phone, devicePixelRatio: devicePixelRatio);
     haptics = FakeHaptics();
     settings
       ..set(BoolSetting.largeText, largeText)
-      ..setNowPlayingPanel(NowPlayingPanel.none.value);
+      ..setNowPlayingPanel(saved);
     player.reportCurrent(position: const Duration(minutes: 1));
     await tester.pumpWidget(
       RotorApp(
@@ -166,8 +167,7 @@ void main() {
             ('up_next', NowPlayingPanel.upNext),
           ]) {
         await tester.pumpWidget(const SizedBox.shrink());
-        settings.setNowPlayingPanel(saved);
-        await start(tester);
+        await start(tester, saved: saved);
         expect(panel(tester), choice);
       }
     });
