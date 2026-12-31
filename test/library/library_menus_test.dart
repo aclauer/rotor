@@ -431,6 +431,7 @@ void main() {
         'The Fakes',
         '1:02:03',
       ]);
+      expect(_rows(tester).every((ListRow row) => row.item.titleFirst), isTrue);
     });
 
     testWidgets('a saved album opens with the songs it came with', (

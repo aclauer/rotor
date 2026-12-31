@@ -1240,6 +1240,80 @@ void main() {
     );
   });
 
+  testWidgets('a title that comes first gets its room before a long detail', (
+    WidgetTester tester,
+  ) async {
+    final SemanticsHandle semantics = tester.ensureSemantics();
+    final String artists = List<String>.filled(12, 'Long Artist').join(', ');
+    Future<void> show(String title, String detail) => tester.pumpWidget(
+      _bare(
+        ListSpec(
+          title: 'Album',
+          items: <ListItem>[
+            ListItem(title: title, detail: detail, titleFirst: true),
+          ],
+        ),
+      ),
+    );
+
+    // The detail gets what is left.
+    await show('Song', artists);
+    expect(_paragraph(tester, 'Song').didExceedMaxLines, isFalse);
+    expect(_paragraph(tester, artists).didExceedMaxLines, isTrue);
+
+    // Too little is left: the title gets it all.
+    final String title = List<String>.filled(12, 'Long Title').join(' ');
+    await show(title, artists);
+    expect(find.text(artists), findsNothing);
+    expect(
+      _paragraph(tester, title).size.width,
+      closeTo(
+        tester.getSize(find.byType(ListRow)).width - 2 * ListRow.padding,
+        1,
+      ),
+    );
+    expect(find.bySemanticsLabel('$title, $artists'), findsOneWidget);
+
+    // A short detail always shows.
+    await show(title, '3:07');
+    expect(_paragraph(tester, '3:07').didExceedMaxLines, isFalse);
+    semantics.dispose();
+  });
+
+  testWidgets('text written from right to left loses its end, in its place', (
+    WidgetTester tester,
+  ) async {
+    const String short = 'ليلة';
+    final String long = List<String>.filled(12, 'مصابيح').join(' ');
+    await tester.pumpWidget(
+      _bare(
+        ListSpec(
+          title: 'Songs',
+          items: <ListItem>[
+            ListItem(title: long, detail: '3:07'),
+            const ListItem(title: short, detail: '3:07'),
+            const ListItem(title: 'Song', detail: '3:07'),
+          ],
+        ),
+      ),
+    );
+
+    final RenderParagraph cut = _paragraph(tester, long);
+    expect(cut.didExceedMaxLines, isTrue);
+    expect(cut.textDirection, TextDirection.rtl);
+    // It starts at the right edge of its room.
+    final Rect start = cut
+        .getBoxesForSelection(
+          const TextSelection(baseOffset: 0, extentOffset: 1),
+        )
+        .single
+        .toRect();
+    expect(start.right, closeTo(cut.size.width, 1));
+    final double left = tester.getTopLeft(find.text('Song')).dx;
+    expect(tester.getTopLeft(find.text(short)).dx, left);
+    expect(tester.getTopLeft(find.text(long)).dx, left);
+  });
+
   testWidgets('a label and value row shrinks to show both whole, or not at '
       'all when that is not enough', (WidgetTester tester) async {
     usePhone(tester, narrowPhone);

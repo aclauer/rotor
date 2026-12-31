@@ -619,6 +619,7 @@ abstract final class SpotifyMenus {
     PlayRequest Function()? play,
     List<SpotifyImage>? images,
     String? Function(SpotifyTrack track)? detail,
+    bool titleFirst = false,
     String? openedFrom,
   }) => ListItem(
     title: track.name,
@@ -628,6 +629,7 @@ abstract final class SpotifyMenus {
         : track.isEpisode
         ? episodeDetail(track)
         : _nonEmpty(track.artistNames),
+    titleFirst: titleFirst,
     onSelect: (BuildContext context) => _play(
       context,
       play?.call() ??
@@ -845,12 +847,14 @@ abstract final class SpotifyMenus {
     String contextUri,
     CachedList<SpotifyTrack> list, {
     String? Function(SpotifyTrack track)? detail,
+    bool titleFirst = false,
   }) => CachedListSource<SpotifyTrack>(
     list,
     (SpotifyTrack track) => trackRow(
       track,
       play: () => playFrom(contextUri, track, loaded: list.items),
       detail: detail,
+      titleFirst: titleFirst,
       openedFrom: contextUri,
     ),
   );
@@ -1142,6 +1146,7 @@ abstract final class SpotifyMenus {
             album.uri,
             spotify.albumTracks(album),
             detail: (SpotifyTrack track) => albumTrackDetail(album, track),
+            titleFirst: true,
           ),
         ),
       );
