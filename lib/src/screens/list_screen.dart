@@ -11,6 +11,7 @@ import 'package:rotor/src/feedback/wheel_feedback.dart';
 import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/navigation/wheel_router.dart';
+import 'package:rotor/src/screens/hold_hint.dart';
 import 'package:rotor/src/screens/screen_page.dart';
 import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
@@ -515,6 +516,7 @@ class ListScreenState extends State<ListScreen> with RetryOffer<ListScreen> {
     if (onHold == null) {
       return false;
     }
+    RotorSettings.maybeRead(context)?.endHoldHints(HoldHintPlace.lists);
     onHold(context);
     return true;
   }
@@ -647,6 +649,10 @@ class ListScreenState extends State<ListScreen> with RetryOffer<ListScreen> {
       child: ScreenPage(
         title: widget.spec.title,
         longTitle: widget.spec.longTitle,
+        holdHint: _selected < items.length && items[_selected].onHold != null
+            ? HoldHintPlace.lists
+            : null,
+        holdHintFor: _selected,
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
             final double rowHeight = theme.listRowHeight;

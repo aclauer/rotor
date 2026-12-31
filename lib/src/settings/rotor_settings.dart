@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:rotor/src/screens/hold_hint.dart';
 import 'package:rotor/src/settings/settings_store.dart';
 
 /// An on/off setting.
@@ -327,6 +328,7 @@ class RotorSettings extends ChangeNotifier {
     stopwatchStateKey,
     serialNumberKey,
     engravingKey,
+    ...HoldHintPlace.keys,
   };
 
   /// The key [chartRange] is saved under.
@@ -363,6 +365,8 @@ class RotorSettings extends ChangeNotifier {
   bool _stopwatchStateChanged = false;
   String? _serialNumber;
   List<String>? _changedEngraving;
+  final Map<HoldHintPlace, int> _changedHints = <HoldHintPlace, int>{};
+  final Set<HoldHintPlace> _hinted = <HoldHintPlace>{};
 
   /// The settings from the closest [RotorSettingsScope] above [context], or
   /// null. Rebuilds [context] when a setting changes.
@@ -448,6 +452,37 @@ class RotorSettings extends ChangeNotifier {
       ),
     );
     notifyListeners();
+  }
+
+  // How many hints [place] had. A saved value that isn't a count reads as
+  // none.
+  int _hintsIn(HoldHintPlace place) =>
+      _changedHints[place] ??
+      int.tryParse(_store.getString(place.key) ?? '') ??
+      0;
+
+  // Nothing shows these counts, so listeners don't hear about them.
+  void _setHints(HoldHintPlace place, int count) {
+    _changedHints[place] = count;
+    unawaited(_save(place.key, () => _store.setString(place.key, '$count')));
+  }
+
+  /// Whether a hint may show in [place]: not a second one this launch, nor
+  /// after [HoldHint.maxHints], nor once the user knows it.
+  bool hintsAtHold(HoldHintPlace place) =>
+      !_hinted.contains(place) && _hintsIn(place) < HoldHint.maxHints;
+
+  /// Counts a hint shown in [place].
+  void countHoldHint(HoldHintPlace place) {
+    _hinted.add(place);
+    _setHints(place, _hintsIn(place) + 1);
+  }
+
+  /// Ends the hints in [place]: the user held the center button there.
+  void endHoldHints(HoldHintPlace place) {
+    if (_hintsIn(place) < HoldHint.maxHints) {
+      _setHints(place, HoldHint.maxHints);
+    }
   }
 
   /// Whether [choice] is the order its list is shown in.

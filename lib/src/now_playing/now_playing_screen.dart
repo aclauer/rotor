@@ -18,7 +18,9 @@ import 'package:rotor/src/now_playing/album_art.dart';
 import 'package:rotor/src/now_playing/progress_bar.dart';
 import 'package:rotor/src/now_playing/track_progress.dart';
 import 'package:rotor/src/playback/playback.dart';
+import 'package:rotor/src/screens/hold_hint.dart';
 import 'package:rotor/src/screens/screen_page.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
 /// The Now Playing screen: the cover, title, artist and album of what
@@ -426,20 +428,28 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     return true;
   }
 
-  /// Opens the [LibraryOptions] of the song playing, and returns whether
-  /// it did: not for an episode or a local file, which can't be saved,
+  /// Whether holding the center button opens options for the song playing:
+  /// not for an episode or a local file, which can't be saved,
   /// nor with nothing shown or while logged out, as Spotify may still play
   /// after a logout.
+  bool get _hasOptions {
+    final PlayerState? player = _player;
+    return !_starting &&
+        player != null &&
+        player.hasTrack &&
+        !player.isEpisode &&
+        LibraryOptions.canSave(player.trackUri) &&
+        (SpotifyScope.maybeOf(context)?.account.isLoggedIn ?? false);
+  }
+
+  /// Opens the [LibraryOptions] of the song playing, and returns whether
+  /// it did.
   bool _hold() {
     final PlayerState? player = _player;
-    if (_starting ||
-        player == null ||
-        !player.hasTrack ||
-        player.isEpisode ||
-        !LibraryOptions.canSave(player.trackUri) ||
-        !(SpotifyScope.maybeOf(context)?.account.isLoggedIn ?? false)) {
+    if (player == null || !_hasOptions) {
       return false;
     }
+    RotorSettings.maybeRead(context)?.endHoldHints(HoldHintPlace.nowPlaying);
     _endScrub();
     LibraryOptions.open(
       context,
@@ -524,6 +534,8 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
       semanticsValue: _semanticsValue(player),
       child: ScreenPage(
         title: NowPlayingScreen.title,
+        holdHint: _hasOptions && !_scrubbing ? HoldHintPlace.nowPlaying : null,
+        holdHintFor: player?.trackUri,
         child: _starting
             ? const SizedBox.expand()
             : player == null || !player.hasTrack
