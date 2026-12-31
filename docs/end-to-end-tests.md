@@ -3,13 +3,17 @@
 `integration_test/` runs the real app in the iOS Simulator against a made-up Spotify, so playback can be tested where the Spotify app can't be installed.
 
 ```sh
-tool/e2e.sh                          # every journey
-tool/e2e.sh --plain-name shuffle     # only the ones with "shuffle" in the name
-tool/e2e.sh --dart-define=PACE_MS=600    # slow enough to watch
-tool/e2e.sh play                     # the app on the made-up Spotify, to use by hand
+tool/e2e.sh                         # every journey
+tool/e2e.sh --plain-name shuffle    # only the ones with "shuffle" in the name
+tool/e2e.sh slow                    # slow enough to watch
+tool/e2e.sh play                    # the app on the made-up Spotify, to use by hand
 ```
 
-The script makes a simulator called "Rotor E2E" the first time and boots it. The tests replace the app's settings and login, so they refuse to run on any other device. They need no Spotify account or Client ID. CI doesn't run them; it only analyzes them. A journey marked `skip` shows a known gap, with the reason above it.
+**Always use the script.** Flutter installs the app over the one on the device it runs on, and `flutter test` uninstalls it at the end, which erases the app's login, settings and history there. So never run `flutter test` or `flutter run` on `integration_test/` directly: with a phone connected, it may pick the phone. The script makes a simulator called "Rotor E2E" the first time, boots it and runs only there. It takes no device, flavor or define options.
+
+As a second guard, the tests fail at their start on any other device, but by then the app there has already been replaced.
+
+The tests need no Spotify account or Client ID. CI doesn't run them; it only analyzes them. A journey marked `skip` shows a known gap, with the reason above it.
 
 ## What is real and what isn't
 

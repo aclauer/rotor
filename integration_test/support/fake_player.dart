@@ -41,6 +41,7 @@ class FakePlayer {
   Duration _position = Duration.zero;
   final Stopwatch _moving = Stopwatch();
   Timer? _end;
+  bool _disposed = false;
 
   /// What the queue holds from the current song on.
   List<String> get upcoming => _queue.skip(_index).toList();
@@ -151,7 +152,10 @@ class FakePlayer {
   void skipToEnd({Duration left = const Duration(milliseconds: 1500)}) =>
       seek(duration - left);
 
-  void stop() {
+  /// Stops for good: nothing plays or is reported from here on.
+  void dispose() {
+    _disposed = true;
+    onChange = null;
     _end?.cancel();
     _moving.stop();
   }
@@ -184,7 +188,7 @@ class FakePlayer {
     _moving
       ..stop()
       ..reset();
-    if (!paused && _queue.isNotEmpty) {
+    if (!paused && _queue.isNotEmpty && !_disposed) {
       _moving.start();
       _end = Timer((duration - _position) * (1 / _speed), next);
     }

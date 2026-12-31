@@ -5,6 +5,8 @@ import 'package:integration_test/integration_test.dart';
 import 'package:rotor/src/device/status_icons.dart';
 import 'package:rotor/src/now_playing/album_art.dart';
 import 'package:rotor/src/search/search_screen.dart';
+import 'package:rotor/src/stats/charts/chart_screen.dart';
+import 'package:rotor/src/stats/charts/chart_views.dart';
 
 import 'support/fake_catalog.dart';
 import 'support/fake_spotify.dart';
@@ -320,9 +322,10 @@ void main() {
       await playFromSearch(await RotorRobot.install(tester));
     });
 
-    // Known gap: without a phone the Web API can reach, only App Remote is
-    // left, which can't play a list of songs, so the chosen song plays on
-    // its own. See "Playing a list of tracks" in docs/playback.md.
+    // Known gap: Rotor learns the phone's Spotify device only after a first
+    // play, so on a fresh install the Web API has none to play the list on.
+    // App Remote can't play a list of songs, so the chosen song plays on its
+    // own. See "Playing a list of tracks" in docs/playback.md.
     testWidgets('goes on with the next one', skip: true, (
       WidgetTester tester,
     ) async {
@@ -330,7 +333,8 @@ void main() {
       await followsWith(rotor, await playFromSearch(rotor));
     });
 
-    // Known gap, as above.
+    // Known gap: with Spotify closed, the Web API doesn't find the phone,
+    // which leaves App Remote, as above.
     testWidgets('goes on with the next one with Spotify closed', skip: true, (
       WidgetTester tester,
     ) async {
@@ -697,13 +701,13 @@ void main() {
     while (true) {
       final String chart = rotor.highlighted!;
       await rotor.center();
-      // The title may be cut short, so any other screen will do.
       await rotor.waitUntil(
         'the chart "$chart"',
         () =>
-            rotor.title != 'Charts' && !rotor.screenText().contains('Loading…'),
+            rotor.title == chart &&
+            find.byType(ChartView).evaluate().isNotEmpty,
       );
-      expect(tester.takeException(), isNull, reason: chart);
+      expect(find.byKey(ChartScreen.messageKey), findsNothing, reason: chart);
       charts++;
       await rotor.menu();
       await rotor.seeScreen('Charts');
@@ -862,10 +866,15 @@ void main() {
       await rotor.see('Could not reach Spotify.');
       rotor.spotify.online = true;
       // Turning past the end of a list tries again.
-      while (!rotor.rowTitles.contains('Kitchen Radio')) {
+      for (
+        int turns = 0;
+        turns < 20 && !rotor.rowTitles.contains('Kitchen Radio');
+        turns++
+      ) {
         await rotor.turn(1);
         await tester.pump(const Duration(milliseconds: 500));
       }
+      expect(rotor.rowTitles, contains('Kitchen Radio'));
     });
 
     testWidgets('slow, a list says it is loading', (WidgetTester tester) async {
@@ -880,10 +889,16 @@ void main() {
     });
   });
 
-  testWidgets('choosing a speaker moves the music there', (
+  testWidgets('a chosen speaker keeps playing, also a list picked after', (
     WidgetTester tester,
   ) async {
     final RotorRobot rotor = await RotorRobot.install(tester);
+    await connect(rotor);
+    // Rotor reads the player a moment after a play, to remember the phone.
+    await rotor.waitUntil(
+      'the phone to be remembered',
+      () => rotor.spotify.requests.contains('GET me/player'),
+    );
     await rotor.go(<String>['Settings', 'Speakers']);
     await rotor.see('Kitchen Speaker');
     await rotor.choose('Kitchen Speaker');
@@ -891,12 +906,14 @@ void main() {
       'the speaker to play',
       () => rotor.spotify.activeDevice == FakeSpotify.speakerId,
     );
-    // A list picked now plays there too.
     await rotor.home();
-    await rotor.go(<String>['Stats', 'Recently Played']);
-    await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 1);
-    await rotor.center();
-    await rotor.seeScreen('Now Playing');
+    final List<String> songs = names(
+      rotor.spotify.catalog.albumSongs['album1']!,
+    );
+    await rotor.go(<String>['Stats', 'Recently Played', songs[2]]);
+    await rotor.seeNowPlaying(songs[2]);
+    expect(rotor.spotify.webPlays, <String?>[null]);
     expect(rotor.spotify.activeDevice, FakeSpotify.speakerId);
+    await followsWith(rotor, songs[1]);
   });
 }

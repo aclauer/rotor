@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -56,13 +59,20 @@ class RotorRobot {
         ? FakeSpotifyHost.saveLogin()
         : FakeSpotifyHost.clearLogin());
     final RotorRobot rotor = RotorRobot._(tester);
-    addTearDown(rotor.player.stop);
+    rotor._frames.start();
+    addTearDown(rotor._close);
     prepare?.call(rotor.spotify);
     await rotor._open();
     return rotor;
   }
 
+  void _close() {
+    _frames.dispose();
+    host.close();
+  }
+
   final WidgetTester tester;
+  late final _FrameKeeper _frames = _FrameKeeper(tester.binding);
   late final FakeSpotifyHost host;
 
   /// The Live Activity's last content, or null while none shows.
@@ -109,7 +119,7 @@ class RotorRobot {
     )!.account;
     await account.logOut();
     await account.logIn();
-    await _pump();
+    await tester.pump();
   }
 
   /// Leaves the app, as to the Home Screen.
@@ -138,20 +148,7 @@ class RotorRobot {
     ]) {
       tester.binding.handleAppLifecycleStateChanged(state);
     }
-    await _pump();
-  }
-
-  /// Lets [time] pass and waits for a frame, drawing one itself if the
-  /// simulator doesn't ask for any, as when nothing shows its screen.
-  Future<void> _pump([Duration time = Duration.zero]) {
-    final Future<void> frame = tester.pump(time);
-    return frame.timeout(
-      time + const Duration(seconds: 2),
-      onTimeout: () {
-        tester.binding.scheduleWarmUpFrame();
-        return frame;
-      },
-    );
+    await tester.pump();
   }
 
   // ---- Reading the screen ----
@@ -168,7 +165,7 @@ class RotorRobot {
       if (waited.elapsed > patience) {
         fail('Waited for $what, but the screen shows: ${screenText()}');
       }
-      await _pump(const Duration(milliseconds: 20));
+      await tester.pump(const Duration(milliseconds: 20));
     }
   }
 
@@ -277,17 +274,17 @@ class RotorRobot {
     ]) {
       await finger.moveTo(wheelPoint(tester, degrees - 7.0 * steps.sign));
       await finger.moveTo(wheelPoint(tester, degrees + 4.0 * steps.sign));
-      await _pump(const Duration(milliseconds: 30));
+      await tester.pump(const Duration(milliseconds: 30));
     }
     await finger.up();
-    await _pump(_pace);
+    await tester.pump(_pace);
   }
 
   Future<void> _press(Offset at) async {
     await tester.tapAt(at);
-    await _pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 50));
     await waitUntil('the screen to settle', () => _isStill);
-    await _pump(_pace);
+    await tester.pump(_pace);
   }
 
   Future<void> center() => _press(tester.getCenter(find.byType(ClickWheel)));
@@ -300,13 +297,13 @@ class RotorRobot {
     final TestGesture finger = await tester.startGesture(
       tester.getCenter(find.byType(ClickWheel)),
     );
-    await _pump(
+    await tester.pump(
       ClickWheel.defaultHoldDuration + const Duration(milliseconds: 100),
     );
     await finger.up();
-    await _pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 50));
     await waitUntil('the screen to settle', () => _isStill);
-    await _pump(_pace);
+    await tester.pump(_pace);
   }
 
   /// Turns the wheel until the row called [row] is highlighted, looking
@@ -332,7 +329,7 @@ class RotorRobot {
         // At the end of the list, more rows may still be loading.
         stuck = moved ? 0 : stuck + 1;
         if (!moved) {
-          await _pump(const Duration(milliseconds: 40));
+          await tester.pump(const Duration(milliseconds: 40));
         }
       }
       if (highlighted == row) {
@@ -361,5 +358,59 @@ class RotorRobot {
       await menu();
     }
     await seeScreen('Rotor');
+  }
+}
+
+/// Draws the frames the app asks for when the simulator doesn't, as when
+/// nothing shows its screen, so waiting for a frame never hangs.
+class _FrameKeeper {
+  _FrameKeeper(this._binding);
+
+  final WidgetsBinding _binding;
+  final Stopwatch _sinceFrame = Stopwatch();
+  Timer? _timer;
+  bool _drawing = false;
+
+  // Whether the last frame was drawn here, so the next is due sooner.
+  bool _stalled = false;
+  bool _disposed = false;
+
+  static const Duration _patience = Duration(seconds: 1);
+
+  void start() {
+    _sinceFrame.start();
+    _binding.addPersistentFrameCallback((_) {
+      if (!_disposed) {
+        _stalled = _drawing;
+        _sinceFrame.reset();
+      }
+    });
+    _timer = Timer.periodic(const Duration(milliseconds: 50), (_) {
+      if (_binding.hasScheduledFrame &&
+          !_drawing &&
+          _binding.schedulerPhase == SchedulerPhase.idle &&
+          (_stalled || _sinceFrame.elapsed > _patience)) {
+        unawaited(_draw());
+      }
+    });
+  }
+
+  Future<void> _draw() async {
+    _drawing = true;
+    // Time moves on by as much as really passed, so animations finish.
+    _binding.handleBeginFrame(
+      _binding.currentSystemFrameTimeStamp + _sinceFrame.elapsed,
+    );
+    // The engine lets microtasks run between the two halves of a frame.
+    await Future<void>.delayed(Duration.zero);
+    if (_binding.schedulerPhase == SchedulerPhase.midFrameMicrotasks) {
+      _binding.handleDrawFrame();
+    }
+    _drawing = false;
+  }
+
+  void dispose() {
+    _disposed = true;
+    _timer?.cancel();
   }
 }

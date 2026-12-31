@@ -67,6 +67,10 @@ class FakeSpotify {
   /// The Spotify Connect device that plays.
   String activeDevice = phoneId;
 
+  /// The device each play through the Web API asked for, null for the
+  /// active one.
+  final List<String?> webPlays = <String?>[];
+
   static const String accessToken = 'made-up-access-token';
 
   /// Refuses the next [times] requests that start with [request], such as
@@ -94,6 +98,31 @@ class FakeSpotify {
   void answerLate(String request, Duration delay) =>
       _lateAnswers.add((request, delay));
 
+  final Map<Timer, Completer<void>> _waits = <Timer, Completer<void>>{};
+
+  Future<void> _wait(Duration time) {
+    final Completer<void> done = Completer<void>();
+    late final Timer timer;
+    timer = Timer(time, () {
+      _waits.remove(timer);
+      done.complete();
+    });
+    _waits[timer] = done;
+    return done.future;
+  }
+
+  /// Ends everything still running, so nothing outlives a test.
+  void dispose() {
+    player.dispose();
+    online = false;
+    connected = false;
+    for (final MapEntry<Timer, Completer<void>> wait in _waits.entries) {
+      wait.key.cancel();
+      wait.value.complete();
+    }
+    _waits.clear();
+  }
+
   /// Ends the connection to the Spotify app, as iOS does after a while.
   void dropConnection() {
     connected = false;
@@ -110,21 +139,38 @@ class FakeSpotify {
   }
 
   void _seedHistory() {
-    // Two sessions today and yesterday, newest first.
-    final List<Json> songs = catalog.albumSongs['album1']!;
-    void play(Json track, Duration ago, String? context) =>
+    // A session today, one yesterday and a song the day before, newest
+    // first. Just after midnight, today's is squeezed in since then.
+    void play(Json track, DateTime at, String? context) =>
         player.history.add(<String, Object?>{
           'track': track,
-          'played_at': catalog.now.subtract(ago).toUtc().toIso8601String(),
+          'played_at': at.toUtc().toIso8601String(),
           'context': context == null ? null : <String, Object?>{'uri': context},
         });
+    final DateTime now = catalog.now.toLocal();
+    final Duration today = now.difference(
+      DateTime(now.year, now.month, now.day),
+    );
+    final Duration recent = today < const Duration(minutes: 24)
+        ? today
+        : const Duration(minutes: 24);
+    final List<Json> songs = catalog.albumSongs['album1']!;
     for (int i = 3; i >= 0; i--) {
-      play(songs[i], Duration(minutes: 20 - 4 * i), 'spotify:album:album1');
+      play(
+        songs[i],
+        now.subtract(recent * ((5 - i) / 6)),
+        'spotify:album:album1',
+      );
     }
     final List<Json> older = catalog.albumSongs['album3']!;
     for (int i = 4; i >= 0; i--) {
-      play(older[i], Duration(days: 1, minutes: 60 - 4 * i), null);
+      play(
+        older[i],
+        DateTime(now.year, now.month, now.day - 1, 12, 4 * i),
+        null,
+      );
     }
+    play(songs[0], DateTime(now.year, now.month, now.day - 2, 12), null);
     for (final List<Json> list in catalog.episodes.values) {
       for (final Json episode in list) {
         final Json point = episode['resume_point']! as Json;
@@ -313,7 +359,7 @@ class FakeSpotify {
     if (late >= 0) {
       final Duration delay = _lateAnswers.removeAt(late).$2;
       final http.Response answer = _answerApi(request, path);
-      await Future<void>.delayed(delay);
+      await _wait(delay);
       return answer;
     }
     return _answerApi(request, path);
@@ -435,7 +481,7 @@ class FakeSpotify {
         });
       case ('GET', ['me', 'player']):
         final Json? track = player.current;
-        return track == null
+        return track == null || !_isReachable(activeDevice)
             ? http.Response('', 204)
             : _json(<String, Object?>{
                 'device': _devices().firstWhere(
@@ -451,31 +497,36 @@ class FakeSpotify {
       case ('GET', ['me', 'player', 'devices']):
         return _json(<String, Object?>{'devices': _devices()});
       case ('PUT', ['me', 'player']):
+        if (!_isReachable(
+          (body['device_ids']! as List<Object?>).single! as String,
+        )) {
+          return _deviceNotFound();
+        }
         activeDevice = (body['device_ids']! as List<Object?>).single! as String;
         if (body['play'] == true) {
           player.resume();
         }
         return http.Response('', 204);
       case ('PUT', ['me', 'player', 'shuffle']):
-        if (!running) {
-          return _refuse(404, reason: 'NO_ACTIVE_DEVICE');
+        if (!_isReachable(query['device_id'] ?? activeDevice)) {
+          return _deviceNotFound();
         }
         player.setShuffle(query['state'] == 'true');
         return http.Response('', 204);
       case ('PUT', ['me', 'player', 'play']):
-        return _webPlay(body);
+        return _webPlay(body, query['device_id']);
       case ('GET', ['search']):
         return _search(url, query);
     }
     return _refuse(404);
   }
 
-  http.Response _webPlay(Json body) {
+  http.Response _webPlay(Json body, String? device) {
     if (!premium) {
       return _refuse(403, reason: 'PREMIUM_REQUIRED');
     }
-    if (!running) {
-      return _refuse(404, reason: 'NO_ACTIVE_DEVICE');
+    if (!_isReachable(device ?? activeDevice)) {
+      return _deviceNotFound();
     }
     final String? context = body['context_uri'] as String?;
     if (context != null && context.endsWith(':collection')) {
@@ -496,6 +547,9 @@ class FakeSpotify {
       return _refuse(400);
     }
     final int? at = body['position_ms'] as int?;
+    webPlays.add(device);
+    // A play sent to a device moves the music there.
+    activeDevice = device ?? activeDevice;
     player.start(
       uris,
       index: index,
@@ -536,19 +590,27 @@ class FakeSpotify {
         (Object? artist) => (artist! as Json)['id'] == artistId,
       );
 
+  /// The phone is there only while its Spotify app runs.
+  bool _isReachable(String device) =>
+      device == phoneId ? running : device == speakerId;
+
+  static http.Response _deviceNotFound() =>
+      _refuse(404, reason: 'NO_ACTIVE_DEVICE', message: 'Device not found');
+
   List<Json> _devices() => <Json>[
     for (final (String id, String name, String type)
         in const <(String, String, String)>[
           (phoneId, 'Test Phone', 'Smartphone'),
           (speakerId, 'Kitchen Speaker', 'Speaker'),
         ])
-      <String, Object?>{
-        'id': id,
-        'name': name,
-        'type': type,
-        'is_active': id == activeDevice,
-        'is_restricted': false,
-      },
+      if (_isReachable(id))
+        <String, Object?>{
+          'id': id,
+          'name': name,
+          'type': type,
+          'is_active': id == activeDevice,
+          'is_restricted': false,
+        },
   ];
 
   /// Whether the song or album at [uri] is in the library.
@@ -636,7 +698,9 @@ class FakeSpotifyClient extends http.BaseClient {
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    await Future<void>.delayed(_spotify.latency);
+    if (_spotify.latency > Duration.zero) {
+      await _spotify._wait(_spotify.latency);
+    }
     if (_closed || !_spotify.online) {
       throw http.ClientException('The fake Spotify is offline', request.url);
     }

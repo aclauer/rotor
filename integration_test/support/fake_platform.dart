@@ -49,7 +49,8 @@ class FakeSpotifyHost {
   FakeSpotify spotify = FakeSpotify(sendEvent: sendEvent);
 
   FakeSpotifyClient? _client;
-  int _launch = 0;
+  // Counted over every host, since apps of earlier tests still run.
+  static int _launch = 0;
 
   static void sendEvent(Object? event) =>
       ServicesBinding.instance.channelBuffers.push(
@@ -97,6 +98,13 @@ class FakeSpotifyHost {
       await saveLogin();
       await app.main();
     }, () => host.spotify.client());
+  }
+
+  /// Cuts off the app and ends the made-up Spotify.
+  void close() {
+    _launch++;
+    _client?.close();
+    spotify.dispose();
   }
 
   /// Stores a login, as left by an earlier launch.
