@@ -141,6 +141,10 @@ class PlaybackSwitch implements Playback {
     Duration(seconds: 4),
   ];
 
+  /// How long to wait for the keepalive and the Live Activity to end. If iOS
+  /// doesn't answer by then, music goes first.
+  static const Duration holdTimeout = Duration(seconds: 2);
+
   /// Spotify's device type of a phone. Music on a phone is taken to be in
   /// this phone's Spotify app, which Rotor plays in place of.
   static const String _phone = 'Smartphone';
@@ -365,7 +369,7 @@ class PlaybackSwitch implements Playback {
 
   Future<void> _leaveSpotifyApp() async {
     _releaseSpotifyApp();
-    await _hold();
+    await _hold().timeout(holdTimeout, onTimeout: () {});
   }
 
   void _setActive(Playback player, {bool forSelection = false}) {
@@ -429,8 +433,12 @@ class PlaybackSwitch implements Playback {
     }
   }
 
+  /// Whether Rotor is in charge with nothing loaded or starting.
   bool get _rotorHasNothing =>
-      _playsInRotor.value && identical(_active, _rotor) && !_rotor.hasItem;
+      _playsInRotor.value &&
+      identical(_active, _rotor) &&
+      !_rotor.hasItem &&
+      !_rotor.isStarting;
 
   Future<void> _takenOver() async {
     for (final Duration wait in takeoverLooks) {

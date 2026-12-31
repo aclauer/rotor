@@ -348,6 +348,9 @@ class SpotifyPlayback implements Playback {
           // A shuffle that this one replaced may have left it on.
           await webPlayer?.undoShuffle();
         }
+        if (releases != _releases) {
+          throw const _LetGo();
+        }
         if (!_canPlayOnDemand) {
           throw const PremiumRequired();
         }
@@ -742,7 +745,9 @@ class SpotifyPlayback implements Playback {
         }
       } on Object catch (error, stack) {
         debugPrint('Playback command failed: $error\n$stack');
-        _report(const PlayRefused());
+        if (releases == _releases) {
+          _report(const PlayRefused());
+        }
       }
     });
     // [done] never fails, but keep the queue going whatever happens.
@@ -766,7 +771,7 @@ class SpotifyPlayback implements Playback {
   ) async {
     final int releases = _releases;
     for (int attempt = 0; ; attempt++) {
-      final String? started = await _ensureConnected(startUri);
+      final String? started = await _ensureConnected(startUri, releases);
       if (releases != _releases) {
         throw const _LetGo();
       }
@@ -792,21 +797,36 @@ class SpotifyPlayback implements Playback {
 
   /// Connects unless connected. If it switched to the Spotify app, returns
   /// the URI Spotify started (empty for what it last played); otherwise
-  /// null.
-  Future<String?> _ensureConnected(String Function() startUri) async {
+  /// null. Throws [_LetGo] once [release] was called since [releases] was
+  /// read.
+  Future<String?> _ensureConnected(
+    String Function() startUri,
+    int releases,
+  ) async {
+    if (releases != _releases) {
+      throw const _LetGo();
+    }
     if (_state.value.connection == PlaybackConnection.connected) {
       return null;
     }
     _setConnection(PlaybackConnection.connecting);
     try {
-      final String? started = await _connect(startUri);
+      final String? started = await _connect(startUri, releases);
+      if (releases != _releases) {
+        // The connection isn't wanted any more.
+        await _remote.disconnect().catchError((Object _) {});
+        throw const _LetGo();
+      }
       await _connected();
       return started;
     } on Object {
-      _failedConnections++;
-      // The commands queued behind it are dropped, so a newer selection
-      // mustn't join one of them.
-      _replaceablePlay = null;
+      if (releases == _releases) {
+        _failedConnections++;
+        // The commands queued behind it are dropped, so a newer selection
+        // mustn't join one of them. After a release, those queued since are
+        // new and stay.
+        _replaceablePlay = null;
+      }
       _setConnection(PlaybackConnection.disconnected);
       rethrow;
     }
@@ -814,6 +834,7 @@ class SpotifyPlayback implements Playback {
 
   /// Marks the connection as made, and reads what Spotify allows and plays.
   Future<void> _connected() async {
+    final int releases = _releases;
     _quietConnectTimedOut = false;
     _setConnection(PlaybackConnection.connected);
     try {
@@ -824,7 +845,7 @@ class SpotifyPlayback implements Playback {
     }
     try {
       final PlayerState? player = await _remote.playerState();
-      if (player != null) {
+      if (player != null && releases == _releases) {
         _setPlayer(player);
       }
     } on SpotifyRemoteException {
@@ -929,12 +950,13 @@ class SpotifyPlayback implements Playback {
     if (_disposed || clientId.isEmpty) {
       return;
     }
+    final int releases = _releases;
     _events ??= _remote.events.listen(_onEvent);
     if (!await _remote.isSpotifyInstalled()) {
       return;
     }
     final String? token = await _token();
-    if (token == null || _disposed) {
+    if (token == null || _disposed || releases != _releases) {
       return;
     }
     try {
@@ -961,6 +983,11 @@ class SpotifyPlayback implements Playback {
     if (_disposed) {
       return;
     }
+    if (releases != _releases) {
+      // Something else plays by now.
+      await _remote.disconnect().catchError((Object _) {});
+      return;
+    }
     if (_wasInBackground) {
       // Rotor went to the background again while connecting, and hasn't
       // come back yet. (Control Center or notifications don't count: the
@@ -972,14 +999,13 @@ class SpotifyPlayback implements Playback {
     await _connected();
   }
 
-  Future<String?> _connect(String Function() startUri) async {
+  Future<String?> _connect(String Function() startUri, int releases) async {
     if (_disposed) {
       throw const ConnectionFailed();
     }
     if (clientId.isEmpty) {
       throw PlaybackNotSetUp(const SpotifyConfigMissing().message);
     }
-    final int releases = _releases;
     _events ??= _remote.events.listen(_onEvent);
     final bool installed;
     try {

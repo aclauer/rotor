@@ -207,6 +207,9 @@ class RotorPlayback implements Playback {
   /// Whether the player has something loaded, playing or paused.
   bool get hasItem => _hasItem;
 
+  /// Whether a selection is starting.
+  bool get isStarting => _starting != null;
+
   /// The device ID Spotify knows the player by now, if any.
   String? get deviceId => _isLost || _isLoading ? null : _player.deviceId;
 

@@ -42,8 +42,8 @@ PlayerState _playerState(String uri) => PlayerState(
   isPaused: false,
 );
 
-/// A test that starts once the login has been read and the player loaded, as the menus that play
-/// music only show then.
+/// A test that starts once the login has been read and the player has loaded,
+/// as when the user gets to a menu that plays.
 void testLoggedIn(String description, Future<void> Function() body) =>
     test(description, () async {
       await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -76,6 +76,9 @@ void main() {
 
   /// Whether Spotify refuses every play.
   late bool refusesPlay;
+
+  /// Whether the player shows nothing of what plays.
+  late bool showsNothing;
 
   /// What `GET /me/player` answers, or null for no device.
   late Map<String, Object?>? elsewhere;
@@ -131,7 +134,10 @@ void main() {
     if (path == '/play' && refusesPlay) {
       return http.Response('', 400);
     }
-    if (path == '/play' && device != null && device == page.deviceId) {
+    if (path == '/play' &&
+        !showsNothing &&
+        device != null &&
+        device == page.deviceId) {
       page.report(
         WebPlayerStateChanged(
           WebPlayerState(
@@ -184,7 +190,8 @@ void main() {
         accessToken: auth.accessToken,
         loadImage: (String url) async => Uint8List(1),
         inForeground: inForeground,
-        beforeLoad: hold,
+        beforeLoad: () =>
+            hold().timeout(PlaybackSwitch.holdTimeout, onTimeout: () {}),
       ),
       connect: ConnectPlayback(
         api: api,
@@ -222,6 +229,7 @@ void main() {
     sent = <String>[];
     shuffles = <String>[];
     refusesPlay = false;
+    showsNothing = false;
     elsewhere = null;
     lookDelay = Duration.zero;
     looksFail = false;
@@ -480,6 +488,19 @@ void main() {
       expect(playing(), 'spotify:track:there');
     });
 
+    testLoggedIn('is not looked for while a song starts', () async {
+      await playback.play(_song);
+      page.report(const WebPlayerStateChanged(null));
+      await pass(const Duration(milliseconds: 1500));
+      // The song doesn't show yet, and Spotify still names the device before.
+      showsNothing = true;
+      unawaited(playback.play(_song));
+      await pass(const Duration(milliseconds: 500));
+      elsewhere = playingOn('Kitchen');
+      await pass(const Duration(seconds: 4));
+      expect(playing(), isNot('spotify:track:there'));
+    });
+
     testLoggedIn('gives way without showing an old song', () async {
       await playback.play(_song);
       elsewhere = playingOn('Kitchen');
@@ -532,6 +553,16 @@ void main() {
       await playback.play(_song);
       expect(sent.last, '/play rotor-device');
     });
+  });
+
+  testLoggedIn('a keepalive that never stops holds up nothing', () async {
+    settings.set(BoolSetting.playInRotor, false);
+    await pass(const Duration(seconds: 1));
+    holdGate = Completer<void>();
+    settings.set(BoolSetting.playInRotor, true);
+    unawaited(playback.play(_song));
+    await pass(PlaybackSwitch.holdTimeout * 3);
+    expect(sent, <String>['/play rotor-device']);
   });
 
   group('once turned off or logged out, the page stays gone', () {

@@ -141,7 +141,7 @@ Future<void> main() async {
         final Future<void> held = activityController.hold();
         // The page needs the app's window, and the first screen comes first.
         await WidgetsBinding.instance.waitUntilFirstFrameRasterized;
-        await held;
+        await held.timeout(PlaybackSwitch.holdTimeout, onTimeout: () {});
       },
     ),
     connect: ConnectPlayback(
