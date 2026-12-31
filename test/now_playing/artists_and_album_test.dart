@@ -88,8 +88,12 @@ class _Library extends FakeSpotifyLibrary {
     return super.artistAlbums(artist, group);
   }
 
+  /// The IDs of the songs asked for.
+  final List<String> songsAsked = <String>[];
+
   @override
   Future<SpotifyTrack> track(String id) async {
+    songsAsked.add(id);
     await songGate?.future;
     return super.track(id);
   }
@@ -373,7 +377,7 @@ void main() {
       await holdCenter(tester);
       player.report(_playing(id: 'next'));
       await tester.pump(const Duration(seconds: 5));
-      expect(lookups(), 1);
+      expect(library.songsAsked, isNot(contains('next')));
       await pressMenu(tester);
       expect(rows(tester), atFirst);
       await tester.pump(ArtistsAndAlbumPanel.settleDelay);
