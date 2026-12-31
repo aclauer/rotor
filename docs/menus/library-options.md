@@ -20,6 +20,16 @@ A song's options also lead to its album and its artists (`SongLinks` in `lib/src
 - **Safe rows.** When a failed check is tried again, the row that changes the library comes back above these, so the highlight goes back to Get Info (`ListRows.order`).
 - **Not for** albums and artists, or for local files and episodes, which have no options.
 
+## Add Artist and Remove Artist
+
+A song's options end with a row that adds its artist to the library or removes them (`SongArtistRow` in `lib/src/library/song_artist_row.dart`), so the artist doesn't have to be opened first. The title says artist and the detail names them, and it's the last row, away from the song's own row, so it can't be taken for that one.
+
+- **The rules** are the same as in the artist's own options: adding happens at once, removing asks "Remove Artist?" with Cancel highlighted and says what it does in Spotify, and a login without the permission is asked for a new one first. Afterwards the row says Artist Added or Artist Removed for a second, and the screen goes back. The song and its artist never change at the same time.
+- **Finding out.** The row says "Checking Artist…" and does nothing until Rotor knows who the artist is and whether they're in the library: from the followed artists when they're loaded and up to date, else from one `GET /me/library/contains`. A song that only has names, such as the one on Now Playing, is looked up when the options open, once for this row and the two above.
+- **Several artists.** The row is "Artists…". It opens a list to pick from, and then the options of the artist picked.
+- **When finding out fails,** the row is "Check Artist Again", which tries again, as a turn past the end does, with the message below the rows. The row is there from the start, so no row moves.
+- An artist's own All Songs doesn't offer that artist again: holding any row of their menu does.
+
 ## Get Info
 
 Get Info (`GetInfo` in `lib/src/library/get_info.dart`) opens a read-only list of label and value rows about the song, album or artist, titled with its name, with the same art in the art panel. The center button does nothing on its rows; MENU goes back to the options.

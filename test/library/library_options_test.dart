@@ -991,7 +991,12 @@ void main() {
       // Get Info, the library row, and the artist's own row last.
       return source.value.items
           .skip(2)
-          .where((ListItem item) => item.title != SongArtistRow.checkingTitle)
+          .where(
+            (ListItem item) => !const <String>[
+              SongArtistRow.checkingTitle,
+              SongArtistRow.artistsTitle,
+            ].contains(item.title),
+          )
           .map((ListItem item) => '${item.title}: ${item.detail}')
           .toList();
     }

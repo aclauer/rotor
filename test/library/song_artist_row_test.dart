@@ -292,17 +292,19 @@ void main() {
       expect(library.libraryChanges, <String>['+spotify:artist:Ann']);
     });
 
-    testWidgets('a failed lookup leaves the row out, says why, and tries '
-        'again on a turn past the end', (WidgetTester tester) async {
+    testWidgets('a failed lookup says why, and the row tries again', (
+      WidgetTester tester,
+    ) async {
       library = FakeSpotifyLibrary()
         ..tracks['s'] = _song(<SpotifyArtist>[_ann, _bob])
         ..errors['track'] = const SpotifyApiUnreachable('offline');
       await openOnNowPlaying(tester);
-      expect(_titles(tester).last, SongLinks.artistTitle);
+      expect(_titles(tester), hasLength(5));
+      expect(_titles(tester).last, SongArtistRow.checkAgainTitle);
       expect(find.text('offline'), findsOneWidget);
 
       library.errors.clear();
-      await turnWheel(tester, 6);
+      await choose(tester, SongArtistRow.checkAgainTitle);
       expect(find.text('offline'), findsNothing);
       expect(_titles(tester).last, SongArtistRow.artistsTitle);
     });

@@ -20,7 +20,8 @@ import 'package:rotor/src/spotify/spotify_models.dart';
 /// they're in the library, it's [checkingTitle] and does nothing. A song
 /// with several artists has [artistsTitle] instead, which opens a list to
 /// pick one from and then that artist's options. When finding out fails,
-/// there's no row, and [error] says why until [retry].
+/// it's [checkAgainTitle], which tries again, and [error] says why. The row
+/// is there from the start, so no other row ever moves.
 ///
 /// The rules are the ones for every item: adding happens at once, removing
 /// asks first, and the login must have the permission.
@@ -35,6 +36,7 @@ class SongArtistRow extends ChangeNotifier {
   static const String removedTitle = 'Artist Removed';
   static const String confirmRemoveTitle = 'Remove Artist?';
   static const String checkingTitle = 'Checking Artist…';
+  static const String checkAgainTitle = 'Check Artist Again';
   static const String artistsTitle = 'Artists…';
 
   final RotorSpotify spotify;
@@ -76,6 +78,7 @@ class SongArtistRow extends ChangeNotifier {
     _changing = false;
     _error = null;
     unawaited(_find());
+    _changed();
   }
 
   Future<SpotifyTrack>? _full;
@@ -161,7 +164,7 @@ class SongArtistRow extends ChangeNotifier {
     onChanged,
   }) {
     if (_findFailed) {
-      return null;
+      return ListItem(title: checkAgainTitle, onSelect: (_) => retry());
     }
     final List<SpotifyArtist>? artists = _artists;
     if (artists == null) {
@@ -177,11 +180,19 @@ class SongArtistRow extends ChangeNotifier {
           if (enabled()) {
             onPick(
               context,
-              SongLinks.artistsList(
-                spotify,
-                artists,
-                onSelect: (BuildContext context, SpotifyArtist artist) =>
-                    SpotifyMenus.artistOptions(artist)(context),
+              ListSpec(
+                title: SongLinks.artistsListTitle,
+                items: <ListItem>[
+                  for (final SpotifyArtist artist in artists)
+                    ListItem(
+                      title: artist.name,
+                      art: SpotifyArt(
+                        SongLinks.withPhoto(spotify, artist).images,
+                      ),
+                      onSelect: SpotifyMenus.artistOptions(artist),
+                      showsChevron: true,
+                    ),
+                ],
               ),
             );
           }
