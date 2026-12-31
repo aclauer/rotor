@@ -533,12 +533,14 @@ void main() {
           // Holding Shuffle on its own screen opens the same options.
           await rotor.center();
           await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 2);
+          final int plays = rotor.spotify.plays;
+          expect(plays, greaterThan(0));
           await rotor.holdCenter();
           await rotor.waitUntil(
             'the options',
             () => rotor.rowTitles.length == 1,
           );
-          expect(rotor.player.currentName, second);
+          expect(rotor.spotify.plays, plays);
         }
       });
     }
@@ -564,10 +566,11 @@ void main() {
       await rotor.waitUntil('Shuffle', () => rotor.highlighted == 'Shuffle');
 
       // Holding Shuffle there opens the same options and plays nothing.
-      final String playing = rotor.player.currentName!;
+      final int plays = rotor.spotify.plays;
+      expect(plays, greaterThan(0));
       await rotor.holdCenter();
       await rotor.see('Get Info');
-      expect(rotor.player.currentName, playing);
+      expect(rotor.spotify.plays, plays);
       await rotor.menu();
       await rotor.choose(songs[2]);
       await rotor.seeNowPlaying(songs[2]);
