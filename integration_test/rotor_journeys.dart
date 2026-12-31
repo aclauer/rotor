@@ -1555,7 +1555,7 @@ void main() {
       final String song = FakeCatalog.nameOf(album(rotor.spotify).first);
       await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio', song]);
       await rotor.seeNowPlaying(song);
-      await rotor.center();
+      // The panel is as it was left.
       await seeInTime(rotor);
       expect(rotor.spotify.lrclib.requests, hasLength(1));
 
