@@ -435,6 +435,23 @@ void main() {
       });
     });
 
+    test('answer at the change when there is no widget to save it for', () {
+      run((FakeAsync async) {
+        widget.added = false;
+        playback.report(_player());
+        async.flushMicrotasks();
+        final List<bool> answers = <bool>[];
+        unawaited(widget.press(HomeWidgetCommand.next).then(answers.add));
+        async.flushMicrotasks();
+        expect(answers, isEmpty);
+
+        playback.report(_player(uri: 'spotify:track:b'));
+        async.flushMicrotasks();
+        expect(answers, <bool>[true]);
+        expect(widget.calls, isEmpty);
+      });
+    });
+
     test('answer after a while when nothing changes', () {
       run((FakeAsync async) {
         playback.report(_player());

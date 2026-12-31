@@ -279,6 +279,8 @@ class HomeWidgetController {
         _forget();
         await _widget.clear();
       }
+      // There's nothing to save for them.
+      _answerPresses(player);
       return;
     }
     if (imageRef != null && imageRef != _coverRef) {
@@ -303,12 +305,17 @@ class HomeWidgetController {
         : Timer.periodic(confirmEvery, (_) => unawaited(_refresh()));
     await _widget.show(player, cover: cover);
     if (isChange) {
-      for (final _Press press in _awaitingChange) {
-        // Not what was reported before the press, but saved only now.
-        if (!(player.reportedAt?.isBefore(press.at) ?? false) &&
-            !press.changed.isCompleted) {
-          press.changed.complete();
-        }
+      _answerPresses(player);
+    }
+  }
+
+  /// Lets the buttons pressed before [player] was reported answer. One
+  /// pressed after it still waits for its own result.
+  void _answerPresses(PlayerState player) {
+    for (final _Press press in _awaitingChange) {
+      if (!(player.reportedAt?.isBefore(press.at) ?? false) &&
+          !press.changed.isCompleted) {
+        press.changed.complete();
       }
     }
   }
