@@ -87,10 +87,10 @@ Settings → Backlight (`MenuTree.backlightOptions`) chooses how long the screen
 
 ## Podcast speed
 
-Settings → Podcasts (`MenuTree.podcastSettings`) has one row, Speed, with the current speed as its detail and a chevron. It opens the choices, Spotify, 0.5×, 0.8×, 1×, 1.2×, 1.5× and 2×, as a choice list like Sorting: a check mark on the current one, the highlight starting on it, and the center button picking one at once with one tick. A screen reader hears "Spotify, Selected".
+Settings → Podcasts (`MenuTree.podcastSettings`) has one row, Speed, with the current speed as its detail and a chevron. Where "Spotify's Setting" doesn't fit in the row, such as on a 320 pt phone with Large Text, the row says "Spotify" (`PodcastSpeed.shortLabel`). It opens the choices, Spotify's Setting, 0.5×, 0.8×, 1×, 1.2×, 1.5× and 2×, as a choice list like Sorting: a check mark on the current one, the highlight starting on it, and the center button picking one at once with one tick. A screen reader hears "Spotify's Setting, Selected".
 
-- `PodcastSpeed` (`lib/src/settings/rotor_settings.dart`) is the choices, each a `SettingChoice` with its rate and label. The first and default, Spotify (`PodcastSpeed.spotify`), has no rate: Rotor leaves the speed to Spotify and sends nothing. 1× is a choice of its own, which sets normal speed.
-- It's saved under `podcast_speed` as the rate's text (`PodcastSpeed.saved`, such as `1.5`), or `spotify`. A missing value, or one that isn't one of the choices, reads as Spotify.
+- `PodcastSpeed` (`lib/src/settings/rotor_settings.dart`) is the choices, each a `SettingChoice` with its rate and label. The first and default, Spotify's Setting (`PodcastSpeed.spotify`), has no rate: Rotor leaves the speed to Spotify and sends nothing. 1× is a choice of its own, which sets normal speed.
+- It's saved under `podcast_speed` as the rate's text (`PodcastSpeed.saved`, such as `1.5`), or `spotify`. A missing value, or one that isn't one of the choices, reads as Spotify's Setting.
 - The list is fixed rather than read from Spotify, so it works while not connected. Spotify's own list (`getAvailablePodcastPlaybackSpeeds`) is only read when a speed is set: the bridge sets the closest one Spotify offers. See [Playback](playback.md#podcast-speed) for when it's sent.
 
 ## Large Text
@@ -130,7 +130,7 @@ Settings → About (`AboutMenu`, `lib/src/settings/about_menu.dart`) is the firs
 | Songs, Albums, Artists, Playlists, Podcasts | How many the library has: Liked Songs, saved albums, followed artists, playlists and saved shows |
 | Capacity | ∞ (a screen reader hears "Unlimited"): the Spotify catalog has no size |
 | Version | The app's version and build, such as "0.1.0 (1)", from its package info ([`package_info_plus`](https://pub.dev/packages/package_info_plus)) |
-| Serial | This install's serial number |
+| Serial | This install's serial number, with a chevron, since it opens the back of the device |
 
 - **Counts** come from the cached library lists (`RotorSpotify.savedTracks` and the others), the same ones the menus show. `CachedList.total` is the number of items once a list is whole, else Spotify's count from the last page loaded. Opening About warms the first page of each list not loaded yet, one at a time (`CachedList.warm`), so the counts fill in; the rows update as the lists load. A count shows "Loading…" until known, and "—" while logged out or after its list failed. Numbers use the phone's locale, such as "1,234".
 - **Version** shows "Loading…" until it's read, and "—" if it can't be.
@@ -144,7 +144,7 @@ The center button on Serial fades the screen into the back of the device (`Devic
 
 Settings → Engraving (`EngravingScreen`, `lib/src/settings/engraving_screen.dart`) has two lines to type, each a rounded field in the search field's style (`EngravingField`) with its placeholder ("Line 1", "Line 2") while empty. The first line has the keyboard when the screen opens.
 
-- A line holds up to 24 characters (`RotorSettings.engravingLineLength`). Every change is saved at once under `engraving`, as the two lines joined by a line break, without surrounding spaces; clearing both removes it.
+- A line holds up to 24 characters (`RotorSettings.engravingLineLength`), and shows how many it holds on its right, "12/24" (`EngravingScreen.count`). Below the lines, a hint says what the center button does: "Center: next line" on the first, "Center: done" on the second while typing in it (`EngravingScreen.hint`). It's hidden when a press would do nothing, and while the phone's keyboard is up, which has its own Next and Done. A screen reader hears the count with the line ("12 of 24 characters"). Every change is saved at once under `engraving`, as the two lines joined by a line break, without surrounding spaces; clearing both removes it.
 - The wheel moves between the lines, with one tick. The center button and the keyboard's Next go to the second line; on the second, they (and Done) put the keyboard away. Typing keeps the screen lit. MENU goes back.
 
 **Privacy.** The engraving and the serial number are kept in the settings store on the phone only. Rotor never sends them to Spotify or anywhere else.
@@ -162,7 +162,7 @@ Settings → Engraving (`EngravingScreen`, `lib/src/settings/engraving_screen.da
 - `test/screens/list_screen_test.dart` checks Large Text on a 320 x 568 pt phone: whole rows with the highlight in view, ellipsized titles and details, the art panel, and a golden image.
 - `test/spotify/spotify_devices_test.dart`: device parsing (IDs that are null or empty, restricted devices, entries skipped), type labels, the requests and the transfer body, 204 from `GET /me/player`, and the Premium, 403, 404 and network errors.
 - `test/settings/speakers_menu_test.dart` drives the app: the rows, their types and the check, the None row with no active device, moving playback with and without something playing, the check moving, devices that can't be chosen, the empty message, a new load each time the screen opens, the error messages and the retry, the login row, and golden images of the list and the empty state.
-- `test/settings/about_test.dart`: the serial number (made once, its format, kept across a relaunch, a bad saved value made again), the engraving (trimming, cutting, clearing, saving), Settings → About driven in the app (the counts with a fake library, logged out, the version loading, failing and read) and the back of the device (its text, the fade, center and MENU going back), Settings → Engraving (typing both lines, the center button and the wheel moving between them, the length limit, opening with the saved lines), and a golden image of the back.
+- `test/settings/about_test.dart`: the serial number (made once, its format, kept across a relaunch, a bad saved value made again), the engraving (trimming, cutting, clearing, saving), Settings → About driven in the app (the counts with a fake library, logged out, the version loading, failing and read) and the back of the device (its text, the fade, center and MENU going back), Settings → Engraving (typing both lines, the center button and the wheel moving between them, the length limit, the counts and the hint, and both fitting a narrow phone with Large Text, opening with the saved lines), and a golden image of the back.
 - `FakeClickSound`, `FakeSettingsStore` and `FakeSpotifyDevices` are in `test/support/`.
 
 The sound's feel and volume, mixing with Spotify, and the silent switch can only be checked on a phone, and so can moving playback to a real speaker.

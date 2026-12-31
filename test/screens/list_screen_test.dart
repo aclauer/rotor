@@ -259,13 +259,13 @@ Widget _bare(
   );
 }
 
-/// Settings with Large Text on.
 /// The drawn text [text].
 RenderParagraph _paragraph(WidgetTester tester, String text) =>
     tester.renderObject<RenderParagraph>(
       find.descendant(of: find.text(text), matching: find.byType(RichText)),
     );
 
+/// Settings with Large Text on.
 RotorSettings _largeText() =>
     RotorSettings(MemorySettingsStore(<String, bool>{'large_text': true}));
 
