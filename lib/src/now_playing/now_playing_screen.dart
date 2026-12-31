@@ -26,7 +26,7 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// What the panel under the progress bar shows, in the order the center
 /// button goes through them.
 enum NowPlayingPanel {
-  none(value: 'none', label: 'No lyrics'),
+  none(value: 'none', label: 'Panel closed'),
   lyrics(value: 'lyrics', label: 'Lyrics');
 
   const NowPlayingPanel({required this.value, required this.label});
@@ -555,6 +555,26 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     );
   }
 
+  // The panel as last built. The same widget again isn't rebuilt, so the time
+  // changing each second doesn't lay out and repaint its lines.
+  LyricsPanel? _lyricsPanel;
+
+  LyricsPanel _lyricsPanelFor(PlayerState player) {
+    final LyricsLibrary library = LyricsScope.maybeOf(context)!;
+    final LyricsPanel? last = _lyricsPanel;
+    return last != null && last.player == player && last.library == library
+        ? last
+        : _lyricsPanel = LyricsPanel(
+            key: _lyrics,
+            player: player,
+            position: _shownPosition,
+            library: library,
+            onChanged: _panelChanged,
+          );
+  }
+
+  void _panelChanged() => setState(() {});
+
   WheelSemanticsValue? _semanticsValue(PlayerState? player) {
     if (_starting || player == null || !player.hasTrack) {
       return null;
@@ -708,13 +728,9 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
                   if (panel == NowPlayingPanel.lyrics) ...<Widget>[
                     Container(height: 1, color: theme.titleBarDividerColor),
                     Expanded(
-                      child: LyricsPanel(
-                        key: _lyrics,
-                        player: player,
-                        position: _shownPosition,
-                        library: LyricsScope.maybeOf(context)!,
-                        onChanged: () => setState(() {}),
-                      ),
+                      // Its own layer: the gliding lines mustn't repaint the
+                      // rest of the screen.
+                      child: RepaintBoundary(child: _lyricsPanelFor(player)),
                     ),
                   ],
                 ],

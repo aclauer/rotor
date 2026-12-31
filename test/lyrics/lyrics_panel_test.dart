@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -343,6 +344,64 @@ void main() {
       await tester.pump(LyricsPanel.scrollDuration);
       await tester.pump();
       expect(highlighted(tester), 'Placeholder line 11');
+      playback.report(_playing());
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('gliding paints only the lines, and the time doesn\'t', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await tester.pumpAndSettle();
+      final RenderObject lines = tester.renderObject(find.byType(LyricsPanel));
+      final RenderObject screen = tester.renderObject(
+        find.byType(NowPlayingScreen),
+      );
+      bool isIn(RenderObject parent, RenderObject object) {
+        for (RenderObject? at = object; at != null; at = at.parent) {
+          if (identical(at, parent)) {
+            return true;
+          }
+        }
+        return false;
+      }
+
+      /// Whether [frame] paints in the panel, and whether it paints any text of
+      /// the screen outside it.
+      Future<({bool panel, bool rest})> painted(Duration frame) async {
+        final Set<RenderObject> objects = <RenderObject>{};
+        debugOnProfilePaint = objects.add;
+        await tester.pump(frame);
+        debugOnProfilePaint = null;
+        return (
+          panel: objects.any((RenderObject object) => isIn(lines, object)),
+          rest: objects.any(
+            (RenderObject object) =>
+                object is RenderParagraph &&
+                isIn(screen, object) &&
+                !isIn(lines, object),
+          ),
+        );
+      }
+
+      playback.report(_playing(position: const Duration(seconds: 100)));
+      // The time changes too, in the first frame.
+      expect(await painted(Duration.zero), (panel: true, rest: true));
+      const Duration frame = Duration(milliseconds: 50);
+      expect(await painted(frame), (panel: true, rest: false));
+      expect(await painted(frame), (panel: true, rest: false));
+      await tester.pumpAndSettle();
+
+      // A second passes with no new line.
+      playback.report(
+        _playing(position: const Duration(seconds: 101), paused: false),
+      );
+      await tester.pump();
+      await tester.pump(frame);
+      expect(await painted(const Duration(seconds: 1)), (
+        panel: false,
+        rest: true,
+      ));
       playback.report(_playing());
       await tester.pumpAndSettle();
     });

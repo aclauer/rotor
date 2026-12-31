@@ -101,7 +101,7 @@ class LyricsPanelState extends State<LyricsPanel>
   int? _readLine;
 
   // How far down the lines are scrolled, and the scroll under way.
-  double _offset = 0;
+  final ValueNotifier<double> _offset = ValueNotifier<double>(0);
   double _from = 0;
   double _to = 0;
   late final AnimationController _scroll = AnimationController(
@@ -117,7 +117,7 @@ class LyricsPanelState extends State<LyricsPanel>
 
   /// How far down the lines are scrolled.
   @visibleForTesting
-  double get offset => _offset;
+  double get offset => _offset.value;
 
   /// Whether the wheel scrolls the lines: they have no times, and don't all
   /// fit.
@@ -166,6 +166,7 @@ class LyricsPanelState extends State<LyricsPanel>
     widget.position.removeListener(_positionChanged);
     _timer?.cancel();
     _scroll.dispose();
+    _offset.dispose();
     super.dispose();
   }
 
@@ -241,7 +242,7 @@ class LyricsPanelState extends State<LyricsPanel>
     _rows = null;
     _readLine = null;
     _scroll.stop();
-    _offset = _to = 0;
+    _from = _to = _offset.value = 0;
     _current = _lineNow();
   }
 
@@ -262,7 +263,7 @@ class LyricsPanelState extends State<LyricsPanel>
     if (offset == null || offset == _to) {
       return;
     }
-    _from = _offset;
+    _from = _offset.value;
     _to = offset;
     // iOS reports Reduce Motion on its own, apart from animations off.
     if (MediaQuery.disableAnimationsOf(context) ||
@@ -275,12 +276,14 @@ class LyricsPanelState extends State<LyricsPanel>
 
   void _jumpTo(double offset) {
     _scroll.stop();
-    setState(() => _offset = _to = offset);
+    setState(() => _from = _to = _offset.value = offset);
   }
 
   void _scrolled() {
     final double done = Curves.easeInOut.transform(_scroll.value);
-    setState(() => _offset = _from + (_to - _from) * done);
+    // Moves the lines without a rebuild, which would lay out and paint the
+    // whole screen.
+    _offset.value = _from + (_to - _from) * done;
   }
 
   /// Scrolls the lines by a row's height, and returns whether they moved.
@@ -399,7 +402,7 @@ class LyricsPanelState extends State<LyricsPanel>
       // New lines or a new size: go straight to the right place.
       _rows = rows;
       _scroll.stop();
-      _offset = _to = _lyrics is SyncedLyrics
+      _from = _to = _offset.value = _lyrics is SyncedLyrics
           ? rows.offsetOf(_current)
           : _to.clamp(0, rows.maxOffset);
       final VoidCallback? onChanged = widget.onChanged;
@@ -412,35 +415,37 @@ class LyricsPanelState extends State<LyricsPanel>
       }
     }
     final List<LyricsLine> lines = rows.lines;
+    // The rows in view anywhere on the way of a glide.
+    final double top = math.min(_from, _to);
+    final double bottom = math.max(_from, _to);
+    final List<int> shown = <int>[
+      for (int i = 0; i <= lines.length; i++)
+        if (rows.isBetween(i, top, bottom)) i,
+    ];
     return Stack(
+      fit: StackFit.expand,
       children: <Widget>[
-        for (int i = 0; i <= lines.length; i++)
-          if (rows.isVisible(i, _offset))
-            Positioned(
-              top: rows.tops[i] - _offset,
-              left: 0,
-              right: 0,
-              height: rows.heightOf(i),
-              child: i == lines.length
-                  ? _LineRow(LyricsPanel.credit, theme.listDetailTextStyle)
-                  : lines[i].isBreak
-                  ? const SizedBox.shrink()
-                  : i == _current
-                  ? DecoratedBox(
-                      key: LyricsPanel.currentLineKey,
-                      decoration: BoxDecoration(
-                        gradient: theme.selectionGradient,
-                      ),
-                      child: _LineRow(
-                        lines[i].text,
-                        theme.listSelectedTextStyle,
-                      ),
-                    )
-                  : _LineRow(lines[i].text, theme.listTextStyle),
-            ),
+        Flow(
+          delegate: _GlideDelegate(rows, shown, _offset),
+          children: <Widget>[
+            for (final int i in shown)
+              if (i == lines.length)
+                _LineRow(LyricsPanel.credit, theme.listDetailTextStyle)
+              else if (lines[i].isBreak)
+                const SizedBox.shrink()
+              else if (i == _current)
+                DecoratedBox(
+                  key: LyricsPanel.currentLineKey,
+                  decoration: BoxDecoration(gradient: theme.selectionGradient),
+                  child: _LineRow(lines[i].text, theme.listSelectedTextStyle),
+                )
+              else
+                _LineRow(lines[i].text, theme.listTextStyle),
+          ],
+        ),
         // An edge with nothing past it stays clear.
-        if (_offset > 0) _Fade(isTop: true, color: theme.screenBackground),
-        if (_offset < rows.maxOffset)
+        if (bottom > 0) _Fade(isTop: true, color: theme.screenBackground),
+        if (top < rows.maxOffset)
           _Fade(isTop: false, color: theme.screenBackground),
       ],
     );
@@ -545,8 +550,9 @@ class _Rows {
   /// How far the rows can scroll.
   double get maxOffset => math.max(0, tops.last - size.height);
 
-  bool isVisible(int row, double offset) =>
-      tops[row + 1] > offset && tops[row] < offset + size.height;
+  /// Whether [row] is in view at some offset from [first] to [last].
+  bool isBetween(int row, double first, double last) =>
+      tops[row + 1] > first && tops[row] < last + size.height;
 
   /// The offset that shows [line] in the middle, or from its top when it's
   /// taller than the screen. A line of -1 shows the first.
@@ -568,6 +574,47 @@ class _Rows {
     }
     return 0;
   }
+}
+
+/// Puts the rows [shown] of [rows] where they go when scrolled to [offset],
+/// again on each change, without a rebuild or a layout.
+class _GlideDelegate extends FlowDelegate {
+  _GlideDelegate(this.rows, this.shown, this.offset) : super(repaint: offset);
+
+  final _Rows rows;
+  final List<int> shown;
+  final ValueListenable<double> offset;
+
+  @override
+  BoxConstraints getConstraintsForChild(int i, BoxConstraints constraints) =>
+      BoxConstraints.tightFor(
+        width: constraints.maxWidth,
+        height: rows.heightOf(shown[i]),
+      );
+
+  @override
+  void paintChildren(FlowPaintingContext context) {
+    for (int i = 0; i < context.childCount; i++) {
+      context.paintChild(
+        i,
+        transform: Matrix4.translationValues(
+          0,
+          rows.tops[shown[i]] - offset.value,
+          0,
+        ),
+      );
+    }
+  }
+
+  @override
+  bool shouldRelayout(_GlideDelegate oldDelegate) =>
+      rows != oldDelegate.rows || !listEquals(shown, oldDelegate.shown);
+
+  @override
+  bool shouldRepaint(_GlideDelegate oldDelegate) =>
+      rows != oldDelegate.rows ||
+      offset != oldDelegate.offset ||
+      !listEquals(shown, oldDelegate.shown);
 }
 
 /// Lets the lines fade out at the edge of the panel instead of being cut.
