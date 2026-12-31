@@ -92,8 +92,8 @@ Future<void> playAndOpenNowPlaying(
     return;
   }
   // What Spotify may not have reported yet, as the track or the context:
-  // for a shuffle, any of its URIs, since a fallback may have played. A
-  // track in a context was already checked to start.
+  // for a shuffle, any of its URIs, since a fallback or its queue may have
+  // played. A track in a context was already checked to start.
   final Set<String> startingUris = switch (request) {
     PlayTrack(:final String uri) ||
     PlayContext(:final String uri) => <String>{uri},
@@ -102,6 +102,7 @@ Future<void> playAndOpenNowPlaying(
       request.contextUri,
       ?request.alternativeContextUri,
       ?request.fallbackTrackUri,
+      ...request.queueUris,
     },
     PlayInContext() => const <String>{},
   };

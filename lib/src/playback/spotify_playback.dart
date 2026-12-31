@@ -316,6 +316,8 @@ class SpotifyPlayback implements Playback {
             'Playback: played through the Web API after a device lookup',
           WebPlayPath.activeDevice =>
             'Playback: played through the Web API on the active device',
+          WebPlayPath.givenDevice =>
+            'Playback: played through the Web API on the given device',
         });
         if (_state.value.connection != PlaybackConnection.connected) {
           await _connectQuietly();

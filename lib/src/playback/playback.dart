@@ -274,11 +274,14 @@ sealed class PlayRequest {
   /// A whole playlist or collection ([contextUri]) with shuffle on, so it
   /// starts at a random track. If Spotify refuses the context,
   /// [alternativeContextUri] is tried, if given, and then
-  /// [fallbackTrackUri] plays, if given, with shuffle still on.
+  /// [fallbackTrackUri] plays, if given, with shuffle still on. A player
+  /// that can't shuffle the context plays [queueUris], tracks of it in a
+  /// random order, instead.
   const factory PlayRequest.shuffle(
     String contextUri, {
     String? alternativeContextUri,
     String? fallbackTrackUri,
+    List<String> queueUris,
   }) = PlayShuffled;
 
   /// What Spotify should start when Rotor has to switch to it to connect.
@@ -437,6 +440,7 @@ final class PlayShuffled extends PlayRequest {
     this.contextUri, {
     this.alternativeContextUri,
     this.fallbackTrackUri,
+    this.queueUris = const <String>[],
   });
 
   final String contextUri;
@@ -448,6 +452,10 @@ final class PlayShuffled extends PlayRequest {
   /// A track to play if Spotify refuses every context URI.
   final String? fallbackTrackUri;
 
+  /// Tracks of the context in a random order, for a player that can't start
+  /// the context by its URI or can't turn shuffle on. Empty for none.
+  final List<String> queueUris;
+
   @override
   String get startUri => contextUri;
 
@@ -456,11 +464,16 @@ final class PlayShuffled extends PlayRequest {
       other is PlayShuffled &&
       other.contextUri == contextUri &&
       other.alternativeContextUri == alternativeContextUri &&
-      other.fallbackTrackUri == fallbackTrackUri;
+      other.fallbackTrackUri == fallbackTrackUri &&
+      listEquals(other.queueUris, queueUris);
 
   @override
-  int get hashCode =>
-      Object.hash(contextUri, alternativeContextUri, fallbackTrackUri);
+  int get hashCode => Object.hash(
+    contextUri,
+    alternativeContextUri,
+    fallbackTrackUri,
+    Object.hashAll(queueUris),
+  );
 
   @override
   String toString() => 'PlayRequest.shuffle($contextUri)';

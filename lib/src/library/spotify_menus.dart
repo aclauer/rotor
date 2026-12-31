@@ -491,6 +491,9 @@ abstract final class SpotifyMenus {
   /// [likedSongsAlternativeUri], as when a liked song is selected. Without
   /// the profile, only [likedSongsAlternativeUri]. If Spotify refuses both,
   /// a random liked song plays, picked from those loaded so far, if any.
+  ///
+  /// The request also lists up to [maxQueue] random songs of those loaded so
+  /// far, for a player that can't shuffle the collection itself.
   static PlayRequest shuffleLikedSongs(RotorSpotify spotify) {
     final String? userId = spotify.account.profile?.id;
     final List<SpotifyTrack> loaded = spotify.savedTracks.items
@@ -499,15 +502,22 @@ abstract final class SpotifyMenus {
     final String? fallback = loaded.isEmpty
         ? null
         : loaded[random.nextInt(loaded.length)].uri;
+    final List<String> queue = <String>[
+      for (final SpotifyTrack track in loaded)
+        if (track.uri.startsWith('spotify:track:')) track.uri,
+    ]..shuffle(random);
+    final List<String> queueUris = queue.take(maxQueue).toList();
     return userId == null
         ? PlayRequest.shuffle(
             likedSongsAlternativeUri,
             fallbackTrackUri: fallback,
+            queueUris: queueUris,
           )
         : PlayRequest.shuffle(
             likedSongsUri(userId),
             alternativeContextUri: likedSongsAlternativeUri,
             fallbackTrackUri: fallback,
+            queueUris: queueUris,
           );
   }
 

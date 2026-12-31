@@ -138,6 +138,11 @@ void main() {
     final PlayShuffled request = playback.requests.single as PlayShuffled;
     expect(request.fallbackTrackUri, _liked[2].uri);
     expect(request.contextUri, SpotifyMenus.likedSongsUri(fakeProfile.id));
+    // Every loaded song is listed for a player that can't shuffle them.
+    expect(
+      request.queueUris,
+      unorderedEquals(_liked.map((SpotifyTrack track) => track.uri)),
+    );
     await finish(tester);
   });
 
