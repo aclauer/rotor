@@ -77,6 +77,27 @@ class RotorSpotify {
   /// The URI of each song added to Up Next, as it's added.
   Stream<String> get addedToUpNext => _addedToUpNext.stream;
 
+  // When each song was last added, for [recentlyAddedToUpNext].
+  final Map<String, DateTime> _addedAt = <String, DateTime>{};
+
+  /// How long Spotify may take to list a song added to Up Next.
+  static const Duration recently = Duration(seconds: 10);
+
+  /// The URIs of the songs added in the last moments ([recently]), which
+  /// Spotify may not list yet.
+  Set<String> get recentlyAddedToUpNext {
+    final DateTime now = clock();
+    _addedAt.removeWhere(
+      (_, DateTime at) => now.difference(at).abs() > recently,
+    );
+    return _addedAt.keys.toSet();
+  }
+
+  void _noteAdded(String uri) {
+    _addedAt[uri] = clock();
+    _addedToUpNext.add(uri);
+  }
+
   /// Adds the song [uri] to what plays next. While it's being added, another
   /// call for it waits for that one, so a song chosen twice is added once.
   Future<void> addToUpNext(String uri) =>
@@ -90,11 +111,11 @@ class RotorSpotify {
       loadFailed(error);
       if (error is SpotifyOutcomeUnknown) {
         // It may be there: let an open list look.
-        _addedToUpNext.add(uri);
+        _noteAdded(uri);
       }
       rethrow;
     }
-    _addedToUpNext.add(uri);
+    _noteAdded(uri);
   }
 
   /// The current time, for Recently Played times.

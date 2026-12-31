@@ -21,7 +21,7 @@ The list is read with `GET /me/player/queue`, for whichever device plays, with a
 
 ## Adding a song
 
-[Add to Up Next](menus/library-options.md#add-to-up-next) in a song's options adds it to Spotify's queue. An open Up Next page reads the list again after 700 ms, and if the song isn't in it yet, after 1 and 2 more seconds. The highlight stays on its song (`ListRows.ids`).
+[Add to Up Next](menus/library-options.md#add-to-up-next) in a song's options adds it to Spotify's queue. An open Up Next page reads the list again after 700 ms, and if the song isn't in it yet, after 1 and 2 more seconds. A page opened within 10 seconds of adding one waits for it the same way. The highlight stays on its song (`ListRows.ids`).
 
 Spotify puts the song after the ones the user queued before it, and has no way to put it first, to take a song off, or to move one. So Rotor offers no Play Next, which would be untrue while other songs are queued. That a queued song plays before the rest of the playlist or album is how the Spotify app works; the Web API's docs don't say it.
 

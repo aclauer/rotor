@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -147,9 +148,34 @@ void main() {
               () => Completer<http.Response>().future,
               isA<SpotifyOutcomeUnknown>(),
             ),
+            // The connection may have broken after the request went out.
             (
-              () => throw http.ClientException('offline'),
+              () => throw http.ClientException('Connection closed'),
+              isA<SpotifyOutcomeUnknown>(),
+            ),
+            (
+              () => throw const SocketException('Write failed'),
+              isA<SpotifyOutcomeUnknown>(),
+            ),
+            // No connection was made.
+            (
+              () => throw const SocketException('Failed host lookup: x'),
               isA<SpotifyApiUnreachable>(),
+            ),
+            (
+              () => throw const SocketException('Connection failed'),
+              isA<SpotifyApiUnreachable>(),
+            ),
+            (
+              () => throw const HandshakeException(),
+              isA<SpotifyApiUnreachable>(),
+            ),
+            (
+              () => http.Response(
+                '{"error": {"status": 403, "message": "Premium required"}}',
+                403,
+              ),
+              isA<SpotifyPremiumRequired>(),
             ),
           ]) {
         await expectLater(add(answer), throwsA(error));

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/library/library_options.dart';
+import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/lyrics/lrclib.dart';
 import 'package:rotor/src/lyrics/lyrics_library.dart';
 import 'package:rotor/src/lyrics/lyrics_view.dart';
@@ -321,6 +322,23 @@ void main() {
       await tester.pump(UpNextSource.retryDelays.first);
       await tester.pump();
       expect(rows(tester), hasLength(5));
+    });
+
+    testWidgets('just before the page opens is waited for too', (
+      WidgetTester tester,
+    ) async {
+      await start(tester, withLyrics: false);
+      final RotorSpotify spotify = SpotifyScope.maybeOf(
+        tester.element(find.byType(NowPlayingScreen)),
+      )!;
+      await spotify.addToUpNext('spotify:track:Evening');
+      player.hidesAdded = true;
+      await pressCenter(tester);
+      expect(rows(tester), isEmpty);
+      player.hidesAdded = false;
+      await tester.pump(UpNextSource.retryDelays.first);
+      await tester.pump();
+      expect(rows(tester).first, 'Evening');
     });
 
     testWidgets('that never shows stops being asked for', (

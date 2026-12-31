@@ -214,16 +214,31 @@ class SpotifyWebApi {
           .then(http.Response.fromStream)
           .timeout(requestTimeout);
     } on TimeoutException {
-      throw const SpotifyApiUnreachable(
-        'Spotify took too long to answer.',
-        timedOut: true,
-      );
-    } on http.ClientException {
-      throw const SpotifyApiUnreachable('Could not reach Spotify.');
-    } on IOException {
-      throw const SpotifyApiUnreachable('Could not reach Spotify.');
+      throw const SpotifyApiUnreachable('Spotify took too long to answer.');
+    } on http.ClientException catch (error) {
+      throw _unreachable(error);
+    } on IOException catch (error) {
+      throw _unreachable(error);
     }
   }
+
+  static SpotifyApiUnreachable _unreachable(Exception error) =>
+      SpotifyApiUnreachable(
+        'Could not reach Spotify.',
+        mayHaveArrived: !_neverConnected(error),
+      );
+
+  /// Whether [error] says that no connection was made, so nothing was sent:
+  /// the host wasn't found, didn't take the connection, or the secure
+  /// connection couldn't be set up. Dart tells these from a connection that
+  /// broke later only by the message.
+  static bool _neverConnected(Exception error) => switch (error) {
+    HandshakeException() => true,
+    SocketException(:final String message) =>
+      message.startsWith('Failed host lookup') ||
+          message.startsWith('Connection failed'),
+    _ => false,
+  };
 
   /// Whether a 429 says the quota is used up: `{"error": {"reason":
   /// "QUOTA_EXCEEDED"}}`. Any other body, including none, is a rate limit.

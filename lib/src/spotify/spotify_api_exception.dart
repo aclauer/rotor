@@ -12,11 +12,11 @@ sealed class SpotifyApiException implements Exception {
 
 /// The network failed or Spotify took too long to answer.
 final class SpotifyApiUnreachable extends SpotifyApiException {
-  const SpotifyApiUnreachable(super.message, {this.timedOut = false});
+  const SpotifyApiUnreachable(super.message, {this.mayHaveArrived = true});
 
-  /// Whether the request went out and no answer came in time, so Spotify may
-  /// still have done what it asked for.
-  final bool timedOut;
+  /// Whether the request may have reached Spotify, which may then have done
+  /// what it asked for. False only when no connection was ever made.
+  final bool mayHaveArrived;
 }
 
 /// Spotify may or may not have done what a request asked for, and asking

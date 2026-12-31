@@ -35,9 +35,14 @@ abstract interface class SpotifyQueue {
 /// so. Such a list is cut to what it repeats, and to nothing when that's
 /// only the song playing.
 class SpotifyWebQueue implements SpotifyQueue {
-  const SpotifyWebQueue(this.api);
+  const SpotifyWebQueue(this.api, {SpotifyWebApi? commands})
+    : _commands = commands ?? api;
 
   final SpotifyWebApi api;
+
+  /// Sends what changes the queue. It should fail rather than wait, so a song
+  /// is never added long after the user asked for it.
+  final SpotifyWebApi _commands;
 
   /// How many entries Spotify sends. Its docs don't say.
   static const int pageLength = 20;
@@ -79,14 +84,15 @@ class SpotifyWebQueue implements SpotifyQueue {
   @override
   Future<void> add(String uri) async {
     try {
-      await api.send(
+      await _commands.send(
         'POST',
-        api.endpoint('me/player/queue', <String, String>{'uri': uri}),
+        _commands.endpoint('me/player/queue', <String, String>{'uri': uri}),
       );
     } on SpotifyApiNotFound {
       throw const SpotifyNothingPlaying();
     } on SpotifyApiForbidden catch (error) {
-      if (error.reason == SpotifyWebDevices.premiumRequiredReason) {
+      if (error.reason == SpotifyWebDevices.premiumRequiredReason ||
+          (error.detail?.toLowerCase().contains('premium') ?? false)) {
         throw const SpotifyPremiumRequired();
       }
       if (error.isMissingScope) {
@@ -94,7 +100,7 @@ class SpotifyWebQueue implements SpotifyQueue {
       }
       throw const SpotifyDeviceRefused("This device doesn't take songs.");
     } on SpotifyApiUnreachable catch (error) {
-      if (error.timedOut) {
+      if (error.mayHaveArrived) {
         throw const SpotifyOutcomeUnknown(_unknown);
       }
       rethrow;

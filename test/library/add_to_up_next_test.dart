@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/click_wheel/click_wheel.dart';
@@ -10,6 +12,7 @@ import 'package:rotor/src/library/song_links.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 
@@ -37,14 +40,17 @@ void main() {
     WidgetTester tester, {
     String uri = 'spotify:track:Amber',
     bool withQueue = true,
+    Phone phone = iPhone17Pro,
+    RotorSettings? settings,
   }) async {
-    usePhone(tester, iPhone17Pro);
+    usePhone(tester, phone);
     player = FakeQueuePlayer(fakeTrack('Now'), <SpotifyTrack?>[]);
     library = FakeSpotifyLibrary(savedTrackList: <SpotifyTrack>[]);
     await tester.pumpWidget(
       RotorApp(
         haptics: FakeHaptics(),
         playback: player,
+        settings: settings,
         spotify: fakeSpotify(
           library: library,
           queue: withQueue ? player : null,
@@ -154,6 +160,24 @@ void main() {
     await tester.pump();
     expect(titles(tester), <String>[LibraryOptions.addedToUpNextTitle]);
     await tester.pump(LibraryOptions.confirmationDuration);
+  });
+
+  testWidgets('every row fits a narrow phone with Large Text', (
+    WidgetTester tester,
+  ) async {
+    final RotorSettings settings = RotorSettings.inMemory()
+      ..toggle(BoolSetting.largeText);
+    addTearDown(settings.dispose);
+    await start(tester, phone: narrowPhone, settings: settings);
+    expect(tester.takeException(), isNull);
+    expect(titles(tester), hasLength(5));
+    final RenderParagraph text = tester.renderObject(
+      find.descendant(
+        of: find.text(LibraryOptions.upNextTitle),
+        matching: find.byType(RichText),
+      ),
+    );
+    expect(text.didExceedMaxLines, isFalse);
   });
 
   testWidgets('leaving meanwhile is fine', (WidgetTester tester) async {
