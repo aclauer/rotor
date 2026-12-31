@@ -715,7 +715,11 @@ class SpotifyPlayback implements Playback {
       try {
         await command();
       } on PlaybackError catch (error) {
-        if (!isQuiet) {
+        if (isQuiet) {
+          debugPrint(
+            'Playback: a button in the background failed: ${error.runtimeType}',
+          );
+        } else {
           _report(error);
         }
       } on Object catch (error, stack) {

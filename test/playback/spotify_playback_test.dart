@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter/foundation.dart' show DebugPrintCallback, debugPrint;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart' hide test;
 
@@ -502,6 +503,10 @@ void main() {
     });
 
     test('a button in the background never connects or switches', () {
+      final DebugPrintCallback printed = debugPrint;
+      final List<String?> log = <String?>[];
+      debugPrint = (String? message, {int? wrapWidth}) => log.add(message);
+      addTearDown(() => debugPrint = printed);
       inFakeTime((FakeAsync async) {
         playback.dispose();
         playback = make(staysConnectedInBackground: () => true);
@@ -525,6 +530,13 @@ void main() {
         expect(connection(), PlaybackConnection.disconnected);
         // Nothing to show once Rotor is opened again.
         expect(errors, isEmpty);
+        expect(
+          log.where((String? line) => line!.contains('background')),
+          List<String>.filled(
+            3,
+            'Playback: a button in the background failed: ConnectionLost',
+          ),
+        );
       });
     });
 
