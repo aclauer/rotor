@@ -390,6 +390,7 @@ void main() {
         duration: const Duration(milliseconds: 215000),
         playedAt: DateTime.utc(2026, 12, 9, 12, 0, 0, 123),
         contextUri: 'spotify:playlist:pl001',
+        explicit: true,
       );
       final HistoryPlay bare = _play('Bare', DateTime.utc(2026, 12, 9, 13));
 
@@ -400,6 +401,36 @@ void main() {
       expect(user, 'me');
       expect(plays, <HistoryPlay>[full, bare]);
       expect(plays.first.playedAt.isUtc, isTrue);
+    });
+
+    test('keeps whether a song is explicit', () {
+      final HistoryPlay play = HistoryPlay.fromSpotify(
+        SpotifyPlay(
+          track: SpotifyTrack(
+            id: 'a',
+            uri: 'spotify:track:a',
+            name: 'A',
+            duration: const Duration(minutes: 3),
+            explicit: true,
+          ),
+          playedAt: DateTime.utc(2026, 12, 9),
+        ),
+      );
+      expect(play.explicit, isTrue);
+
+      final HistoryPlay read = HistoryPlay.tryParse(play.toJson())!;
+      expect(read, play);
+      expect(read.toTrack().explicit, isTrue);
+    });
+
+    test('a play saved without the explicit mark reads as not explicit', () {
+      final HistoryPlay play = _play('A', DateTime.utc(2026, 12, 9));
+      final Map<String, Object?> saved = play.toJson();
+      expect(saved, isNot(contains('explicit')));
+
+      final HistoryPlay read = HistoryPlay.tryParse(saved)!;
+      expect(read, play);
+      expect(read.toTrack().explicit, isFalse);
     });
 
     test('skips plays it cannot read', () {

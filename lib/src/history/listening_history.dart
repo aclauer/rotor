@@ -22,6 +22,7 @@ class HistoryPlay {
     this.album,
     this.contextUri,
     this.image,
+    this.explicit = false,
   });
 
   /// The play as Spotify reported it.
@@ -39,6 +40,7 @@ class HistoryPlay {
     playedAt: play.playedAt.toUtc(),
     contextUri: play.contextUri,
     image: SpotifyImage.pick(play.track.images, size: imageSize),
+    explicit: play.track.explicit,
   );
 
   /// The width the kept cover should reach, in pixels: about the art panel
@@ -68,6 +70,10 @@ class HistoryPlay {
   /// The album cover for the art panel, if known.
   final SpotifyImage? image;
 
+  /// Whether Spotify marks the song as explicit; false for a play saved
+  /// without it.
+  final bool explicit;
+
   /// What makes two plays the same play: the time and the song.
   String get key => '${playedAt.millisecondsSinceEpoch} $trackUri';
 
@@ -88,6 +94,7 @@ class HistoryPlay {
         SpotifyArtist(id: '', uri: '', name: artist),
     ],
     images: <SpotifyImage>[?image],
+    explicit: explicit,
   );
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -105,6 +112,7 @@ class HistoryPlay {
         if (image.width != null) 'width': image.width,
         if (image.height != null) 'height': image.height,
       },
+    if (explicit) 'explicit': true,
   };
 
   /// Reads [toJson]'s map, or returns null if it isn't one.
@@ -140,6 +148,7 @@ class HistoryPlay {
       playedAt: DateTime.fromMillisecondsSinceEpoch(playedAt, isUtc: true),
       contextUri: context is String ? context : null,
       image: SpotifyImage.tryParse(json['image']),
+      explicit: json['explicit'] == true,
     );
   }
 
@@ -154,7 +163,8 @@ class HistoryPlay {
       other.duration == duration &&
       other.playedAt == playedAt &&
       other.contextUri == contextUri &&
-      other.image?.url == image?.url;
+      other.image?.url == image?.url &&
+      other.explicit == explicit;
 
   @override
   int get hashCode => Object.hash(
@@ -167,6 +177,7 @@ class HistoryPlay {
     playedAt,
     contextUri,
     image?.url,
+    explicit,
   );
 }
 

@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -599,12 +600,61 @@ void main() {
             .map((ListRow row) => row.item.title),
         <String>['Speed'],
       );
-      expect(_detail(tester, 'Speed'), 'Spotify');
+      expect(_detail(tester, 'Speed'), "Spotify's Setting");
       expect(
         tester.widget<ListRow>(find.byType(ListRow)).item.showsChevron,
         isTrue,
       );
     });
+
+    for (final Phone phone in <Phone>[narrowPhone, smallPhone, iPhone17Pro]) {
+      for (final bool largeText in <bool>[false, true]) {
+        testWidgets('${phone.name}${largeText ? ' with Large Text' : ''}: '
+            'every speed shows whole in its row and in the choices', (
+          WidgetTester tester,
+        ) async {
+          void expectWhole() {
+            for (final RenderParagraph text
+                in tester.renderObjectList<RenderParagraph>(
+                  find.descendant(
+                    of: find.byType(ListRow),
+                    matching: find.byType(RichText),
+                  ),
+                )) {
+              expect(
+                text.didExceedMaxLines,
+                isFalse,
+                reason: text.text.toPlainText(),
+              );
+            }
+          }
+
+          usePhone(tester, phone);
+          final RotorSettings settings = RotorSettings(store)
+            ..set(BoolSetting.largeText, largeText);
+          await tester.pumpWidget(
+            RotorApp(
+              root: MenuTree.podcastSettings,
+              haptics: FakeHaptics(),
+              settings: settings,
+            ),
+          );
+          for (final PodcastSpeed speed in PodcastSpeed.values) {
+            settings.setPodcastSpeed(speed);
+            await tester.pumpAndSettle();
+            expectWhole();
+          }
+
+          settings.setPodcastSpeed(PodcastSpeed.spotify);
+          await tester.pumpAndSettle();
+          // Screen readers hear the full name whichever shows.
+          expect(find.bySemanticsLabel(RegExp("Spotify's Setting")), findsOne);
+          await pressCenter(tester);
+          expect(find.text("Spotify's Setting"), findsOneWidget);
+          expectWhole();
+        });
+      }
+    }
 
     testWidgets('lists the speeds with Spotify checked and highlighted', (
       WidgetTester tester,
@@ -616,9 +666,17 @@ void main() {
         tester
             .widgetList<ListRow>(find.byType(ListRow))
             .map((ListRow row) => row.item.title),
-        <String>['Spotify', '0.5×', '0.8×', '1×', '1.2×', '1.5×', '2×'],
+        <String>[
+          "Spotify's Setting",
+          '0.5×',
+          '0.8×',
+          '1×',
+          '1.2×',
+          '1.5×',
+          '2×',
+        ],
       );
-      expect(_detail(tester, 'Spotify'), ListItem.checkMark);
+      expect(_detail(tester, "Spotify's Setting"), ListItem.checkMark);
       expect(_detail(tester, '1×'), isNull);
       expect(_detail(tester, '2×'), isNull);
       expect(_selected(tester), 0);
@@ -641,7 +699,7 @@ void main() {
 
       expect(_title(tester), 'Speed');
       expect(_detail(tester, '1.5×'), ListItem.checkMark);
-      expect(_detail(tester, 'Spotify'), isNull);
+      expect(_detail(tester, "Spotify's Setting"), isNull);
       expect(haptics.ticks, ticks + 1);
       expect(store.strings['podcast_speed'], '1.5');
 
@@ -650,8 +708,8 @@ void main() {
 
       // Spotify again leaves the speed to Spotify.
       await choose(tester, 'Speed');
-      await choose(tester, 'Spotify');
-      expect(_detail(tester, 'Spotify'), ListItem.checkMark);
+      await choose(tester, "Spotify's Setting");
+      expect(_detail(tester, "Spotify's Setting"), ListItem.checkMark);
       expect(store.strings['podcast_speed'], 'spotify');
     });
 
@@ -671,7 +729,7 @@ void main() {
 
       expect(_selected(tester), 6);
       expect(_detail(tester, '2×'), ListItem.checkMark);
-      expect(_detail(tester, 'Spotify'), isNull);
+      expect(_detail(tester, "Spotify's Setting"), isNull);
     });
 
     testWidgets('a screen reader hears which speed is chosen', (
@@ -682,7 +740,10 @@ void main() {
 
       expect(
         tester.widget<ClickWheel>(find.byType(ClickWheel)).semanticsValue,
-        const WheelSemanticsValue('Spotify, Selected', increased: '0.5×'),
+        const WheelSemanticsValue(
+          "Spotify's Setting, Selected",
+          increased: '0.5×',
+        ),
       );
     });
   });
