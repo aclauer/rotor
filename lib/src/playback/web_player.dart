@@ -448,8 +448,11 @@ class WebViewWebPlayer implements WebPlayer {
   Future<WebPlayerCommandResult> previous() => _command('previousTrack');
 
   @override
-  Future<bool> isSoundInUse() async =>
-      await _invokeInTime('isSoundInUse') != false;
+  Future<bool> isSoundInUse() async {
+    final Object? use = await _invokeInTime('soundInUse');
+    debugPrint('Playback: sound in use: ${use ?? 'not known'}');
+    return use != 'none';
+  }
 
   Future<WebPlayerCommandResult> _command(String name, [int? argument]) async {
     if (!_started) {

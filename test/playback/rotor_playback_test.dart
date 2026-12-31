@@ -698,6 +698,19 @@ void main() {
       expect(plays(), hasLength(1));
     });
 
+    test('it plays on once the sound of the page before is gone', () async {
+      await playback.play(a);
+      await pass(const Duration(seconds: 10));
+      page
+        ..soundInUse = true
+        ..report(const WebPlayerEnded());
+      await pass(const Duration(seconds: 1));
+      page.soundInUse = false;
+      expect(plays(), hasLength(1));
+      await pass(const Duration(seconds: 2));
+      expect(plays(), hasLength(2));
+    });
+
     test('it shows paused meanwhile, and a press then decides', () async {
       await playback.play(a);
       await pass(const Duration(seconds: 10));
@@ -836,6 +849,7 @@ void main() {
       await pass(const Duration(seconds: 5));
       expect(loads(), 1);
       expect(player().isPaused, isFalse);
+      expect(connection(), PlaybackConnection.connected);
     });
 
     test('once another song loaded, a pause replaces nothing', () async {

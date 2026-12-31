@@ -208,11 +208,11 @@ void main() {
   });
 
   test('asks whether something else uses the sound', () async {
-    for (final Object? answered in <Object?>[true, false, null]) {
+    for (final Object? answered in <Object?>['call', 'other', 'none', null]) {
       answer((MethodCall call) => answered);
-      expect(await player.isSoundInUse(), answered != false);
+      expect(await player.isSoundInUse(), answered != 'none');
     }
-    expect(calls.last.method, 'isSoundInUse');
+    expect(calls.last.method, 'soundInUse');
   });
 
   group('ready', () {
