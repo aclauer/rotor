@@ -1,6 +1,6 @@
 # Web player
 
-Rotor has a player that plays Spotify in the app itself, without the Spotify app. It runs Spotify's [Web Playback SDK](https://developer.spotify.com/documentation/web-playback-sdk) in a hidden `WKWebView`, which becomes a Spotify Connect device named "Rotor". Nothing in the app uses it yet, and until its first `load` there is no web view, no request and no change to the audio session. [Playback](playback.md) goes through the Spotify app.
+Rotor has a player that plays Spotify in the app itself, without the Spotify app. It runs Spotify's [Web Playback SDK](https://developer.spotify.com/documentation/web-playback-sdk) in a hidden `WKWebView`, which becomes a Spotify Connect device named "Rotor". Only [`RotorPlayback`](rotor-playback.md) uses it, which the app doesn't use yet, and until its first `load` there is no web view, no request and no change to the audio session. [Playback](playback.md) goes through the Spotify app.
 
 ```
 WebPlayer (interface)      load, commands, events                lib/src/playback/web_player.dart
