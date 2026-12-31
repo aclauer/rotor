@@ -86,17 +86,9 @@ void main() {
         'duration': '202',
       });
       expect(request.headers, <String, String>{
-        'User-Agent': LrclibSource.userAgent,
+        'User-Agent': 'MusicPlayer/1.0',
       });
       expect(request.body, isEmpty);
-    });
-
-    test('names the app version of pubspec.yaml', () {
-      final String version = RegExp(
-        r'^version: ([\d.]+)',
-        multiLine: true,
-      ).firstMatch(File('pubspec.yaml').readAsStringSync())!.group(1)!;
-      expect(LrclibSource.userAgent, startsWith('Rotor v$version ('));
     });
 
     test('asks once more without the album and the additions', () async {
@@ -131,6 +123,41 @@ void main() {
       ).find(_song);
       expect(found.kind, LyricsKind.none);
       expect(requests, hasLength(2));
+    });
+  });
+
+  group('a match without times', () {
+    final Map<String, Object?> words = _record(synced: null);
+
+    Future<LyricsKind> then(FutureOr<http.Response> Function() second) async {
+      final LyricsText found = await source(
+        <FutureOr<http.Response> Function()>[() => _json(words), second],
+      ).find(_song);
+      expect(requests, hasLength(2));
+      expect(requests.last.url.queryParameters, isNot(contains('album_name')));
+      return found.kind;
+    }
+
+    test('gives way to one with times', () async {
+      expect(await then(() => _json(_record())), LyricsKind.synced);
+    });
+
+    test('is kept when there is nothing better', () async {
+      expect(await then(() => _notFound), LyricsKind.plain);
+      expect(await then(() => _json(words)), LyricsKind.plain);
+      expect(
+        await then(() => _json(_record(artist: 'Somebody Else'))),
+        LyricsKind.plain,
+      );
+    });
+
+    test('is kept when the second request fails', () async {
+      expect(await then(() => http.Response('', 500)), LyricsKind.plain);
+      expect(await then(() => http.Response('', 429)), LyricsKind.plain);
+      expect(
+        await then(() => throw http.ClientException('offline')),
+        LyricsKind.plain,
+      );
     });
   });
 
@@ -244,6 +271,43 @@ void main() {
       await fails(
         () => http.Response('x' * (LrclibSource.maxBytes + 1), 200),
         LyricsFailure.failed,
+      );
+    });
+
+    /// Finds a song from an answer whose body never ends, a chunk of
+    /// [size] bytes every second, and returns how many chunks were sent.
+    Future<int> endless(int size, LyricsFailure failure) async {
+      int chunks = 0;
+      Stream<List<int>> body() async* {
+        while (true) {
+          await Future<void>.delayed(const Duration(seconds: 1));
+          chunks++;
+          yield List<int>.filled(size, 0x20);
+        }
+      }
+
+      final LrclibSource lrclib = LrclibSource(
+        MockClient.streaming(
+          (http.BaseRequest request, http.ByteStream _) async =>
+              http.StreamedResponse(body(), 200),
+        ),
+      );
+      await expectLater(lrclib.find(_song), throwsA(failure));
+      await Future<void>.delayed(const Duration(minutes: 1));
+      return chunks;
+    }
+
+    test('stops reading an answer that is too large', () async {
+      expect(
+        await endless(LrclibSource.maxBytes ~/ 2, LyricsFailure.failed),
+        3,
+      );
+    });
+
+    test('stops reading at the timeout', () async {
+      expect(
+        await endless(1, LyricsFailure.unreachable),
+        lessThanOrEqualTo(11),
       );
     });
 

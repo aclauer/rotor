@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
@@ -113,9 +114,10 @@ class LyricsText {
 /// service that needs no key.
 ///
 /// A lookup is one request with all four [SongFacts]. LRCLIB answers it
-/// only with a record of that album, so when it has none, a second request
-/// leaves the album out, and the additions to a title that don't change the
-/// recording ([plainTitle]). Either answer counts only if it [matches].
+/// only with a record of that album, so when it has none, or one without
+/// times, a second request leaves the album out, and the additions to a
+/// title that don't change the recording ([plainTitle]). Either answer
+/// counts only if it [matches], and one with times is preferred.
 ///
 /// Nothing is retried by itself. After a 429 or 503, no request goes out
 /// until the wait LRCLIB asked for is over, plus up to 30% more, as its
@@ -129,10 +131,10 @@ class LrclibSource implements LyricsSource {
   }) : _baseUrl = baseUrl ?? Uri.parse('https://lrclib.net/'),
        _random = random ?? math.Random();
 
-  /// How Rotor names itself, as LRCLIB requires: the app, its version and
-  /// its public page. The version is the one in `pubspec.yaml`.
-  static const String userAgent =
-      'Rotor v0.1.0 (https://github.com/aclauer/rotor)';
+  /// The client name sent with each request, as LRCLIB asks for one. It's
+  /// generic: it says nothing about the app's owner, their accounts or the
+  /// source code.
+  static const String userAgent = 'MusicPlayer/1.0';
 
   /// How far a record's length may be from the song's when the album is the
   /// same: LRCLIB's own 2 seconds, and the half second lost in rounding.
@@ -161,6 +163,8 @@ class LrclibSource implements LyricsSource {
 
   @override
   Future<LyricsText> find(SongFacts song) async {
+    // The words without times, kept in case there's nothing better.
+    LyricsText? words;
     if (song.album.isNotEmpty) {
       final Map<String, Object?>? record = await _get(song, <String, String>{
         'track_name': song.title,
@@ -168,17 +172,32 @@ class LrclibSource implements LyricsSource {
         'album_name': song.album,
       });
       if (record != null && matches(record, song, albumTolerance)) {
-        return _lyricsOf(record);
+        final LyricsText found = _lyricsOf(record);
+        if (found.kind == LyricsKind.synced ||
+            found.kind == LyricsKind.instrumental) {
+          return found;
+        }
+        words = found.kind == LyricsKind.plain ? found : null;
       }
       await Future<void>.delayed(requestGap);
     }
-    final Map<String, Object?>? record = await _get(song, <String, String>{
-      'track_name': plainTitle(song.title),
-      'artist_name': song.artist,
-    });
-    return record != null && matches(record, song, otherTolerance)
+    final Map<String, Object?>? record;
+    try {
+      record = await _get(song, <String, String>{
+        'track_name': plainTitle(song.title),
+        'artist_name': song.artist,
+      });
+    } on LyricsFailure {
+      if (words != null) {
+        return words;
+      }
+      rethrow;
+    }
+    final LyricsText other =
+        record != null && matches(record, song, otherTolerance)
         ? _lyricsOf(record)
         : const LyricsText(LyricsKind.none);
+    return other.kind == LyricsKind.synced ? other : words ?? other;
   }
 
   /// The record that answers [query] for [song], or null if there's none.
@@ -197,29 +216,63 @@ class LrclibSource implements LyricsSource {
             'duration': '${(song.duration.inMilliseconds / 1000).round()}',
           },
         );
-    final http.Response response;
+    final ({int status, String? retryAfter, Uint8List body}) response;
+    // Completed when the answer is no longer wanted, which ends the request.
+    final Completer<void> done = Completer<void>();
     try {
-      response = await _client
-          .get(url, headers: const <String, String>{'User-Agent': userAgent})
-          .timeout(timeout);
+      response = await _fetch(url, done).timeout(timeout);
     } on TimeoutException {
       throw LyricsFailure.unreachable;
     } on http.ClientException {
       throw LyricsFailure.unreachable;
     } on IOException {
       throw LyricsFailure.unreachable;
+    } finally {
+      done.complete();
     }
-    switch (response.statusCode) {
+    switch (response.status) {
       case 200:
-        return _decode(response.bodyBytes);
+        return _decode(response.body);
       case 404:
         return null;
       case 429 || 503:
-        _wait(response.headers['retry-after']);
+        _wait(response.retryAfter);
         throw LyricsFailure.busy;
       default:
         throw LyricsFailure.failed;
     }
+  }
+
+  /// GETs [url], reading at most [maxBytes] and nothing once [done]
+  /// completes. Only the body of a 200 or a 404 is read.
+  Future<({int status, String? retryAfter, Uint8List body})> _fetch(
+    Uri url,
+    Completer<void> done,
+  ) async {
+    final http.StreamedResponse response = await _client.send(
+      http.AbortableRequest('GET', url, abortTrigger: done.future)
+        ..headers['User-Agent'] = userAgent,
+    );
+    final BytesBuilder body = BytesBuilder(copy: false);
+    if (response.statusCode == 200 || response.statusCode == 404) {
+      if ((response.contentLength ?? 0) > maxBytes) {
+        throw LyricsFailure.failed;
+      }
+      await for (final List<int> chunk in response.stream) {
+        if (done.isCompleted) {
+          break;
+        }
+        body.add(chunk);
+        if (body.length > maxBytes) {
+          throw LyricsFailure.failed;
+        }
+      }
+    }
+    return (
+      status: response.statusCode,
+      retryAfter: response.headers['retry-after'],
+      body: body.takeBytes(),
+    );
   }
 
   void _wait(String? retryAfter) {
@@ -231,9 +284,6 @@ class LrclibSource implements LyricsSource {
   }
 
   static Map<String, Object?> _decode(Uint8List body) {
-    if (body.length > maxBytes) {
-      throw LyricsFailure.failed;
-    }
     try {
       final Object? json = jsonDecode(utf8.decode(body));
       return json is Map<String, Object?> ? json : throw LyricsFailure.failed;
