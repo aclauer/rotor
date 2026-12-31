@@ -21,6 +21,10 @@ const SpotifyProfile fakeProfile = SpotifyProfile(
 
 /// A [RotorSpotify] on fakes, with no network or platform code. Its account
 /// starts at once; pump to let it read the login.
+///
+/// Stats, a history and Album of the Day picks hold dates that are read
+/// against the current time, so they need a [clock]: on the real one, a test
+/// would pass or fail depending on the day it runs.
 RotorSpotify fakeSpotify({
   FakeSpotifyAuth? auth,
   SpotifyLibrary? library,
@@ -33,6 +37,11 @@ RotorSpotify fakeSpotify({
   HistoryStore? historyStore,
   AlbumOfTheDayStore? albumOfTheDayStore,
 }) {
+  assert(
+    clock != null ||
+        (stats == null && historyStore == null && albumOfTheDayStore == null),
+    'Dated data needs a clock, or the test depends on the day it runs.',
+  );
   final SpotifyAccount account = SpotifyAccount(
     auth: auth ?? FakeSpotifyAuth(loggedIn: true),
     loadProfile: loadProfile ?? () async => fakeProfile,
