@@ -101,8 +101,10 @@ class FakeSpotifyHost {
   }
 
   /// Ends the app's connection to Spotify and waits until the app has dealt
-  /// with it. After that it reports nothing more by itself, though it stays
-  /// in memory and still hears from the system.
+  /// with it, so that it doesn't answer to the system any more, such as on
+  /// the way to the background. It stays in memory, and its timers still
+  /// run: an app that ended while paused ends its Live Activity minutes
+  /// later.
   Future<void> settle() async {
     spotify.dropConnection();
     await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -129,9 +131,11 @@ class FakeSpotifyHost {
 
   /// Answers the app launched last, and fails calls of earlier ones.
   ///
-  /// An app's own code runs in its launch's zone. Code the system starts,
-  /// such as on the way to the background, doesn't, so an app that ends has
-  /// to be left with nothing to say then ([settle]).
+  /// Only calls made in a launch's zone tell which app they come from: what
+  /// the app does by itself, such as on an event from Spotify. What a press
+  /// starts runs in the test's zone, with the timers it sets, and what the
+  /// system starts runs in neither. Those calls all count as the app launched
+  /// last, so an app that ends should have little left to say ([settle]).
   ChannelHandler fromThisLaunch(ChannelHandler handler) =>
       _fromThisLaunch(handler);
 
