@@ -15,7 +15,6 @@ import '../../test/support/wheel.dart' show wheelPoint;
 import 'fake_platform.dart';
 import 'fake_player.dart';
 import 'fake_spotify.dart';
-import 'journey_binding.dart';
 
 /// Uses the app the way a person does: turns the wheel, presses its
 /// buttons and reads the screen.
@@ -63,8 +62,8 @@ class RotorRobot {
     return rotor;
   }
 
-  void _close() {
-    JourneyBinding.instance.forgetApp();
+  Future<void> _close() async {
+    await host.settle();
     host.close();
   }
 
@@ -103,8 +102,7 @@ class RotorRobot {
   /// Quits the app and opens it again. Spotify keeps playing.
   Future<void> relaunch() async {
     await tester.pumpWidget(const SizedBox.shrink());
-    JourneyBinding.instance.forgetApp();
-    spotify.connected = false;
+    await host.settle();
     await _open();
   }
 
