@@ -56,6 +56,7 @@ The screen of an artist, a playlist or an album starts with a Shuffle row (`Shuf
 - **When it shows.** `ShuffleListSource` puts it above the rows of the list once there are some. An empty, loading or failed list has none, nor has one after a logout. A list with a single song has none either: there's nothing to shuffle, and the center button plays that song at once. When the row comes or goes, the list gets a new `ListRows.order`, so the highlight starts over on the first row rather than land on a song next to the one it was on.
 - **What it plays of an artist** is Spotify's choice, which its documentation doesn't describe. It may be a selection rather than every song.
 - **From a list.** Holding the center button on an artist or an album offers the same in its [options](library-options.md#shuffle). Playlists have no options.
+- **Holding it** opens the options of the artist or album, as on its row. On a playlist it does nothing. It never starts the music, which someone looking for options didn't ask for (`ListItem.ignoresHold`).
 - **Not on** podcasts, the smart playlists, which have no Spotify URI, and the lists inside an artist's screen. A playlist whose songs Spotify won't share has no screen of its own, so there's no Shuffle for it.
 
 ## Smart playlists

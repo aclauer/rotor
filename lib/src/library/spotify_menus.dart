@@ -844,12 +844,13 @@ abstract final class SpotifyMenus {
       unawaited(playAndOpenNowPlaying(context, request));
 
   /// The songs of [list], played as [contextUri], below a row that shuffles
-  /// it, with [art].
+  /// it, with [art] and what holding the center button on it does, [onHold].
   static ListSource _inContext(
     RotorSpotify spotify,
     String contextUri,
     CachedList<SpotifyTrack> list, {
     required ItemArt art,
+    void Function(BuildContext context)? onHold,
     String? Function(SpotifyTrack track)? detail,
     bool Function(SpotifyTrack track)? titleFirst,
   }) => _shuffled(
@@ -866,17 +867,19 @@ abstract final class SpotifyMenus {
       ),
     ),
     art: art,
+    onHold: onHold,
   );
 
-  /// [source] below a row that shuffles [uri], with [art].
+  /// [source] below a row that shuffles [uri], with [art] and [onHold].
   static ListSource _shuffled(
     RotorSpotify spotify,
     String uri,
     ListSource source, {
     required ItemArt art,
+    void Function(BuildContext context)? onHold,
   }) => ShuffleListSource(
     source,
-    ShuffleList.row(uri, art: art),
+    ShuffleList.row(uri, art: art, onHold: onHold),
     account: spotify.account,
   );
 
@@ -1036,12 +1039,14 @@ abstract final class SpotifyMenus {
             artist.uri,
             StaticListSource(artistMenu(spotify, artist)),
             art: SpotifyArt(artist.images),
+            onHold: artistOptions(artist),
           ),
         ),
       );
 
-  /// What holding the center button on [artist]'s row does: opens its
-  /// options, without a row to save it, as an artist can't be saved.
+  /// What holding the center button on [artist]'s row, or on Shuffle on their
+  /// screen, does: opens its options, without a row to save it, as an artist
+  /// can't be saved.
   static void Function(BuildContext context) artistOptions(
     SpotifyArtist artist,
   ) => LibraryOptions.onHold(
@@ -1169,12 +1174,7 @@ abstract final class SpotifyMenus {
         title: album.name,
         art: SpotifyArt(album.images),
         detail: detail(album),
-        onHold: LibraryOptions.onHold(
-          uri: album.uri,
-          title: album.name,
-          art: SpotifyArt(album.images),
-          info: AlbumInfo(album),
-        ),
+        onHold: albumOptions(album),
         opens: ListSpec.source(
           title: album.name,
           source: (_) => _inContext(
@@ -1182,10 +1182,21 @@ abstract final class SpotifyMenus {
             album.uri,
             spotify.albumTracks(album),
             art: SpotifyArt(album.images),
+            onHold: albumOptions(album),
             detail: (SpotifyTrack track) => albumTrackDetail(album, track),
             titleFirst: (SpotifyTrack track) => !_showsLength(album, track),
           ),
         ),
+      );
+
+  /// What holding the center button on [album]'s row, or on Shuffle on its
+  /// screen, does: opens its [LibraryOptions].
+  static void Function(BuildContext context) albumOptions(SpotifyAlbum album) =>
+      LibraryOptions.onHold(
+        uri: album.uri,
+        title: album.name,
+        art: SpotifyArt(album.images),
+        info: AlbumInfo(album),
       );
 
   static ListItem Function(SpotifyShow show) _show(RotorSpotify spotify) =>

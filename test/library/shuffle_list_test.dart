@@ -15,6 +15,7 @@ import 'package:rotor/src/now_playing/now_playing_screen.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/playback/playback_message.dart';
 import 'package:rotor/src/rotor_app.dart';
+import 'package:rotor/src/screens/hold_hint.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
@@ -215,6 +216,57 @@ void main() {
       expect(_title(tester), path[1]);
     });
   }
+
+  for (final (List<String> path, String uri) in <(List<String>, String)>[
+    kinds['an artist']!,
+    kinds['an album']!,
+  ]) {
+    testWidgets('holding Shuffle on ${path.last} opens its options, as the '
+        'hint says', (WidgetTester tester) async {
+      await start(tester, settings: RotorSettings.inMemory());
+      await go(tester, path);
+      expect(_titles(tester)[_selected(tester)], ShuffleList.title);
+      await tester.pump(HoldHint.rest);
+      expect(find.text(HoldHint.text), findsOneWidget);
+
+      await holdCenter(tester);
+      expect(_title(tester), path.last);
+      expect(_titles(tester).take(2), <String>[
+        GetInfo.title,
+        ShuffleList.title,
+      ]);
+      expect(playback.requests, isEmpty);
+
+      // On the options' own row, too, a hold starts nothing.
+      await highlight(tester, ShuffleList.title);
+      await holdCenter(tester);
+      expect(playback.requests, isEmpty);
+
+      await pressCenter(tester);
+      expect(playback.requests, <PlayRequest>[PlayRequest.shuffle(uri)]);
+      await finish(tester);
+      await pressMenu(tester);
+      expect(_titles(tester).first, ShuffleList.title);
+    });
+  }
+
+  testWidgets('holding Shuffle does nothing where there are no options', (
+    WidgetTester tester,
+  ) async {
+    await start(tester, settings: RotorSettings.inMemory());
+    await go(tester, kinds['a playlist']!.$1);
+    await tester.pump(HoldHint.rest);
+    expect(find.text(HoldHint.text), findsNothing);
+
+    await holdCenter(tester);
+    expect(_title(tester), 'Mine');
+    expect(_titles(tester).first, ShuffleList.title);
+    expect(playback.requests, isEmpty);
+    // A press still shuffles.
+    await pressCenter(tester);
+    expect(playback.requests, hasLength(1));
+    await finish(tester);
+  });
 
   testWidgets('a failure stays on the options and shows the error', (
     WidgetTester tester,
