@@ -191,6 +191,36 @@ void webPlayerPageTests() {
     await waitUntil('the next song', () => song() == 'next');
   });
 
+  testWidgets('iOS gets the times in seconds, whatever the SDK gives', (
+    WidgetTester tester,
+  ) async {
+    for (final FakeSeek unit in <FakeSeek>[
+      FakeSeek.playInMilliseconds,
+      FakeSeek.playInSeconds,
+    ]) {
+      await load();
+      Future<void> expectTimes(String times) async {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        await seek(FakeSeek.whatTimes);
+        await waitUntil(
+          'the times',
+          () => song()?.startsWith('times') ?? false,
+        );
+        expect(song(), 'times $times', reason: unit.name);
+      }
+
+      await seek(unit);
+      await expectTimes('38 of 355');
+      // Another song, a pause and playing on.
+      await player.next();
+      await expectTimes('0 of 180');
+      await seek(unit);
+      await player.pause();
+      await player.resume();
+      await expectTimes('38 of 355');
+    }
+  });
+
   testWidgets('says whether something else uses the sound', (
     WidgetTester tester,
   ) async {

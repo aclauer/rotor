@@ -67,6 +67,7 @@ The SDK asks for a token when it connects and when it needs a new one, then wait
 
 - The bridge sets the audio session's category to `.playback` but never activates the session: the web view has its own, and activating the app's interrupts it. The [background keepalive](now-playing.md#background-keepalive) does activate it, so it must not run while the player is loaded.
 - The SDK's `enableMediaSession` gives iOS the track, the cover and the lock-screen buttons.
+- **Times on the lock screen.** The SDK gives the Media Session its times in milliseconds, but the API takes seconds, so iOS would show a five-minute song as many hours long, and scrubbing there would send a position far past the end. The SDK does this in its own frame, on another origin, so `assets/web_player/media_session.js` runs in every frame before the frame's own scripts and corrects the call. The page tells the frame the track's length: times are converted only if they match it in milliseconds, and pass unchanged if they match it in seconds. For a new track they wait for its length, up to a second; without one they pass as given.
 - The web view stays in the app's window, 2 points wide and nearly transparent, since WebKit suspends a page outside one.
 
 ## Tests

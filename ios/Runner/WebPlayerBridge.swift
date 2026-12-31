@@ -10,8 +10,9 @@ import WebKit
 /// `docs/web-player.md`.
 ///
 /// Methods from Dart:
-/// - `load` with `page` and `asset`: loads the page in `asset`, replacing the
-///   one before. `page` is the caller's number for it, sent back with each
+/// - `load` with `page`, `asset` and `frameScript`: loads the page in `asset`,
+///   replacing the one before, and runs the script in the asset `frameScript`
+///   in each of its frames, before their own. `page` is the caller's number for it, sent back with each
 ///   event. Answers whether it could.
 /// - `unload`: stops the music and removes the page.
 /// - `command` with `name` and `argument`: runs a player method. Answers the
@@ -88,7 +89,7 @@ final class WebPlayerBridge: NSObject {
         result(false)
         return
       }
-      result(load(page: page, asset: asset))
+      result(load(page: page, asset: asset, frameScript: args["frameScript"] as? String))
     case "unload":
       unload { result(nil) }
     case "command":
@@ -126,17 +127,17 @@ final class WebPlayerBridge: NSObject {
 
   // MARK: - The page
 
-  private func load(page: Int, asset: String) -> Bool {
+  private func text(ofAsset asset: String) -> String? {
+    Bundle.main.path(forResource: registrar.lookupKey(forAsset: asset), ofType: nil)
+      .flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }
+  }
+
+  private func load(page: Int, asset: String, frameScript: String?) -> Bool {
     unload {}
     if calls == nil {
       calls = CXCallObserver()
     }
-    guard
-      let window = Self.window(),
-      let path = Bundle.main.path(
-        forResource: registrar.lookupKey(forAsset: asset), ofType: nil),
-      let html = try? String(contentsOfFile: path, encoding: .utf8)
-    else {
+    guard let window = Self.window(), let html = text(ofAsset: asset) else {
       return false
     }
     // Only the category, which lets the page play with the phone locked or
@@ -148,6 +149,12 @@ final class WebPlayerBridge: NSObject {
     configuration.allowsInlineMediaPlayback = true
     configuration.mediaTypesRequiringUserActionForPlayback = []
     configuration.userContentController.add(self, name: Self.handlerName)
+    if let source = frameScript.flatMap(text(ofAsset:)) {
+      // In the page's own world, where it can change what the frame calls.
+      configuration.userContentController.addUserScript(
+        WKUserScript(
+          source: source, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
+    }
 
     // WebKit suspends a page that isn't in a window, so the view stays in
     // one, too small and faint to see and unable to take touches.
