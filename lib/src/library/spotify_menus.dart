@@ -69,6 +69,33 @@ class RotorSpotify {
   /// set up.
   final SpotifyQueue? queue;
 
+  final StreamController<String> _addedToUpNext =
+      StreamController<String>.broadcast();
+  final Map<String, Future<void>> _addingToUpNext = <String, Future<void>>{};
+
+  /// The URI of each song added to Up Next, as it's added.
+  Stream<String> get addedToUpNext => _addedToUpNext.stream;
+
+  /// Adds the song [uri] to what plays next. While it's being added, another
+  /// call for it waits for that one, so a song chosen twice is added once.
+  Future<void> addToUpNext(String uri) =>
+      _addingToUpNext[uri] ??= _addToUpNext(uri)
+          .whenComplete(() => unawaited(_addingToUpNext.remove(uri)));
+
+  Future<void> _addToUpNext(String uri) async {
+    try {
+      await queue!.add(uri);
+    } on Object catch (error) {
+      loadFailed(error);
+      if (error is SpotifyOutcomeUnknown) {
+        // It may be there: let an open list look.
+        _addedToUpNext.add(uri);
+      }
+      rethrow;
+    }
+    _addedToUpNext.add(uri);
+  }
+
   /// The current time, for Recently Played times.
   final DateTime Function() clock;
 

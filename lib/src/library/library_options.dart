@@ -27,6 +27,10 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 /// and the screen goes back to the list. MENU goes back at any time without
 /// changing anything.
 ///
+/// A song also has [upNextTitle], where there is a queue
+/// ([RotorSpotify.queue]). It works at once, without waiting for the check,
+/// and confirms with [addedToUpNextTitle] the same way.
+///
 /// A login without permission to change the library, such as one made
 /// before Rotor asked for it, shows [logInAgainTitle] with the reason below
 /// it; logging in again asks for every permission, and the screen checks
@@ -37,6 +41,10 @@ abstract final class LibraryOptions {
   static const String addedTitle = 'Added to Library';
   static const String removedTitle = 'Removed from Library';
   static const String logInAgainTitle = 'Log In Again';
+
+  /// The row that adds a song to what plays next, and its confirmation.
+  static const String upNextTitle = 'Add to Up Next';
+  static const String addedToUpNextTitle = 'Added to Up Next';
 
   /// The add or remove row while Spotify is asked whether the item is
   /// saved. Selecting it does nothing.
@@ -162,6 +170,11 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
   // Whether the error came from checking, so trying again checks again.
   bool _checkFailed = false;
   late int _session;
+
+  // Whether the song is being added to Up Next or was, or why that failed.
+  bool _queueing = false;
+  bool _queued = false;
+  Object? _queueError;
   Timer? _confirmation;
   bool _disposed = false;
 
@@ -195,7 +208,55 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
 
   // Whether the add or remove row can make its change now.
   bool get _canChange =>
-      _stage == _Stage.ready || (_stage == _Stage.failed && !_checkFailed);
+      !_queueing &&
+      !_queued &&
+      (_stage == _Stage.ready || (_stage == _Stage.failed && !_checkFailed));
+
+  bool get _canQueue =>
+      spotify.queue != null && uri.startsWith('spotify:track:');
+
+  /// Adds the song to Up Next. A press while that runs, or once it's done,
+  /// does nothing, so the song is added once.
+  Future<void> _queue(BuildContext context) async {
+    if (_queueing || _queued || _stage == _Stage.changing) {
+      return;
+    }
+    final NavigatorState navigator = Navigator.of(context);
+    final ModalRoute<Object?>? route = ModalRoute.of(context);
+    final int session = spotify.account.session;
+    _queueing = true;
+    _queueError = null;
+    _set(_stage, error: _error);
+    Object? failure;
+    try {
+      await spotify.addToUpNext(uri);
+    } on Exception catch (error) {
+      failure = error;
+    }
+    if (session != spotify.account.session) {
+      return;
+    }
+    _queueing = false;
+    _queued = failure == null;
+    _queueError = failure;
+    _set(_stage, error: _error);
+    if (_queued) {
+      _goBack(navigator, route);
+    }
+  }
+
+  /// Goes back to where the options were opened, once the confirmation has
+  /// shown.
+  void _goBack(NavigatorState navigator, ModalRoute<Object?>? route) {
+    if (_disposed) {
+      return;
+    }
+    _confirmation = Timer(LibraryOptions.confirmationDuration, () {
+      if (!_disposed && (route?.isCurrent ?? false)) {
+        navigator.pop();
+      }
+    });
+  }
 
   /// What selecting the add or remove row does: adds at once, or asks
   /// before removing.
@@ -248,15 +309,15 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     }
     _saved = save;
     _set(_Stage.done);
-    _confirmation = Timer(LibraryOptions.confirmationDuration, () {
-      if (!_disposed && (route?.isCurrent ?? false)) {
-        navigator.pop();
-      }
-    });
+    _goBack(navigator, route);
   }
 
   void _accountChanged() {
     final SpotifyAccount account = spotify.account;
+    if (account.session != _session) {
+      _queueing = _queued = false;
+      _queueError = null;
+    }
     if (account.session != _session && _stage != _Stage.infoOnly) {
       _session = account.session;
       _confirmation?.cancel();
@@ -296,20 +357,49 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     if (info case final InfoSubject info) GetInfo.row(info, art: art),
   ];
 
+  /// The rows that don't depend on the check, above the one that does, so
+  /// they never move.
+  List<ListItem> get _firstRows => <ListItem>[
+    ..._infoRow,
+    if (_canQueue)
+      ListItem(
+        title: LibraryOptions.upNextTitle,
+        onSelect: (BuildContext context) => unawaited(_queue(context)),
+      ),
+  ];
+
+  /// [items], with what became of adding the song to Up Next below them.
+  ListRows _withQueue(
+    List<ListItem> items, {
+    bool isLoading = false,
+    Object? error,
+  }) {
+    final bool loads = isLoading || _queueing;
+    final Object? shown = loads ? null : _queueError ?? error;
+    return ListRows(
+      items: items,
+      isLoading: loads,
+      error: shown,
+      errorMessage: shown == null ? null : libraryErrorMessage(shown),
+    );
+  }
+
   ListRows _rows() {
     final SpotifyAccount account = spotify.account;
+    if (_queued) {
+      return const ListRows(
+        items: <ListItem>[ListItem(title: LibraryOptions.addedToUpNextTitle)],
+      );
+    }
     switch (_stage) {
       case _Stage.infoOnly:
         return ListRows(items: _infoRow);
       case _Stage.checking:
-        return ListRows(items: <ListItem>[..._infoRow, _checking]);
+        return _withQueue(<ListItem>[..._firstRows, _checking]);
       case _Stage.ready:
-        return ListRows(items: <ListItem>[..._infoRow, _action]);
+        return _withQueue(<ListItem>[..._firstRows, _action]);
       case _Stage.changing:
-        return ListRows(
-          items: <ListItem>[..._infoRow, _action],
-          isLoading: true,
-        );
+        return _withQueue(<ListItem>[..._firstRows, _action], isLoading: true);
       case _Stage.done:
         return ListRows(
           items: <ListItem>[
@@ -338,12 +428,11 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
                 : loginError ?? libraryErrorMessage(error),
           );
         }
-        return ListRows(
+        return _withQueue(
           // A failed change keeps its row, so selecting it tries again.
-          // Get Info doesn't depend on the check, so it stays.
-          items: <ListItem>[..._infoRow, if (!_checkFailed) _action],
+          // The other rows don't depend on the check, so they stay.
+          <ListItem>[..._firstRows, if (!_checkFailed) _action],
           error: error,
-          errorMessage: libraryErrorMessage(error),
         );
     }
   }

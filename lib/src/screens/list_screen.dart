@@ -153,8 +153,8 @@ class ListScreenState extends State<ListScreen> {
   // The order of the rows shown, from [ListRows.order].
   int _order = 0;
 
-  // How many rows were taken off the top, from [ListRows.removedFromTop].
-  int _removed = 0;
+  // The IDs of the rows shown, from [ListRows.ids].
+  List<Object>? _ids;
 
   // The letter of the highlighted row while a fast spin moves through an
   // alphabetical list, and whether it shows. It keeps following the
@@ -179,7 +179,7 @@ class ListScreenState extends State<ListScreen> {
   void initState() {
     super.initState();
     _order = _source.value.order;
-    _removed = _source.value.removedFromTop;
+    _ids = _source.value.ids;
     _source.addListener(_rowsChanged);
     _requestRows();
   }
@@ -232,7 +232,7 @@ class ListScreenState extends State<ListScreen> {
         ..dispose();
       _source = widget.spec.createSource(context)..addListener(_rowsChanged);
       _order = _source.value.order;
-      _removed = _source.value.removedFromTop;
+      _ids = _source.value.ids;
       _selected = 0;
       _placed = false;
       _retried = null;
@@ -268,9 +268,14 @@ class ListScreenState extends State<ListScreen> {
         _scroll.jumpTo(0);
       }
     } else {
-      _selected -= _source.value.removedFromTop - _removed;
+      final int index = switch (_ids) {
+        final List<Object> ids when _selected < ids.length =>
+          _source.value.ids?.indexOf(ids[_selected]) ?? -1,
+        _ => -1,
+      };
+      _selected = index < 0 ? _selected : index;
     }
-    _removed = _source.value.removedFromTop;
+    _ids = _source.value.ids;
     _startOnCurrentChoice();
     setState(() {
       _selected = math.max(0, math.min(_selected, _items.length - 1));

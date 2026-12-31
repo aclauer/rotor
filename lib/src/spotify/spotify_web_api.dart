@@ -214,7 +214,10 @@ class SpotifyWebApi {
           .then(http.Response.fromStream)
           .timeout(requestTimeout);
     } on TimeoutException {
-      throw const SpotifyApiUnreachable('Spotify took too long to answer.');
+      throw const SpotifyApiUnreachable(
+        'Spotify took too long to answer.',
+        timedOut: true,
+      );
     } on http.ClientException {
       throw const SpotifyApiUnreachable('Could not reach Spotify.');
     } on IOException {

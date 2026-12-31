@@ -528,6 +528,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
           List<SpotifyTrack?> entries,
           int index,
         ) => unawaited(_playUpNext(source, entries, index)),
+        added: spotify.addedToUpNext,
         onError: spotify.loadFailed,
       );
     },

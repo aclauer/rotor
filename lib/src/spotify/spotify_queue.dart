@@ -1,4 +1,5 @@
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
+import 'package:rotor/src/spotify/spotify_devices.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_web_api.dart';
 
@@ -15,12 +16,16 @@ class SpotifyUpNext {
   final List<SpotifyTrack?> entries;
 }
 
-/// Reads the queue of whichever device plays the user's Spotify. The real
+/// The queue of whichever device plays the user's Spotify. The real
 /// implementation is [SpotifyWebQueue]; tests use a fake.
 ///
 /// Methods throw `SpotifyApiException`s and `SpotifyAuthException`s.
 abstract interface class SpotifyQueue {
   Future<SpotifyUpNext> upNext();
+
+  /// Adds the song [uri] after the songs the user queued before it. Spotify
+  /// has no way to put it ahead of those, or to take it off again.
+  Future<void> add(String uri);
 }
 
 /// [SpotifyQueue] backed by the Web API.
@@ -70,6 +75,39 @@ class SpotifyWebQueue implements SpotifyQueue {
       ),
     );
   }
+
+  @override
+  Future<void> add(String uri) async {
+    try {
+      await api.send(
+        'POST',
+        api.endpoint('me/player/queue', <String, String>{'uri': uri}),
+      );
+    } on SpotifyApiNotFound {
+      throw const SpotifyNothingPlaying();
+    } on SpotifyApiForbidden catch (error) {
+      if (error.reason == SpotifyWebDevices.premiumRequiredReason) {
+        throw const SpotifyPremiumRequired();
+      }
+      if (error.isMissingScope) {
+        throw const SpotifyPermissionMissing();
+      }
+      throw const SpotifyDeviceRefused("This device doesn't take songs.");
+    } on SpotifyApiUnreachable catch (error) {
+      if (error.timedOut) {
+        throw const SpotifyOutcomeUnknown(_unknown);
+      }
+      rethrow;
+    } on SpotifyApiFailed catch (error) {
+      if (error.statusCode >= 500) {
+        throw const SpotifyOutcomeUnknown(_unknown);
+      }
+      rethrow;
+    }
+  }
+
+  static const String _unknown =
+      "Spotify didn't confirm it. Check Up Next before trying again.";
 
   /// How many of [queue]'s entries come before Spotify fills it up.
   static int _lengthOf(List<Object?> queue, String? current) {

@@ -4,6 +4,7 @@ import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_queue.dart';
 
+import '../spotify/fakes.dart';
 import 'fake_playback.dart';
 
 /// A made-up Spotify player with a queue: a [FakePlayback] whose ⏭ plays the
@@ -21,6 +22,21 @@ class FakeQueuePlayer extends FakePlayback implements SpotifyQueue {
 
   /// How many times the queue was read.
   int reads = 0;
+
+  /// The songs added, in order.
+  final List<String> added = <String>[];
+
+  /// Thrown by [add] while set.
+  Exception? addError;
+
+  /// [add] waits for it, if set.
+  Completer<void>? addGate;
+
+  /// Whether [upNext] doesn't list added songs yet.
+  bool hidesAdded = false;
+
+  // How many of [upcoming] were added, which play before the others.
+  int _queued = 0;
 
   /// Thrown by [upNext] while set.
   Object? queueError;
@@ -58,6 +74,7 @@ class FakeQueuePlayer extends FakePlayback implements SpotifyQueue {
     }
     if (upcoming.isNotEmpty) {
       current = upcoming.removeAt(0)!;
+      _queued = _queued > 0 ? _queued - 1 : 0;
     }
   }
 
@@ -80,13 +97,25 @@ class FakeQueuePlayer extends FakePlayback implements SpotifyQueue {
   }
 
   @override
+  Future<void> add(String uri) async {
+    added.add(uri);
+    await addGate?.future;
+    if (addError case final Exception error) {
+      throw error;
+    }
+    upcoming.insert(_queued++, fakeTrack(uri.split(':').last));
+  }
+
+  @override
   Future<SpotifyUpNext> upNext() async {
     reads++;
     final SpotifyUpNext answer = lateAnswers.isNotEmpty
         ? lateAnswers.removeAt(0)
         : SpotifyUpNext(
             current: nameOf(current),
-            entries: List<SpotifyTrack?>.of(upcoming),
+            entries: hidesAdded
+                ? upcoming.sublist(_queued)
+                : List<SpotifyTrack?>.of(upcoming),
           );
     await queueGate?.future;
     if (queueError case final Object error) {
