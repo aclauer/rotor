@@ -1023,8 +1023,48 @@ void main() {
     );
     expect(
       _paragraph(tester, title).size.width,
-      greaterThan(row.width * (1 - ListRow.detailMaxFraction) - 20),
+      closeTo(
+        row.width * (1 - ListRow.detailMaxFraction) -
+            2 * ListRow.padding -
+            ListRow.detailGap,
+        1,
+      ),
     );
+  });
+
+  testWidgets('a label and value row shrinks to show both whole, or not at '
+      'all when that is not enough', (WidgetTester tester) async {
+    usePhone(tester, narrowPhone);
+    final String tooLong = List<String>.filled(12, 'Long Value').join(' ');
+    await tester.pumpWidget(
+      RotorApp(
+        root: ListSpec(
+          title: 'Info',
+          items: <ListItem>[
+            const ListItem(
+              title: 'Last Played',
+              detail: 'Yesterday 10:14 PM',
+              shrinksToFit: true,
+            ),
+            ListItem(title: 'Album', detail: tooLong, shrinksToFit: true),
+            const ListItem(title: 'Year', detail: '2004', shrinksToFit: true),
+          ],
+        ),
+        haptics: FakeHaptics(),
+        settings: _largeText(),
+      ),
+    );
+
+    double scaleOf(String text) => _paragraph(tester, text).textScaler.scale(1);
+    for (final String text in <String>['Last Played', 'Yesterday 10:14 PM']) {
+      expect(_paragraph(tester, text).didExceedMaxLines, isFalse);
+      expect(scaleOf(text), lessThan(1));
+      expect(scaleOf(text), greaterThanOrEqualTo(ListRow.minTextScale));
+    }
+    expect(_paragraph(tester, tooLong).didExceedMaxLines, isTrue);
+    expect(scaleOf(tooLong), 1);
+    expect(_paragraph(tester, 'Album').didExceedMaxLines, isFalse);
+    expect(scaleOf('2004'), 1);
   });
 
   testWidgets('a short title stays whole with bold text on', (
