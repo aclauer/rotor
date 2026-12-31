@@ -5,6 +5,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:rotor/src/now_playing/track_progress.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/playback/spotify_remote.dart';
 import 'package:rotor/src/playback/spotify_web_player.dart';
@@ -52,7 +53,8 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 /// doesn't report it starting within [startCheckTimeout], it tries
 /// [PlayShuffled.alternativeContextUri], then
 /// [PlayShuffled.fallbackTrackUri]. If shuffle can't be turned on, nothing
-/// plays.
+/// plays. A context that played already counts as started only with another
+/// track, or once its track starts over.
 ///
 /// **Playing without a connection.** With a [SpotifyWebPlayer], a selection
 /// made while not connected first goes through the Web API, which starts
@@ -160,6 +162,10 @@ class SpotifyPlayback implements Playback {
   /// How far before an episode's resume point Spotify may start it without
   /// Rotor seeking: Spotify may resume a few seconds early itself.
   static const Duration resumeTolerance = Duration(seconds: 10);
+
+  /// How far a track must be behind where it would have played on to for it
+  /// to have started over.
+  static const Duration restartTolerance = Duration(seconds: 2);
 
   /// The size, in pixels, cover images are asked for: enough for the
   /// Now Playing art at 3x.
@@ -348,13 +354,18 @@ class SpotifyPlayback implements Playback {
         // none come while disconnected.
         int playedFrom = sent();
         switch (request) {
-          case PlayTrack(:final String uri) || PlayContext(:final String uri):
+          case PlayTrack(:final String uri):
             // After a switch, Spotify may have started it already.
             if (started != uri) {
               await _remote.play(uri);
             } else {
               playedFrom = 0;
             }
+          case PlayContext(:final String uri):
+            // Also after a switch: if shuffle was on, Spotify started it at
+            // a random track.
+            await _setShuffleOff();
+            await _remote.play(uri);
           case PlayTrackList(:final String trackUri):
             // App Remote can't start a list of tracks: the selected one
             // plays on its own.
@@ -1077,17 +1088,32 @@ class SpotifyPlayback implements Playback {
   }
 
   /// Plays [contextUri] and answers whether Spotify started it: a player
-  /// state from that context, or with another track than before. Throws
-  /// the [SpotifyRemoteException] of a refused context.
+  /// state with another track than before, or from that context. When the
+  /// context played already, its state alone says nothing, so the track must
+  /// have started over. Throws the [SpotifyRemoteException] of a refused
+  /// context.
   Future<bool> _playShuffledContext(String contextUri) {
-    final String? before = _state.value.player?.trackUri;
+    final PlayerState? before = _state.value.player;
     bool started(PlayerState player) =>
-        player.contextUri == contextUri || player.trackUri != before;
+        player.trackUri != before?.trackUri ||
+        (player.contextUri == contextUri &&
+            (before?.contextUri != contextUri ||
+                _startedOver(player, before!)));
     return _checkStart(
       () => _remote.play(contextUri),
       decide: (PlayerState player) => started(player) ? true : null,
       onTimeout: (PlayerState? player) => player != null && started(player),
     );
+  }
+
+  /// Whether the track of [player] started over since [before], a state of the
+  /// same track. In its first [restartTolerance], where that can't be told,
+  /// it counts as started over.
+  static bool _startedOver(PlayerState player, PlayerState before) {
+    final DateTime now = clock.now();
+    final Duration playedOn = TrackProgress.positionAt(before, now);
+    return playedOn < restartTolerance ||
+        TrackProgress.positionAt(player, now) <= playedOn - restartTolerance;
   }
 
   /// Runs [command], watching the player states Spotify reports from before

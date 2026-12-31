@@ -48,7 +48,7 @@ What each selection sends:
 | Request | Body of `PUT /me/player/play` |
 |---|---|
 | `track(uri)`, a song or episode | `{"uris": [uri]}` |
-| `context(uri)` | `{"context_uri": uri}` |
+| `context(uri)` | `{"context_uri": uri}`, after shuffle off as for `inContext` |
 | `inContext(...)` in an album or playlist | `{"context_uri": contextUri, "offset": {"uri": trackUri}}`, which starts at exactly that track. If refused, or if the track is in the loaded list more than once (`PlayInContext.trackRepeats`), `"offset": {"position": index}` |
 | `inContext(...)` in another context, such as a show | `{"context_uri": contextUri, "offset": {"position": index}}` |
 | `trackList(uris, index:)` | `{"uris": uris, "offset": {"position": index}}`, after shuffle off as for `inContext`. While App Remote is connected, on the active device, without `device_id` |
@@ -93,7 +93,7 @@ Every command connects first if it isn't connected:
 2. It connects with Rotor's own access token from the login (`SpotifyAuth.accessToken()`). The login asks for the `app-remote-control` scope, so the user doesn't sign in twice. This doesn't leave Rotor, but only works while the Spotify app is running.
 3. If that fails (Spotify isn't running, the token is refused, Rotor isn't logged in, or no answer within 5 seconds, `connectTimeout`, as when Spotify is suspended), it switches to the Spotify app with `authorizeAndPlayURI`:
    - The bridge first ends any token connect still running, so it can't finish this one.
-   - Spotify starts what was asked for (or what it last played, for ⏯ ⏮ ⏭). Rotor doesn't send a track or a whole playlist again after that, so it doesn't restart.
+   - Spotify starts what was asked for (or what it last played, for ⏯ ⏮ ⏭). Rotor doesn't send a track again after that, so it doesn't restart. A whole playlist it does send again, with shuffle off, as Spotify may have started it at a random song.
    - It returns to Rotor at the flavor's redirect URI (`SpotifyConfig.redirectUri`: `rotor-dev://callback` or `rotor://callback`) with a token of its own.
    - The bridge connects with that token.
    - If the user comes back to Rotor without Spotify returning, Rotor stops waiting 3 seconds later (`authorizationGrace`, started from the same lifecycle states as the reconnect below) with "Spotify didn't connect."
@@ -137,7 +137,7 @@ When Rotor returns to the foreground, it reconnects quietly, so the buttons work
 
 - **The index** is the track's `SpotifyTrack.position`: its place in the Web API list, counting the entries Rotor skips (local files, unplayable tracks). It should match Spotify's own index.
 - **Without a position or a user ID** (no profile loaded), the song plays on its own.
-- **Shuffle off first.** `inContext` turns shuffle off first (`setShuffle`), in the same command, so the selected song plays on in order even after Shuffle Songs left shuffle on. That matches the hardware: choosing a song plays in order; Shuffle Songs shuffles. If Spotify refuses to turn it off, the song plays anyway. A track on its own or a whole playlist leaves shuffle as it is.
+- **Shuffle off first.** `inContext` and `context` turn shuffle off first (`setShuffle`), in the same command, so the selected song or the whole playlist plays in order even after a shuffle left it on. That matches the hardware: choosing a song plays in order; Shuffle Songs shuffles. If Spotify refuses to turn it off, the song plays anyway. A track on its own leaves shuffle as it is.
 - **Checking the start.** `inContext` uses `contentAPI.fetchContentItem(forURI:)` and `playerAPI.play(_:skipToTrackIndex:)`. Then Rotor watches the player states, from before the command, for the selected track, matched by URI or, for relinked tracks, by name.
   - If Spotify reports another track of the same context (not the one that played before), its index differs, and Rotor plays the selected track on its own right away.
   - If nothing decides within 3 seconds (`startCheckTimeout`), Rotor reads the player state once and decides from that.
@@ -204,7 +204,7 @@ Main → Shuffle Songs plays a `PlayRequest.shuffle` of Liked Songs (see [Menus]
 1. It connects as for any selection. If it has to switch to Spotify, Spotify starts the collection then.
 2. It turns shuffle on (`playerAPI.setShuffle(_:callback:)`, the bridge's `setShuffle`). If Spotify refuses, nothing plays and the error shows.
 3. It plays the collection with `playerAPI.play(_:callback:)`, also after a switch, since that start came before shuffle was on. Shuffle goes first so Spotify starts at a random song; played first, the collection would start at the most recently liked song and only shuffle after it.
-4. It checks that the collection starts, since `play(_:)` isn't documented to fail for a URI Spotify can't start: it watches the player states, from before the command, for one from that context or with another track than before. If none comes within 3 seconds (`startCheckTimeout`), it reads the player state once and decides from that. A lost connection ends the check and leaves playback as it is.
+4. It checks that the collection starts, since `play(_:)` isn't documented to fail for a URI Spotify can't start: it watches the player states, from before the command, for one from that context or with another track than before. If that context played already, its state alone says nothing: then another track must play, or the same one must have started over (`restartTolerance`, 2 seconds behind where it would be). If none comes within 3 seconds (`startCheckTimeout`), it reads the player state once and decides from that. A lost connection ends the check and leaves playback as it is.
 5. If Spotify refuses the collection (`contextFailed` or `requestFailed`) or doesn't start it, it tries `spotify:collection:tracks` the same way, then plays the fallback track, with shuffle still on. Debug builds log each one. If no collection starts and there's no fallback track, it shows "Spotify couldn't play that."
 
 It's one request rather than a separate shuffle command, so it connects once, switches to Spotify at most once, replaces a selection still waiting like any other, and fails with one message. Shuffle stays on in Spotify afterwards, until a song in a playlist, album or Liked Songs is chosen, which turns it off (see [Playing a selection](#playing-a-selection)).

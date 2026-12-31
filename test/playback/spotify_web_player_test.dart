@@ -467,6 +467,8 @@ void main() {
       await player.play(const PlayRequest.track('spotify:episode:e'));
 
       expect(spotify.calls, <String>[
+        // A whole context plays in order. A track leaves shuffle as it is.
+        shuffleOff,
         '$playUrl {"context_uri":"spotify:album:a"}',
         '$playUrl {"uris":["spotify:episode:e"]}',
       ]);

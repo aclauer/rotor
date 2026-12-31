@@ -20,12 +20,13 @@ PlayerState _state(
   String? name,
   bool paused = false,
   String? context,
+  Duration position = Duration.zero,
 }) => PlayerState(
   trackUri: uri,
   trackName: name ?? uri,
   artistName: 'Artist',
   albumName: 'Album',
-  position: Duration.zero,
+  position: position,
   duration: const Duration(minutes: 3),
   isPaused: paused,
   contextUri: context,
@@ -132,6 +133,9 @@ void main() {
       expect(remote.calls, <String>[
         'isSpotifyInstalled',
         'authorize spotify:playlist:p',
+        // Shuffle may have been on when Spotify started it.
+        'setShuffle false',
+        'play spotify:playlist:p',
       ]);
     });
 
@@ -1284,11 +1288,22 @@ void main() {
       expect(errors, isEmpty);
     });
 
-    test('a track or a whole playlist leaves shuffle as it is', () async {
+    test('a whole playlist plays in order after a shuffle', () async {
+      remote.shuffling = true;
+
+      await playback.play(const PlayRequest.context('spotify:playlist:p'));
+
+      expect(remote.calls.skip(2), <String>[
+        'setShuffle false',
+        'play spotify:playlist:p',
+      ]);
+      expect(remote.shuffling, isFalse);
+    });
+
+    test('a track leaves shuffle as it is', () async {
       remote.shuffling = true;
 
       await playback.play(const PlayRequest.track('spotify:track:a'));
-      await playback.play(const PlayRequest.context('spotify:playlist:p'));
 
       expect(remote.calls, isNot(contains(startsWith('setShuffle'))));
       expect(remote.shuffling, isTrue);
@@ -1398,6 +1413,44 @@ void main() {
         'setShuffle true',
         'play spotify:user:me:collection',
       ]);
+    });
+
+    group('what plays already', () {
+      const String album = 'spotify:album:a';
+      const PlayRequest shuffleAlbum = PlayRequest.shuffle(album);
+      PlayerState at(
+        Duration position, {
+        String track = 'spotify:track:old',
+        bool paused = false,
+      }) => _state(track, context: album, position: position, paused: paused);
+
+      setUp(() => remote.player = at(const Duration(minutes: 1)));
+
+      test('fails when its song just plays on', () async {
+        remote.stateAfterPlay = (_) => at(const Duration(minutes: 1));
+        await playback.play(shuffleAlbum);
+        expect(errors, <PlaybackError>[const PlayRefused()]);
+      });
+
+      test('starts with another song', () async {
+        remote.stateAfterPlay = (_) =>
+            at(Duration.zero, track: 'spotify:track:new');
+        await playback.play(shuffleAlbum);
+        expect(errors, isEmpty);
+      });
+
+      test('starts with the same song from its start', () async {
+        remote.stateAfterPlay = (_) => at(Duration.zero);
+        await playback.play(shuffleAlbum);
+        expect(errors, isEmpty);
+      });
+
+      test('counts as started when its song only just began', () async {
+        remote.player = at(const Duration(seconds: 1), paused: true);
+        remote.stateAfterPlay = (_) => at(Duration.zero);
+        await playback.play(shuffleAlbum);
+        expect(errors, isEmpty);
+      });
     });
 
     test('fails when nothing starts and there is no fallback', () async {

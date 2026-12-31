@@ -531,7 +531,9 @@ class SpotifyWebPlayer {
         }, attempt);
         attempt.retryShuffleOn(deviceId, needed: !shuffleOff);
       case PlayContext(:final String uri):
+        final bool shuffleOff = await _shuffleOff(deviceId, attempt);
         await _put(url, <String, Object>{'context_uri': uri}, attempt);
+        attempt.retryShuffleOn(deviceId, needed: !shuffleOff);
       case PlayInContext():
         final bool shuffleOff = await _shuffleOff(deviceId, attempt);
         if (isQueueOnly(request.contextUri)) {
