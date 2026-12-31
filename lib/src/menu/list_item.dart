@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/spotify/spotify_retry.dart';
 import 'package:rotor/src/stats/charts/stats_charts.dart';
 
 /// What a screen shows. Selecting a [ListItem] opens one.
@@ -375,6 +376,13 @@ class ListRows {
   /// can't be opened". Null shows [defaultErrorMessage].
   final String? errorMessage;
 
+  /// Whether trying again after [error] can help. When it can and there are
+  /// no [items], the list screen offers it.
+  bool get canRetry => switch (error) {
+    null => false,
+    final Object error => offersRetry(error),
+  };
+
   /// What a complete list with no [items] says, such as "No songs", or
   /// null to show nothing.
   final String? emptyMessage;
@@ -426,7 +434,8 @@ class ListRows {
 ///   playlist Spotify won't share).
 /// - It may ignore requests for a short while after a failure. The list
 ///   screen calls [request] after an error only when the user turns past
-///   the last row, and only once per [value]. So a source that ignores a
+///   the last row, once per [value], or presses the center button on a
+///   list with no rows. So a source that ignores a
 ///   retry gives the screen a new [value] with the same rows and notifies
 ///   its listeners, and a later turn can try again.
 /// - It may notify listeners at any time, including from inside [request].

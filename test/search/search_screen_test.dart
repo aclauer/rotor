@@ -864,6 +864,36 @@ void main() {
     });
   });
 
+  testWidgets('the center button retries a failed search', (
+    WidgetTester tester,
+  ) async {
+    await openSearch(tester);
+    search.error = const SpotifyApiUnreachable('Could not reach Spotify.');
+    await type(tester, 'mock');
+    expect(_status(tester), 'Could not reach Spotify.');
+    expect(find.text(ListScreen.retryHint), findsOneWidget);
+
+    search.error = null;
+    now = now.add(const Duration(seconds: 3));
+    // New text waiting to be searched isn't replaced by a retry.
+    await tester.enterText(find.byType(EditableText), 'mocks');
+    await tester.pump();
+    expect(find.text(ListScreen.retryHint), findsNothing);
+    await tester.enterText(find.byType(EditableText), 'mock');
+    await tester.pump(SearchScreen.debounce);
+    await tester.pumpAndSettle();
+
+    await pressCenter(tester);
+    expect(search.queries, <String>['mock', 'mock']);
+    expect(find.text(ListScreen.retryHint), findsNothing);
+    expect(_titles(tester), <String>[
+      'Songs',
+      'Albums',
+      'Artists',
+      'Playlists',
+    ]);
+  });
+
   testWidgets('the Search key retries the same search after an error', (
     WidgetTester tester,
   ) async {
@@ -967,6 +997,18 @@ void main() {
       await type(tester, 'mock song');
       expect(_search(tester).selectedIndex, 0);
       expect(_titles(tester), <String>['Songs']);
+    });
+
+    testWidgets('holding MENU leaves for the main menu with the keyboard '
+        'up', (WidgetTester tester) async {
+      await openSearch(tester);
+      showKeyboard(tester, 300);
+      expect(_search(tester).isFieldFocused, isTrue);
+
+      await holdMenu(tester);
+
+      expect(_title(tester), 'Rotor');
+      expect(tester.testTextInput.isVisible, isFalse);
     });
 
     testWidgets('the center button opens a row with the keyboard up', (

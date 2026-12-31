@@ -264,7 +264,9 @@ class DerivedListSource<T> extends ChangeNotifier implements ListSource {
       _mappedGeneration = list.generation;
       _view = List<ListItem>.unmodifiable(select(loaded).map(row));
     }
-    final Object? error = list.error;
+    // An error of a page this list doesn't need, as the shared list was asked
+    // for more elsewhere, isn't this list's.
+    final Object? error = _isDone ? null : list.error;
     if (error != null && !list.isLoading) {
       return ListRows(
         items: _view,
