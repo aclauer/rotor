@@ -49,7 +49,7 @@ The device lives in `lib/src/device/`. It draws the body, the screen in its fram
 
 **Which art** (`ListArtPanel`, `lib/src/art/list_art_panel.dart`):
 
-- A row with `ListItem.art`: its image. The Spotify rows (songs, episodes, albums, artists, playlists and shows, in the library, Stats and Search result lists) have a `SpotifyArt` with the item's Web API images; the panel takes the smallest image at least as wide as the panel in physical pixels (`SpotifyImage.pick`). An item with no images shows the placeholder.
+- A row with `ListItem.art`: its image. The Spotify rows (songs, episodes, albums, artists, playlists and shows, in the library, Stats and Search result lists), and the rows of an artist's menu, with the artist's photo, have a `SpotifyArt` with the item's Web API images; the panel takes the smallest image at least as wide as the panel in physical pixels (`SpotifyImage.pick`). An item with no images shows the placeholder.
 - Any other row, such as in the main menu, Music, Settings or the Search kinds: the cover of what Spotify has loaded, from `Playback.fetchImage`, the same as Now Playing. With nothing loaded, the placeholder.
 - No rows yet, while a list loads: the placeholder.
 
