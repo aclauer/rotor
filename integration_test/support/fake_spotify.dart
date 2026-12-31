@@ -58,8 +58,8 @@ class FakeSpotify {
   /// Every request, as `METHOD path`.
   final List<String> requests = <String>[];
 
-  final List<({String request, int status, String? reason})> _failures =
-      <({String request, int status, String? reason})>[];
+  final List<_Refusal> _refusals = <_Refusal>[];
+  final List<(String, Duration)> _lateAnswers = <(String, Duration)>[];
 
   static const String phoneId = 'phone-1';
   static const String speakerId = 'speaker-1';
@@ -69,13 +69,30 @@ class FakeSpotify {
 
   static const String accessToken = 'made-up-access-token';
 
-  /// Answers the next [times] requests that start with [request], such as
-  /// `GET me/albums`, with [status].
-  void failNext(String request, int status, {int times = 1, String? reason}) {
+  /// Refuses the next [times] requests that start with [request], such as
+  /// `GET me/albums` or `PUT me/player/shuffle?state=true`, with [status],
+  /// and Spotify's [reason] code and [message] if given.
+  void failNext(
+    String request,
+    int status, {
+    int times = 1,
+    String? reason,
+    String? message,
+  }) {
     for (int i = 0; i < times; i++) {
-      _failures.add((request: request, status: status, reason: reason));
+      _refusals.add((
+        request: request,
+        status: status,
+        reason: reason,
+        message: message,
+      ));
     }
   }
+
+  /// Does what the next request that starts with [request] asks at once,
+  /// but answers it only after [delay].
+  void answerLate(String request, Duration delay) =>
+      _lateAnswers.add((request, delay));
 
   /// Ends the connection to the Spotify app, as iOS does after a while.
   void dropConnection() {
@@ -278,15 +295,32 @@ class FakeSpotify {
     final String path = url.path.replaceFirst('/v1/', '');
     final String line = '${request.method} $path';
     requests.add(line);
-    final int failing = _failures.indexWhere(
-      (({String request, int status, String? reason}) failure) =>
-          line.startsWith(failure.request),
+    final String full = url.hasQuery ? '$line?${url.query}' : line;
+    final int refused = _refusals.indexWhere(
+      (_Refusal refusal) => full.startsWith(refusal.request),
     );
-    if (failing >= 0) {
-      final ({String request, int status, String? reason}) failure = _failures
-          .removeAt(failing);
-      return _refuse(failure.status, reason: failure.reason);
+    if (refused >= 0) {
+      final _Refusal refusal = _refusals.removeAt(refused);
+      return _refuse(
+        refusal.status,
+        reason: refusal.reason,
+        message: refusal.message,
+      );
     }
+    final int late = _lateAnswers.indexWhere(
+      ((String, Duration) answer) => full.startsWith(answer.$1),
+    );
+    if (late >= 0) {
+      final Duration delay = _lateAnswers.removeAt(late).$2;
+      final http.Response answer = _answerApi(request, path);
+      await Future<void>.delayed(delay);
+      return answer;
+    }
+    return _answerApi(request, path);
+  }
+
+  http.Response _answerApi(http.Request request, String path) {
+    final Uri url = request.url;
     final Map<String, String> query = url.queryParameters;
     final Json body = request.body.isEmpty
         ? const <String, Object?>{}
@@ -444,6 +478,10 @@ class FakeSpotify {
       return _refuse(404, reason: 'NO_ACTIVE_DEVICE');
     }
     final String? context = body['context_uri'] as String?;
+    if (context != null && context.endsWith(':collection')) {
+      // The player endpoints don't take the liked songs by URI.
+      return _refuse(400);
+    }
     final List<String>? uris = context == null
         ? (body['uris'] as List<Object?>?)?.cast<String>()
         : _urisIn(context);
@@ -567,17 +605,26 @@ class FakeSpotify {
   static http.Response _json(Json body) =>
       http.Response.bytes(utf8.encode(jsonEncode(body)), 200);
 
-  static http.Response _refuse(int status, {String? reason}) => http.Response(
-    jsonEncode(<String, Object?>{
-      'error': <String, Object?>{
-        'status': status,
-        'message': 'From the fake Spotify',
-        'reason': ?reason,
-      },
-    }),
-    status,
-  );
+  static http.Response _refuse(int status, {String? reason, String? message}) =>
+      http.Response(
+        jsonEncode(<String, Object?>{
+          'error': <String, Object?>{
+            'status': status,
+            'message': message ?? 'From the fake Spotify',
+            'reason': ?reason,
+          },
+        }),
+        status,
+      );
 }
+
+/// A request to refuse, and how.
+typedef _Refusal = ({
+  String request,
+  int status,
+  String? reason,
+  String? message,
+});
 
 /// The HTTP client of one launch of the app. Once [close]d it reaches
 /// nothing, like the client of an app that was quit.
