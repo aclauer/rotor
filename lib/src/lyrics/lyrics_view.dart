@@ -30,7 +30,9 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// While there are no lyrics to show, a message says why.
 ///
 /// **The center button** tries again after a failure, goes back to the line
-/// being sung after scrolling, and otherwise calls [onClose].
+/// being sung after scrolling, and otherwise calls [onNextPage]. When the
+/// second try fails too, it also calls that, so a failure never keeps the
+/// user from the next page.
 ///
 /// **A new song** loads its own lyrics. One that isn't kept on the phone is
 /// looked up only once it has played for [settleDelay], so skipping through
@@ -44,7 +46,7 @@ class LyricsView extends StatefulWidget {
     required this.player,
     required this.position,
     required this.library,
-    required this.onClose,
+    required this.onNextPage,
     this.onHold,
     this.onPrevious,
     this.onNext,
@@ -61,8 +63,8 @@ class LyricsView extends StatefulWidget {
 
   final LyricsLibrary library;
 
-  /// Goes back to the normal Now Playing screen.
-  final VoidCallback onClose;
+  /// Goes on to the next page of Now Playing.
+  final VoidCallback onNextPage;
 
   /// These do what they do on the normal Now Playing screen.
   final WheelHoldCallback? onHold;
@@ -86,6 +88,7 @@ class LyricsView extends StatefulWidget {
   static const String instrumentalMessage = 'Instrumental';
   static const String episodeMessage = "Podcasts don't have lyrics";
   static const String retryMessage = 'Press the center button to try again.';
+  static const String goOnMessage = 'Press the center button to go on.';
 
   /// Under the last line.
   static const String credit = 'Lyrics from LRCLIB';
@@ -107,6 +110,9 @@ class LyricsViewState extends State<LyricsView>
   // What was found, or why not. Both null while loading.
   Lyrics? _lyrics;
   LyricsFailure? _failure;
+
+  // Whether the user tried again after a failure.
+  bool _retried = false;
 
   // Counts lookups, so the answer to an old one is ignored.
   int _lookup = 0;
@@ -167,6 +173,7 @@ class LyricsViewState extends State<LyricsView>
     }
     if (oldWidget.player.trackUri != widget.player.trackUri ||
         oldWidget.library != widget.library) {
+      _retried = false;
       unawaited(_load(settle: true));
     }
   }
@@ -355,19 +362,21 @@ class LyricsViewState extends State<LyricsView>
   }
 
   void _select() {
-    if (_failure != null) {
+    if (_failure != null && !_retried) {
+      _retried = true;
       setState(() => unawaited(_load()));
     } else if (_reading && _lyrics is SyncedLyrics) {
       _return();
     } else {
-      widget.onClose();
+      widget.onNextPage();
     }
   }
 
   /// The message shown instead of lines, or null when there are lines.
   String? get _message => switch ((_lyrics, _failure)) {
     (_, final LyricsFailure failure) =>
-      '${failure.message}\n${LyricsView.retryMessage}',
+      '${failure.message}\n'
+          '${_retried ? LyricsView.goOnMessage : LyricsView.retryMessage}',
     (null, _) => LyricsView.loadingMessage,
     (InstrumentalLyrics(), _) => LyricsView.instrumentalMessage,
     (NoLyrics(), _) =>

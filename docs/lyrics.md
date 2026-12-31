@@ -5,7 +5,7 @@ Now Playing can show the lyrics of the song playing, with the line being sung hi
 ## Getting there
 
 - **The center button** on [Now Playing](now-playing.md) shows the lyrics in place of the cover and the progress bar, as on the iPod. While scrubbing, it ends the scrub first, and the next press shows the lyrics. Holding it still opens the library options, on both.
-- **MENU** goes back to Now Playing, and from there to the screen before. The center button goes back too.
+- **MENU** goes back to the cover, and from there to the screen before. The center button goes on to the next [page](now-playing.md#pages).
 - It isn't a screen of its own on the navigator: `NowPlayingScreen` keeps the position, the seeks and the buttons, and shows `LyricsView` instead of its own content. A `PopScope` makes MENU and the Android back gesture leave the lyrics first.
 - `RotorApp` gets a `LyricsLibrary` and provides it in a `LyricsScope`. Without one, the center button doesn't open anything.
 
@@ -24,7 +24,7 @@ Now Playing can show the lyrics of the song playing, with the line being sung hi
 | No words in the song | "Instrumental" |
 | Lyrics without times | The lines, scrolled by hand, with no highlight |
 | An episode | "Podcasts don't have lyrics", with no lookup |
-| Offline, busy or a broken answer | What went wrong, and "Press the center button to try again." |
+| Offline, busy or a broken answer | What went wrong, and "Press the center button to try again." If that fails too, "Press the center button to go on.", so a failure never blocks the pages after it |
 
 ## The wheel
 

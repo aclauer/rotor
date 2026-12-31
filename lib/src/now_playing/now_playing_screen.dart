@@ -13,13 +13,22 @@ import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/lyrics/lyrics_library.dart';
 import 'package:rotor/src/lyrics/lyrics_view.dart';
+import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/navigation/wheel_router.dart';
 import 'package:rotor/src/now_playing/album_art.dart';
+import 'package:rotor/src/now_playing/page_dots.dart';
 import 'package:rotor/src/now_playing/progress_bar.dart';
 import 'package:rotor/src/now_playing/track_progress.dart';
+import 'package:rotor/src/now_playing/up_next.dart';
 import 'package:rotor/src/playback/playback.dart';
+import 'package:rotor/src/playback/skip_ahead.dart';
+import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/screens/screen_page.dart';
+import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
+
+/// The pages of [NowPlayingScreen], in order.
+enum NowPlayingPage { cover, lyrics, upNext }
 
 /// The Now Playing screen: the cover, title, artist and album of what
 /// Spotify plays, and a progress bar with the elapsed and remaining time.
@@ -38,10 +47,16 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// within [seekAgreement] of it, or for [seekSettle] at most. App Remote
 /// has no volume control, so the wheel doesn't set the volume.
 ///
-/// **The center button** ends a scrub, or without one shows the lyrics of
-/// the song in place of the cover and the bar ([LyricsView]). There, the
-/// wheel scrolls the lyrics, and the other buttons work as here. MENU, or
-/// the center button, comes back. Without a [LyricsScope], there are none.
+/// **The center button** ends a scrub, or without one goes on to the next
+/// of the [NowPlayingPage]s: the cover and the bar, the lyrics
+/// ([LyricsView]), what plays next ([UpNextSource]), and the cover again.
+/// Dots at the bottom show the pages. On the others, the wheel scrolls, ⏯ ⏮
+/// ⏭ work as here, and MENU comes back to the cover. A page without what it
+/// needs, a [LyricsScope] or a login with a queue, is left out.
+///
+/// **On Up Next**, the center button plays from the highlighted song
+/// ([skipAhead]), and then the cover shows. With no songs there, it goes to
+/// the cover.
 ///
 /// **Holding the center button** opens the [LibraryOptions] of the song
 /// playing, to add it to the library or remove it. An episode or a local
@@ -88,6 +103,9 @@ class NowPlayingScreen extends StatefulWidget {
 
   /// The title in the title bar.
   static const String title = 'Now Playing';
+
+  /// The title of the page with what plays next.
+  static const String upNextTitle = 'Up Next';
 
   /// Shown when no track is loaded.
   static const String emptyMessage = 'Nothing playing';
@@ -155,7 +173,12 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   Duration? _pending;
   ({Duration position, DateTime at})? _sent;
   bool _scrubbing = false;
-  bool _lyricsOpen = false;
+  NowPlayingPage _page = NowPlayingPage.cover;
+
+  // The Up Next list while its page is open, and whether a song chosen in it
+  // is still starting.
+  ListSpec? _upNext;
+  bool _jumping = false;
   Timer? _seekTimer;
   Timer? _idleTimer;
   Timer? _settleTimer;
@@ -172,9 +195,23 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   Duration get position => _position;
   Duration get _position => _shownPosition.value;
 
-  /// Whether the lyrics show. They wait while nothing is loaded.
-  bool get showsLyrics =>
-      _lyricsOpen && !_starting && (_player?.hasTrack ?? false);
+  /// The page shown. While nothing is loaded, it's the cover's.
+  NowPlayingPage get page =>
+      _hasPages && _pages.contains(_page) ? _page : NowPlayingPage.cover;
+
+  bool get _hasPages => !_starting && (_player?.hasTrack ?? false);
+
+  List<NowPlayingPage> get _pages {
+    final RotorSpotify? spotify = SpotifyScope.maybeOf(context);
+    return <NowPlayingPage>[
+      NowPlayingPage.cover,
+      if (LyricsScope.maybeOf(context) != null) NowPlayingPage.lyrics,
+      if (_playback != null &&
+          spotify?.queue != null &&
+          spotify!.account.isLoggedIn)
+        NowPlayingPage.upNext,
+    ];
+  }
 
   /// Whether the scrub marker shows.
   bool get isScrubbing => _scrubbing;
@@ -315,7 +352,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   void _tick() {
     final int shown = _position.inSeconds;
     _refresh(force: false);
-    if (_position.inSeconds != shown && !showsLyrics) {
+    if (_position.inSeconds != shown && page == NowPlayingPage.cover) {
       setState(() {});
     }
   }
@@ -462,48 +499,121 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   void _select() {
     if (_scrubbing) {
       _endScrub();
-    } else if (!_starting &&
-        (_player?.hasTrack ?? false) &&
-        LyricsScope.maybeOf(context) != null) {
-      setState(() => _lyricsOpen = true);
+    } else {
+      _nextPage();
     }
   }
 
-  void _closeLyrics() => setState(() => _lyricsOpen = false);
+  void _nextPage() {
+    if (_hasPages) {
+      final List<NowPlayingPage> pages = _pages;
+      _show(pages[(pages.indexOf(page) + 1) % pages.length]);
+    }
+  }
 
-  bool _previous() => _skip(-TrackProgress.skipBack);
+  void _show(NowPlayingPage page) => setState(() {
+    _page = page;
+    _upNext = page == NowPlayingPage.upNext ? _upNextSpec() : null;
+  });
 
-  bool _next() => _skip(TrackProgress.skipForward);
+  ListSpec _upNextSpec() => ListSpec.source(
+    title: NowPlayingScreen.upNextTitle,
+    source: (BuildContext context) {
+      final RotorSpotify spotify = SpotifyScope.maybeOf(context)!;
+      return UpNextSource(
+        queue: spotify.queue!,
+        playback: _playback!,
+        onChosen: (
+          UpNextSource source,
+          List<SpotifyTrack?> entries,
+          int index,
+        ) => unawaited(_playUpNext(source, entries, index)),
+        onError: spotify.loadFailed,
+      );
+    },
+  );
+
+  Future<void> _playUpNext(
+    UpNextSource source,
+    List<SpotifyTrack?> entries,
+    int index,
+  ) async {
+    final Playback? playback = _playback;
+    final ListSpec? list = _upNext;
+    if (playback == null || _jumping) {
+      return;
+    }
+    _jumping = true;
+    source.showStarting(index);
+    final bool started = await skipAhead(playback, entries, index);
+    _jumping = false;
+    // The user may have left the list meanwhile.
+    if (!mounted || !identical(_upNext, list)) {
+      return;
+    }
+    if (started) {
+      _show(NowPlayingPage.cover);
+    } else {
+      source.resume();
+    }
+  }
+
+  // A skip while a song further ahead starts would end up at another one.
+  bool _previous() => _jumping || _skip(-TrackProgress.skipBack);
+
+  bool _next() => _jumping || _skip(TrackProgress.skipForward);
 
   @override
   Widget build(BuildContext context) {
     final PlayerState? player = _player;
-    final LyricsLibrary? lyrics = LyricsScope.maybeOf(context);
     final bool skips = _ownsSkipButtons(player);
     final String? previousLabel = skips ? NowPlayingScreen.skipBackLabel : null;
     final String? nextLabel = skips ? NowPlayingScreen.skipForwardLabel : null;
-    final bool showsLyrics = this.showsLyrics && lyrics != null;
+    final List<NowPlayingPage> pages = _pages;
+    final NowPlayingPage page = this.page;
+    final Widget content = switch (page) {
+      NowPlayingPage.cover => _buildTrack(
+        context,
+        player,
+        previousLabel,
+        nextLabel,
+      ),
+      NowPlayingPage.lyrics => LyricsView(
+        player: player!,
+        position: _shownPosition,
+        library: LyricsScope.maybeOf(context)!,
+        onNextPage: _nextPage,
+        onHold: _hold,
+        onPrevious: _previous,
+        onNext: _next,
+        previousLabel: previousLabel,
+        nextLabel: nextLabel,
+      ),
+      NowPlayingPage.upNext => ListScreen(
+        spec: _upNext!,
+        onSelectNothing: _nextPage,
+        onPrevious: _previous,
+        onNext: _next,
+        previousLabel: previousLabel,
+        nextLabel: nextLabel,
+      ),
+    };
     return PopScope<Object?>(
-      // MENU leaves the lyrics first.
-      canPop: !showsLyrics,
+      // MENU goes back to the cover first.
+      canPop: page == NowPlayingPage.cover,
       onPopInvokedWithResult: (bool didPop, Object? result) {
         if (!didPop) {
-          _closeLyrics();
+          _show(NowPlayingPage.cover);
         }
       },
-      child: showsLyrics
-          ? LyricsView(
-              player: player!,
-              position: _shownPosition,
-              library: lyrics,
-              onClose: _closeLyrics,
-              onHold: _hold,
-              onPrevious: _previous,
-              onNext: _next,
-              previousLabel: previousLabel,
-              nextLabel: nextLabel,
+      child: pages.length > 1 && (_starting || _hasPages)
+          ? Column(
+              children: <Widget>[
+                Expanded(child: content),
+                PageDots(count: pages.length, index: pages.indexOf(page)),
+              ],
             )
-          : _buildTrack(context, player, previousLabel, nextLabel),
+          : content,
     );
   }
 

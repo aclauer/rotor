@@ -330,6 +330,7 @@ class ListRows {
     this.errorMessage,
     this.emptyMessage,
     this.order = 0,
+    this.removedFromTop = 0,
     this.letters,
   }) : assert(
          letters == null || letters.length == items.length,
@@ -373,6 +374,11 @@ class ListRows {
   /// row, so the highlight never lands on a different item.
   final int order;
 
+  /// How many rows this source has taken off the top so far, in any order.
+  /// When it grows, the list screen moves the highlight up as far, so it
+  /// stays on the same item.
+  final int removedFromTop;
+
   /// The letter each row is filed under, one per item, for a list in
   /// alphabetical order, or null for a list in any other order. While the
   /// wheel spins fast, the list screen shows the highlighted row's letter.
@@ -388,6 +394,7 @@ class ListRows {
           errorMessage: errorMessage,
           emptyMessage: emptyMessage,
           order: order,
+          removedFromTop: removedFromTop,
           letters: letters,
         );
 }

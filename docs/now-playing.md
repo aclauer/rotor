@@ -71,9 +71,15 @@ The Web API's `GET /tracks/{id}` could also give a cover URL, but it needs Rotor
 - **Shuffle Songs** on the main menu opens it the same way once the liked songs start; if they don't, the main menu stays. See [Menus](menus/library.md#shuffle-songs).
 - A play of one track, a whole playlist or a shuffle can end before Spotify reports it, so the screen is opened with its URIs (`NowPlayingSpec.startingUris`: for a shuffle, both collection names and the fallback track) and shows nothing until Spotify reports one of them as the track or context, for up to `startWait` (2 s), rather than the track before. A song in a context was already checked to start.
 
-## Lyrics
+## Pages
 
-The center button shows the song's lyrics in place of the cover and the bar; see [Lyrics](lyrics.md). A press while scrubbing ends the scrub instead, as above, and the next one shows the lyrics. MENU goes from the lyrics back to Now Playing. The wheel still scrubs on Now Playing itself.
+Now Playing has up to three pages (`NowPlayingPage`): the cover and the bar, the [lyrics](lyrics.md), and [Up Next](up-next.md), the songs that play next.
+
+- **The center button** goes on to the next page, and from the last back to the cover. A press while scrubbing ends the scrub instead, as above. A page can use the button for something first: the lyrics go back to the line being sung or try again, and Up Next plays the highlighted song, which also ends on the cover.
+- **Dots** at the bottom (`PageDots`) show how many pages there are and which one is open, as on the phone's Home Screen, so the others can be found. They take a strip of 14 pt from every page, so nothing moves between pages. A screen reader hears "Page 2 of 3".
+- **MENU** goes from another page to the cover, and from the cover to the screen before.
+- **The wheel** scrubs only on the cover.
+- A page without what it needs is left out: the lyrics without a `LyricsScope`, and Up Next without a login. With only the cover left, or nothing playing, there are no dots.
 
 ## Holding the center button
 
