@@ -5,16 +5,19 @@ import 'package:flutter/widgets.dart';
 import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_sources.dart';
+import 'package:rotor/src/library/song_links.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
+import 'package:rotor/src/spotify/spotify_models.dart';
 
 /// The options screen for a song, an album or an artist, opened by holding
 /// the center button on its row: for a song or an album, a row that adds
-/// it to the library or removes it, then [GetInfo]; for an artist, only
+/// it to the library or removes it, then [GetInfo]; for a song, also rows
+/// that lead to its album and artists ([SongLinks]); for an artist, only
 /// [GetInfo]. The art panel shows the item's art, as on its row.
 ///
 /// For a song or an album, the rows show at once: [GetInfo.title] first,
@@ -41,6 +44,9 @@ abstract final class LibraryOptions {
   /// The add or remove row while Spotify is asked whether the item is
   /// saved. Selecting it does nothing.
   static const String checkingTitle = 'Checking…';
+
+  /// The add or remove row after that failed. Selecting it asks again.
+  static const String tryAgainTitle = 'Try Again';
 
   /// The title of the screen that asks before removing an item.
   static const String confirmRemoveTitle = 'Remove from Library?';
@@ -76,13 +82,16 @@ abstract final class LibraryOptions {
 
   /// Opens the options for the item with Spotify URI [uri], titled [title],
   /// with [art] in the art panel, over the screen at [context], and a
-  /// [GetInfo] row for [info]. Does nothing without a [SpotifyScope].
+  /// [GetInfo] row for [info]. [openedFrom] is the Spotify URI of the album
+  /// or artist whose songs that screen lists, if any: a song's options don't
+  /// lead back to it. Does nothing without a [SpotifyScope].
   static void open(
     BuildContext context, {
     required String uri,
     required String title,
     ItemArt? art,
     InfoSubject? info,
+    String? openedFrom,
   }) {
     final RotorSpotify? spotify = SpotifyScope.maybeOf(context);
     if (spotify == null) {
@@ -91,7 +100,14 @@ abstract final class LibraryOptions {
     unawaited(
       Navigator.of(context).push(
         ScreenRoute<void>(
-          spec(spotify, uri: uri, title: title, art: art, info: info),
+          spec(
+            spotify,
+            uri: uri,
+            title: title,
+            art: art,
+            info: info,
+            openedFrom: openedFrom,
+          ),
         ),
       ),
     );
@@ -104,9 +120,16 @@ abstract final class LibraryOptions {
     required String title,
     ItemArt? art,
     InfoSubject? info,
+    String? openedFrom,
   }) => ListSpec.source(
     title: title,
-    source: (_) => LibraryOptionsSource(spotify, uri, info: info, art: art),
+    source: (_) => LibraryOptionsSource(
+      spotify,
+      uri,
+      info: info,
+      art: art,
+      openedFrom: openedFrom,
+    ),
     art: art,
   );
 
@@ -118,9 +141,16 @@ abstract final class LibraryOptions {
     required String title,
     ItemArt? art,
     InfoSubject? info,
+    String? openedFrom,
   }) =>
-      (BuildContext context) =>
-          open(context, uri: uri, title: title, art: art, info: info);
+      (BuildContext context) => open(
+        context,
+        uri: uri,
+        title: title,
+        art: art,
+        info: info,
+        openedFrom: openedFrom,
+      );
 }
 
 enum _Stage { checking, ready, changing, done, failed, infoOnly }
@@ -131,7 +161,13 @@ enum _Stage { checking, ready, changing, done, failed, infoOnly }
 /// An item that can't be saved, such as an artist, has only the
 /// [GetInfo] row, and Spotify isn't asked about it.
 class LibraryOptionsSource extends ChangeNotifier implements ListSource {
-  LibraryOptionsSource(this.spotify, this.uri, {this.info, this.art}) {
+  LibraryOptionsSource(
+    this.spotify,
+    this.uri, {
+    this.info,
+    this.art,
+    this.openedFrom,
+  }) {
     _session = spotify.account.session;
     spotify.account.addListener(_accountChanged);
     if (!LibraryOptions.canSave(uri)) {
@@ -153,6 +189,14 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
 
   /// The item's art, for the [GetInfo] screen's art panel.
   final ItemArt? art;
+
+  /// The Spotify URI of the album or artist the options were opened from.
+  final String? openedFrom;
+
+  // Whether the song's album or artists are being looked up, or why that
+  // failed.
+  bool _linking = false;
+  Object? _linkError;
 
   late ListRows _value;
   _Stage _stage = _Stage.checking;
@@ -178,6 +222,7 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
 
   Future<void> _check() async {
     final int session = _session;
+    _linkError = null;
     _set(_Stage.checking);
     try {
       final bool saved = await spotify.isInLibrary(uri);
@@ -257,6 +302,10 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
 
   void _accountChanged() {
     final SpotifyAccount account = spotify.account;
+    if (account.session != _session) {
+      _linking = false;
+      _linkError = null;
+    }
     if (account.session != _session && _stage != _Stage.infoOnly) {
       _session = account.session;
       _confirmation?.cancel();
@@ -291,10 +340,131 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     title: LibraryOptions.checkingTitle,
   );
 
+  ListItem get _tryAgain => ListItem(
+    title: LibraryOptions.tryAgainTitle,
+    onSelect: (_) => unawaited(_check()),
+  );
+
   /// The [GetInfo] row, if there is one.
   List<ListItem> get _infoRow => <ListItem>[
     if (info case final InfoSubject info) GetInfo.row(info, art: art),
   ];
+
+  /// The rows that lead to the song's album and artists, or none for
+  /// anything but a song. They are there from the start, also for a song
+  /// that only has their names, so no row moves once they're known.
+  List<ListItem> get _linkRows {
+    final InfoSubject? info = this.info;
+    if (info is! SongInfo) {
+      return const <ListItem>[];
+    }
+    final SpotifyTrack song = info.track;
+    final SpotifyAlbum? album = song.album;
+    final List<SpotifyArtist> artists = _otherArtists(song.artists);
+    // Every song is on an album, also when this copy doesn't say which.
+    final bool fromAlbum =
+        (openedFrom?.startsWith('spotify:album:') ?? false) &&
+        (album == null || album.uri == openedFrom);
+    return <ListItem>[
+      if (!fromAlbum)
+        ListItem(
+          title: SongLinks.albumTitle,
+          detail: (album?.name.isEmpty ?? true) ? null : album!.name,
+          dropsDetail: true,
+          speaksDetail: true,
+          onSelect: (BuildContext context) => unawaited(
+            _follow(context, song, (SpotifyTrack song) {
+              final SpotifyAlbum? album = SongLinks.albumOf(song);
+              return album == null ? null : SongLinks.album(spotify, album);
+            }),
+          ),
+          showsChevron: true,
+        ),
+      if (artists.isNotEmpty)
+        ListItem(
+          title: SongLinks.artistTitle,
+          detail: artists.map((SpotifyArtist artist) => artist.name).join(', '),
+          dropsDetail: true,
+          speaksDetail: true,
+          onSelect: (BuildContext context) => unawaited(
+            _follow(context, song, (SpotifyTrack song) {
+              final List<SpotifyArtist> artists = _otherArtists(
+                SongLinks.artistsOf(song),
+              );
+              return artists.isEmpty
+                  ? null
+                  : SongLinks.artists(spotify, artists);
+            }),
+          ),
+          showsChevron: true,
+        ),
+    ];
+  }
+
+  List<SpotifyArtist> _otherArtists(List<SpotifyArtist> artists) =>
+      <SpotifyArtist>[
+        for (final SpotifyArtist artist in artists)
+          if (artist.uri.isEmpty || artist.uri != openedFrom) artist,
+      ];
+
+  /// Opens what [screen] answers for [song] in place of the options, so MENU
+  /// goes back to where they were opened. When it answers null, as [song]
+  /// lacks the IDs, it looks the song up first; meanwhile "Loading…" shows,
+  /// and a failure shows its message, to be tried again by selecting the row.
+  Future<void> _follow(
+    BuildContext context,
+    SpotifyTrack song,
+    ScreenSpec? Function(SpotifyTrack song) screen,
+  ) async {
+    if (_linking || _stage == _Stage.changing) {
+      return;
+    }
+    final NavigatorState navigator = Navigator.of(context);
+    final ModalRoute<Object?>? route = ModalRoute.of(context);
+    final int session = spotify.account.session;
+    ScreenSpec? spec = screen(song);
+    if (spec == null) {
+      _linking = true;
+      _linkError = null;
+      _set(_stage, error: _error);
+      Object? failure;
+      try {
+        spec = screen(await spotify.fullSong(song));
+        failure = spec == null ? const SpotifyApiNotFound() : null;
+      } on Exception catch (error) {
+        failure = error;
+      }
+      if (_disposed || session != spotify.account.session) {
+        return;
+      }
+      _linking = false;
+      _linkError = failure;
+      _set(_stage, error: _error);
+    }
+    // A change to the library that started meanwhile shows how it ends.
+    if (spec != null &&
+        _stage != _Stage.changing &&
+        (route?.isCurrent ?? false)) {
+      unawaited(navigator.pushReplacement(ScreenRoute<void>(spec)));
+    }
+  }
+
+  /// [items] followed by [_linkRows], with [error], or that of a link, below
+  /// them.
+  ListRows _withLinks(
+    List<ListItem> items, {
+    bool isLoading = false,
+    Object? error,
+  }) {
+    final bool loads = isLoading || _linking;
+    final Object? shown = loads ? null : _linkError ?? error;
+    return ListRows(
+      items: <ListItem>[...items, ..._linkRows],
+      isLoading: loads,
+      error: shown,
+      errorMessage: shown == null ? null : libraryErrorMessage(shown),
+    );
+  }
 
   ListRows _rows() {
     final SpotifyAccount account = spotify.account;
@@ -302,14 +472,11 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
       case _Stage.infoOnly:
         return ListRows(items: _infoRow);
       case _Stage.checking:
-        return ListRows(items: <ListItem>[..._infoRow, _checking]);
+        return _withLinks(<ListItem>[..._infoRow, _checking]);
       case _Stage.ready:
-        return ListRows(items: <ListItem>[..._infoRow, _action]);
+        return _withLinks(<ListItem>[..._infoRow, _action]);
       case _Stage.changing:
-        return ListRows(
-          items: <ListItem>[..._infoRow, _action],
-          isLoading: true,
-        );
+        return _withLinks(<ListItem>[..._infoRow, _action], isLoading: true);
       case _Stage.done:
         return ListRows(
           items: <ListItem>[
@@ -338,12 +505,12 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
                 : loginError ?? libraryErrorMessage(error),
           );
         }
-        return ListRows(
+        return _withLinks(
           // A failed change keeps its row, so selecting it tries again.
-          // Get Info doesn't depend on the check, so it stays.
-          items: <ListItem>[..._infoRow, if (!_checkFailed) _action],
+          // After a failed check, a row that checks again takes its place, so
+          // no other row moves under the highlight.
+          <ListItem>[..._infoRow, if (_checkFailed) _tryAgain else _action],
           error: error,
-          errorMessage: libraryErrorMessage(error),
         );
     }
   }

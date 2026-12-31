@@ -109,7 +109,15 @@ class FakeSpotifyHost {
     }, () => host.spotify.client());
   }
 
-  /// Cuts off the app and ends the made-up Spotify.
+  /// Ends the app's connection to Spotify and waits until the app has dealt
+  /// with it. After that it reports nothing more by itself, though it stays
+  /// in memory and still hears from the system.
+  Future<void> settle() async {
+    spotify.dropConnection();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+
+  /// Cuts off the app and ends the made-up Spotify. Call [settle] first.
   void close() {
     _launch++;
     _client?.close();
@@ -130,7 +138,11 @@ class FakeSpotifyHost {
 
   static Future<void> clearLogin() => SecureTokenStore().clear();
 
-  /// Calls started by an earlier launch run in that launch's zone.
+  /// Answers the app launched last, and fails calls of earlier ones.
+  ///
+  /// An app's own code runs in its launch's zone. Code the system starts,
+  /// such as on the way to the background, doesn't, so an app that ends has
+  /// to be left with nothing to say then ([settle]).
   ChannelHandler fromThisLaunch(ChannelHandler handler) =>
       _fromThisLaunch(handler);
 
