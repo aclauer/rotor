@@ -119,6 +119,29 @@ class FakeWebPage {
     }
   }
 
+  /// Makes Spotify forget the device, as it does with an idle one. The page
+  /// can't tell.
+  void drop() {
+    _hadItem = false;
+    _spotify
+      ..webPlayerId = null
+      ..activeDevice = FakeSpotify.phoneId;
+  }
+
+  /// Cuts the network, which the page notices.
+  void goOffline() {
+    final String? id = _spotify.webPlayerId;
+    _spotify.online = false;
+    if (_hasItem) {
+      _spotify.player.pause();
+    }
+    _hadItem = false;
+    _spotify.webPlayerId = null;
+    if (id != null) {
+      _send('not_ready', <String, Object?>{'deviceId': id});
+    }
+  }
+
   void dispose() {
     _remove();
     _spotify.onChange.remove(_changed);

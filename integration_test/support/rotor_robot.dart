@@ -49,19 +49,23 @@ class RotorRobot {
 
   /// Installs the app afresh and opens it, logged in unless [loggedIn] is
   /// false, with the permissions [scope] or all of them. With
-  /// [playsInRotor], Settings → Play in Rotor is on. [prepare] can change the
+  /// [playsInRotor], Settings → Play in Rotor is on, and with null it was
+  /// never changed. [prepare] can change the
   /// made-up Spotify before the app starts.
   static Future<RotorRobot> install(
     WidgetTester tester, {
     bool loggedIn = true,
     String? scope,
-    bool playsInRotor = false,
+    bool? playsInRotor = false,
     void Function(FakeSpotify spotify)? prepare,
   }) async {
     FakeSpotifyHost.checkDevice();
     await SharedPreferencesAsync().clear();
-    if (playsInRotor) {
-      await SharedPreferencesAsync().setBool(BoolSetting.playInRotor.key, true);
+    if (playsInRotor != null) {
+      await SharedPreferencesAsync().setBool(
+        BoolSetting.playInRotor.key,
+        playsInRotor,
+      );
     }
     await (loggedIn
         ? FakeSpotifyHost.saveLogin(scope: scope)
