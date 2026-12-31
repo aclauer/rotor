@@ -221,6 +221,17 @@ void main() {
       expect(_details(tester)['Version'], AboutMenu.unknown);
     });
 
+    testWidgets('holding center on Version opens the experiments', (
+      WidgetTester tester,
+    ) async {
+      await openAbout(tester);
+      await turnWheel(tester, AboutMenu.titles.indexOf('Version'));
+      await holdCenter(tester);
+      expect(_details(tester).keys, <String>['Pause to Skip']);
+      await pressCenter(tester);
+      expect(RotorSettings(store)[BoolSetting.pausesToSkip], isTrue);
+    });
+
     testWidgets('the center on Serial shows the back, and center returns', (
       WidgetTester tester,
     ) async {

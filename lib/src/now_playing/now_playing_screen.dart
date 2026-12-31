@@ -20,9 +20,13 @@ import 'package:rotor/src/now_playing/page_dots.dart';
 import 'package:rotor/src/now_playing/progress_bar.dart';
 import 'package:rotor/src/now_playing/track_progress.dart';
 import 'package:rotor/src/now_playing/up_next.dart';
+import 'package:rotor/src/now_playing/up_next_jump.dart';
+import 'package:rotor/src/playback/counted_playback.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/screens/screen_page.dart';
+import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
 /// The pages of [NowPlayingScreen], in order.
@@ -51,6 +55,10 @@ enum NowPlayingPage { cover, lyrics, upNext }
 /// Dots at the bottom show the pages. On the others, the wheel scrolls, ⏯ ⏮
 /// ⏭ work as here, and MENU comes back to the cover. A page without what it
 /// needs, a [LyricsScope] or a login with a queue, is left out.
+///
+/// **On Up Next**, the center button plays the highlighted song
+/// ([UpNextJump]), and then the cover shows. Leaving the page, or any other
+/// button that changes what plays, stops it on the way.
 ///
 /// **Holding the center button** opens the [LibraryOptions] of the song
 /// playing, to add it to the library or remove it. An episode or a local
@@ -171,6 +179,13 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
 
   // The Up Next list while its page is open.
   ListSpec? _upNext;
+
+  // Plays the song chosen in it, while that runs.
+  UpNextJump? _jump;
+
+  // Completes once the last one has ended.
+  Future<void> _jumpEnd = Future<void>.value();
+  late final AppLifecycleListener _lifecycle;
   Timer? _seekTimer;
   Timer? _idleTimer;
   Timer? _settleTimer;
@@ -211,6 +226,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onHide: _stopJump);
     if (widget.startingUris.isNotEmpty) {
       _starting = true;
       _startTimer = Timer(NowPlayingScreen.startWait, () {
@@ -235,6 +251,8 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
 
   @override
   void dispose() {
+    _stopJump();
+    _lifecycle.dispose();
     _playback?.state.removeListener(_stateChanged);
     // A scrub the wheel left before its delay still seeks.
     _sendSeek();
@@ -504,6 +522,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   }
 
   void _show(NowPlayingPage page) => setState(() {
+    _stopJump();
     _page = page;
     _upNext = page == NowPlayingPage.upNext ? _upNextSpec() : null;
   });
@@ -515,12 +534,95 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
       return UpNextSource(
         queue: spotify.queue!,
         playback: _playback!,
-        onSelect: _nextPage,
+        onSelect: _playUpNext,
         added: spotify.addedToUpNext,
         onError: spotify.loadFailed,
       );
     },
   );
+
+  /// Plays the song chosen in Up Next, and then shows the cover. Choosing
+  /// another one on the way there plays that instead.
+  void _playUpNext(UpNextSource source, int id) {
+    final Playback? playback = _playback;
+    if (playback is! CountedPlayback) {
+      _nextPage();
+      return;
+    }
+    source.starting = id;
+    if (_jump == null) {
+      final ListSpec? list = _upNext;
+      final ModalRoute<Object?>? route = ModalRoute.of(context);
+      final RotorSpotify spotify = SpotifyScope.maybeOf(context)!;
+      final UpNextJump jump = UpNextJump(
+        playback: playback,
+        source: source,
+        mayGoOn: () =>
+            mounted && identical(_upNext, list) && (route?.isCurrent ?? true),
+        inContext: (List<SpotifyTrack?> path) => _inContext(spotify, path),
+        pausesFirst:
+            RotorSettings.maybeRead(context)?[BoolSetting.pausesToSkip] ??
+            false,
+      );
+      _jump = jump;
+      _jumpEnd = _finish(jump, source, list, after: _jumpEnd);
+    }
+  }
+
+  Future<void> _finish(
+    UpNextJump jump,
+    UpNextSource source,
+    ListSpec? list, {
+    required Future<void> after,
+  }) async {
+    // One at a time: a stopped one may still wait for its last skip.
+    await after;
+    final bool started = await jump.run();
+    if (identical(_jump, jump)) {
+      _jump = null;
+    }
+    source.starting = null;
+    // The user may have gone elsewhere meanwhile.
+    if (started && mounted && identical(_upNext, list)) {
+      _show(NowPlayingPage.cover);
+    }
+  }
+
+  void _stopJump() {
+    _jump?.stop();
+    _jump = null;
+  }
+
+  /// The request that plays the last of [path] in the playlist or album that
+  /// plays, if Rotor has its songs and [path] is certain to follow there.
+  Future<PlayRequest?> _inContext(
+    RotorSpotify spotify,
+    List<SpotifyTrack?> path,
+  ) async {
+    final PlayerState? player = _player;
+    final String? contextUri = player?.contextUri;
+    final List<SpotifyTrack>? songs = contextUri == null
+        ? null
+        : spotify.loadedSongsOf(contextUri);
+    if (songs == null) {
+      return null;
+    }
+    final PlayRequest? request = requestInContext(
+      contextUri: contextUri!,
+      songs: songs,
+      currentUri: player!.trackUri,
+      path: path,
+    );
+    if (request == null) {
+      return null;
+    }
+    try {
+      final String? inOrder = await spotify.queue!.contextInOrder();
+      return inOrder == contextUri ? request : null;
+    } on Exception {
+      return null;
+    }
+  }
 
   bool _previous() => _skip(-TrackProgress.skipBack);
 

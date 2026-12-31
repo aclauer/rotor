@@ -158,6 +158,40 @@ void main() {
     });
   });
 
+  test('names the list that plays only when it plays in order', () async {
+    Future<String?> read(Map<String, Object?>? state) => SpotifyWebQueue(
+      SpotifyWebApi(
+        auth: FakeSpotifyAuth(loggedIn: true),
+        httpClient: MockClient((http.Request request) async {
+          expect(request.url.path, '/v1/me/player');
+          return state == null
+              ? http.Response('', 204)
+              : http.Response(jsonEncode(state), 200);
+        }),
+      ),
+    ).contextInOrder();
+    const Map<String, Object?> album = <String, Object?>{
+      'uri': 'spotify:album:x',
+    };
+    expect(
+      await read(<String, Object?>{'shuffle_state': false, 'context': album}),
+      'spotify:album:x',
+    );
+    for (final Map<String, Object?>? state in <Map<String, Object?>?>[
+      <String, Object?>{'shuffle_state': true, 'context': album},
+      <String, Object?>{'context': album},
+      <String, Object?>{'shuffle_state': false, 'context': null},
+      <String, Object?>{
+        'shuffle_state': false,
+        'smart_shuffle': true,
+        'context': album,
+      },
+      null,
+    ]) {
+      expect(await read(state), isNull);
+    }
+  });
+
   test('nothing loaded', () async {
     for (final http.Response answer in <http.Response>[
       http.Response('', 204),

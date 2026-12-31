@@ -36,6 +36,7 @@ void main() {
       'click_sound',
       'background_keepalive',
       'large_text',
+      'pauses_to_skip',
     });
   });
 

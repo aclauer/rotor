@@ -11,6 +11,7 @@ import 'package:rotor/src/lyrics/lyrics_library.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/menu/menu_tree.dart';
 import 'package:rotor/src/navigation/device_shell.dart';
+import 'package:rotor/src/playback/counted_playback.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/screens/clock_screen.dart';
 import 'package:rotor/src/screens/screen_route.dart';
@@ -93,6 +94,7 @@ class _RotorAppState extends State<RotorApp> {
   late WheelFeedback _feedback;
   late final RotorStopwatch _stopwatch;
   BatteryMonitor? _battery;
+  CountedPlayback? _playback;
 
   @override
   void initState() {
@@ -102,6 +104,7 @@ class _RotorAppState extends State<RotorApp> {
     _feedback = _createFeedback();
     _stopwatch = widget.stopwatch ?? RotorStopwatch(settings: _settings);
     _battery = _createBatteryMonitor();
+    _playback = _createPlayback();
     // Loads the clock's date formats after the first frame, so opening
     // Clock doesn't stutter and startup isn't slower.
     WidgetsBinding.instance.addPostFrameCallback((_) => warmUpClockFormats());
@@ -112,6 +115,11 @@ class _RotorAppState extends State<RotorApp> {
     haptics: widget.haptics,
     sound: widget.clickSound,
   );
+
+  CountedPlayback? _createPlayback() => switch (widget.playback) {
+    final Playback playback => CountedPlayback(playback),
+    null => null,
+  };
 
   BatteryMonitor? _createBatteryMonitor() {
     final BatterySource? source = widget.battery;
@@ -124,6 +132,9 @@ class _RotorAppState extends State<RotorApp> {
     if (oldWidget.haptics != widget.haptics ||
         oldWidget.clickSound != widget.clickSound) {
       _feedback = _createFeedback();
+    }
+    if (oldWidget.playback != widget.playback) {
+      _playback = _createPlayback();
     }
     if (oldWidget.battery != widget.battery) {
       _battery?.dispose();
@@ -149,7 +160,7 @@ class _RotorAppState extends State<RotorApp> {
   Widget build(BuildContext context) {
     final RotorTheme theme = widget.theme;
     final RotorSpotify? spotify = widget.spotify;
-    final Playback? playback = widget.playback;
+    final Playback? playback = _playback;
     // The Large Text setting swaps in a bigger theme, so every screen gets
     // it through RotorTheme.of.
     Widget app = ListenableBuilder(

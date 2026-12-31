@@ -178,4 +178,4 @@ Rotor bundles [Source Sans 3](https://github.com/adobe-fonts/source-sans) by Ado
 - [Feedback and settings](docs/feedback-and-settings.md): the click sound, its audio session, the Settings toggles, Sorting and Speakers
 - [Now Playing](docs/now-playing.md): the Now Playing screen, its progress, scrubbing with the wheel, cover art and the Live Activity
 - [Lyrics](docs/lyrics.md): the lyrics on Now Playing, where they come from, how they're matched and kept, and their timing
-- [Up Next](docs/up-next.md): the songs that play next, and how they stay current
+- [Up Next](docs/up-next.md): the songs that play next, how they stay current, and playing one of them

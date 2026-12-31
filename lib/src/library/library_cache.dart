@@ -472,6 +472,12 @@ class LibraryCache {
     }
   }
 
+  /// The list for [key] if it's kept, or null, without making one.
+  CachedList<T>? peek<T>(String key) => switch (_lists[key]) {
+    final CachedList<T> list => list,
+    _ => null,
+  };
+
   /// Refreshes the list for [key], if it's kept, after it changed in
   /// Spotify. See [CachedList.refresh].
   void refresh(String key) => _lists[key]?.refresh();

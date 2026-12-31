@@ -45,8 +45,9 @@ class UpNextSource extends ChangeNotifier implements ListSource {
   final SpotifyQueue queue;
   final Playback playback;
 
-  /// Called when the center button is pressed on a row.
-  final VoidCallback onSelect;
+  /// Called when the center button is pressed on a row, with this source and
+  /// the row's ID, for [starting].
+  final void Function(UpNextSource source, int id) onSelect;
 
   /// Hears about each failed request.
   final void Function(Object error)? onError;
@@ -60,6 +61,9 @@ class UpNextSource extends ChangeNotifier implements ListSource {
     Duration(seconds: 2),
   ];
 
+  /// The detail of the row [starting] until it plays.
+  static const String startingDetail = 'Starting…';
+
   static const String emptyMessage = 'Nothing up next';
   static const String outOfDateMessage =
       "Spotify's list doesn't match this song yet.";
@@ -70,6 +74,41 @@ class UpNextSource extends ChangeNotifier implements ListSource {
   // An ID per entry, which it keeps as the others change.
   List<int> _ids = const <int>[];
   int _nextId = 0;
+
+  /// The ID of the entry that plays now, or null when what plays wasn't in
+  /// the list.
+  int? get current => _current;
+  int? _current;
+
+  /// How many times another song started while the list was open.
+  int get songs => _songs;
+  int _songs = 0;
+
+  /// The ID of the entry about to play, or null. Meanwhile its row says so,
+  /// and the queue isn't read: the rows go as their songs pass.
+  int? get starting => _starting;
+  int? _starting;
+  set starting(int? id) {
+    if (id == _starting || _isDisposed) {
+      return;
+    }
+    final bool ended = id == null;
+    _starting = id;
+    _cancel();
+    _update();
+    if (ended) {
+      _timer = Timer(settleDelay, _read);
+    }
+  }
+
+  /// The entries up to and including the one [starting], or null when it
+  /// isn't in the list.
+  List<SpotifyTrack?>? get pathToStarting {
+    final int index = _ids.indexWhere((int id) => id == _starting);
+    return index < 0 ? null : _entries.sublist(0, index + 1);
+  }
+
+  bool _isDisposed = false;
 
   StreamSubscription<String>? _added;
 
@@ -92,6 +131,9 @@ class UpNextSource extends ChangeNotifier implements ListSource {
 
   @override
   void request(int count) {
+    if (_starting != null) {
+      return;
+    }
     if (!_asked) {
       _asked = true;
       _read();
@@ -119,7 +161,14 @@ class UpNextSource extends ChangeNotifier implements ListSource {
       return;
     }
     if (old != null && player != null && old.trackUri == player.trackUri) {
-      if (_mayRepeat(old, player)) {
+      if (_starting != null) {
+        // Only a skip starts it over now, unless it had barely begun.
+        if (_mayRepeat(old, player, margin: const Duration(seconds: 1))) {
+          _songs++;
+          _drop(1);
+          _update();
+        }
+      } else if (_mayRepeat(old, player)) {
         // The rows stay until the answer tells.
         _cancel();
         _timer = Timer(settleDelay, _read);
@@ -129,26 +178,39 @@ class UpNextSource extends ChangeNotifier implements ListSource {
     _cancel();
     _awaited.clear();
     _error = null;
-    final SpotifyTrack? next = _entries.firstOrNull;
-    if (next != null && _isPlaying(player, next.uri, next.name)) {
-      _entries = _entries.sublist(1);
-      _ids = _ids.sublist(1);
+    _songs++;
+    final int index = _entries.indexWhere(
+      (SpotifyTrack? track) =>
+          track != null && _isPlaying(player, track.uri, track.name),
+    );
+    if (index >= 0) {
+      _drop(index + 1);
+    } else if (_entries.isNotEmpty && _entries.first == null) {
+      // An entry that can't be recognized may well be this one.
+      _drop(1);
     } else {
+      _current = null;
       _replace();
     }
-    _isLoading = _entries.isEmpty;
+    _isLoading = _entries.isEmpty && _starting == null;
     _update();
-    _timer = Timer(settleDelay, _read);
+    if (_starting == null) {
+      _timer = Timer(settleDelay, _read);
+    }
   }
 
   /// Whether [player] may be the first row's song, played after itself: the
   /// song starts over, and is also the one that follows it. Without that, a
   /// song that starts over is still the same one, such as after ⏮.
-  bool _mayRepeat(PlayerState old, PlayerState player) {
+  bool _mayRepeat(
+    PlayerState old,
+    PlayerState player, {
+    Duration margin = Duration.zero,
+  }) {
     final SpotifyTrack? next = _entries.firstOrNull;
     return next != null &&
         _isPlaying(player, next.uri, next.name) &&
-        player.position <
+        player.position + margin <
             TrackProgress.positionAt(old, player.reportedAt ?? clock.now());
   }
 
@@ -159,6 +221,13 @@ class UpNextSource extends ChangeNotifier implements ListSource {
       player != null &&
       player.hasTrack &&
       (player.trackUri == uri || (name.isNotEmpty && player.trackName == name));
+
+  /// Takes the first [count] entries off, of which the last plays now.
+  void _drop(int count) {
+    _current = _ids[count - 1];
+    _entries = _entries.sublist(count);
+    _ids = _ids.sublist(count);
+  }
 
   void _cancel() {
     _request++;
@@ -210,7 +279,7 @@ class UpNextSource extends ChangeNotifier implements ListSource {
 
   void _songAdded(String uri) {
     _awaited.add(uri);
-    if (_asked) {
+    if (_asked && _starting == null) {
       _cancel();
       _timer = Timer(settleDelay, _read);
     }
@@ -291,7 +360,7 @@ class UpNextSource extends ChangeNotifier implements ListSource {
     return ListRows(
       items: List<ListItem>.unmodifiable(<ListItem>[
         for (int i = 0; i < _entries.length; i++)
-          if (_entries[i] case final SpotifyTrack track) _row(track),
+          if (_entries[i] case final SpotifyTrack track) _row(track, _ids[i]),
       ]),
       isLoading: _isLoading,
       error: error,
@@ -309,20 +378,26 @@ class UpNextSource extends ChangeNotifier implements ListSource {
     );
   }
 
-  ListItem _row(SpotifyTrack track) {
+  ListItem _row(SpotifyTrack track, int id) {
     final String artists = track.artistNames;
     return ListItem(
       title: track.name,
-      detail: artists.isEmpty ? null : artists,
+      detail: id == _starting
+          ? startingDetail
+          : artists.isEmpty
+          ? null
+          : artists,
+      speaksDetail: id == _starting,
       art: SpotifyArt(track.images),
       explicit: track.explicit && !track.isEpisode,
-      onSelect: (_) => onSelect(),
+      onSelect: (_) => onSelect(this, id),
       onHold: SpotifyMenus.libraryOptions(track),
     );
   }
 
   @override
   void dispose() {
+    _isDisposed = true;
     _cancel();
     unawaited(_added?.cancel());
     playback.state.removeListener(_stateChanged);

@@ -1,6 +1,6 @@
 # Up Next
 
-Up Next is the last [page](now-playing.md#pages) of Now Playing: the songs Spotify plays after the current one. It only shows them: the wheel scrolls, and the center button goes on to the cover. The code is `UpNextSource` (`lib/src/now_playing/up_next.dart`) and `SpotifyWebQueue` (`lib/src/spotify/spotify_queue.dart`).
+Up Next is the last [page](now-playing.md#pages) of Now Playing: the songs Spotify plays after the current one. The center button plays one of them. The code is `UpNextSource` (`lib/src/now_playing/up_next.dart`), `UpNextJump` (`lib/src/now_playing/up_next_jump.dart`) and `SpotifyWebQueue` (`lib/src/spotify/spotify_queue.dart`).
 
 ## What it shows
 
@@ -19,6 +19,29 @@ The list is read with `GET /me/player/queue`, for whichever device plays, with a
 - **Late answers.** The Web API can be behind the player. An answer counts only if the song it says is playing is the one Rotor knows of, by its URI or its name, since Spotify can play a song under another URI. Otherwise Rotor asks again after 1 and after 2 more seconds, and then says "Spotify's list doesn't match this song yet." rather than showing a wrong list. An answer that arrives after another song started is dropped.
 - **Errors** show Spotify's message, below the rows if they're still right. A turn past the end tries again, but not within 2 seconds, or sooner than Spotify asked.
 
+## Playing a song
+
+The center button plays the highlighted song, and what follows it still does. The row says "Starting…", also to a screen reader, and once the song plays, the cover shows. With no songs in the list, the center button goes to the cover.
+
+Neither the Web API nor App Remote can jump to a place in the queue, so `UpNextJump` does one of two things:
+
+- **Start the playlist or album at the song,** in one command, when the outcome is certain: at least 4 rows up to the song (`minContextPath`) are exactly what follows the current song in the list Rotor has loaded, both songs are in it once, and `GET /me/player` says it plays in order.
+- **Skip forward a song at a time** otherwise. That keeps a shuffled order and the songs the user queued. The songs passed leave the queue, as with ⏭, and each may sound for a moment. How fast real skips are hasn't been tried.
+
+**Each skip is waited for.** The rows leave the list as their songs start, which shows the progress. The next skip goes out as soon as another song is reported, whichever row it is, so a song Spotify passes by itself isn't counted twice. A report of the song before the skip doesn't count. An entry without a row counts once anything else plays. If nothing new is reported for 2 s (`stepTimeout`), it gives up.
+
+**It can be stopped.** Right before every command, it checks that it's still wanted. These end it:
+
+- any other command: ⏯, ⏮, ⏭, or playing something else. `CountedPlayback`, which `RotorApp` puts around its `Playback`, counts them, wherever they come from in the app
+- MENU, opening a song's options, or anything else that leaves the page
+- leaving Rotor
+
+Choosing another row on the way goes there instead.
+
+**At the end,** the song has to stay for 700 ms (`settle`). If it doesn't, or something went wrong, the page stays and the list is read again. Music that was paused then plays. The rest comes first because Spotify can report a pause while a song only loads.
+
+**An experiment.** In Rotor Dev, holding the center button on Settings → About → Version opens Experiments, where Pause to Skip pauses the music first and plays it at the end, to hear whether that hides the songs passed. It's off by default, and Rotor doesn't offer it.
+
 ## Adding a song
 
 [Add to Up Next](menus/library-options.md#add-to-up-next) in a song's options adds it to Spotify's queue. An open Up Next page reads the list again after 700 ms, and if the song isn't in it yet, after 1 and 2 more seconds. The highlight stays on its song (`ListRows.ids`).
@@ -28,6 +51,7 @@ Spotify puts the song after the ones the user queued before it, and has no way t
 ## Tests
 
 - `test/spotify/spotify_queue_test.dart`: reading the answer, entries that can't be shown, a filled-up list, and nothing loaded.
-- `test/now_playing/up_next_test.dart` drives the app with `FakeQueuePlayer`: the pages and dots, new songs, late, wrong and failed answers, songs added, episodes, and golden images.
+- `test/now_playing/up_next_test.dart` drives the app with `FakeQueuePlayer`: the pages and dots, new songs, late, wrong and failed answers, choosing a song and everything that stops it, songs added, episodes, and golden images.
+- `test/now_playing/up_next_jump_test.dart`: when a playlist or album can be started at the song.
 - `test/library/add_to_up_next_test.dart`: the row, the confirmation, pressing it several times, errors, and leaving meanwhile.
-- In the simulator, the "Up Next:" journeys ([End-to-end tests](end-to-end-tests.md)): what follows in an album, shuffled and at the end, songs ending, a late answer, a failure, and adding a song.
+- In the simulator, the "Up Next:" journeys ([End-to-end tests](end-to-end-tests.md)): what follows in an album, shuffled and at the end, songs ending, a late answer, a failure, adding a song, and playing one in an album and from a shuffled list.

@@ -495,6 +495,7 @@ class FakeSpotify {
                   (Json device) => device['is_active'] == true,
                 ),
                 'is_playing': !player.paused,
+                'shuffle_state': player.shuffle,
                 'progress_ms': player.position.inMilliseconds,
                 'item': track,
                 'context': player.contextUri == null

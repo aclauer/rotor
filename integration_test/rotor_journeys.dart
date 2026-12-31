@@ -1427,5 +1427,45 @@ void main() {
       await rotor.choose(LibraryOptions.upNextTitle);
       await rotor.see(const SpotifyNothingPlaying().message);
     });
+
+    /// Chooses the row [down] further, and checks that it plays and that the
+    /// rest follows.
+    Future<void> play(RotorRobot rotor, int down) async {
+      final List<String> after = following(rotor).sublist(down + 1);
+      await rotor.turn(down);
+      final String song = rotor.highlighted!;
+      await rotor.center();
+      await rotor.seeNowPlaying(song);
+      expect(following(rotor), after);
+      expect(rotor.player.paused, isFalse);
+    }
+
+    int skips(RotorRobot rotor) => rotor.spotify.remoteCalls
+        .where((String call) => call.startsWith('skipNext'))
+        .length;
+
+    testWidgets('plays a song of an album further on in one command', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await open(tester);
+      await seeFollowing(rotor);
+      await play(rotor, 6);
+      expect(skips(rotor), 0);
+    });
+
+    testWidgets('skips to a shuffled song, and keeps the order', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      await rotor.go(<String>['Shuffle Songs']);
+      await rotor.seeScreen(NowPlayingScreen.title);
+      await rotor.waitUntil('a song', () => !rotor.player.paused);
+      await rotor.see(rotor.player.currentName!);
+      await rotor.center();
+      await rotor.center();
+      await seeFollowing(rotor);
+      await play(rotor, 5);
+      expect(skips(rotor), 6);
+    });
   });
 }

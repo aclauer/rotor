@@ -20,6 +20,9 @@ class FakeQueuePlayer extends FakePlayback implements SpotifyQueue {
 
   bool isPaused = true;
 
+  /// The list the songs are from, if any.
+  String? contextUri;
+
   /// How many times the queue was read.
   int reads = 0;
 
@@ -64,6 +67,7 @@ class FakeQueuePlayer extends FakePlayback implements SpotifyQueue {
       duration: current.duration,
       isPaused: isPaused,
       isEpisode: current.isEpisode,
+      contextUri: contextUri,
     ),
   );
 
@@ -90,11 +94,28 @@ class FakeQueuePlayer extends FakePlayback implements SpotifyQueue {
   }
 
   @override
+  Future<void> play(PlayRequest request) async {
+    await super.play(request);
+    if (request is PlayInContext) {
+      while (current.uri != request.trackUri && upcoming.isNotEmpty) {
+        advance();
+      }
+      reportCurrent();
+    }
+  }
+
+  @override
   Future<void> togglePlayPause() async {
     await super.togglePlayPause();
     isPaused = !isPaused;
     reportCurrent();
   }
+
+  /// What [contextInOrder] answers.
+  String? orderedContext;
+
+  @override
+  Future<String?> contextInOrder() async => orderedContext;
 
   @override
   Future<void> add(String uri) async {

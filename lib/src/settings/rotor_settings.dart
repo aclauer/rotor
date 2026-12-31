@@ -22,7 +22,12 @@ enum BoolSetting {
 
   /// Bigger text on the screen: list rows and the title bar, and the
   /// theme's Now Playing text. See `RotorTheme.largeText`.
-  largeText(key: 'large_text', defaultValue: false);
+  largeText(key: 'large_text', defaultValue: false),
+
+  /// An experiment: pausing while skipping ahead to a song in Up Next, so the
+  /// songs passed may not sound. Only Rotor Dev can turn it on, in
+  /// `AboutMenu.experiments`.
+  pausesToSkip(key: 'pauses_to_skip', defaultValue: false);
 
   const BoolSetting({required this.key, required this.defaultValue});
 

@@ -23,6 +23,10 @@ class SpotifyUpNext {
 abstract interface class SpotifyQueue {
   Future<SpotifyUpNext> upNext();
 
+  /// The Spotify URI of the playlist, album or other list that plays, or null
+  /// when there's none, or when it plays shuffled or Spotify doesn't say.
+  Future<String?> contextInOrder();
+
   /// Adds the song [uri] after the songs the user queued before it. Spotify
   /// has no way to put it ahead of those, or to take it off again.
   Future<void> add(String uri);
@@ -104,6 +108,22 @@ class SpotifyWebQueue implements SpotifyQueue {
       }
       rethrow;
     }
+  }
+
+  @override
+  Future<String?> contextInOrder() async {
+    final Map<String, Object?>? body = await api.send(
+      'GET',
+      api.endpoint('me/player'),
+    );
+    final Object? context = body?['context'];
+    final Object? uri = context is Map<String, Object?> ? context['uri'] : null;
+    // Spotify also sends `smart_shuffle`, which its docs don't mention.
+    return body?['shuffle_state'] == false &&
+            body?['smart_shuffle'] != true &&
+            uri is String
+        ? uri
+        : null;
   }
 
   static const String _unknown =

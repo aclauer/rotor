@@ -208,6 +208,14 @@ class RotorSpotify {
     () => library.playlistTracks(playlist.id),
   );
 
+  /// The songs of the playlist or album [uri] loaded so far, in Spotify's
+  /// order, or null when none are, without loading any.
+  List<SpotifyTrack>? loadedSongsOf(String uri) => switch (uri.split(':')) {
+    ['spotify', 'playlist' || 'album', _] =>
+      cache.peek<SpotifyTrack>(uri.substring('spotify:'.length))?.items,
+    _ => null,
+  };
+
   /// Liked songs, shared by Liked Songs and Songs.
   CachedList<SpotifyTrack> get savedTracks =>
       _list('savedTracks', library.savedTracks);
