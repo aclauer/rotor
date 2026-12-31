@@ -9,7 +9,7 @@ The Now Playing screen lives in `lib/src/now_playing/`. It shows what Spotify pl
 - The title (up to two lines), artist and album on the right, in `nowPlayingTitleStyle`, `nowPlayingArtistStyle` and `nowPlayingAlbumStyle`. Without the art panel they're centered across the screen. An empty line isn't shown.
 - **An episode** shows the show in place of the artist (`NowPlayingScreen.labelsOf`). App Remote names the show as the episode's artist; if it doesn't, the album's name stands in. The album line shows only what isn't the show, such as a publisher if App Remote names one; the Web API no longer has a show's publisher. The cover is the episode's image from App Remote, as for a song.
 - The progress bar below, in `progressBarHeight`, `progressBarRadius`, `progressTrackColor`, `progressTrackBorderColor` and `progressFillGradient`, with the elapsed time on the left (`1:24`) and the remaining time on the right (`-1:58`) in `progressTimeTextStyle`. Past an hour, times show hours (`1:02:03`).
-- The content is centered vertically in the screen, `NowPlayingScreen.margin` (14 pt) from the sides.
+- The content is centered vertically in the screen while the panel is closed, `NowPlayingScreen.margin` (14 pt) from the sides.
 - With no track loaded, "Nothing playing".
 
 There's no "1 of N": App Remote's player state has no place in the context or count.
@@ -71,15 +71,15 @@ The Web API's `GET /tracks/{id}` could also give a cover URL, but it needs Rotor
 - **Shuffle Songs** on the main menu opens it the same way once the liked songs start; if they don't, the main menu stays. See [Menus](menus/library.md#shuffle-songs).
 - A play of one track, a whole playlist or a shuffle can end before Spotify reports it, so the screen is opened with its URIs (`NowPlayingSpec.startingUris`: for a shuffle, both collection names and the fallback track) and shows nothing until Spotify reports one of them as the track or context, for up to `startWait` (2 s), rather than the track before. A song in a context was already checked to start.
 
-## Pages
+## The panel
 
-Now Playing has up to three pages (`NowPlayingPage`): the cover and the bar, the [lyrics](lyrics.md), and [Up Next](up-next.md), the songs that play next.
+Under the progress bar, a panel can show the song's [lyrics](lyrics.md) or [Up Next](up-next.md), the songs that play next. Now Playing stays one screen: the cover, the names, the bar and the times are always there.
 
-- **The center button** goes on to the next page, and from the last back to the cover. A press while scrubbing ends the scrub instead, as above. The lyrics can use the button for something first: to go back to the line being sung, or to try again. Up Next uses it to play the highlighted song, and then shows the cover.
-- **Dots** at the bottom (`PageDots`) show how many pages there are and which one is open, as on the phone's Home Screen, so the others can be found. They take a strip of 14 pt from every page, so nothing moves between pages. A screen reader hears "Page 2 of 3".
-- **MENU** goes from another page to the cover, and from the cover to the screen before.
-- **The wheel** scrubs only on the cover.
-- A page without what it needs is left out: the lyrics without a `LyricsScope`, and Up Next without a login. With only the cover left, or nothing playing, there are no dots.
+- **The center button** switches what the panel shows, in the order of `NowPlayingPanel`: nothing, the lyrics, Up Next, and nothing again. One without what it needs is left out: the lyrics without a `LyricsScope`, and Up Next without a login. A press while scrubbing ends the scrub instead, as above, and while a song in Up Next is highlighted, plays that.
+- **Dots** at the bottom (`PageDots`) show how many choices there are and which one is on, as on the phone's Home Screen, so the panel can be found. A screen reader hears it when it changes, such as "Lyrics, 2 of 3". With nothing to show, or nothing playing, there are no dots.
+- **The choice stays** for the next song, after leaving Now Playing and after a relaunch (`RotorSettings.nowPlayingPanel`, saved under `now_playing_panel`). Until it's made, the panel is closed.
+- **Making room.** With the panel open, the cover and the rest move to the top. The panel gets at least 4.6 list rows (`NowPlayingScreen.panelRows`) where it can: on a small screen the cover shrinks for it, down to the height of the names beside it, and the title gets one line.
+- **MENU** leaves Now Playing at once, whatever the panel shows.
 
 ## Holding the center button
 

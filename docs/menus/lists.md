@@ -16,7 +16,6 @@ The rules a source follows:
 - A `request` after an error, for more rows than it has, tries again, unless trying again can't help (such as a playlist Spotify won't share). The screen never asks after an error by itself: a turn past the last row retries, once per `ListRows` value, and so does the center button on a list with no rows.
 - It may ignore requests for a short while after a failure, so a list that fails fast doesn't send a request on every step (the Spotify lists wait 2 seconds). A source that ignores a retry gives the screen a new value with the same rows and notifies its listeners, so a later turn can try again.
 - It may notify its listeners at any time, including from inside `request`.
-- A source whose rows come and go while the list is open, such as Up Next as songs play, gives each row an ID (`ListRows.ids`), so the highlight stays on its item.
 
 What the screen shows:
 

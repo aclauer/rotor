@@ -61,25 +61,11 @@ class ListScreen extends StatefulWidget {
     required this.spec,
     this.artPanel,
     this.acceleration = const WheelAccelerationConfig(),
-    this.onSelectNothing,
-    this.onPrevious,
-    this.onNext,
-    this.previousLabel,
-    this.nextLabel,
     super.key,
   });
 
   /// What the list shows.
   final ListSpec spec;
-
-  /// Called when the center button is pressed while there are no rows.
-  final VoidCallback? onSelectNothing;
-
-  /// What ⏮ and ⏭ do and are called here. See [WheelInput].
-  final bool Function()? onPrevious;
-  final bool Function()? onNext;
-  final String? previousLabel;
-  final String? nextLabel;
 
   /// Shown on the right of the rows when [DeviceLayout.showsArtPanel] is
   /// on, instead of the usual [ListArtPanel] for the highlighted row. With
@@ -242,9 +228,6 @@ class ListScreenState extends State<ListScreen> with RetryOffer<ListScreen> {
   // The order of the rows shown, from [ListRows.order].
   int _order = 0;
 
-  // The IDs of the rows shown, from [ListRows.ids].
-  List<Object>? _ids;
-
   // The letter of the highlighted row while a fast spin moves through an
   // alphabetical list, and whether it shows. It keeps following the
   // highlight while it fades.
@@ -268,7 +251,6 @@ class ListScreenState extends State<ListScreen> with RetryOffer<ListScreen> {
   void initState() {
     super.initState();
     _order = _source.value.order;
-    _ids = _source.value.ids;
     _source.addListener(_rowsChanged);
     _requestRows();
   }
@@ -321,7 +303,6 @@ class ListScreenState extends State<ListScreen> with RetryOffer<ListScreen> {
         ..dispose();
       _source = widget.spec.createSource(context)..addListener(_rowsChanged);
       _order = _source.value.order;
-      _ids = _source.value.ids;
       _selected = 0;
       _placed = false;
       _retried = null;
@@ -356,15 +337,7 @@ class ListScreenState extends State<ListScreen> with RetryOffer<ListScreen> {
       if (_scroll.hasClients) {
         _scroll.jumpTo(0);
       }
-    } else {
-      final int index = switch (_ids) {
-        final List<Object> ids when _selected < ids.length =>
-          _source.value.ids?.indexOf(ids[_selected]) ?? -1,
-        _ => -1,
-      };
-      _selected = index < 0 ? _selected : index;
     }
-    _ids = _source.value.ids;
     _startOnCurrentChoice();
     setState(() {
       _selected = math.max(0, math.min(_selected, _items.length - 1));
@@ -493,7 +466,6 @@ class ListScreenState extends State<ListScreen> with RetryOffer<ListScreen> {
       return;
     }
     if (_selected >= _items.length) {
-      widget.onSelectNothing?.call();
       return;
     }
     final ListItem item = _items[_selected];
@@ -660,10 +632,6 @@ class ListScreenState extends State<ListScreen> with RetryOffer<ListScreen> {
       onAdjust: _adjust,
       onSelect: _open,
       onHold: _hold,
-      onPrevious: widget.onPrevious,
-      onNext: widget.onNext,
-      previousLabel: widget.previousLabel,
-      nextLabel: widget.nextLabel,
       semanticsValue: _selected < items.length
           ? WheelSemanticsValue(
               spoken(items[_selected]),

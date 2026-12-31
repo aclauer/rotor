@@ -338,13 +338,8 @@ class ListRows {
     this.errorMessage,
     this.emptyMessage,
     this.order = 0,
-    this.ids,
     this.letters,
   }) : assert(
-         ids == null || ids.length == items.length,
-         'ids has one ID per row.',
-       ),
-       assert(
          letters == null || letters.length == items.length,
          'letters has one letter per row.',
        ),
@@ -393,11 +388,6 @@ class ListRows {
   /// row, so the highlight never lands on a different item.
   final int order;
 
-  /// An ID per row, no two the same, for a list whose rows come and go while
-  /// it's open, or null for any other. When the rows change, the highlight
-  /// stays on the row with the same ID, wherever that is now.
-  final List<Object>? ids;
-
   /// The letter each row is filed under, one per item, for a list in
   /// alphabetical order, or null for a list in any other order. While the
   /// wheel spins fast, the list screen shows the highlighted row's letter.
@@ -413,7 +403,6 @@ class ListRows {
           errorMessage: errorMessage,
           emptyMessage: emptyMessage,
           order: order,
-          ids: ids,
           letters: letters,
         );
 }

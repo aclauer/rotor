@@ -5,16 +5,17 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/title_bar.dart';
+import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/lyrics/lrclib.dart';
 import 'package:rotor/src/lyrics/lyrics_library.dart';
-import 'package:rotor/src/lyrics/lyrics_view.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/now_playing/now_playing_screen.dart';
 import 'package:rotor/src/now_playing/page_dots.dart';
 import 'package:rotor/src/now_playing/up_next.dart';
 import 'package:rotor/src/now_playing/up_next_jump.dart';
+import 'package:rotor/src/now_playing/up_next_panel.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
@@ -47,11 +48,14 @@ SpotifyTrack _episode(String name) => SpotifyTrack(
 void main() {
   late FakeQueuePlayer player;
   late FakeLyricsSource lyrics;
+  late FakeHaptics haptics;
+  late RotorSettings settings;
 
   List<SpotifyTrack> songs(List<String> names) => names.map(fakeTrack).toList();
 
   setUp(() {
     lyrics = FakeLyricsSource(LyricsText(LyricsKind.synced, fakeLrc(5)));
+    settings = RotorSettings.inMemory();
     player = FakeQueuePlayer(
       fakeTrack('Midnight Drive'),
       songs(<String>['Amber', 'Bridges', 'Copper', 'Dial Tone']),
@@ -64,13 +68,17 @@ void main() {
     bool loggedIn = true,
     Phone phone = iPhone17Pro,
     double devicePixelRatio = 3,
-    RotorSettings? settings,
+    bool largeText = false,
   }) async {
     usePhone(tester, phone, devicePixelRatio: devicePixelRatio);
+    haptics = FakeHaptics();
+    settings
+      ..set(BoolSetting.largeText, largeText)
+      ..setNowPlayingPanel(NowPlayingPanel.none.value);
     player.reportCurrent(position: const Duration(minutes: 1));
     await tester.pumpWidget(
       RotorApp(
-        haptics: FakeHaptics(),
+        haptics: haptics,
         playback: player,
         settings: settings,
         spotify: fakeSpotify(
@@ -84,8 +92,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  NowPlayingPage page(WidgetTester tester) =>
-      tester.state<NowPlayingScreenState>(find.byType(NowPlayingScreen)).page;
+  NowPlayingPanel panel(WidgetTester tester) =>
+      tester.state<NowPlayingScreenState>(find.byType(NowPlayingScreen)).panel;
 
   String title(WidgetTester tester) =>
       tester.widget<TitleBar>(find.byType(TitleBar).last).title;
@@ -110,7 +118,7 @@ void main() {
   Future<void> open(WidgetTester tester) async {
     await start(tester, withLyrics: false);
     await pressCenter(tester);
-    expect(title(tester), NowPlayingScreen.upNextTitle);
+    expect(find.byType(UpNextPanel), findsOneWidget);
   }
 
   /// The next song starts by itself.
@@ -121,8 +129,8 @@ void main() {
     await tester.pump();
   }
 
-  group('the pages', () {
-    testWidgets('center goes from the cover to lyrics to Up Next', (
+  group('the panel', () {
+    testWidgets('center goes from nothing to lyrics to Up Next', (
       WidgetTester tester,
     ) async {
       await start(tester);
@@ -131,62 +139,158 @@ void main() {
       expect(player.reads, 0);
 
       await pressCenter(tester);
-      expect(page(tester), NowPlayingPage.lyrics);
-      expect(dots().index, 1);
-
+      expect(panel(tester), NowPlayingPanel.lyrics);
       await pressCenter(tester);
-      expect(page(tester), NowPlayingPage.upNext);
+      expect(panel(tester), NowPlayingPanel.upNext);
       expect(dots().index, 2);
       expect(rows(tester), <String>['Amber', 'Bridges', 'Copper', 'Dial Tone']);
       expect(player.reads, 1);
-
-      await pressMenu(tester);
-      expect(page(tester), NowPlayingPage.cover);
+      // The song stays in view above it.
       expect(title(tester), NowPlayingScreen.title);
+      expect(find.text('Midnight Drive'), findsOneWidget);
+      expect(find.byKey(NowPlayingScreen.progressKey), findsOneWidget);
+
+      await pressCenter(tester);
+      expect(panel(tester), NowPlayingPanel.none);
     });
 
-    testWidgets('a page without what it needs is left out', (
-      WidgetTester tester,
-    ) async {
+    testWidgets('leaves out what isn\'t there', (WidgetTester tester) async {
       await start(tester, loggedIn: false);
       expect(tester.widget<PageDots>(find.byType(PageDots)).count, 2);
-      await pressCenter(tester);
-      await pressCenter(tester);
-      expect(page(tester), NowPlayingPage.cover);
-    });
-
-    testWidgets('without any other page there are no dots', (
-      WidgetTester tester,
-    ) async {
+      await tester.pumpWidget(const SizedBox.shrink());
       await start(tester, loggedIn: false, withLyrics: false);
       expect(find.byType(PageDots), findsNothing);
-      await pressCenter(tester);
-      expect(page(tester), NowPlayingPage.cover);
     });
 
-    testWidgets('lyrics that keep failing don\'t block the way', (
-      WidgetTester tester,
-    ) async {
-      lyrics.error = LyricsFailure.unreachable;
-      await start(tester);
-      await pressCenter(tester);
-      expect(find.textContaining(LyricsView.retryMessage), findsOneWidget);
-      await pressCenter(tester);
-      expect(lyrics.lookups, hasLength(2));
-      expect(find.textContaining(LyricsView.goOnMessage), findsOneWidget);
-      await pressCenter(tester);
-      expect(page(tester), NowPlayingPage.upNext);
-    });
-
-    testWidgets('holding center opens the options of the row', (
+    testWidgets('nothing is highlighted until the wheel turns, for a while', (
       WidgetTester tester,
     ) async {
       await open(tester);
+      expect(highlighted(tester), isNull);
       await turnWheel(tester, 1);
+      expect(highlighted(tester), 'Amber');
+      await turnWheel(tester, 2);
+      expect(highlighted(tester), 'Copper');
+      expect(haptics.ticks, 3);
+      await turnWheel(tester, 5);
+      expect(highlighted(tester), 'Dial Tone');
+      expect(haptics.ticks, 4);
+      expect(player.seeks, isEmpty);
+
+      await tester.pump(UpNextPanel.highlightDelay);
+      expect(highlighted(tester), isNull);
+      await turnWheel(tester, -1);
+      expect(highlighted(tester), 'Amber');
+      // Without a highlight, center goes on, and plays nothing.
+      await tester.pump(UpNextPanel.highlightDelay);
+      await pressCenter(tester);
+      expect(panel(tester), NowPlayingPanel.none);
+      expect(player.commands, isEmpty);
+    });
+
+    testWidgets('scrolls by whole rows, and back to the top after a rest', (
+      WidgetTester tester,
+    ) async {
+      player.upcoming = songs(<String>[for (int i = 0; i < 20; i++) 'Song $i']);
+      for (final bool largeText in <bool>[false, true]) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        settings.setNowPlayingPanel(NowPlayingPanel.none.value);
+        await start(
+          tester,
+          withLyrics: false,
+          phone: narrowPhone,
+          largeText: largeText,
+        );
+        await pressCenter(tester);
+        expect(tester.takeException(), isNull);
+        final int fit = rows(tester).length;
+        expect(fit, inInclusiveRange(3, 6));
+        final double bottom = tester.getRect(find.byType(ListRow).last).bottom;
+        expect(
+          bottom,
+          lessThanOrEqualTo(tester.getRect(find.byType(PageDots)).top + 0.5),
+        );
+        await turnWheel(tester, 10);
+        expect(highlighted(tester), 'Song 9');
+        expect(rows(tester).last, 'Song 9');
+        expect(rows(tester), hasLength(fit));
+        await tester.pump(UpNextPanel.highlightDelay);
+        expect(rows(tester).first, 'Song 0');
+      }
+    });
+
+    testWidgets('holding center opens the options of the highlighted row', (
+      WidgetTester tester,
+    ) async {
+      await open(tester);
+      await holdCenter(tester);
+      expect(title(tester), 'Midnight Drive');
+      await pressMenu(tester);
+      await turnWheel(tester, 2);
       await holdCenter(tester);
       expect(title(tester), 'Bridges');
       await pressMenu(tester);
-      expect(page(tester), NowPlayingPage.upNext);
+      expect(panel(tester), NowPlayingPanel.upNext);
+    });
+
+    testWidgets('a screen reader hears the rows', (WidgetTester tester) async {
+      await open(tester);
+      ClickWheel wheel() => tester.widget(find.byType(ClickWheel));
+      expect(wheel().semanticsValue?.value, 'Up Next, 4 songs');
+      expect(wheel().semanticsValue?.increased, 'Amber, Test Artist');
+      wheel().onAdjust!(1);
+      await tester.pumpAndSettle();
+      expect(wheel().semanticsValue?.value, 'Amber, Test Artist');
+      expect(wheel().semanticsValue?.increased, 'Bridges, Test Artist');
+    });
+
+    testWidgets('keeps the place in the list with a screen reader on', (
+      WidgetTester tester,
+    ) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(accessibleNavigation: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await open(tester);
+      await turnWheel(tester, 2);
+      await tester.pump(UpNextPanel.highlightDelay * 10);
+      expect(highlighted(tester), 'Bridges');
+    });
+
+    testWidgets('isn\'t read while something else is in front', (
+      WidgetTester tester,
+    ) async {
+      await open(tester);
+      await holdCenter(tester);
+      await advance(tester);
+      await tester.pump(const Duration(seconds: 5));
+      expect(player.reads, 1);
+      await pressMenu(tester);
+      await tester.pump();
+      expect(player.reads, 2);
+
+      for (final AppLifecycleState state in <AppLifecycleState>[
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      player
+        ..advance()
+        ..reportCurrent();
+      await tester.binding.delayed(const Duration(seconds: 5));
+      expect(player.reads, 2);
+      for (final AppLifecycleState state in <AppLifecycleState>[
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump();
+      await tester.pump();
+      expect(player.reads, 3);
+      expect(rows(tester), <String>['Copper', 'Dial Tone']);
     });
   });
 
@@ -205,6 +309,18 @@ void main() {
       await tester.pump();
     }
 
+    /// Holds the center button while music plays, which never settles.
+    Future<void> hold(WidgetTester tester) async {
+      final TestGesture finger = await tester.startGesture(
+        tester.getCenter(find.byType(ClickWheel)),
+      );
+      await tester.pump(ClickWheel.defaultHoldDuration);
+      await finger.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text(GetInfo.title), findsOneWidget);
+    }
+
     int skips() =>
         player.commands.where((Object command) => command == 'next').length;
 
@@ -212,7 +328,7 @@ void main() {
     Future<void> openPlaying(WidgetTester tester, {int row = 0}) async {
       player.isPaused = true;
       await open(tester);
-      await turnWheel(tester, row);
+      await turnWheel(tester, row + 1);
       player
         ..isPaused = false
         ..reportCurrent(position: const Duration(minutes: 1));
@@ -227,7 +343,7 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     }
 
-    testWidgets('plays it, keeps the rest, and shows the cover', (
+    testWidgets('plays it, keeps the rest, and leaves the panel open', (
       WidgetTester tester,
     ) async {
       await openPlaying(tester, row: 2);
@@ -237,7 +353,8 @@ void main() {
       expect(player.commands, <Object>['next', 'next', 'next']);
       expect(player.current.name, 'Copper');
       expect(player.upcoming.single!.name, 'Dial Tone');
-      expect(page(tester), NowPlayingPage.cover);
+      expect(panel(tester), NowPlayingPanel.upNext);
+      expect(highlighted(tester), isNull);
       await stop(tester);
     });
 
@@ -260,10 +377,10 @@ void main() {
       expect(rows(tester).first, 'Bridges');
       expect(highlighted(tester), 'Copper');
       expect(skips(), 2);
-      await tester.tapAt(wheelPoint(tester, -90));
-      await stop(tester);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 5));
       expect(skips(), 2);
-      expect(page(tester), NowPlayingPage.cover);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('any other command, or leaving, stops it', (
@@ -274,7 +391,8 @@ void main() {
             'play/pause': () => tester.tapAt(wheelPoint(tester, 90)),
             'next': () => tester.tapAt(wheelPoint(tester, 0)),
             'previous': () => tester.tapAt(wheelPoint(tester, 180)),
-            'menu': () => tester.tapAt(wheelPoint(tester, -90)),
+            'its options': () => hold(tester),
+            'closing it': () => tester.pumpWidget(const SizedBox.shrink()),
             'the background': () async {
               for (final AppLifecycleState state in <AppLifecycleState>[
                 AppLifecycleState.inactive,
@@ -324,7 +442,8 @@ void main() {
       await settle(tester);
       expect(player.current.name, 'Dial Tone');
       expect(skips(), 4);
-      expect(page(tester), NowPlayingPage.cover);
+      expect(panel(tester), NowPlayingPanel.upNext);
+      expect(highlighted(tester), isNull);
       await stop(tester);
     });
 
@@ -335,8 +454,8 @@ void main() {
       await choose(tester);
       expect(player.current.name, 'Amber');
       await tester.pump(const Duration(milliseconds: 300));
-      expect(page(tester), NowPlayingPage.upNext);
-      await turnWheel(tester, 2, settle: false);
+      expect(panel(tester), NowPlayingPanel.upNext);
+      await turnWheel(tester, 3, settle: false);
       await tester.pump();
       expect(highlighted(tester), 'Dial Tone');
       await choose(tester);
@@ -346,26 +465,25 @@ void main() {
       await settle(tester);
       expect(player.current.name, 'Dial Tone');
       expect(skips(), 4);
-      expect(page(tester), NowPlayingPage.cover);
+      expect(panel(tester), NowPlayingPanel.upNext);
+      expect(highlighted(tester), isNull);
       await stop(tester);
     });
 
     testWidgets('leaving while the experiment pauses sends nothing more', (
       WidgetTester tester,
     ) async {
-      final RotorSettings settings = RotorSettings.inMemory()
-        ..toggle(BoolSetting.pausesToSkip);
-      addTearDown(settings.dispose);
-      await start(tester, withLyrics: false, settings: settings);
+      settings.set(BoolSetting.pausesToSkip, true);
+      await start(tester, withLyrics: false);
       await pressCenter(tester);
+      await turnWheel(tester, 1);
       player
         ..isPaused = false
         ..reportCurrent(position: const Duration(minutes: 1))
         ..toggleGate = Completer<void>();
       await tester.pump();
       await choose(tester);
-      await tester.tapAt(wheelPoint(tester, -90));
-      await tester.pump();
+      await hold(tester);
       player.toggleGate!.complete();
       await tester.pump();
       await tester.pump(const Duration(seconds: 3));
@@ -391,15 +509,11 @@ void main() {
                 tester.binding.handleAppLifecycleStateChanged(state);
               }
             },
-            'leaving the page': () async {
+            'its options': () async {
+              await hold(tester);
               await tester.tapAt(wheelPoint(tester, -90));
-              // The skip already sent shows, so the list matches again.
-              player.reportCurrent();
               await tester.pump();
-              await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
-              await tester.pump();
-              await tester.pump();
-              await turnWheel(tester, 1, settle: false);
+              await tester.pump(const Duration(milliseconds: 250));
             },
           };
       for (final MapEntry<String, Future<void> Function()> way
@@ -421,7 +535,6 @@ void main() {
           findsOneWidget,
           reason: way.key,
         );
-        expect(page(tester), NowPlayingPage.upNext, reason: way.key);
 
         // The stopped one's skip shows, or not, and then the new one goes on.
         player
@@ -432,7 +545,7 @@ void main() {
         await settle(tester);
         await settle(tester);
         expect(player.current.name, 'Copper', reason: way.key);
-        expect(page(tester), NowPlayingPage.cover, reason: way.key);
+        expect(highlighted(tester), isNull, reason: way.key);
         expect(player.isPaused, isFalse, reason: way.key);
         await stop(tester);
       }
@@ -457,7 +570,7 @@ void main() {
             () async => throw StateError('Loaded already'),
             first: SpotifyPage<SpotifyTrack>(items: album, total: album.length),
           );
-      await turnWheel(tester, 3);
+      await turnWheel(tester, 4);
       player
         ..isPaused = false
         ..reportCurrent(position: const Duration(minutes: 1));
@@ -482,7 +595,8 @@ void main() {
       expect(rows(tester), isEmpty);
       expect(find.text(UpNextSource.emptyMessage), findsNothing);
       await settle(tester);
-      expect(page(tester), NowPlayingPage.cover);
+      expect(panel(tester), NowPlayingPanel.upNext);
+      expect(highlighted(tester), isNull);
       await stop(tester);
     });
 
@@ -559,7 +673,7 @@ void main() {
 
       // Nothing else came: it gave up, and the list is read again.
       expect(skips(), 1);
-      expect(page(tester), NowPlayingPage.upNext);
+      expect(panel(tester), NowPlayingPanel.upNext);
       expect(player.reads, greaterThan(1));
       await stop(tester);
     });
@@ -574,7 +688,7 @@ void main() {
         ..advance()
         ..reportCurrent();
       await settle(tester);
-      expect(page(tester), NowPlayingPage.upNext);
+      expect(panel(tester), NowPlayingPanel.upNext);
       expect(rows(tester), <String>['Copper', 'Dial Tone']);
       await stop(tester);
     });
@@ -607,7 +721,7 @@ void main() {
           () async => throw StateError('Loaded already'),
           first: SpotifyPage<SpotifyTrack>(items: album, total: album.length),
         );
-        await turnWheel(tester, 3);
+        await turnWheel(tester, 4);
         player
           ..isPaused = false
           ..reportCurrent(position: const Duration(minutes: 1));
@@ -615,7 +729,8 @@ void main() {
         await choose(tester);
         await settle(tester);
         expect(player.current.name, 'Dial Tone');
-        expect(page(tester), NowPlayingPage.cover);
+        expect(panel(tester), NowPlayingPanel.upNext);
+        expect(highlighted(tester), isNull);
         // Shuffled, it skips.
         expect(player.requests, hasLength(inOrder == null ? 0 : 1));
         expect(skips(), inOrder == null ? 4 : 0);
@@ -627,6 +742,7 @@ void main() {
       WidgetTester tester,
     ) async {
       await open(tester);
+      await turnWheel(tester, 1);
       await choose(tester);
       expect(player.commands, <Object>['next']);
       await settle(tester);
@@ -643,7 +759,7 @@ void main() {
       await choose(tester);
       await settle(tester);
       expect(skips(), 1);
-      expect(page(tester), NowPlayingPage.upNext);
+      expect(panel(tester), NowPlayingPanel.upNext);
       expect(rows(tester), hasLength(4));
       await tester.pump(const Duration(seconds: 5));
       await stop(tester);
@@ -658,12 +774,10 @@ void main() {
           fakeTrack('Midnight Drive'),
           songs(<String>['Amber', 'Bridges']),
         );
-        final RotorSettings settings = RotorSettings.inMemory()
-          ..toggle(BoolSetting.pausesToSkip);
-        addTearDown(settings.dispose);
-        await start(tester, withLyrics: false, settings: settings);
+        settings.set(BoolSetting.pausesToSkip, true);
+        await start(tester, withLyrics: false);
         await pressCenter(tester);
-        await turnWheel(tester, 1);
+        await turnWheel(tester, 2);
         player
           ..isPaused = false
           ..reportCurrent(position: const Duration(minutes: 1))
@@ -686,12 +800,10 @@ void main() {
     testWidgets('the experiment pauses first and plays at the end', (
       WidgetTester tester,
     ) async {
-      final RotorSettings settings = RotorSettings.inMemory()
-        ..toggle(BoolSetting.pausesToSkip);
-      addTearDown(settings.dispose);
-      await start(tester, withLyrics: false, settings: settings);
+      settings.set(BoolSetting.pausesToSkip, true);
+      await start(tester, withLyrics: false);
       await pressCenter(tester);
-      await turnWheel(tester, 1);
+      await turnWheel(tester, 2);
       player
         ..isPaused = false
         ..reportCurrent(position: const Duration(minutes: 1));
@@ -714,7 +826,7 @@ void main() {
       WidgetTester tester,
     ) async {
       await open(tester);
-      await turnWheel(tester, 2);
+      await turnWheel(tester, 3);
       expect(highlighted(tester), 'Copper');
 
       await advance(tester);
@@ -760,7 +872,7 @@ void main() {
       await tester.pump(UpNextSource.settleDelay);
       await tester.pump();
       expect(rows(tester), <String>['X', 'Y', 'Z']);
-      expect(highlighted(tester), 'X');
+      expect(highlighted(tester), isNull);
     });
 
     testWidgets('that is the same song again is read for', (
@@ -778,7 +890,7 @@ void main() {
 
     testWidgets('is not a song that starts over', (WidgetTester tester) async {
       await open(tester);
-      await turnWheel(tester, 2);
+      await turnWheel(tester, 3);
       player.reportCurrent();
       await tester.pump();
       expect(rows(tester), hasLength(4));
@@ -806,15 +918,17 @@ void main() {
       expect(find.text(LibraryOptions.addedToUpNextTitle), findsOneWidget);
       await tester.pump(LibraryOptions.confirmationDuration);
       await tester.pumpAndSettle();
-      expect(title(tester), NowPlayingScreen.upNextTitle);
+      expect(panel(tester), NowPlayingPanel.upNext);
     }
 
-    testWidgets('shows on the open page, and the highlight stays', (
+    testWidgets('shows in the open panel, and the highlight stays', (
       WidgetTester tester,
     ) async {
       await open(tester);
-      await turnWheel(tester, 2);
+      await turnWheel(tester, 3);
       await add(tester);
+      await tester.pump(UpNextSource.settleDelay);
+      await tester.pump();
       expect(player.added, <String>['spotify:track:Copper']);
       expect(rows(tester), <String>[
         'Copper',
@@ -823,8 +937,11 @@ void main() {
         'Copper',
         'Dial Tone',
       ]);
-      final ListScreenState list = tester.state(find.byType(ListScreen));
-      expect(list.selectedIndex, 3);
+      // On the row that was highlighted, not on the new one.
+      final List<ListRow> shown = tester
+          .widgetList<ListRow>(find.byType(ListRow))
+          .toList();
+      expect(shown.indexWhere((ListRow row) => row.selected), 3);
       expect(player.reads, 2);
     });
 
@@ -890,7 +1007,7 @@ void main() {
       expect(rows(tester).first, 'Amber');
     });
 
-    testWidgets('that stay wrong show a message, and a turn tries again', (
+    testWidgets('that stay wrong show a message, and are tried once more', (
       WidgetTester tester,
     ) async {
       player.lateAnswers.addAll(<SpotifyUpNext>[late(), late(), late()]);
@@ -900,12 +1017,57 @@ void main() {
         await tester.pump();
       }
       expect(find.text(UpNextSource.outOfDateMessage), findsOneWidget);
-      await tester.pump(const Duration(minutes: 1));
       expect(player.reads, 3);
 
-      await turnWheel(tester, 1);
+      await tester.pump(UpNextPanel.retryDelay);
+      await tester.pump();
       expect(player.reads, 4);
       expect(rows(tester).first, 'Amber');
+    });
+
+    testWidgets('aren\'t asked for again while something else is in front', (
+      WidgetTester tester,
+    ) async {
+      player.lateAnswers.add(late());
+      await open(tester);
+      expect(player.reads, 1);
+      await holdCenter(tester);
+      await tester.pump(const Duration(seconds: 10));
+      expect(player.reads, 1);
+      await pressMenu(tester);
+      await tester.pump();
+      expect(player.reads, 2);
+      expect(rows(tester).first, 'Amber');
+    });
+
+    testWidgets('that fail leave the rows, with the error in the last place', (
+      WidgetTester tester,
+    ) async {
+      player.upcoming = songs(<String>[for (int i = 0; i < 20; i++) 'Song $i']);
+      await start(tester, withLyrics: false, phone: narrowPhone);
+      await pressCenter(tester);
+      final int fit = rows(tester).length;
+      player.queueError = const SpotifyRateLimited();
+      await advance(tester);
+      await tester.pump(UpNextSource.settleDelay);
+      await tester.pump();
+      expect(rows(tester), hasLength(fit - 1));
+      expect(rows(tester).first, 'Song 1');
+      final Rect message = tester.getRect(
+        find.text(const SpotifyRateLimited().message),
+      );
+      expect(
+        message.top,
+        greaterThanOrEqualTo(tester.getRect(find.byType(ListRow).last).bottom),
+      );
+      expect(
+        message.bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(PageDots)).top + 0.5),
+      );
+
+      // Every song can still be reached.
+      await turnWheel(tester, 30);
+      expect(highlighted(tester), 'Song 19');
     });
 
     testWidgets('that come after a new song are ignored', (
@@ -922,26 +1084,39 @@ void main() {
       expect(rows(tester).first, 'Bridges');
     });
 
-    testWidgets('with nothing say so, and center goes to the cover', (
+    testWidgets('with nothing say so, and the wheel scrubs', (
       WidgetTester tester,
     ) async {
       player.upcoming = <SpotifyTrack?>[];
       await open(tester);
       expect(find.text(UpNextSource.emptyMessage), findsOneWidget);
-      await pressCenter(tester);
-      expect(page(tester), NowPlayingPage.cover);
+      await turnWheel(tester, 2);
+      expect(haptics.ticks, 2);
+      await tester.pump(NowPlayingScreen.seekDelay);
+      expect(player.seeks, hasLength(1));
+      await tester.pump(NowPlayingScreen.seekSettle);
     });
 
-    testWidgets('that fail show why, and quick turns don\'t ask each time', (
+    testWidgets('that fail show why, and aren\'t asked for again and again', (
       WidgetTester tester,
     ) async {
       player.queueError = const SpotifyRateLimited(
-        retryAfter: Duration(minutes: 1),
+        retryAfter: Duration(seconds: 5),
       );
       await open(tester);
       expect(find.text(const SpotifyRateLimited().message), findsOneWidget);
-      await turnWheel(tester, 5);
-      expect(player.reads, 1);
+      await tester.pump(UpNextPanel.retryDelay);
+      await tester.pump();
+      expect(player.reads, 2);
+      await tester.pump(const Duration(minutes: 5));
+      expect(player.reads, 2);
+
+      // Opening it again asks.
+      await pressCenter(tester);
+      player.queueError = null;
+      await pressCenter(tester);
+      expect(player.reads, 3);
+      expect(rows(tester).first, 'Amber');
     });
 
     testWidgets('with episodes and entries that can\'t be shown', (
@@ -961,33 +1136,51 @@ void main() {
   group('golden', () {
     useThresholdGoldenComparator();
 
-    testWidgets(
-      'Up Next on an iPhone 17 Pro',
-      skip: !kGoldensSupported,
-      tags: kGoldenTag,
-      (WidgetTester tester) async {
-        await start(tester, devicePixelRatio: 2);
-        await pressCenter(tester);
-        await pressCenter(tester);
-        await turnWheel(tester, 1);
-        await expectLater(
-          find.byType(RotorApp),
-          matchesGoldenFile('goldens/up_next_iphone_17_pro_402x874.png'),
+    for (final (Phone phone, String name) in <(Phone, String)>[
+      (iPhone17Pro, 'iphone_17_pro_402x874'),
+      (narrowPhone, 'narrow_320x568'),
+    ]) {
+      for (final (String kind, int turns, bool largeText)
+          in <(String, int, bool)>[
+            ('open', 0, false),
+            ('highlighted', 2, false),
+            ('large_text', 2, true),
+          ]) {
+        testWidgets(
+          'Up Next panel, $kind, on a ${phone.name}',
+          skip: !kGoldensSupported,
+          tags: kGoldenTag,
+          (WidgetTester tester) async {
+            player.upcoming = songs(<String>[
+              'Amber Avenue',
+              'Borrowed Bridges',
+              'Copper Causeway',
+              'A Distant Dial Tone That Rings On and On',
+              'Evening Engine',
+              'Folded Ferry',
+              'Glass Gravity',
+              'Hollow Hours',
+              'Inland Island',
+              'Junebug Junction',
+            ]);
+            await start(
+              tester,
+              phone: phone,
+              devicePixelRatio: 2,
+              largeText: largeText,
+            );
+            await pressCenter(tester);
+            await pressCenter(tester);
+            if (turns > 0) {
+              await turnWheel(tester, turns);
+            }
+            await expectLater(
+              find.byType(RotorApp),
+              matchesGoldenFile('goldens/up_next_panel_${kind}_$name.png'),
+            );
+          },
         );
-      },
-    );
-
-    testWidgets(
-      'the cover with its page dots on a narrow phone',
-      skip: !kGoldensSupported,
-      tags: kGoldenTag,
-      (WidgetTester tester) async {
-        await start(tester, phone: narrowPhone, devicePixelRatio: 2);
-        await expectLater(
-          find.byType(RotorApp),
-          matchesGoldenFile('goldens/now_playing_dots_narrow_320x568.png'),
-        );
-      },
-    );
+      }
+    }
   });
 }
