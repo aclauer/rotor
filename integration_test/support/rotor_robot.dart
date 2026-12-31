@@ -1,4 +1,3 @@
-
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -72,6 +71,11 @@ class RotorRobot {
   FakePlayer get player => spotify.player;
 
   static const Duration patience = Duration(seconds: 20);
+
+  /// How long to rest after each press and turn, for someone watching.
+  static const Duration _pace = Duration(
+    milliseconds: int.fromEnvironment('PACE_MS'),
+  );
 
   Future<Object?> _activity(MethodCall call) async {
     activity = call.method == 'end'
@@ -247,13 +251,14 @@ class RotorRobot {
       await tester.pump(const Duration(milliseconds: 30));
     }
     await finger.up();
-    await tester.pump();
+    await tester.pump(_pace);
   }
 
   Future<void> _press(Offset at) async {
     await tester.tapAt(at);
     await tester.pump(const Duration(milliseconds: 50));
     await waitUntil('the screen to settle', () => _isStill);
+    await tester.pump(_pace);
   }
 
   Future<void> center() => _press(tester.getCenter(find.byType(ClickWheel)));
@@ -272,6 +277,7 @@ class RotorRobot {
     await finger.up();
     await tester.pump(const Duration(milliseconds: 50));
     await waitUntil('the screen to settle', () => _isStill);
+    await tester.pump(_pace);
   }
 
   /// Turns the wheel until the row called [row] is highlighted, looking
@@ -286,9 +292,10 @@ class RotorRobot {
         before = highlighted;
         last = _highlighted;
         final int at = rowTitles.indexOf(row);
-        // Straight to a row in view, else a step at a time.
+        // Straight to a row in view, else on by a screenful, which leaves
+        // every row passed in view.
         final int steps = at < 0
-            ? direction
+            ? direction * (rowTitles.length - 1).clamp(1, 10)
             : at - rowTitles.indexOf(highlighted!);
         await turn(steps == 0 ? direction : steps);
         final bool moved =

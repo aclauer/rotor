@@ -5,6 +5,7 @@
 ```sh
 tool/e2e.sh                          # every journey
 tool/e2e.sh --plain-name shuffle     # only the ones with "shuffle" in the name
+tool/e2e.sh --dart-define=PACE_MS=600    # slow enough to watch
 tool/e2e.sh play                     # the app on the made-up Spotify, to use by hand
 ```
 

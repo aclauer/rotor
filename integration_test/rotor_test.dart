@@ -416,9 +416,9 @@ void main() {
     final RotorRobot rotor = await RotorRobot.install(tester);
     await rotor.go(<String>['Music', 'Search']);
     await rotor.seeScreen('Search');
-    await tester.enterText(find.byType(EditableText), 'kitchen');
+    await tester.enterText(find.byType(EditableText), 'marlow');
     await rotor.see('Songs');
-    await rotor.see('Kitchen Radio');
+    await rotor.see('Artists');
     await rotor.choose('Songs');
     await rotor.waitUntil(
       'the songs',
@@ -430,10 +430,10 @@ void main() {
     await followsWith(rotor, rows[2]);
     await rotor.home();
     await rotor.go(<String>['Music', 'Search']);
-    await rotor.see('Kitchen Radio');
+    await rotor.see('Songs');
     expect(
       tester.widget<EditableText>(find.byType(EditableText)).controller.text,
-      'kitchen',
+      'marlow',
     );
     expect(find.byKey(SearchScreen.fieldKey), findsOneWidget);
   });
