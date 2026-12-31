@@ -14,6 +14,7 @@ void main() {
         ('ليلة (Live at Cairo Opera House)', TextDirection.rtl),
         ('1. "ليلة"', TextDirection.rtl),
         ('🎸 ليلة', TextDirection.rtl),
+        ('❤\u{FE0F} ليلة', TextDirection.rtl),
         ('🎸 Song', TextDirection.ltr),
         ('夜の歌', TextDirection.ltr),
         ('1999', TextDirection.ltr),
