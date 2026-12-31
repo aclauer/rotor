@@ -188,6 +188,13 @@ class LyricsPanelState extends State<LyricsPanel>
     if (oldWidget.player.trackUri != widget.player.trackUri ||
         oldWidget.library != widget.library) {
       unawaited(_load(settle: true));
+      // The screen has just read the lines before, and hears of the change
+      // once the frame is done, since it can't build again during it.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          widget.onChanged?.call();
+        }
+      });
     }
   }
 

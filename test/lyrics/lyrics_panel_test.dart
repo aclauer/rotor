@@ -630,6 +630,79 @@ void main() {
       expect(panel(tester).offset, 0);
     });
 
+    group('paused, scrolled lines are no longer read', () {
+      const String time = '1:00 of 5:00';
+
+      /// Starts with lines scrolled by the wheel, which reads one of them.
+      Future<void> startScrolled(WidgetTester tester) async {
+        source.answer = LyricsText(
+          LyricsKind.plain,
+          List<String>.generate(40, (int i) => 'Made-up line $i').join('\n'),
+        );
+        await start(
+          tester,
+          player: _playing(position: const Duration(minutes: 1)),
+        );
+        await turnWheel(tester, 5);
+        expect(panel(tester).offset, greaterThan(0));
+        expect(wheelValue(tester)?.value, startsWith('Made-up line'));
+      }
+
+      testWidgets('once an episode comes', (WidgetTester tester) async {
+        await startScrolled(tester);
+        playback.report(
+          _playing(
+            uri: 'spotify:episode:one',
+            position: const Duration(minutes: 1),
+            isEpisode: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(LyricsPanel.episodeMessage), findsOneWidget);
+        expect(wheelValue(tester)?.value, time);
+        // The change is reported once.
+        expect(tester.binding.hasScheduledFrame, isFalse);
+      });
+
+      testWidgets('while the lyrics of the next song load', (
+        WidgetTester tester,
+      ) async {
+        await startScrolled(tester);
+        playback.report(
+          _playing(
+            uri: 'spotify:track:next',
+            position: const Duration(minutes: 1),
+          ),
+        );
+        // The panel, then the screen, then the wheel.
+        for (int i = 0; i < 3; i++) {
+          await tester.pump();
+        }
+        expect(find.text(LyricsPanel.loadingMessage), findsOneWidget);
+        expect(wheelValue(tester)?.value, time);
+        await tester.pump(LyricsPanel.settleDelay);
+        await tester.pumpAndSettle();
+      });
+
+      testWidgets('once the panel closes', (WidgetTester tester) async {
+        await startScrolled(tester);
+        await pressCenter(tester);
+        expect(find.byType(LyricsPanel), findsNothing);
+        expect(wheelValue(tester)?.value, time);
+      });
+
+      testWidgets('and leaving as the song changes does no harm', (
+        WidgetTester tester,
+      ) async {
+        await startScrolled(tester);
+        playback.report(_playing(uri: 'spotify:track:next'));
+        await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
+        await tester.pumpAndSettle();
+        expect(find.byType(LyricsPanel), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+    });
+
     testWidgets('that fit whole leave the wheel to scrubbing', (
       WidgetTester tester,
     ) async {
