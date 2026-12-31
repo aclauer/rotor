@@ -163,8 +163,8 @@ class StopwatchSession {
 /// app being closed; a running stopwatch counts the time it was closed.
 ///
 /// Resetting a run that has laps saves it as a [StopwatchSession] in
-/// [logs], newest first, keeping the last [maxLogs]. Everything is kept on
-/// the phone only.
+/// [logs], newest first, keeping the last [maxLogs], until [clearLogs].
+/// Everything is kept on the phone only.
 class RotorStopwatch extends ChangeNotifier {
   RotorStopwatch({this._settings, DateTime Function()? now})
     : _now = now ?? (() => clock.now()) {
@@ -262,16 +262,29 @@ class RotorStopwatch extends ChangeNotifier {
   /// Sets the paused stopwatch back to zero, saving the run in [logs] if it
   /// has laps. Returns whether it did: a running or already reset stopwatch
   /// is left alone.
-  bool reset() {
+  ///
+  /// As on the iPod, the time since the last lap is saved as one more lap,
+  /// with [song] and its [artist], so a session's laps add up to its total.
+  bool reset({String? song, String? artist}) {
     if (isRunning || isReset) {
       return false;
     }
     if (_laps.isNotEmpty) {
+      final Duration total = _banked;
       _saveLog(
         StopwatchSession(
           startedAt: _startedAt ?? _now(),
-          total: _banked,
-          laps: List<StopwatchLap>.unmodifiable(_laps),
+          total: total,
+          laps: List<StopwatchLap>.unmodifiable(<StopwatchLap>[
+            ..._laps,
+            if (total > _lastLapTotal)
+              StopwatchLap(
+                split: total - _lastLapTotal,
+                total: total,
+                song: song,
+                artist: song == null ? null : artist,
+              ),
+          ]),
         ),
       );
     }
@@ -363,6 +376,13 @@ class RotorStopwatch extends ChangeNotifier {
       // Damaged text reads as no logs.
       return <StopwatchSession>[];
     }
+  }
+
+  /// Removes every saved session from [logs].
+  void clearLogs() {
+    _logs = <StopwatchSession>[];
+    _settings?.setStopwatchLogs(null);
+    notifyListeners();
   }
 
   void _saveLog(StopwatchSession session) {
