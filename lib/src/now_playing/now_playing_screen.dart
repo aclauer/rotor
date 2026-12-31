@@ -15,12 +15,15 @@ import 'package:rotor/src/lyrics/lyrics_library.dart';
 import 'package:rotor/src/lyrics/lyrics_panel.dart';
 import 'package:rotor/src/navigation/wheel_router.dart';
 import 'package:rotor/src/now_playing/album_art.dart';
+import 'package:rotor/src/now_playing/artists_and_album_panel.dart';
 import 'package:rotor/src/now_playing/page_dots.dart';
+import 'package:rotor/src/now_playing/panel_rows.dart';
 import 'package:rotor/src/now_playing/progress_bar.dart';
 import 'package:rotor/src/now_playing/track_progress.dart';
 import 'package:rotor/src/now_playing/up_next_jump.dart';
 import 'package:rotor/src/now_playing/up_next_panel.dart';
 import 'package:rotor/src/playback/playback.dart';
+import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/screens/screen_page.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
@@ -32,6 +35,11 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 enum NowPlayingPanel {
   none(value: 'none', label: 'Panel closed'),
   upNext(value: 'up_next', label: 'Up Next'),
+  artistsAndAlbum(
+    value: 'artists_and_album',
+    label: 'Artists and Album',
+    share: 1 / 3,
+  ),
   lyrics(value: 'lyrics', label: 'Lyrics', share: 1 / 3);
 
   const NowPlayingPanel({required this.value, required this.label, this.share});
@@ -45,7 +53,8 @@ enum NowPlayingPanel {
   /// The share of the screen's height below the title bar it takes, with the
   /// dots, while the cover grows into the rest. Null leaves the cover at its
   /// usual size, or smaller where that gives the panel
-  /// [NowPlayingScreen.panelRows].
+  /// [NowPlayingScreen.panelRows]. [artistsAndAlbum] takes less when its rows
+  /// need less.
   final double? share;
 }
 
@@ -68,7 +77,8 @@ enum NowPlayingPanel {
 ///
 /// **The center button** ends a scrub, or without one switches what the
 /// [NowPlayingPanel] under the bar shows: nothing, what plays next
-/// ([UpNextPanel]), or the lyrics ([LyricsPanel]). The cover, the
+/// ([UpNextPanel]), the song's artists and album ([ArtistsAndAlbumPanel]), or
+/// the lyrics ([LyricsPanel]). The cover, the
 /// details and the bar stay, higher up and with a cover sized to leave the
 /// panel its room. Dots at the bottom show that there is more. The choice is
 /// kept in the settings, for the next song and the next time.
@@ -205,6 +215,8 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   bool _hasReadPanel = false;
   final GlobalKey<LyricsPanelState> _lyrics = GlobalKey<LyricsPanelState>();
   final GlobalKey<UpNextPanelState> _upNext = GlobalKey<UpNextPanelState>();
+  final GlobalKey<ArtistsAndAlbumPanelState> _links =
+      GlobalKey<ArtistsAndAlbumPanelState>();
   Timer? _seekTimer;
   Timer? _idleTimer;
   Timer? _settleTimer;
@@ -230,19 +242,25 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   List<NowPlayingPanel> get _panels => <NowPlayingPanel>[
     NowPlayingPanel.none,
     if (_playback != null && _queue != null) NowPlayingPanel.upNext,
+    if (_spotify != null && ArtistsAndAlbumPanel.isFor(_player))
+      NowPlayingPanel.artistsAndAlbum,
     if (LyricsScope.maybeOf(context) != null) NowPlayingPanel.lyrics,
   ];
 
-  /// Spotify's queue, or null while logged out or without one.
-  SpotifyQueue? get _queue {
+  /// Spotify, or null while logged out or without it.
+  RotorSpotify? get _spotify {
     final RotorSpotify? spotify = SpotifyScope.maybeOf(context);
-    return (spotify?.account.isLoggedIn ?? false) ? spotify!.queue : null;
+    return (spotify?.account.isLoggedIn ?? false) ? spotify : null;
   }
 
-  /// Up Next, while it has rows for the wheel.
-  UpNextPanelState? get _upNextRows {
-    final UpNextPanelState? upNext = _upNext.currentState;
-    return (upNext?.hasRows ?? false) ? upNext : null;
+  /// Spotify's queue, or null while logged out or without one.
+  SpotifyQueue? get _queue => _spotify?.queue;
+
+  /// The panel whose rows the wheel moves through, while it has any.
+  PanelRows<StatefulWidget>? get _rows {
+    final PanelRows<StatefulWidget>? rows =
+        _upNext.currentState ?? _links.currentState;
+    return (rows?.hasRows ?? false) ? rows : null;
   }
 
   /// The lyrics, while the wheel scrolls them rather than the song.
@@ -552,6 +570,8 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
       _endScrub();
     } else if (_upNext.currentState?.select() ?? false) {
       // The highlighted song plays, or the press came too late for it.
+    } else if (_links.currentState?.select() ?? false) {
+      // The highlighted artist or album opens, or the press came too late.
     } else if (_upNext.currentState?.tryAgain() ?? false) {
       // The press was for the error Up Next shows.
     } else if (_hasPanels && _panels.length > 1) {
@@ -565,12 +585,12 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
 
   bool _turn(int direction) =>
       _scrolledLyrics?.step(direction) ??
-      _upNextRows?.step(direction) ??
+      _rows?.step(direction) ??
       _step(direction);
 
   bool _adjust(int direction) =>
       _scrolledLyrics?.adjust(direction) ??
-      _upNextRows?.step(direction) ??
+      _rows?.step(direction) ??
       _step(direction);
 
   /// The request that plays the last of [path] in the playlist or album that
@@ -622,7 +642,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
       nextLabel: skips ? NowPlayingScreen.skipForwardLabel : null,
       semanticsValue:
           _scrolledLyrics?.semanticsValue ??
-          _upNextRows?.semanticsValue ??
+          _rows?.semanticsValue ??
           _semanticsValue(player),
       child: ScreenPage(
         title: NowPlayingScreen.title,
@@ -668,6 +688,21 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
                 SpotifyScope.maybeOf(context)?.recentlyAddedToUpNext ??
                 const <String>{},
             onError: SpotifyScope.maybeOf(context)?.loadFailed,
+            onChanged: _panelChanged,
+          );
+  }
+
+  ArtistsAndAlbumPanel? _linksPanel;
+
+  ArtistsAndAlbumPanel _linksPanelFor(PlayerState player) {
+    final RotorSpotify spotify = _spotify!;
+    final ArtistsAndAlbumPanel? last = _linksPanel;
+    return last != null && last.player == player && last.spotify == spotify
+        ? last
+        : _linksPanel = ArtistsAndAlbumPanel(
+            key: _links,
+            player: player,
+            spotify: spotify,
             onChanged: _panelChanged,
           );
   }
@@ -760,6 +795,20 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
         // What the cover can't take is spread over the gaps, up to a limit.
         double spare = 0;
         final double? share = panel.share;
+        // The height of the artists and the album, in whole rows.
+        double? links;
+        if (panel == NowPlayingPanel.artistsAndAlbum) {
+          final int count = math.max(
+            1,
+            _links.currentState?.rowCount(player) ??
+                ArtistsAndAlbumPanel.rowsAtFirst(player),
+          );
+          final int fits = ListScreen.rowsThatFit(
+            height - constraints.maxHeight * (1 - share!) - 1,
+            theme.listRowHeight,
+          );
+          links = theme.listRowHeight * math.min(count, math.max(1, fits));
+        }
         if (share != null && showsArt) {
           const double around = 64;
           final double least = theme.listRowHeight * 2.4;
@@ -771,7 +820,12 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
               ) ??
               0;
           final double room =
-              math.min(constraints.maxHeight * (1 - share), height - lines) -
+              (links == null
+                  ? math.min(
+                      constraints.maxHeight * (1 - share),
+                      height - lines,
+                    )
+                  : height - links) -
               around;
           art = math.min(
             math.max(room, least),
@@ -851,9 +905,16 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
                     : MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  track,
-                  if (isOpen) ...<Widget>[
+                  // Rows that need little room leave the rest around the song.
+                  if (links == null)
+                    track
+                  else
+                    Expanded(child: Center(child: track)),
+                  if (isOpen)
                     Container(height: 1, color: theme.titleBarDividerColor),
+                  if (links != null)
+                    SizedBox(height: links, child: _linksPanelFor(player))
+                  else if (isOpen)
                     Expanded(
                       // Its own layer: the gliding lines mustn't repaint the
                       // rest of the screen.
@@ -863,7 +924,6 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
                             : _lyricsPanelFor(player),
                       ),
                     ),
-                  ],
                 ],
               ),
             ),
