@@ -32,6 +32,7 @@ class RotorTheme with Diagnosticable {
     required this.titleBarDividerColor,
     required this.titleBarHeight,
     required this.titleTextStyle,
+    required this.titleHintTextStyle,
     required this.statusIconColor,
     required this.batteryFillColor,
     required this.listRowHeight,
@@ -93,6 +94,13 @@ class RotorTheme with Diagnosticable {
       fontSize: 11.5 * textScale,
       fontWeight: FontWeight.w600,
       color: Color(0xFF111111),
+    ),
+    titleHintTextStyle: TextStyle(
+      fontFamily: RotorFonts.sourceSans3,
+      fontSize: 11.5 * textScale,
+      fontWeight: FontWeight.w400,
+      // Darker than detail text, as the title bar isn't white.
+      color: Color(0xFF555558),
     ),
     statusIconColor: Color(0xFF111111),
     batteryFillColor: Color(0xFF4CC25A),
@@ -224,6 +232,7 @@ class RotorTheme with Diagnosticable {
     return copyWith(
       titleBarHeight: (titleBarHeight * scale).roundToDouble(),
       titleTextStyle: grow(titleTextStyle),
+      titleHintTextStyle: grow(titleHintTextStyle),
       listRowHeight: (listRowHeight * scale).roundToDouble(),
       listTextStyle: grow(listTextStyle),
       listSelectedTextStyle: grow(listSelectedTextStyle),
@@ -301,6 +310,9 @@ class RotorTheme with Diagnosticable {
 
   /// Text of the screen title.
   final TextStyle titleTextStyle;
+
+  /// Text of a hint in the title's place, lighter than a title.
+  final TextStyle titleHintTextStyle;
 
   /// Play indicator and battery outline in the title bar.
   final Color statusIconColor;
@@ -420,6 +432,7 @@ class RotorTheme with Diagnosticable {
     Color? titleBarDividerColor,
     double? titleBarHeight,
     TextStyle? titleTextStyle,
+    TextStyle? titleHintTextStyle,
     Color? statusIconColor,
     Color? batteryFillColor,
     double? listRowHeight,
@@ -466,6 +479,7 @@ class RotorTheme with Diagnosticable {
       titleBarDividerColor: titleBarDividerColor ?? this.titleBarDividerColor,
       titleBarHeight: titleBarHeight ?? this.titleBarHeight,
       titleTextStyle: titleTextStyle ?? this.titleTextStyle,
+      titleHintTextStyle: titleHintTextStyle ?? this.titleHintTextStyle,
       statusIconColor: statusIconColor ?? this.statusIconColor,
       batteryFillColor: batteryFillColor ?? this.batteryFillColor,
       listRowHeight: listRowHeight ?? this.listRowHeight,
@@ -520,6 +534,7 @@ class RotorTheme with Diagnosticable {
     'titleBarDividerColor': titleBarDividerColor,
     'titleBarHeight': titleBarHeight,
     'titleTextStyle': titleTextStyle,
+    'titleHintTextStyle': titleHintTextStyle,
     'statusIconColor': statusIconColor,
     'batteryFillColor': batteryFillColor,
     'listRowHeight': listRowHeight,
