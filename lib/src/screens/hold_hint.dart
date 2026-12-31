@@ -3,34 +3,14 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/device/backlight.dart';
+import 'package:rotor/src/settings/hold_hint_place.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
-
-/// Where holding the center button opens options, and Rotor hints at it.
-/// Each place has its own hint, as a user who knows it in one may not in the
-/// other.
-enum HoldHintPlace {
-  /// The rows of lists and of Search.
-  lists(key: 'hold_hint_lists'),
-
-  /// The song on Now Playing.
-  nowPlaying(key: 'hold_hint_now_playing');
-
-  const HoldHintPlace({required this.key});
-
-  /// The key its hints are counted under.
-  final String key;
-
-  /// Every place's key, for opening the store.
-  static Set<String> get keys => <String>{
-    for (final HoldHintPlace place in values) place.key,
-  };
-}
 
 /// Decides when a screen hints that holding the center button opens options.
 ///
 /// It hints once nothing changed for [rest], for [duration], and only while
 /// its route is the current one and the screen is lit. [RotorSettings]
-/// counts the hints: at most one per launch and [maxHints] in all for each
+/// counts the hints that showed for [countsAfter]: at most one per launch and [HoldHintPlace.maxHints] in all for each
 /// place, and none once the user held the button there.
 class HoldHint extends StatefulWidget {
   const HoldHint({
@@ -52,8 +32,9 @@ class HoldHint extends StatefulWidget {
   /// How long the hint shows.
   static const Duration duration = Duration(seconds: 4);
 
-  /// How many times the hint ever shows in one place.
-  static const int maxHints = 3;
+  /// How long the hint has to show to count, so one that goes away at once
+  /// isn't used up.
+  static const Duration countsAfter = Duration(milliseconds: 1500);
 
   /// The place, or null while holding the button does nothing.
   final HoldHintPlace? place;
@@ -125,9 +106,14 @@ class _HoldHintState extends State<HoldHint> {
         (app != null && app != AppLifecycleState.resumed)) {
       return;
     }
-    settings.countHoldHint(place);
     setState(() => _hints = true);
-    _timer = Timer(HoldHint.duration, () => setState(() => _hints = false));
+    _timer = Timer(HoldHint.countsAfter, () {
+      settings.countHoldHint(place);
+      _timer = Timer(
+        HoldHint.duration - HoldHint.countsAfter,
+        () => setState(() => _hints = false),
+      );
+    });
   }
 
   @override

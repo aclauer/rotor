@@ -14,6 +14,7 @@ import 'package:rotor/src/navigation/wheel_router.dart';
 import 'package:rotor/src/screens/hold_hint.dart';
 import 'package:rotor/src/screens/screen_page.dart';
 import 'package:rotor/src/screens/screen_route.dart';
+import 'package:rotor/src/settings/hold_hint_place.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_retry.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';

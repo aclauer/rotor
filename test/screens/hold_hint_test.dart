@@ -9,6 +9,7 @@ import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/hold_hint.dart';
 import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/settings/hold_hint_place.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 
 import '../spotify/fakes.dart';
@@ -143,6 +144,7 @@ void main() {
       await turnWheel(tester, 1);
       await tester.pump(HoldHint.rest);
       expect(_hint(tester), isNotNull);
+      await tester.pump(HoldHint.countsAfter);
 
       await turnWheel(tester, 1);
       expect(_hint(tester), isNull);
@@ -150,12 +152,30 @@ void main() {
       expect(_hint(tester), isNull);
     });
 
+    testWidgets('does not count when it goes away at once', (
+      WidgetTester tester,
+    ) async {
+      await launch(tester);
+      // Down and up again between two rows, more often than hints there are.
+      for (int i = 0; i <= HoldHintPlace.maxHints; i++) {
+        await turnWheel(tester, i.isEven ? 1 : -1);
+        if (i.isOdd) {
+          await turnWheel(tester, 1);
+        }
+        await tester.pump(HoldHint.rest);
+        expect(_hint(tester), isNotNull);
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+      expect(store.strings, isEmpty);
+    });
+
     testWidgets('shows in three launches at most', (WidgetTester tester) async {
       for (int i = 0; i < 4; i++) {
         await launch(tester);
         await turnWheel(tester, 1);
         await tester.pump(HoldHint.rest);
-        expect(_hint(tester), i < HoldHint.maxHints ? isNotNull : isNull);
+        expect(_hint(tester), i < HoldHintPlace.maxHints ? isNotNull : isNull);
+        await tester.pump(HoldHint.countsAfter);
       }
     });
 

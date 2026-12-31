@@ -20,6 +20,7 @@ import 'package:rotor/src/now_playing/track_progress.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/screens/hold_hint.dart';
 import 'package:rotor/src/screens/screen_page.dart';
+import 'package:rotor/src/settings/hold_hint_place.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
 /// The Now Playing screen: the cover, title, artist and album of what

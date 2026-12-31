@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/screens/hold_hint.dart';
+import 'package:rotor/src/settings/hold_hint_place.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
 /// The parts every screen shares: the screen background and the title bar

@@ -16,6 +16,7 @@ import 'package:rotor/src/screens/screen_page.dart';
 import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/search/search_cache.dart';
 import 'package:rotor/src/search/search_source.dart';
+import 'package:rotor/src/settings/hold_hint_place.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
 /// Music → Search: a text field typed with the phone keyboard, above the

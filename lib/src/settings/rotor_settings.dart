@@ -4,7 +4,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
-import 'package:rotor/src/screens/hold_hint.dart';
+import 'package:rotor/src/settings/hold_hint_place.dart';
 import 'package:rotor/src/settings/settings_store.dart';
 
 /// An on/off setting.
@@ -468,9 +468,9 @@ class RotorSettings extends ChangeNotifier {
   }
 
   /// Whether a hint may show in [place]: not a second one this launch, nor
-  /// after [HoldHint.maxHints], nor once the user knows it.
+  /// after [HoldHintPlace.maxHints], nor once the user knows it.
   bool hintsAtHold(HoldHintPlace place) =>
-      !_hinted.contains(place) && _hintsIn(place) < HoldHint.maxHints;
+      !_hinted.contains(place) && _hintsIn(place) < HoldHintPlace.maxHints;
 
   /// Counts a hint shown in [place].
   void countHoldHint(HoldHintPlace place) {
@@ -480,8 +480,8 @@ class RotorSettings extends ChangeNotifier {
 
   /// Ends the hints in [place]: the user held the center button there.
   void endHoldHints(HoldHintPlace place) {
-    if (_hintsIn(place) < HoldHint.maxHints) {
-      _setHints(place, HoldHint.maxHints);
+    if (_hintsIn(place) < HoldHintPlace.maxHints) {
+      _setHints(place, HoldHintPlace.maxHints);
     }
   }
 
