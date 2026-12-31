@@ -29,14 +29,16 @@ import '../support/wheel.dart';
 PlayerState _playing({
   String uri = 'spotify:track:drive',
   String title = 'Midnight Drive',
+  String artist = 'The Placeholders',
+  String album = 'Night Routes',
   Duration position = Duration.zero,
   bool paused = true,
   bool isEpisode = false,
 }) => PlayerState(
   trackUri: uri,
   trackName: title,
-  artistName: 'The Placeholders',
-  albumName: 'Night Routes',
+  artistName: artist,
+  albumName: album,
   imageRef: 'spotify:image:drive',
   position: position,
   duration: const Duration(minutes: 5),
@@ -288,6 +290,59 @@ void main() {
         });
       }
     }
+
+    testWidgets('long names wrap beside the large cover, and no further', (
+      WidgetTester tester,
+    ) async {
+      const String artist = 'The Unhurried Placeholder Orchestra';
+      const String album = 'Letters From the Far End of the Route';
+      int linesOf(String text) {
+        final RenderParagraph name = tester.renderObject(find.text(text));
+        final double one = name.getMaxIntrinsicHeight(double.infinity);
+        return (name.size.height / one).round();
+      }
+
+      for (final Phone phone in <Phone>[
+        narrowPhone,
+        smallPhone,
+        iPhone17Pro,
+        iPhone14ProMax,
+      ]) {
+        for (final bool largeText in <bool>[false, true]) {
+          await tester.pumpWidget(const SizedBox.shrink());
+          settings.setNowPlayingPanel(NowPlayingPanel.none.value);
+          await start(
+            tester,
+            phone: phone,
+            largeText: largeText,
+            open: false,
+            player: _playing(artist: artist, album: album),
+          );
+          expect((linesOf(artist), linesOf(album)), (1, 1));
+          await pressCenter(tester);
+          await tester.pump();
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          final Rect cover = tester.getRect(
+            find.byKey(NowPlayingScreen.artKey),
+          );
+          expect(
+            tester.getRect(find.text('Midnight Drive')).top,
+            greaterThanOrEqualTo(cover.top - 0.5),
+          );
+          expect(
+            tester.getRect(find.text(album)).bottom,
+            lessThanOrEqualTo(cover.bottom + 0.5),
+          );
+          if (phone != narrowPhone) {
+            expect(linesOf(artist), 2);
+          }
+          if (phone == iPhone14ProMax) {
+            expect(linesOf(album), 2);
+          }
+        }
+      }
+    });
 
     testWidgets('grows only as far as the song\'s longest line needs', (
       WidgetTester tester,
