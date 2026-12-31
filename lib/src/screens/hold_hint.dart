@@ -65,6 +65,10 @@ class HoldHint extends StatefulWidget {
   /// Builds the screen, with whether the hint shows.
   final Widget Function(BuildContext context, bool hints) builder;
 
+  /// Ends the hints in [place], as the user just held the button there.
+  static void end(BuildContext context, HoldHintPlace place) =>
+      RotorSettings.maybeRead(context)?.endHoldHints(place);
+
   @override
   State<HoldHint> createState() => _HoldHintState();
 }

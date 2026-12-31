@@ -516,7 +516,7 @@ class ListScreenState extends State<ListScreen> with RetryOffer<ListScreen> {
     if (onHold == null) {
       return false;
     }
-    RotorSettings.maybeRead(context)?.endHoldHints(HoldHintPlace.lists);
+    HoldHint.end(context, HoldHintPlace.lists);
     onHold(context);
     return true;
   }

@@ -16,7 +16,6 @@ import 'package:rotor/src/screens/screen_page.dart';
 import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/search/search_cache.dart';
 import 'package:rotor/src/search/search_source.dart';
-import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
 /// Music → Search: a text field typed with the phone keyboard, above the
@@ -379,7 +378,7 @@ class SearchScreenState extends State<SearchScreen>
       return false;
     }
     _focus.unfocus();
-    RotorSettings.maybeRead(context)?.endHoldHints(HoldHintPlace.lists);
+    HoldHint.end(context, HoldHintPlace.lists);
     onHold(context);
     return true;
   }

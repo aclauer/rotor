@@ -320,6 +320,7 @@ class RotorSettings extends ChangeNotifier {
   /// Every setting's key, for opening the store.
   static Set<String> get keys => <String>{
     ...BoolSetting.keys,
+    ...HoldHintPlace.keys,
     ...SortedList.keys,
     BacklightTimer.key,
     PodcastSpeed.key,
@@ -328,7 +329,6 @@ class RotorSettings extends ChangeNotifier {
     stopwatchStateKey,
     serialNumberKey,
     engravingKey,
-    ...HoldHintPlace.keys,
   };
 
   /// The key [chartRange] is saved under.
