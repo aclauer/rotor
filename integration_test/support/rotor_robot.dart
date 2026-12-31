@@ -288,10 +288,11 @@ class RotorRobot {
   Future<void> playPause() => _press(wheelPoint(tester, 90));
   Future<void> previous() => _press(wheelPoint(tester, 180));
 
-  Future<void> holdCenter() async {
-    final TestGesture finger = await tester.startGesture(
-      tester.getCenter(find.byType(ClickWheel)),
-    );
+  Future<void> holdCenter() => _hold(tester.getCenter(find.byType(ClickWheel)));
+  Future<void> holdMenu() => _hold(wheelPoint(tester, -90));
+
+  Future<void> _hold(Offset at) async {
+    final TestGesture finger = await tester.startGesture(at);
     await tester.pump(
       ClickWheel.defaultHoldDuration + const Duration(milliseconds: 100),
     );
