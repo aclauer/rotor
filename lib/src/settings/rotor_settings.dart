@@ -25,9 +25,9 @@ enum BoolSetting {
   /// theme's Now Playing text. See `RotorTheme.largeText`.
   largeText(key: 'large_text', defaultValue: false),
 
-  /// Playing songs in Rotor itself instead of the Spotify app. Only some
-  /// builds offer it, so read it through `PlayInRotor`.
-  playInRotor(key: 'play_in_rotor', defaultValue: false);
+  /// Playing songs in Rotor itself instead of the Spotify app. See
+  /// `PlayInRotor`.
+  playInRotor(key: 'play_in_rotor', defaultValue: true);
 
   const BoolSetting({required this.key, required this.defaultValue});
 

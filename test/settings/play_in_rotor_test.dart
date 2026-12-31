@@ -36,9 +36,6 @@ void main() {
   late FakePlayback playback;
   late SpotifyProfile profile;
 
-  setUp(() => PlayInRotor.isInBuildForTest = true);
-  tearDown(() => PlayInRotor.isInBuildForTest = null);
-
   /// Opens a menu with the setting, a song and an episode.
   Future<void> launch(
     WidgetTester tester, {
@@ -84,19 +81,16 @@ void main() {
 
   bool isOn() => settings[BoolSetting.playInRotor];
 
-  test('the row is last, off, and hidden in a build without the setting', () {
+  test('the row is last, shown, and on until it is turned off', () {
     final ListItem row = MenuTree.settings.items!.last;
     expect(row.title, PlayInRotor.title);
-    expect(row.hidden, !PlayInRotor.isInBuild);
-    expect(BoolSetting.playInRotor.defaultValue, isFalse);
-  });
+    expect(row.hidden, isFalse);
+    final FakeSettingsStore store = FakeSettingsStore();
+    settings = RotorSettings(store);
+    expect(settings[BoolSetting.playInRotor], isTrue);
 
-  test('a saved setting counts only in a build that offers it', () {
-    settings = RotorSettings(FakeSettingsStore())
-      ..set(BoolSetting.playInRotor, true);
-    expect(PlayInRotor.isOnIn(settings), isTrue);
-    PlayInRotor.isInBuildForTest = false;
-    expect(PlayInRotor.isOnIn(settings), isFalse);
+    settings.set(BoolSetting.playInRotor, false);
+    expect(RotorSettings(store)[BoolSetting.playInRotor], isFalse);
   });
 
   testWidgets('turns on and off with a login that has the permissions', (

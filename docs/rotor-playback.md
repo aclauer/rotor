@@ -19,7 +19,7 @@ Each play says where to start, 0 unless it resumes. Without it, Spotify may go o
 | No answer | It may have worked, so nothing is sent again: if the track shows within 2 seconds it counts as started |
 | Premium, login, refused, too many requests | `PremiumRequired`, `LoginNeeded`, `PlayRefused`, `SpotifyBusy` |
 
-Whatever is left over is `ConnectionFailed`.
+Whatever is left over is `ConnectionFailed`. That and a player that isn't available don't show if `playElsewhere` is given and Rotor is in front: it plays the selection in another player ([Play in Rotor](play-in-rotor.md)).
 
 **Liked Songs.** Spotify doesn't document whether the player endpoints take a collection. `RotorPlayback` tries it (`SpotifyWebPlayer.triesCollections`), so all the songs follow. If Spotify refuses it, plays another song than the one chosen for over a second, or plays nothing within 8 seconds, the up to 50 listed songs around the chosen one play instead. After two such failures in a row, only listed songs play for as long as the app runs. Songs of a selection that was just replaced don't count as wrong. The log says which: "the whole collection plays", or "Spotify refused the collection" or "the collection didn't play what was asked for", then "… listed tracks play, not the whole collection".
 

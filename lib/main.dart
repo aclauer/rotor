@@ -126,7 +126,8 @@ Future<void> main() async {
     timeout: RotorPlayback.playTimeout,
     triesCollections: true,
   );
-  final PlaybackSwitch playback = PlaybackSwitch(
+  late final PlaybackSwitch playback;
+  playback = PlaybackSwitch(
     spotifyApp: spotifyApp,
     releaseSpotifyApp: spotifyApp.release,
     rotor: RotorPlayback(
@@ -136,6 +137,7 @@ Future<void> main() async {
       accessToken: auth.accessToken,
       loadImage: art.load,
       inForeground: inForeground,
+      playElsewhere: (PlayRequest request) => playback.playInstead(request),
       beforeLoad: () async {
         // The hold first, so it's never later than what ends it.
         final Future<void> held = activityController.hold();

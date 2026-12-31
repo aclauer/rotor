@@ -42,6 +42,7 @@ class RotorPlayback implements Playback {
     required this._accessToken,
     required this._loadImage,
     required this._inForeground,
+    this._playElsewhere,
     Future<void> Function()? beforeLoad,
   }) : _beforeLoad = beforeLoad ?? (() async {}) {
     _events = _player.events.listen(_onEvent);
@@ -126,6 +127,10 @@ class RotorPlayback implements Playback {
   final AccessTokenProvider _accessToken;
   final Future<Uint8List?> Function(String url) _loadImage;
   final ValueListenable<bool> _inForeground;
+
+  /// Plays a selection that can't play here, as Rotor is offline or its
+  /// player doesn't work.
+  final Future<void> Function(PlayRequest request)? _playElsewhere;
 
   /// Awaited before the player loads, for what must not run beside it.
   final Future<void> Function() _beforeLoad;
@@ -506,7 +511,7 @@ class RotorPlayback implements Playback {
         }
         if (_selection == selection) {
           _next = null;
-          if (error != null) {
+          if (error != null && !await _handOver(request, error)) {
             _report(error);
           }
         } else if (request != null) {
@@ -518,6 +523,27 @@ class RotorPlayback implements Playback {
       _watch = null;
       _starting = null;
     }
+  }
+
+  /// Gives [request] to another player if [error] says that none can play
+  /// here, and answers whether it did.
+  Future<bool> _handOver(PlayRequest? request, PlaybackError error) async {
+    final Future<void> Function(PlayRequest request)? playElsewhere =
+        _playElsewhere;
+    if (playElsewhere == null ||
+        request == null ||
+        !_inForeground.value ||
+        (error is! ConnectionFailed && error is! PlaybackUnavailable)) {
+      return false;
+    }
+    await playElsewhere(switch (request) {
+      // A place that isn't known is no place to start from.
+      PlayInContext(:final String trackUri, :final Duration? resumeAt)
+          when request.index < 0 =>
+        PlayRequest.track(trackUri, resumeAt: resumeAt),
+      _ => request,
+    });
+    return true;
   }
 
   /// Starts [request], and answers why it couldn't, or null when it did or
