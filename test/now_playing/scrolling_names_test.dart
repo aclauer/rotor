@@ -294,6 +294,28 @@ void main() {
     );
   });
 
+  testWidgets('mixed names go by their first letter, and stay in place', (
+    WidgetTester tester,
+  ) async {
+    const Map<String, TextDirection> names = <String, TextDirection>{
+      'Habibi (حبيبي)': TextDirection.ltr,
+      'ليلة (Live)': TextDirection.rtl,
+      'Album · فرقة المصابيح': TextDirection.ltr,
+      'ليلة (Live at Cairo Opera House)': TextDirection.rtl,
+    };
+    await show(tester, names.keys.toList());
+    for (final MapEntry<String, TextDirection>(key: name, value: direction)
+        in names.entries) {
+      final Text text = tester.widget(find.text(name));
+      expect(text.textDirection, direction, reason: name);
+    }
+    // One that fits keeps to the left.
+    expect(
+      tester.widget<Text>(find.text('ليلة (Live)')).textAlign,
+      TextAlign.left,
+    );
+  });
+
   testWidgets('an emoji late in a name moves no line', (
     WidgetTester tester,
   ) async {

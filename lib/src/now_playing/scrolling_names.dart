@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:intl/intl.dart' show Bidi;
 
 import 'package:rotor/src/device/backlight.dart';
+import 'package:rotor/src/theme/text_direction.dart';
 
 /// One of the lines of [ScrollingNames].
 @immutable
@@ -295,8 +295,13 @@ class ScrollingNamesState extends State<ScrollingNames>
       // stay where they are when it starts.
       maxLines: width == null || _still ? name.maxLines : 1,
       overflow: TextOverflow.ellipsis,
-      textAlign: width == null ? widget.textAlign : TextAlign.start,
-      textDirection: width == null ? null : _directionOf(name),
+      // A name that fits keeps its place, whichever way it reads.
+      textAlign: width != null
+          ? TextAlign.start
+          : widget.textAlign == TextAlign.start
+          ? TextAlign.left
+          : widget.textAlign,
+      textDirection: directionOf(name.text),
       strutStyle: width == null || _still ? null : _strutOf(name),
       // Laid out to fit the screen, like the list rows.
       textScaler: TextScaler.noScaling,
@@ -304,18 +309,13 @@ class ScrollingNamesState extends State<ScrollingNames>
     );
   }
 
-  static TextDirection _directionOf(ScrollingName name) =>
-      Bidi.detectRtlDirectionality(name.text)
-      ? TextDirection.rtl
-      : TextDirection.ltr;
-
   /// Keeps a line as high whatever is written on it, as the part of a name
   /// that only shows while it scrolls may hold taller characters.
   static StrutStyle _strutOf(ScrollingName name) =>
       StrutStyle.fromTextStyle(name.style, forceStrutHeight: true);
 
   Widget _moving(ScrollingName name) {
-    final TextDirection direction = _directionOf(name);
+    final TextDirection direction = directionOf(name.text);
     final bool isRtl = direction == TextDirection.rtl;
     Widget text({TextOverflow? overflow}) => Text(
       name.text,
