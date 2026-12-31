@@ -538,6 +538,7 @@ void main() {
           playback: playback,
           spotify: fakeSpotify(
             library: library,
+            clock: () => _now,
             historyStore: MemoryHistoryStore(
               ListeningHistory.encode('me', _history()),
             ),
