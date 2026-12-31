@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/title_bar.dart';
+import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/lyrics/lrclib.dart';
 import 'package:rotor/src/lyrics/lyrics_library.dart';
 import 'package:rotor/src/lyrics/lyrics_view.dart';
@@ -11,7 +11,6 @@ import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/now_playing/now_playing_screen.dart';
 import 'package:rotor/src/now_playing/page_dots.dart';
 import 'package:rotor/src/now_playing/up_next.dart';
-import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
@@ -182,78 +181,14 @@ void main() {
     });
   });
 
-  group('choosing a song', () {
-    testWidgets('plays it, keeps the rest, and shows the cover', (
-      WidgetTester tester,
-    ) async {
-      await open(tester);
-      player.isPaused = false;
-      await turnWheel(tester, 2);
-      await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
-      await tester.pump();
-      await tester.pump();
-
-      expect(player.current.name, 'Copper');
-      expect(player.upcoming.single!.name, 'Dial Tone');
-      expect(page(tester), NowPlayingPage.cover);
-      expect(find.text('Copper'), findsOneWidget);
-      expect(player.reads, 1);
-    });
-
-    testWidgets('⏮ ⏭ and a second press wait until it plays', (
-      WidgetTester tester,
-    ) async {
-      await open(tester);
-      player.reportsSkips = false;
-      await turnWheel(tester, 1);
-      await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
-      await tester.pump();
-      expect(find.text(UpNextSource.startingDetail), findsOneWidget);
-
-      await tester.tapAt(wheelPoint(tester, 0));
-      await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
-      await tester.pump();
-      expect(player.commands, <Object>['next']);
-
-      // Each song is reported a little late.
-      player
-        ..isPaused = false
-        ..reportsSkips = true
-        ..reportCurrent();
-      await tester.pump();
-      await tester.pump();
-      expect(player.commands, <Object>['next', 'next']);
-      expect(player.current.name, 'Bridges');
-      expect(page(tester), NowPlayingPage.cover);
-    });
-
-    testWidgets('an error stays on the list and reads it again', (
-      WidgetTester tester,
-    ) async {
-      await open(tester);
-      player.error = const ConnectionLost();
-      await pressCenter(tester);
-      expect(page(tester), NowPlayingPage.upNext);
-      expect(player.reads, 2);
-      expect(rows(tester).first, 'Amber');
-      await tester.pump(const Duration(seconds: 10));
-    });
-
-    testWidgets('leaving meanwhile stays where the user went', (
-      WidgetTester tester,
-    ) async {
-      await open(tester);
-      player
-        ..reportsSkips = false
-        ..error = const ConnectionLost();
-      await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
-      await tester.tapAt(wheelPoint(tester, -90));
-      await tester.pump(const Duration(seconds: 2));
-      await tester.pumpAndSettle();
-      expect(page(tester), NowPlayingPage.cover);
-      expect(tester.takeException(), isNull);
-      await tester.pump(const Duration(seconds: 10));
-    });
+  testWidgets('center goes on to the cover, and plays nothing', (
+    WidgetTester tester,
+  ) async {
+    await open(tester);
+    await turnWheel(tester, 2);
+    await pressCenter(tester);
+    expect(page(tester), NowPlayingPage.cover);
+    expect(player.commands, isEmpty);
   });
 
   group('a new song', () {
@@ -310,15 +245,28 @@ void main() {
       expect(highlighted(tester), 'X');
     });
 
-    testWidgets('that is the same song again counts too', (
+    testWidgets('that is the same song again is read for', (
       WidgetTester tester,
     ) async {
       player.upcoming = songs(<String>['Midnight Drive', 'Amber']);
       await open(tester);
-      expect(rows(tester), <String>['Midnight Drive', 'Amber']);
       await advance(tester);
-      expect(rows(tester), <String>['Amber']);
+      expect(rows(tester), <String>['Midnight Drive', 'Amber']);
       await tester.pump(UpNextSource.settleDelay);
+      await tester.pump();
+      expect(player.reads, 2);
+      expect(rows(tester), <String>['Amber']);
+    });
+
+    testWidgets('is not a song that starts over', (WidgetTester tester) async {
+      await open(tester);
+      await turnWheel(tester, 2);
+      player.reportCurrent();
+      await tester.pump();
+      expect(rows(tester), hasLength(4));
+      expect(highlighted(tester), 'Copper');
+      await tester.pump(const Duration(seconds: 5));
+      expect(player.reads, 1);
     });
 
     testWidgets('a pause or a seek ahead reads nothing', (
@@ -328,6 +276,64 @@ void main() {
       player.reportCurrent(position: const Duration(minutes: 2));
       await tester.pump(const Duration(seconds: 5));
       expect(player.reads, 1);
+    });
+  });
+
+  group('a song added', () {
+    /// Adds the highlighted song from its options.
+    Future<void> add(WidgetTester tester) async {
+      await holdCenter(tester);
+      await turnWheel(tester, 1);
+      await pressCenter(tester);
+      expect(find.text(LibraryOptions.addedToUpNextTitle), findsOneWidget);
+      await tester.pump(LibraryOptions.confirmationDuration);
+      await tester.pumpAndSettle();
+      expect(title(tester), NowPlayingScreen.upNextTitle);
+    }
+
+    testWidgets('shows on the open page, and the highlight stays', (
+      WidgetTester tester,
+    ) async {
+      await open(tester);
+      await turnWheel(tester, 2);
+      await add(tester);
+      expect(player.added, <String>['spotify:track:Copper']);
+      expect(rows(tester), <String>[
+        'Copper',
+        'Amber',
+        'Bridges',
+        'Copper',
+        'Dial Tone',
+      ]);
+      final ListScreenState list = tester.state(find.byType(ListScreen));
+      expect(list.selectedIndex, 3);
+      expect(player.reads, 2);
+    });
+
+    testWidgets('that Spotify lists late is waited for', (
+      WidgetTester tester,
+    ) async {
+      await open(tester);
+      player.hidesAdded = true;
+      await add(tester);
+      expect(rows(tester), hasLength(4));
+      player.hidesAdded = false;
+      await tester.pump(UpNextSource.retryDelays.first);
+      await tester.pump();
+      expect(rows(tester), hasLength(5));
+    });
+
+    testWidgets('that never shows stops being asked for', (
+      WidgetTester tester,
+    ) async {
+      await open(tester);
+      player.hidesAdded = true;
+      await add(tester);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(minutes: 1));
+      expect(player.reads, 4);
+      expect(rows(tester), hasLength(4));
     });
   });
 

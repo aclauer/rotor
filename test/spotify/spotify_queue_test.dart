@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -93,6 +94,68 @@ void main() {
     ];
     expect(await names(long), long);
     expect(await names(<String>['a', 'a', 'a', 'a']), hasLength(4));
+  });
+
+  group('adding a song', () {
+    const String uri = 'spotify:track:a';
+
+    Future<void> add(FutureOr<http.Response> Function() answer) {
+      requests = <http.Request>[];
+      return SpotifyWebQueue(
+        SpotifyWebApi(
+          auth: FakeSpotifyAuth(loggedIn: true),
+          requestTimeout: const Duration(milliseconds: 1),
+          httpClient: MockClient((http.Request request) async {
+            requests.add(request);
+            return answer();
+          }),
+        ),
+      ).add(uri);
+    }
+
+    http.Response refusal(int status, String reason) => http.Response(
+      jsonEncode(<String, Object?>{
+        'error': <String, Object?>{'status': status, 'reason': reason},
+      }),
+      status,
+    );
+
+    test('is one request', () async {
+      await add(() => http.Response('', 204));
+      expect(requests.single.method, 'POST');
+      expect(requests.single.url.path, '/v1/me/player/queue');
+      expect(requests.single.url.queryParameters, <String, String>{'uri': uri});
+    });
+
+    test('says why it failed, and is never sent twice', () async {
+      for (final (FutureOr<http.Response> Function() answer, Matcher error)
+          in <(FutureOr<http.Response> Function(), Matcher)>[
+            (
+              () => refusal(404, 'NO_ACTIVE_DEVICE'),
+              isA<SpotifyNothingPlaying>(),
+            ),
+            (
+              () => refusal(403, 'PREMIUM_REQUIRED'),
+              isA<SpotifyPremiumRequired>(),
+            ),
+            (
+              () => refusal(403, 'RESTRICTED_DEVICE'),
+              isA<SpotifyDeviceRefused>(),
+            ),
+            (() => http.Response('', 502), isA<SpotifyOutcomeUnknown>()),
+            (
+              () => Completer<http.Response>().future,
+              isA<SpotifyOutcomeUnknown>(),
+            ),
+            (
+              () => throw http.ClientException('offline'),
+              isA<SpotifyApiUnreachable>(),
+            ),
+          ]) {
+        await expectLater(add(answer), throwsA(error));
+        expect(requests, hasLength(1));
+      }
+    });
   });
 
   test('nothing loaded', () async {

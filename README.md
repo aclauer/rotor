@@ -79,6 +79,8 @@ flutter analyze
 flutter test
 ```
 
+`tool/e2e.sh` runs the app end to end in the iOS Simulator, against a made-up Spotify (see [End-to-end tests](docs/end-to-end-tests.md)).
+
 ## Theming
 
 Every color, gradient, font and size comes from a `RotorTheme` (`lib/src/theme/rotor_theme.dart`). `RotorApp` provides it to the widget tree, and widgets read it with `RotorTheme.of(context)` instead of hard-coding values. `RotorTheme.classic` is the default. Make a variant with `copyWith`. With the Large Text setting on, the app provides `theme.largeText()` instead (see [Feedback and settings](docs/feedback-and-settings.md#large-text)).
@@ -176,4 +178,4 @@ Rotor bundles [Source Sans 3](https://github.com/adobe-fonts/source-sans) by Ado
 - [Feedback and settings](docs/feedback-and-settings.md): the click sound, its audio session, the Settings toggles, Sorting and Speakers
 - [Now Playing](docs/now-playing.md): the Now Playing screen, its progress, scrubbing with the wheel, cover art and the Live Activity
 - [Lyrics](docs/lyrics.md): the lyrics on Now Playing, where they come from, how they're matched and kept, and their timing
-- [Up Next](docs/up-next.md): the songs that play next, how they stay current, and playing from one of them
+- [Up Next](docs/up-next.md): the songs that play next, and how they stay current
