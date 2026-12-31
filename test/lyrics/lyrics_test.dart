@@ -111,6 +111,31 @@ void main() {
       expect(_parse(text), hasLength(LyricsParser.maxLines));
     });
 
+    test('returns at most maxLines lines, however often each is sung', () {
+      final String times = <String>[
+        for (int i = 0; i < 100; i++) '[${i ~/ 60}:${i % 60}.%]',
+      ].join();
+      final String text = <String>[
+        for (int i = 10; i < 60; i++) '${times.replaceAll('%', '$i')}x',
+      ].join('\n');
+      expect(_parse(text), hasLength(LyricsParser.maxLines));
+    });
+
+    test('cuts a line that is too long, also when lines become one', () {
+      final String long = 'é😀' * LyricsParser.maxLineLength;
+      for (final String text in <String>[
+        '[00:01.00]$long',
+        <String>[
+          for (int i = 0; i < 50; i++) '[00:01.00]${'x' * 100}',
+          '[00:02.00]y',
+        ].join('\n'),
+      ]) {
+        final String line = _parse(text)!.first.$2;
+        expect(line.runes, hasLength(LyricsParser.maxLineLength));
+      }
+      expect(_plain(long).single.runes, hasLength(LyricsParser.maxLineLength));
+    });
+
     test('finds the line at a position', () {
       final SyncedLyrics lyrics = SyncedLyrics(
         LyricsParser.parseSynced('[00:01.00]a\n[00:02.00]b\n[00:03.00]c')!,

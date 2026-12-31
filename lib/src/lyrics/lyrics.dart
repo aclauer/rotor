@@ -85,8 +85,15 @@ abstract final class LyricsParser {
   static final RegExp _lineBreak = RegExp(r'\r\n|\r|\n');
   static final RegExp _spaces = RegExp(r'\s+');
 
-  /// The most lines read, so a broken answer can't fill the phone's memory.
-  static const int maxLines = 2000;
+  /// The most lines read, and the most returned, since a line read can be
+  /// sung many times. Laying more out could freeze the app.
+  static const int maxLines = 500;
+
+  /// The most characters of a line returned. The rest is cut off.
+  static const int maxLineLength = 500;
+
+  // The most characters of a line read, times and tags included.
+  static const int _maxRawLength = 4000;
 
   /// The lines of the LRC file [text] in the order they're sung, or null
   /// when it has no usable times.
@@ -135,6 +142,9 @@ abstract final class LyricsParser {
         starts.isEmpty ? untimed++ : wordy++;
       }
       for (final Duration start in starts) {
+        if (timed.length >= maxLines) {
+          break;
+        }
         timed.add((start: start, words: words, order: timed.length));
       }
     }
@@ -160,7 +170,7 @@ abstract final class LyricsParser {
         }
       } else if (last != null && last.start == at) {
         lines.last = LyricsLine(
-          last.isBreak ? words : '${last.text}\n$words',
+          last.isBreak ? words : _cut('${last.text}\n$words'),
           start: at,
         );
       } else {
@@ -189,11 +199,20 @@ abstract final class LyricsParser {
     return List<LyricsLine>.unmodifiable(lines);
   }
 
-  static Iterable<String> _linesOf(String text) =>
-      text.replaceAll('﻿', '').split(_lineBreak).take(maxLines);
+  static Iterable<String> _linesOf(String text) => text
+      .replaceAll('\uFEFF', '')
+      .split(_lineBreak)
+      .take(maxLines)
+      .map((String line) => _cut(line, _maxRawLength));
 
   static String _clean(String words) =>
-      words.replaceAll(_wordTime, '').replaceAll(_spaces, ' ').trim();
+      _cut(words.replaceAll(_wordTime, '').replaceAll(_spaces, ' ').trim());
+
+  /// The first [length] characters of [text], never half of one.
+  static String _cut(String text, [int length = maxLineLength]) =>
+      text.length <= length
+      ? text
+      : String.fromCharCodes(text.runes.take(length));
 
   static Duration? _startOf(Match match) {
     final int seconds = int.parse(match.group(2)!);
