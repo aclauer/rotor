@@ -123,6 +123,24 @@ void main() {
     expect(cover(), 'cover-drive');
   });
 
+  testWidgets('holding MENU goes to the main menu', (
+    WidgetTester tester,
+  ) async {
+    await openNowPlaying(tester, _playing('spotify:track:drive'));
+
+    await holdMenu(tester);
+    expect(_title(tester), 'Rotor');
+
+    // From its options too.
+    await pressCenter(tester);
+    expect(_title(tester), NowPlayingScreen.title);
+    await holdCenter(tester);
+    expect(_title(tester), 'Midnight Drive');
+    await holdMenu(tester);
+    expect(_title(tester), 'Rotor');
+    expect(library.libraryChanges, isEmpty);
+  });
+
   testWidgets('MENU goes back to Now Playing without a change', (
     WidgetTester tester,
   ) async {
