@@ -7,15 +7,25 @@ import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/search/search_cache.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 
-/// The rows of the search screen while logged in: one per [SearchKind] that
-/// has results, with how many on the right, for the current [query].
+/// The rows of the search screen while logged in, for the current [query]:
+/// the first few results of each [SearchKind], in its order, and after them
+/// a row that opens all of the kind when there are more, with how many on
+/// the right.
+///
+/// A result's row is the one its full list has, so it plays or opens the
+/// same, but anything other than a song says on the right what it is.
 ///
 /// An empty [query] has no rows. A new query shows its results, from the
 /// [SearchCache] when it was searched for recently, and asks for them at
-/// once. Each row opens the full list of its kind, loaded a page at a time.
+/// once. Rows are only ever added at the end while the results of a query
+/// arrive, so the highlight stays on its row: a kind whose first rows
+/// aren't settled yet holds back the kinds after it, and a settled kind
+/// keeps its rows and its place.
 class SearchResultsSource extends ChangeNotifier implements ListSource {
   SearchResultsSource({required this.spotify, required this.query}) {
     query.addListener(_queryChanged);
+    // The playlist rows depend on the user's ID, which may load later.
+    spotify.account.addListener(_changed);
     _queryChanged();
   }
 
@@ -26,6 +36,14 @@ class SearchResultsSource extends ChangeNotifier implements ListSource {
 
   SearchQueryResults? _results;
   late ListRows _value;
+
+  // The kinds whose rows no longer change: how many results they show, and
+  // whether a row for all of them follows.
+  final Map<SearchKind, ({int shown, bool all})> _settled =
+      <SearchKind, ({int shown, bool all})>{};
+
+  // The kinds with rows, in the order they first showed.
+  final Set<SearchKind> _shown = <SearchKind>{};
 
   /// The results shown, for tests.
   SearchQueryResults? get results => _results;
@@ -60,6 +78,8 @@ class SearchResultsSource extends ChangeNotifier implements ListSource {
         ? null
         : spotify.searches?.results(text);
     _results = results;
+    _settled.clear();
+    _shown.clear();
     if (results != null) {
       for (final CachedList<Object?> list in results.all) {
         list.addListener(_changed);
@@ -91,10 +111,29 @@ class SearchResultsSource extends ChangeNotifier implements ListSource {
     if (results == null) {
       return const ListRows();
     }
-    final List<ListItem> items = <ListItem>[
-      for (final SearchKind kind in SearchKind.values)
-        if (results.of(kind).items.isNotEmpty) _row(kind, results),
-    ];
+    final List<ListItem> items = <ListItem>[];
+    // The kinds shown keep their places. One that failed and loads later
+    // comes after them, out of the usual order.
+    for (final SearchKind kind in <SearchKind>{
+      ..._shown,
+      ...SearchKind.values,
+    }) {
+      final CachedList<Object?> list = results.of(kind);
+      if (list.items.isNotEmpty) {
+        _shown.add(kind);
+      }
+      final ({int shown, bool all})? settled = _settle(kind, list);
+      items.addAll(
+        _firstRows(kind, results, settled?.shown ?? kind.firstShown),
+      );
+      if (settled == null) {
+        // More of its rows may come, before those of the next kinds.
+        break;
+      }
+      if (settled.all) {
+        items.add(_allRow(kind, results));
+      }
+    }
     if (_anyLoading(results)) {
       return ListRows(items: items, isLoading: true);
     }
@@ -112,11 +151,69 @@ class SearchResultsSource extends ChangeNotifier implements ListSource {
     return ListRows(items: items);
   }
 
-  ListItem _row(SearchKind kind, SearchQueryResults results) {
+  /// The rows [kind] shows for good, or null while that isn't known yet.
+  ({int shown, bool all})? _settle(SearchKind kind, CachedList<Object?> list) {
+    final ({int shown, bool all})? known = _settled[kind];
+    if (known != null) {
+      return known;
+    }
+    final int count = list.items.length;
+    if (count > kind.firstShown + 1) {
+      return _settled[kind] = (shown: kind.firstShown, all: true);
+    }
+    if (!list.isStarted || SearchQueryResults.isToppingUp(list)) {
+      return null;
+    }
+    if (count == 0) {
+      // Not for good: a list that failed may still load.
+      return (shown: 0, all: false);
+    }
+    // A row for all of them would take the place of the last one.
+    return _settled[kind] = list.isComplete
+        ? (shown: count, all: false)
+        : (shown: count < kind.firstShown ? count : kind.firstShown, all: true);
+  }
+
+  /// The rows of the first [count] results of [kind].
+  Iterable<ListItem> _firstRows(
+    SearchKind kind,
+    SearchQueryResults results,
+    int count,
+  ) => switch (kind) {
+    SearchKind.songs => results.songs.items.take(count).map(_songRow(results)),
+    SearchKind.albums =>
+      results.albums.items
+          .take(count)
+          .map(SpotifyMenus.albumRow(spotify))
+          .map((ListItem row) => _named(albumDetail, row)),
+    SearchKind.artists =>
+      results.artists.items
+          .take(count)
+          .map(SpotifyMenus.artistRow(spotify))
+          .map((ListItem row) => _named(artistDetail, row)),
+    SearchKind.playlists =>
+      results.playlists.items
+          .take(count)
+          .map(SpotifyMenus.playlistRow(spotify))
+          .map((ListItem row) => row.copyWith(detail: playlistDetail)),
+  };
+
+  /// What the results other than songs say they are, since the kinds share
+  /// one list.
+  static const String albumDetail = 'Album';
+  static const String artistDetail = 'Artist';
+  static const String playlistDetail = 'Playlist';
+
+  /// [row] with [kind] before its detail, such as an album's artist.
+  static ListItem _named(String kind, ListItem row) =>
+      row.copyWith(detail: row.detail == null ? kind : '$kind · ${row.detail}');
+
+  /// The row that opens every result of [kind].
+  ListItem _allRow(SearchKind kind, SearchQueryResults results) {
     final CachedList<Object?> list = results.of(kind);
     final int count = list.items.length;
     return ListItem(
-      title: kind.title,
+      title: kind.allTitle,
       // Spotify's totals for a search are estimates, so the row counts what
       // loaded, with a + while there are more pages. A kind still being
       // topped up to a page has no count yet, so it never shows a short one.
@@ -131,6 +228,16 @@ class SearchResultsSource extends ChangeNotifier implements ListSource {
       ),
     );
   }
+
+  /// A song result's row, here and in the full list: it plays the song
+  /// results loaded so far in order from it.
+  static ListItem Function(SpotifyTrack track) _songRow(
+    SearchQueryResults results,
+  ) =>
+      (SpotifyTrack track) => SpotifyMenus.trackRow(
+        track,
+        play: () => SpotifyMenus.playInList(track, results.songs.items),
+      );
 
   /// The title of a list of results for [query]: the query in quotes, so
   /// it isn't taken for a library list of the same kind, such as Songs.
@@ -147,10 +254,7 @@ class SearchResultsSource extends ChangeNotifier implements ListSource {
   ) => switch (kind) {
     SearchKind.songs => CachedListSource<SpotifyTrack>(
       results.songs,
-      (SpotifyTrack track) => SpotifyMenus.trackRow(
-        track,
-        play: () => SpotifyMenus.playInList(track, results.songs.items),
-      ),
+      _songRow(results),
     ),
     SearchKind.albums => CachedListSource<SpotifyAlbum>(
       results.albums,
@@ -177,6 +281,7 @@ class SearchResultsSource extends ChangeNotifier implements ListSource {
       }
     }
     query.removeListener(_queryChanged);
+    spotify.account.removeListener(_changed);
     super.dispose();
   }
 }

@@ -11,6 +11,7 @@ import 'package:rotor/src/lyrics/lyrics_panel.dart';
 import 'package:rotor/src/now_playing/album_art.dart';
 import 'package:rotor/src/now_playing/now_playing_screen.dart';
 import 'package:rotor/src/now_playing/scrolling_names.dart';
+import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/search/search_screen.dart';
 import 'package:rotor/src/stats/charts/chart_screen.dart';
@@ -72,6 +73,31 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(tester.view.viewInsets.bottom, greaterThan(0));
+  }
+
+  /// Lays the app out for a 320 x 568 pt phone. The simulator can't show
+  /// that: its screen stands still until the journey ends.
+  Future<void> useSmallScreen(WidgetTester tester) async {
+    usePhone(tester, narrowPhone);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(tester.getSize(find.byType(RotorApp)), narrowPhone.size);
+  }
+
+  /// Expects [text] on the screen without an ellipsis.
+  void expectWhole(WidgetTester tester, String text) {
+    // A text with a label of its own for screen readers is wrapped in it.
+    final RenderParagraph drawn = tester.renderObject(
+      find.descendant(
+        of: find.text(text),
+        matching: find.byType(RichText),
+        matchRoot: true,
+      ),
+    );
+    expect(
+      drawn.getMaxIntrinsicWidth(double.infinity),
+      lessThanOrEqualTo(drawn.size.width + 1),
+      reason: text,
+    );
   }
 
   /// Lets the song end, and checks that [song] follows.
@@ -339,8 +365,10 @@ void main() {
       await rotor.go(<String>['Music', 'Search']);
       await rotor.seeScreen('Search');
       await rotor.tester.enterText(find.byType(EditableText), 'marlow');
-      await rotor.see('Songs');
-      await rotor.choose('Songs');
+      await rotor.see('All Songs');
+      // Right after new results show, a press does nothing.
+      await rotor.tester.pump(SearchScreen.replacedPause);
+      await rotor.choose('All Songs');
       await rotor.waitUntil(
         'the songs',
         () => rotor.title != 'Search' && rotor.rowTitles.length > 2,
@@ -511,9 +539,11 @@ void main() {
     await rotor.go(<String>['Music', 'Search']);
     await rotor.seeScreen('Search');
     await tester.enterText(find.byType(EditableText), 'marlow');
-    await rotor.see('Songs');
-    await rotor.see('Artists');
-    await rotor.choose('Songs');
+    await rotor.see('All Songs');
+    await rotor.see('Artist');
+    // Right after new results show, a press does nothing.
+    await rotor.tester.pump(SearchScreen.replacedPause);
+    await rotor.choose('All Songs');
     await rotor.waitUntil(
       'the songs',
       () => rotor.title != 'Search' && rotor.rowTitles.length > 2,
@@ -524,12 +554,45 @@ void main() {
     await followsWith(rotor, rows[2]);
     await rotor.home();
     await rotor.go(<String>['Music', 'Search']);
-    await rotor.see('Songs');
+    await rotor.see('All Songs');
     expect(
       tester.widget<EditableText>(find.byType(EditableText)).controller.text,
       'marlow',
     );
     expect(find.byKey(SearchScreen.fieldKey), findsOneWidget);
+  });
+
+  testWidgets('typing on and pressing quickly in Search never plays a song of '
+      'the last search', (WidgetTester tester) async {
+    final RotorRobot rotor = await RotorRobot.install(tester);
+    await rotor.go(<String>['Music', 'Search']);
+    await rotor.seeScreen('Search');
+    await tester.enterText(find.byType(EditableText), 'marlow');
+    await rotor.see('All Songs');
+    final String old = rotor.rowTitles.first;
+
+    // The rows are still those of the last search when the press comes.
+    await tester.enterText(find.byType(EditableText), 'vector');
+    await tester.pump();
+    expect(rotor.rowTitles.first, old);
+    await rotor.center();
+    expect(rotor.title, 'Search');
+    expect(rotor.playIndicator, isNull);
+
+    await rotor.waitUntil(
+      'the new results',
+      () => rotor.rowTitles.isNotEmpty && rotor.rowTitles.first != old,
+    );
+    await rotor.see('All Songs');
+    // Turning as soon as they show, then pressing once they were there for
+    // a moment, plays the song highlighted.
+    await rotor.turn(1);
+    final String chosen = rotor.highlighted!;
+    expect(chosen, rotor.rowTitles[1]);
+    await tester.pump(SearchScreen.replacedPause);
+    await rotor.center();
+    await rotor.seeNowPlaying(chosen);
+    expect(chosen, isNot(old));
   });
 
   group('holding the center button', () {
@@ -1080,10 +1143,133 @@ void main() {
       rotor.spotify.online = true;
       await tester.pump(const Duration(seconds: 2));
       await rotor.center();
-      await rotor.see('Songs');
+      await rotor.see('All Songs');
       expect(find.text(ListScreen.retryHint), findsNothing);
     });
   }
+
+  group('a song\'s options', () {
+    testWidgets('show whole on a small screen with Large Text', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      await rotor.go(<String>['Settings', 'Large Text']);
+      await rotor.home();
+      await useSmallScreen(tester);
+      // The album and the artist with the longest names.
+      await rotor.go(<String>[
+        'Music',
+        'Artists',
+        'Dr. Hollis Wren and the Extraordinarily Long Band Name',
+        'All Songs',
+      ]);
+      await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 1);
+      await rotor.holdCenter();
+      await rotor.see('Remove from Library');
+      expectWhole(tester, 'Remove from Library');
+      expectWhole(tester, 'Go to Album');
+      await rotor.menu();
+      await rotor.home();
+
+      // From Liked Songs, with the way to the artist too.
+      final Json song = rotor.spotify.catalog.albumSongs['album9']!.first;
+      await rotor.go(<String>['Music', 'Songs']);
+      await rotor.highlight(nameOf(song));
+      await rotor.holdCenter();
+      await rotor.see('Remove from Library');
+      for (final String row in <String>[
+        'Get Info',
+        'Remove from Library',
+        'Go to Album',
+        'Go to Artist',
+      ]) {
+        expectWhole(tester, row);
+      }
+    });
+
+    testWidgets('lead from a playlist to its album and its artist, and MENU '
+        'comes back', (WidgetTester tester) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      final Json song = rotor.spotify.catalog.playlistSongs['playlist1']![1];
+      await rotor.go(<String>['Music', 'Playlists', 'Rainy Commute']);
+      await rotor.highlight(nameOf(song));
+
+      await rotor.holdCenter();
+      await rotor.choose('Go to Album');
+      await rotor.seeScreen(nameOf(song['album']));
+      await rotor.see(nameOf(song));
+      await rotor.menu();
+      await rotor.seeScreen('Rainy Commute');
+      expect(rotor.highlighted, nameOf(song));
+
+      await rotor.holdCenter();
+      await rotor.choose('Go to Artist');
+      await rotor.seeScreen(nameOf((song['artists']! as List<Object?>).single));
+      await rotor.see('All Albums');
+      await rotor.menu();
+      await rotor.seeScreen('Rainy Commute');
+      expect(rotor.highlighted, nameOf(song));
+    });
+
+    testWidgets('on Now Playing, let one of several artists be picked', (
+      WidgetTester tester,
+    ) async {
+      const List<String> credited = <String>[
+        'The Paper Lanterns',
+        'Vector Gardens',
+      ];
+      final RotorRobot rotor = await RotorRobot.install(
+        tester,
+        prepare: (FakeSpotify spotify) {
+          final Json song = spotify.catalog.albumSongs['album1']!.first;
+          song['artists'] = <Json>[
+            for (final Json artist in spotify.catalog.artists.values)
+              if (credited.contains(nameOf(artist))) artist,
+          ];
+        },
+      );
+      final Json song = rotor.spotify.catalog.albumSongs['album1']!.first;
+      await rotor.go(<String>['Music', 'Albums', nameOf(song['album'])]);
+      await rotor.choose(nameOf(song));
+      await rotor.seeNowPlaying(nameOf(song));
+
+      await rotor.holdCenter();
+      await rotor.choose('Go to Artist');
+      await rotor.seeScreen('Artists');
+      expect(rotor.rowTitles, credited);
+      await rotor.choose('Vector Gardens');
+      await rotor.seeScreen('Vector Gardens');
+
+      await rotor.menu();
+      await rotor.seeScreen('Artists');
+      await rotor.menu();
+      await rotor.seeScreen('Now Playing');
+    });
+
+    testWidgets('offline, Try Again keeps its place and works once back '
+        'online', (WidgetTester tester) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      await rotor.go(<String>['Music', 'Liked Songs']);
+      await rotor.waitUntil('the songs', () => rotor.highlighted != null);
+      rotor.spotify.online = false;
+      await rotor.holdCenter();
+      await rotor.see('Try Again');
+      final List<String> rows = rotor.rowTitles;
+      expect(rows, <String>[
+        'Get Info',
+        'Try Again',
+        'Go to Album',
+        'Go to Artist',
+      ]);
+
+      await rotor.highlight('Try Again');
+      rotor.spotify.online = true;
+      await rotor.center();
+      await rotor.see('Remove from Library');
+      expect(rotor.rowTitles.indexOf('Remove from Library'), 1);
+      expect(rotor.highlighted, 'Remove from Library');
+    });
+  });
 
   group('long names on Now Playing', () {
     const String title =
@@ -1175,8 +1361,7 @@ void main() {
         before: (RotorRobot rotor) async {
           await rotor.go(<String>['Settings', 'Large Text']);
           await rotor.home();
-          usePhone(tester, narrowPhone);
-          await tester.pump(const Duration(milliseconds: 200));
+          await useSmallScreen(tester);
         },
       );
       await scrollsBy(tester, rotor, title);
@@ -1233,8 +1418,7 @@ void main() {
         tester,
         synced: false,
         before: (RotorRobot rotor) async {
-          usePhone(tester, narrowPhone);
-          await tester.pump(const Duration(milliseconds: 200));
+          await useSmallScreen(tester);
         },
       );
       await rotor.center();
@@ -1534,7 +1718,7 @@ void main() {
       final String song = FakeCatalog.nameOf(album(rotor.spotify).first);
       await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio', song]);
       await rotor.seeNowPlaying(song);
-      await rotor.center();
+      // The panel is as it was left.
       await seeInTime(rotor);
       expect(rotor.spotify.lrclib.requests, hasLength(1));
 
