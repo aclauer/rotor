@@ -152,6 +152,7 @@ abstract final class StatsMenu {
     onSelect: _songRow(ranked.item, list).onSelect,
     onHold: SpotifyMenus.libraryOptions(ranked.item),
     art: SpotifyArt(ranked.item.images),
+    explicit: ranked.item.explicit,
   );
 
   static ListItem _songRow(
@@ -199,6 +200,7 @@ abstract final class StatsMenu {
       onSelect: _songRow(play.track, list).onSelect,
       onHold: SpotifyMenus.libraryOptions(play.track),
       art: SpotifyArt(play.track.images),
+      explicit: play.track.explicit,
     );
   }
 
