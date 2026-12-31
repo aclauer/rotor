@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-
 import 'package:rotor/src/device/title_bar.dart';
+import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/smart_playlists.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
@@ -11,6 +11,7 @@ import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
+import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_stats.dart';
 import 'package:rotor/src/stats/stats_menu.dart';
@@ -86,6 +87,38 @@ final List<SpotifyTrack> _likedSongs = <SpotifyTrack>[
 ];
 
 void main() {
+  test('a page the list doesn\'t need can fail without an error', () async {
+    int pages = 0;
+    final CachedList<int> list = CachedList<int>(
+      () async => SpotifyPage<int>(
+        items: const <int>[1, 2, 3],
+        total: 6,
+        next: () async {
+          pages++;
+          throw const SpotifyApiUnreachable('offline');
+        },
+      ),
+    );
+    await list.loadAtLeast(1);
+    final DerivedListSource<int> source = DerivedListSource<int>(
+      list,
+      // Nothing to show, and no later page can change that.
+      select: (List<int> loaded) => const <int>[],
+      isEnough: (List<int> loaded) => loaded.isNotEmpty,
+      row: (int item) => ListItem(title: '$item'),
+      emptyMessage: 'No songs',
+    );
+
+    // Another screen asks the shared list for more.
+    await expectLater(list.loadAtLeast(6), throwsA(isA<Exception>()));
+
+    expect(pages, 1);
+    expect(source.value.error, isNull);
+    expect(source.value.isLoading, isFalse);
+    expect(source.value.emptyMessage, 'No songs');
+    source.dispose();
+  });
+
   test('a ranked row keeps everything but its numbered title', () {
     void hold(BuildContext context) {}
     final ListItem row = ListItem(
