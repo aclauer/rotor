@@ -134,6 +134,9 @@ abstract interface class SpotifyLibrary {
   /// them, skipped entries included. Past the end, it has no items.
   Future<SpotifyPage<SpotifyTrack>> savedTracksFrom(int offset);
 
+  /// The song with Spotify ID [id], with its album and every artist.
+  Future<SpotifyTrack> track(String id);
+
   /// Saved albums, most recently saved first.
   Future<SpotifyPage<SpotifyAlbum>> savedAlbums();
 
@@ -223,6 +226,15 @@ class SpotifyWebLibrary implements SpotifyLibrary {
         _trackSkipReason(item is Map<String, Object?> ? item['track'] : null),
     positioned: _trackAt,
   );
+
+  @override
+  Future<SpotifyTrack> track(String id) async =>
+      // Without a market, Spotify doesn't say whether the song can play, so
+      // one that can't still has its album and artists.
+      SpotifyTrack.tryParse(
+        await api.getJson(api.endpoint('tracks/${Uri.encodeComponent(id)}')),
+      ) ??
+      (throw const SpotifyUnexpectedResponse());
 
   /// Saved albums. Spotify sends the first tracks of each album with it,
   /// so an album that came with tracks is a [SpotifySavedAlbum] holding
