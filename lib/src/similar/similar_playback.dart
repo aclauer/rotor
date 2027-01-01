@@ -472,7 +472,8 @@ class _Plan {
         }
         continue;
       }
-      if (place > _place + 1) {
+      // ⏮ goes back one song. Anything else was chosen.
+      if ((place - _place).abs() > 1) {
         return false;
       }
       _isNext = place == _place + 1 && isInTime;

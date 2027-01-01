@@ -223,6 +223,18 @@ void main() {
     expect(inner.wentOn, <PlayRequest>[similarTo('one')]);
   });
 
+  test('going back one song keeps the plan', () async {
+    await playback.play(chosen('two'));
+    report('two');
+    await wait(seconds(10));
+    await playback.skipPrevious();
+    report('one');
+    await wait(length);
+    report('two');
+    await wait(const Duration(milliseconds: 100));
+    expect(inner.wentOn, <PlayRequest>[similarTo('two')]);
+  });
+
   test('a new selection ends the search for the one before', () async {
     await playback.play(chosen('one'));
     report('one');
@@ -317,6 +329,21 @@ void main() {
       await playback.play(chosen('one'));
       report('one');
       await wait(const Duration(minutes: 1));
+      report('three');
+      await wait(length);
+      report('four');
+      await wait(seconds(5));
+      expectAlbumPlaysOn();
+    });
+
+    test('from an earlier place in the same album', () async {
+      await playback.play(chosen('three'));
+      report('three');
+      await wait(const Duration(minutes: 1));
+      report('one');
+      await wait(length);
+      report('two');
+      await wait(length);
       report('three');
       await wait(length);
       report('four');

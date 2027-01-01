@@ -34,7 +34,7 @@ A request fails after 10 seconds, and an answer over 512 KB fails. Nothing is re
 
 - **The song starts at once,** in its album, as it would without this. The search begins once it plays.
 - **The song is never interrupted.** A new list can't be sent to Spotify while a song plays without a break in it, so the similar songs take over between two songs: in the first 3 seconds of the album's next song (`startWindow`), which may be heard for a moment, or once the music has stopped after the last song of the album.
-- **Only the album going on counts.** The song that begins has to be the one right after the last one of the album, by its URI, or by its title and length when Spotify plays another copy. A song the user queued plays, and the plan waits. Another list, or a jump within the album, ends it for good.
+- **Only the album going on counts.** The song that begins has to be the one right after the last one of the album, by its URI, or by its title and length when Spotify plays another copy. A song the user queued plays, and the plan waits. Another list, or a jump of more than one song within the album, ends it for good. One song back is what ⏮ does.
 - **Only on time.** The song before has to be due to end, or be skipped. Up to 5 seconds late is fine (`endWindow`), and anything later means that Rotor was away. Losing the connection ends the plan too, so nothing starts when Rotor is opened again.
 - **A pause is never overridden.** Nothing happens for 5 seconds after ⏯ (`afterToggle`), nor for a song that was paused, here or elsewhere.
 - **A late answer** waits for the next song of the album.
@@ -42,6 +42,12 @@ A request fails after 10 seconds, and an answer over 512 KB fails. Nothing is re
 - The song itself is first in the new list, so ⏮ goes back to it.
 
 **Going on is not a selection.** `GoesOn.goOn` plays the list where the music plays now and nowhere else. It connects to nothing, opens nothing, gives way to any command, and when Spotify refuses the list, the album plays on without an error and nothing is tried again. Every player that can be in charge needs it.
+
+**Where nothing follows,** or something else does:
+
+- **A song at the end of its album, on a speaker.** A speaker that has stopped is left alone, as someone may have stopped it. Nothing follows.
+- **Leaving Rotor without Background Updates.** The connection to the Spotify app ends, and the plan with it.
+- **Spotify's Autoplay.** Once it goes on after the album by itself, its songs stay.
 
 One thing can't be told apart: with a song that is the last of its album, a stop right at its end may also come from Spotify's sleep timer.
 
