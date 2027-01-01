@@ -92,6 +92,12 @@ void main() {
   /// Whether Spotify answers no play.
   late bool playsFail;
 
+  /// Whether the answer to the next play is lost.
+  late bool losesFirstPlay;
+
+  /// How long Spotify takes to turn shuffle on or off.
+  late Duration shuffleDelay;
+
   /// The track after the one that plays, as the player reports it, which also
   /// stands for the one before.
   late String? nextUri;
@@ -143,9 +149,14 @@ void main() {
     }
     final String? device = request.url.queryParameters['device_id'];
     if (path == '/shuffle') {
+      await Future<void>.delayed(shuffleDelay);
       shuffles.add('${request.url.queryParameters['state']} $device');
     } else {
       sent.add('$path ${device ?? 'active'}');
+    }
+    if (path == '/play' && losesFirstPlay) {
+      losesFirstPlay = false;
+      throw http.ClientException('No answer');
     }
     if (path == '/play' && playsFail) {
       throw http.ClientException('No answer');
@@ -202,7 +213,8 @@ void main() {
     );
     return PlaybackSwitch(
       spotifyApp: spotifyApp,
-      releaseSpotifyApp: () => steps.add('release Spotify'),
+      releaseSpotifyApp: ({required bool pauses}) =>
+          steps.add('${pauses ? 'pause and ' : ''}release Spotify'),
       rotor: RotorPlayback(
         player: page,
         web: web,
@@ -255,6 +267,8 @@ void main() {
     looksFail = false;
     isOffline = false;
     playsFail = false;
+    losesFirstPlay = false;
+    shuffleDelay = Duration.zero;
     nextUri = null;
     inForeground = ValueNotifier<bool>(true);
     holdGate = null;
@@ -415,6 +429,103 @@ void main() {
       expect(sent, hasLength(2));
       expect(errors.single, isA<ConnectionFailed>());
       expect(spotifyApp.commands, isEmpty);
+    });
+
+    testLoggedIn('is not sent again once it plays after all', () async {
+      await playback.play(_song);
+      sent.clear();
+      // The first play gets through and its answer is lost. The song starts
+      // while shuffle is turned off for the second.
+      losesFirstPlay = true;
+      shuffleDelay = const Duration(seconds: 1);
+      final Future<void> played = playback.play(
+        const PlayRequest.inContext(
+          contextUri: 'spotify:album:b',
+          trackUri: 'spotify:track:z',
+          index: 0,
+        ),
+      );
+      await pass(const Duration(milliseconds: 3500));
+      expect(sent, <String>['/play rotor-device']);
+      page.report(
+        const WebPlayerStateChanged(
+          WebPlayerState(
+            uri: 'spotify:track:z',
+            contextUri: 'spotify:album:b',
+            name: 'Z',
+            artists: <String>[],
+            albumName: '',
+            position: Duration.zero,
+            duration: Duration(minutes: 3),
+            isPaused: false,
+          ),
+        ),
+      );
+      await played;
+      expect(sent, <String>['/play rotor-device']);
+      expect(playing(), 'spotify:track:z');
+      expect(errors, isEmpty);
+    });
+
+    testLoggedIn('plays in the Spotify app after a player hung twice in a '
+        'row', () async {
+      page
+        ..readyAs = null
+        ..report(const WebPlayerEnded());
+      Future<void> playSlowly() async {
+        final Future<void> played = playback.play(_song);
+        await pass(const Duration(seconds: 25));
+        page.report(const WebPlayerFailed(WebPlayerError.start));
+        await played;
+      }
+
+      await playSlowly();
+      expect(errors.single, isA<ConnectionFailed>());
+      expect(spotifyApp.commands, isEmpty);
+      await playSlowly();
+      expect(errors, hasLength(1));
+      expect(spotifyApp.requests, <PlayRequest>[_song]);
+      // And then leaves it alone.
+      final int before = loads();
+      await playback.play(other);
+      expect(spotifyApp.requests, <PlayRequest>[_song, other]);
+      expect(loads(), before);
+    });
+
+    testLoggedIn('a player that got ready between two slow ones starts the '
+        'count over', () async {
+      for (int i = 0; i < 2; i++) {
+        page
+          ..readyAs = null
+          ..report(const WebPlayerEnded());
+        final Future<void> played = playback.play(_song);
+        await pass(const Duration(seconds: 25));
+        page
+          ..report(const WebPlayerFailed(WebPlayerError.start))
+          ..readyAs = 'rotor-device';
+        await played;
+        await playback.play(_song);
+        // Long enough that it may be loaded again by itself.
+        await pass(RotorPlayback.provenAfter);
+      }
+      expect(spotifyApp.commands, isEmpty);
+    });
+
+    testLoggedIn('pauses what the Spotify app still plays', () async {
+      breakPlayer();
+      await playback.play(_song);
+      spotifyApp.report(_playerState('spotify:track:a'));
+      page
+        ..failsToStart = false
+        ..readyAs = null;
+      await pass(PlaybackSwitch.skipsRotorFor);
+      steps.clear();
+      final Future<void> played = playback.play(other);
+      await pass(const Duration(seconds: 1));
+      expect(steps, contains('pause and release Spotify'));
+      page.report(const WebPlayerReady('rotor-device'));
+      await played;
+      expect(playing(), 'spotify:track:newer');
     });
 
     testLoggedIn('shows the error when Spotify refuses', () async {
@@ -610,7 +721,10 @@ void main() {
 
         steps.clear();
         await playback.play(_song);
-        expect(steps.take(2), <String>['release Spotify', 'hold, page gone']);
+        expect(steps.take(2), <String>[
+          'pause and release Spotify',
+          'hold, page gone',
+        ]);
         expect(page.isLoaded, isTrue);
         expect(playing(), 'spotify:track:a');
       },
