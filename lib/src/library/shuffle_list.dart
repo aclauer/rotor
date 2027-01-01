@@ -49,10 +49,18 @@ abstract final class ShuffleList {
 ///
 /// [row] shows only above rows, while [account] is logged in, and not above
 /// a single one, which has nothing to shuffle. It comes and goes with a new
-/// [ListRows.order], so the highlight starts over on the first row rather
-/// than land on the row next to the one it was on.
+/// [ListRows.order], so the highlight starts over rather than land on the
+/// row next to the one it was on.
+///
+/// With [startsBelow], the highlight starts on the row below [row], so a press
+/// right away does what it does without [row].
 class ShuffleListSource extends ChangeNotifier implements ListSource {
-  ShuffleListSource(this.source, this.row, {required this.account}) {
+  ShuffleListSource(
+    this.source,
+    this.row, {
+    required this.account,
+    this.startsBelow = false,
+  }) {
     source.addListener(_changed);
     account.addListener(_changed);
     _value = _rows();
@@ -65,6 +73,9 @@ class ShuffleListSource extends ChangeNotifier implements ListSource {
   final ListItem row;
 
   final SpotifyAccount account;
+
+  /// Whether the highlight starts below [row] rather than on it.
+  final bool startsBelow;
 
   bool _shows = false;
   late ListRows _value;
@@ -97,6 +108,7 @@ class ShuffleListSource extends ChangeNotifier implements ListSource {
       errorMessage: rows.errorMessage,
       emptyMessage: rows.emptyMessage,
       order: rows.order * 2 + (_shows ? 1 : 0),
+      start: _shows && startsBelow ? 1 : 0,
     );
   }
 

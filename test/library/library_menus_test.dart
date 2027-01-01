@@ -493,7 +493,7 @@ void main() {
       expect(library.calls['albumTracks'], isNull);
       expect(laterPages, 1);
 
-      await turnWheel(tester, 2);
+      await turnWheel(tester, 1);
       await pressCenter(tester);
       expect(
         playback.requests.single,
@@ -729,7 +729,7 @@ void main() {
 
       // Now Playing opens over the songs once it starts.
       expect(_title(tester), 'Now Playing');
-      expect(haptics.ticks, ticks + 2);
+      expect(haptics.ticks, ticks + 1);
       expect(find.byType(ListScreen, skipOffstage: false), findsNWidgets(4));
       expect(playback.requests, <PlayRequest>[
         const PlayRequest.inContext(
