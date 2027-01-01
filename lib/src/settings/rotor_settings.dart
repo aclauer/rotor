@@ -15,6 +15,10 @@ enum BoolSetting {
   /// A click sound on each wheel step that moves.
   clickSound(key: 'click_sound', defaultValue: true),
 
+  /// Going on with similar music after a song from Search. Finding it sends
+  /// the song's title and artist to ListenBrainz. See `SimilarPlayback`.
+  similarSongs(key: 'similar_songs', defaultValue: true),
+
   /// Keeping Rotor running in the background while Spotify plays, so the
   /// Live Activity stays current. Its play/pause and next buttons need it:
   /// with it off they're hidden, and a tap on the activity opens Rotor. See
@@ -23,11 +27,7 @@ enum BoolSetting {
 
   /// Bigger text on the screen: list rows and the title bar, and the
   /// theme's Now Playing text. See `RotorTheme.largeText`.
-  largeText(key: 'large_text', defaultValue: false),
-
-  /// Going on with similar music after a song from Search. Finding it sends
-  /// the song's title and artist to ListenBrainz. See `SimilarPlayback`.
-  similarSongs(key: 'similar_songs', defaultValue: true);
+  largeText(key: 'large_text', defaultValue: false);
 
   const BoolSetting({required this.key, required this.defaultValue});
 
