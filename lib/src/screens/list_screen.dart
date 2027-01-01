@@ -92,6 +92,9 @@ class ListScreen extends StatefulWidget {
   /// that loading failed, for tests.
   static const Key statusKey = Key('list-status');
 
+  /// The key of the text below the rows ([ListRows.note]), for tests.
+  static const Key noteKey = Key('list-note');
+
   /// Shown below the error of a list with no rows, when the center button
   /// tries again.
   static const String retryHint = 'Press the center button to try again.';
@@ -692,10 +695,11 @@ class ListScreenState extends State<ListScreen> with RetryOffer<ListScreen> {
                 ? rows.emptyMessage
                 : null;
             final Widget list;
+            final Widget rowList;
             // An error or an empty list's message is centered; loading
             // shows in the first row's place, as it does below rows.
             if (items.isEmpty && status != null && !rows.isLoading) {
-              list = Center(
+              rowList = Center(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: ListRow.padding,
@@ -726,7 +730,7 @@ class ListScreenState extends State<ListScreen> with RetryOffer<ListScreen> {
                 ),
               );
             } else {
-              list = Align(
+              rowList = Align(
                 alignment: Alignment.topCenter,
                 // Only whole rows, like the hardware: the space left below
                 // the last one stays empty.
@@ -750,6 +754,45 @@ class ListScreenState extends State<ListScreen> with RetryOffer<ListScreen> {
                   ),
                 ),
               );
+            }
+            final int lines = items.length + (status == null ? 0 : 1);
+            final String? note = lines < fit ? rows.note : null;
+            if (note != null) {
+              list = Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  rowList,
+                  Positioned(
+                    top: lines * rowHeight + ListRow.padding,
+                    left: ListRow.padding,
+                    right: ListRow.padding,
+                    bottom: 0,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.topLeft,
+                      child: SizedBox(
+                        width: math.max(
+                          0,
+                          (constraints.maxWidth -
+                                  (art == null
+                                      ? 0
+                                      : constraints.maxWidth *
+                                            ListScreen.artPanelFraction)) -
+                              2 * ListRow.padding,
+                        ),
+                        child: Text(
+                          note,
+                          key: ListScreen.noteKey,
+                          textScaler: TextScaler.noScaling,
+                          style: theme.listDetailTextStyle,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            } else {
+              list = rowList;
             }
             final Widget letter = LetterOverlay(
               letter: _letter,
