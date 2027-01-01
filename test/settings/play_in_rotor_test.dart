@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -35,6 +36,11 @@ void main() {
   late RotorSettings settings;
   late FakePlayback playback;
   late SpotifyProfile profile;
+
+  // Only there is a player.
+  final TestVariant<Object?> onIOS = TargetPlatformVariant.only(
+    TargetPlatform.iOS,
+  );
 
   /// Opens a menu with the setting, a song and an episode.
   Future<void> launch(
@@ -81,55 +87,72 @@ void main() {
 
   bool isOn() => settings[BoolSetting.playInRotor];
 
-  test('the row is last, shown, and on until it is turned off', () {
-    final ListItem row = MenuTree.settings.items!.last;
-    expect(row.title, PlayInRotor.title);
-    expect(row.hidden, isFalse);
-    final FakeSettingsStore store = FakeSettingsStore();
-    settings = RotorSettings(store);
-    expect(settings[BoolSetting.playInRotor], isTrue);
+  group('the setting', () {
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
 
-    settings.set(BoolSetting.playInRotor, false);
-    expect(RotorSettings(store)[BoolSetting.playInRotor], isFalse);
+    test('is last in Settings, and on until it is turned off', () {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final ListItem row = MenuTree.settings.items!.last;
+      expect(row.title, PlayInRotor.title);
+      expect(row.hidden, isFalse);
+      final FakeSettingsStore store = FakeSettingsStore();
+      settings = RotorSettings(store);
+      expect(PlayInRotor.isOnIn(settings), isTrue);
+
+      settings.set(BoolSetting.playInRotor, false);
+      expect(PlayInRotor.isOnIn(RotorSettings(store)), isFalse);
+    });
+
+    test('is hidden and off where there is no player', () {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      expect(MenuTree.settings.items!.last.hidden, isTrue);
+      expect(PlayInRotor.isOnIn(RotorSettings(FakeSettingsStore())), isFalse);
+    });
   });
 
-  testWidgets('turns on and off with a login that has the permissions', (
+  testWidgets(
+    variant: onIOS,
+    'turns on and off with a login that has the permissions',
+    (WidgetTester tester) async {
+      await launch(tester, scopes: PlayInRotor.scopes);
+      await pressCenter(tester);
+      expect(isOn(), isTrue);
+      await pressCenter(tester);
+      expect(isOn(), isFalse);
+      expect(auth.logInCalls, 0);
+    },
+  );
+
+  testWidgets(variant: onIOS, 'turns on without a login', (
     WidgetTester tester,
   ) async {
-    await launch(tester, scopes: PlayInRotor.scopes);
-    await pressCenter(tester);
-    expect(isOn(), isTrue);
-    await pressCenter(tester);
-    expect(isOn(), isFalse);
-    expect(auth.logInCalls, 0);
-  });
-
-  testWidgets('turns on without a login', (WidgetTester tester) async {
     await launch(tester, loggedIn: false);
     await pressCenter(tester);
     expect(isOn(), isTrue);
   });
 
-  testWidgets('asks for a login first, and stays off after Not Now', (
-    WidgetTester tester,
-  ) async {
-    await launch(tester);
-    await pressCenter(tester);
-    await tester.pumpAndSettle();
-    expect(_title(tester), PlayInRotor.title);
-    await turnWheel(tester, 1);
-    await pressCenter(tester);
-    await tester.pumpAndSettle();
-    expect(isOn(), isFalse);
+  testWidgets(
+    variant: onIOS,
+    'asks for a login first, and stays off after Not Now',
+    (WidgetTester tester) async {
+      await launch(tester);
+      await pressCenter(tester);
+      await tester.pumpAndSettle();
+      expect(_title(tester), PlayInRotor.title);
+      await turnWheel(tester, 1);
+      await pressCenter(tester);
+      await tester.pumpAndSettle();
+      expect(isOn(), isFalse);
 
-    await pressCenter(tester);
-    await tester.pumpAndSettle();
-    auth.scopes = PlayInRotor.scopes;
-    await pressCenter(tester);
-    await tester.pumpAndSettle();
-    expect(_title(tester), 'Test');
-    expect(isOn(), isTrue);
-  });
+      await pressCenter(tester);
+      await tester.pumpAndSettle();
+      auth.scopes = PlayInRotor.scopes;
+      await pressCenter(tester);
+      await tester.pumpAndSettle();
+      expect(_title(tester), 'Test');
+      expect(isOn(), isTrue);
+    },
+  );
 
   group('playing a song with a login that lacks a permission', () {
     Future<void> playSong(WidgetTester tester) async {
@@ -141,7 +164,9 @@ void main() {
       expect(playback.commands, isEmpty);
     }
 
-    testWidgets('asks, and plays after the login', (WidgetTester tester) async {
+    testWidgets(variant: onIOS, 'asks, and plays after the login', (
+      WidgetTester tester,
+    ) async {
       await playSong(tester);
       auth.scopes = PlayInRotor.scopes;
       await pressCenter(tester);
@@ -149,7 +174,7 @@ void main() {
       expect(playback.requests, <PlayRequest>[_song]);
     });
 
-    testWidgets('going back plays nothing, and it asks again', (
+    testWidgets(variant: onIOS, 'going back plays nothing, and it asks again', (
       WidgetTester tester,
     ) async {
       await playSong(tester);
@@ -162,7 +187,7 @@ void main() {
       expect(_title(tester), PlayInRotor.title);
     });
 
-    testWidgets('says so when another account logged in', (
+    testWidgets(variant: onIOS, 'says so when another account logged in', (
       WidgetTester tester,
     ) async {
       await playSong(tester);
@@ -175,25 +200,29 @@ void main() {
       await tester.pump(PlaybackMessage.defaultDuration);
     });
 
-    testWidgets('plays anyway after Not Now, and asks no more', (
-      WidgetTester tester,
-    ) async {
-      await playSong(tester);
-      await turnWheel(tester, 1);
-      await pressCenter(tester);
-      await tester.pumpAndSettle();
-      expect(playback.requests, <PlayRequest>[_song]);
+    testWidgets(
+      variant: onIOS,
+      'plays anyway after Not Now, and asks no more',
+      (WidgetTester tester) async {
+        await playSong(tester);
+        await turnWheel(tester, 1);
+        await pressCenter(tester);
+        await tester.pumpAndSettle();
+        expect(playback.requests, <PlayRequest>[_song]);
 
-      await pressMenu(tester);
-      await tester.pumpAndSettle();
-      await pressCenter(tester);
-      await tester.pumpAndSettle();
-      expect(playback.requests, <PlayRequest>[_song, _song]);
-      expect(auth.logInCalls, 0);
-    });
+        await pressMenu(tester);
+        await tester.pumpAndSettle();
+        await pressCenter(tester);
+        await tester.pumpAndSettle();
+        expect(playback.requests, <PlayRequest>[_song, _song]);
+        expect(auth.logInCalls, 0);
+      },
+    );
   });
 
-  testWidgets('an episode never asks', (WidgetTester tester) async {
+  testWidgets(variant: onIOS, 'an episode never asks', (
+    WidgetTester tester,
+  ) async {
     await launch(tester, isOn: true);
     await turnWheel(tester, 2);
     await pressCenter(tester);

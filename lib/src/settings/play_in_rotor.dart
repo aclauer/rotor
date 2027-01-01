@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/library/permission_prompt.dart';
@@ -9,6 +10,9 @@ import 'package:rotor/src/playback/playback_message.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 
 /// Settings → Play in Rotor: songs play in Rotor instead of the Spotify app.
+///
+/// Only iOS has a player for it. Elsewhere the row is hidden and the setting
+/// counts as off, whatever is saved.
 abstract final class PlayInRotor {
   static const String title = 'Play in Rotor';
 
@@ -19,11 +23,18 @@ abstract final class PlayInRotor {
   /// The permissions Spotify's web player needs.
   static const Set<String> scopes = <String>{'streaming', 'user-read-email'};
 
+  /// Whether this platform has a player.
+  static bool get isAvailable => defaultTargetPlatform == TargetPlatform.iOS;
+
+  static bool isOnIn(RotorSettings settings) =>
+      isAvailable && settings[BoolSetting.playInRotor];
+
   /// The row in Settings.
-  static const ListItem row = ListItem(
+  static ListItem get row => ListItem(
     title: title,
     toggles: BoolSetting.playInRotor,
     beforeTurningOn: _ensureAllowed,
+    hidden: !isAvailable,
   );
 
   /// The logins that chose Not Now, which aren't asked again before the next
@@ -68,7 +79,7 @@ abstract final class PlayInRotor {
     final SpotifyAccount? account = SpotifyScope.maybeOf(context)?.account;
     if (settings == null ||
         account == null ||
-        !settings[BoolSetting.playInRotor] ||
+        !isOnIn(settings) ||
         !account.isLoggedIn ||
         isEpisode(request) ||
         _declined[account] == account.session) {

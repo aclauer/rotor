@@ -21,6 +21,7 @@ Make one `WebViewWebPlayer` for the app's life. It owns the channel and the one 
 - **`unload()`** pauses, closes the connection and removes the page. The SDK doesn't say when the connection is closed, so the page stays half a second longer, and 1.5 seconds at most. A `load` doesn't wait for the page before it.
 - **`pause`, `resume`, `seek`, `next`, `previous`** answer a `WebPlayerCommandResult`: `sent`, `nothingLoaded` (such as after another device took over), `notReady` (no page, one that hasn't been ready yet, or one iOS ended; the web view isn't called) or `failed`. The SDK doesn't say whether a sent command worked: a refusal arrives as a `playback` failure. They also work offline, on what is buffered. A page that doesn't answer within 3 seconds (`answerTimeout`) counts as `failed`, and doesn't hold up `unload` either. `previous` always goes to the track before, unlike the lock screen's button, which first restarts a track that has played for 3 seconds.
 - **`isSoundInUse()`** tells whether there is a call or another app plays, for music that would start without a press. It answers true when that isn't known.
+- **`isOffline()`** tells whether the phone has no network at all, from iOS's network monitor. A network without internet, or one that is slow, doesn't count, and it answers false when it isn't known.
 - **`events`**:
 
 | Event | Meaning |
