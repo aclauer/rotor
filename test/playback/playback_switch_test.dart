@@ -654,6 +654,44 @@ void main() {
   });
 
   group('in Rotor', () {
+    testLoggedIn('a shuffle of the list that plays is sent, although its next '
+        'song starts just then', () async {
+      const String liked = 'spotify:user:me:collection';
+      await playback.play(
+        const PlayRequest.inContext(
+          contextUri: liked,
+          trackUri: 'spotify:track:a',
+          index: 0,
+          queueUris: <String>['spotify:track:a'],
+        ),
+      );
+      sent.clear();
+      shuffles.clear();
+      shuffleDelay = const Duration(seconds: 1);
+      final Future<void> played = playback.play(
+        const PlayRequest.shuffle(liked),
+      );
+      await pass(const Duration(milliseconds: 500));
+      page.report(
+        const WebPlayerStateChanged(
+          WebPlayerState(
+            uri: 'spotify:track:next',
+            contextUri: liked,
+            name: 'Next',
+            artists: <String>[],
+            albumName: '',
+            position: Duration.zero,
+            duration: Duration(minutes: 3),
+            isPaused: false,
+          ),
+        ),
+      );
+      await played;
+      expect(shuffles, <String>['true rotor-device']);
+      expect(sent, <String>['/play rotor-device']);
+      expect(errors, isEmpty);
+    });
+
     testLoggedIn('the player loads ahead, once the rest has stopped', () async {
       await pass(const Duration(seconds: 1));
       expect(page.calls, <String>['load']);
