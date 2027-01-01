@@ -52,9 +52,18 @@ Future<void> main() async {
     ).fetchMe,
   );
   final SpotifyWebApi api = SpotifyWebApi(auth: auth, httpClient: httpClient);
+  // Its own client, so a slow answer or a rate limit fails fast and playback
+  // falls back to the Spotify app instead of waiting.
+  final SpotifyWebApi playbackApi = SpotifyWebApi(
+    auth: auth,
+    httpClient: httpClient,
+    requestTimeout: const Duration(milliseconds: 1500),
+    maxRateLimitRetries: 0,
+  );
   final RotorSpotify spotify = RotorSpotify(
     account: account,
     library: SpotifyWebLibrary(api),
+    quickLibrary: SpotifyWebLibrary(playbackApi),
     search: SpotifyWebSearch(api),
     stats: SpotifyWebStats(api),
     art: ArtCache.http(httpClient),
@@ -75,17 +84,7 @@ Future<void> main() async {
     appLifecycle: SpotifyPlayback.appLifecycleStates(),
     // The bridge stays connected in the background while the keepalive runs.
     staysConnectedInBackground: () => activityController.isKeepaliveRunning,
-    webPlayer: SpotifyWebPlayer(
-      // Its own client, so a slow answer or a rate limit fails fast and
-      // playback falls back to the Spotify app instead of waiting.
-      api: SpotifyWebApi(
-        auth: auth,
-        httpClient: httpClient,
-        requestTimeout: const Duration(milliseconds: 1500),
-        maxRateLimitRetries: 0,
-      ),
-      devices: phoneDevice,
-    ),
+    webPlayer: SpotifyWebPlayer(api: playbackApi, devices: phoneDevice),
   );
   // Spotify plays episodes at the speed chosen in Settings, from the start
   // and whenever it changes.
