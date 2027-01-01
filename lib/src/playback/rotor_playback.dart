@@ -574,6 +574,7 @@ class RotorPlayback implements Playback {
       replaced: List<PlayRequest>.of(_replaced),
       onLater: _changed,
     );
+    bool wasSent = false;
     while (true) {
       final String? device = await _readyDevice(isWanted);
       if (!isWanted()) {
@@ -589,10 +590,12 @@ class RotorPlayback implements Playback {
         request,
         device,
         // An earlier try may start it while this one is on its way, which
-        // would put it back to its beginning.
-        () => isWanted() && !watch.shows,
+        // would put it back to its beginning. Before the first, a track of the
+        // same list only says that the music from before goes on.
+        () => isWanted() && !(wasSent && watch.shows),
         watch,
       );
+      wasSent = true;
       final bool isDropped =
           failure == WebPlayFailure.deviceNotFound &&
           _wasKnown &&
