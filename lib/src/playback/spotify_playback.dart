@@ -161,6 +161,10 @@ class SpotifyPlayback implements Playback {
   /// Rotor seeking: Spotify may resume a few seconds early itself.
   static const Duration resumeTolerance = Duration(seconds: 10);
 
+  /// How long [release] waits for the Spotify app to pause before it
+  /// disconnects.
+  static const Duration releaseTimeout = Duration(seconds: 1);
+
   /// The size, in pixels, cover images are asked for: enough for the
   /// Now Playing art at 3x.
   static const int imageSize = 384;
@@ -686,11 +690,12 @@ class SpotifyPlayback implements Playback {
     unawaited(_errors.close());
   }
 
-  /// Lets go of the Spotify app, without pausing it, as something else plays
-  /// from now on. Commands and selections that wait or run are dropped
+  /// Lets go of the Spotify app, as something else plays from now on. With
+  /// [pauses], its music is paused first if Rotor is connected to it, which
+  /// nothing waits for and never opens it. Commands and selections that wait or run are dropped
   /// without an error, so none of them opens Spotify or plays later, and the
   /// connection, if any, ends. The next command connects as usual.
-  void release() {
+  void release({bool pauses = false}) {
     _releases++;
     // Drops the commands that wait, as after a failed connection.
     _failedConnections++;
@@ -703,6 +708,12 @@ class SpotifyPlayback implements Playback {
       unawaited(_remote.cancelAuthorization().catchError((Object _) {}));
     }
     final PlayerState? player = _state.value.player;
+    final Future<void>? paused =
+        pauses &&
+            _state.value.connection == PlaybackConnection.connected &&
+            !(player?.isPaused ?? true)
+        ? _remote.pause().timeout(releaseTimeout).catchError((Object _) {})
+        : null;
     if (player != null && !player.isPaused) {
       // What it plays is no longer known.
       _setPlayer(player.pausedAt(player.position));
@@ -712,6 +723,7 @@ class SpotifyPlayback implements Playback {
       _enqueue(() async {
         if (_releases == releases &&
             _state.value.connection != PlaybackConnection.disconnected) {
+          await paused;
           await _remote.disconnect().catchError((Object _) {});
           _setConnection(PlaybackConnection.disconnected);
         }

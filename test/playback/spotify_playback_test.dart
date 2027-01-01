@@ -1081,6 +1081,40 @@ void main() {
       expect(errors, isEmpty);
     });
 
+    test('pauses the music first, when asked to', () async {
+      await playback.play(song);
+      remote.report(_state('spotify:track:a'));
+      await Future<void>.delayed(Duration.zero);
+      remote.calls.clear();
+      playback.release(pauses: true);
+      await Future<void>.delayed(Duration.zero);
+      expect(remote.calls, <String>['pause', 'disconnect']);
+    });
+
+    test('pauses nothing without a connection, or when it is paused', () async {
+      playback.release(pauses: true);
+      await Future<void>.delayed(Duration.zero);
+      expect(remote.calls, isEmpty);
+      await playback.play(song);
+      remote.report(_state('spotify:track:a', paused: true));
+      await Future<void>.delayed(Duration.zero);
+      remote.calls.clear();
+      playback.release(pauses: true);
+      await Future<void>.delayed(Duration.zero);
+      expect(remote.calls, <String>['disconnect']);
+    });
+
+    test('does not wait long for a pause that is not answered', () async {
+      await playback.play(song);
+      remote.report(_state('spotify:track:a'));
+      await Future<void>.delayed(Duration.zero);
+      remote.pauseHangs = true;
+      playback.release(pauses: true);
+      await Future<void>.delayed(SpotifyPlayback.releaseTimeout * 2);
+      expect(remote.connected, isFalse);
+      expect(errors, isEmpty);
+    });
+
     test('drops a selection whose connection comes after all', () async {
       remote.connectGate = Completer<void>();
       final Future<void> played = playback.play(song);

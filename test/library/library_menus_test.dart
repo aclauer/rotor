@@ -1259,7 +1259,6 @@ void main() {
         'Engraving',
         'Speakers',
         'Spotify',
-        'Play in Rotor',
       ]);
 
       await open(tester, spotifyRow);

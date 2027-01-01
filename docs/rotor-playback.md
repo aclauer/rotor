@@ -16,7 +16,7 @@ Each play says where to start, 0 unless it resumes. Without it, Spotify may go o
 |---|---|
 | Device not found, server error | Tried again after 0.5, 1 and 2 seconds, unless the track shows meanwhile: Spotify may not know a new device yet, and a server error may have worked. A device that stays unknown is replaced by loading the player again, once |
 | Device not found, though Spotify knew it before | Spotify dropped it, as it does with an idle one. The player is loaded again at once, without waiting |
-| No answer | It may have worked: if the track shows within 2 seconds it counts as started. Otherwise it's sent once more, unless the phone is offline |
+| No answer | It may have worked: if the track shows within 2 seconds it counts as started. Otherwise it's sent once more, unless the phone is offline. That stops as soon as the track shows after all, so it never starts over |
 | Premium, login, refused, too many requests | `PremiumRequired`, `LoginNeeded`, `PlayRefused`, `SpotifyBusy` |
 
 Whatever is left over is `ConnectionFailed`. `playChosen` tells it apart when nothing can play here, as the phone is offline or the player doesn't work, so that another player can take the song ([Play in Rotor](play-in-rotor.md)).
