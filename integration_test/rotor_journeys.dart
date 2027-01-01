@@ -608,7 +608,11 @@ void main() {
     await rotor.go(<String>['Music', 'Search']);
     await rotor.seeScreen('Search');
     await tester.enterText(find.byType(EditableText), nameOf(chosen));
-    await rotor.see(nameOf(chosen));
+    // The field shows the same text, so only a row counts.
+    await rotor.waitUntil(
+      'the result',
+      () => rotor.rowTitles.contains(nameOf(chosen)),
+    );
     // Right after new results show, a press does nothing.
     await tester.pump(SearchScreen.replacedPause);
     await rotor.choose(nameOf(chosen));
