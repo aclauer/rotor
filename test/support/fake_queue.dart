@@ -20,6 +20,8 @@ class FakeQueuePlayer extends FakePlayback implements SpotifyQueue {
 
   bool isPaused = true;
 
+  bool? isShuffling;
+
   /// ⏯ waits for it, if set.
   Completer<void>? toggleGate;
 
@@ -71,6 +73,7 @@ class FakeQueuePlayer extends FakePlayback implements SpotifyQueue {
       isPaused: isPaused,
       isEpisode: current.isEpisode,
       contextUri: contextUri,
+      isShuffling: isShuffling,
     ),
   );
 

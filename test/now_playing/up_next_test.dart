@@ -1238,6 +1238,174 @@ void main() {
     });
   });
 
+  group('shuffle changing elsewhere', () {
+    /// Opens the panel with shuffle off.
+    Future<void> openInOrder(WidgetTester tester) async {
+      player.isShuffling = false;
+      await open(tester);
+      expect(player.reads, 1);
+    }
+
+    /// Turns shuffle on or off, and Spotify plays another order.
+    Future<void> shuffle(WidgetTester tester, {required bool on}) async {
+      player
+        ..isShuffling = on
+        ..upcoming = player.upcoming.reversed.toList()
+        ..reportCurrent(position: const Duration(minutes: 1));
+      await tester.pump();
+    }
+
+    Future<void> settle(WidgetTester tester) async {
+      await tester.pump(UpNextSource.settleDelay);
+      await tester.pump();
+    }
+
+    const List<String> reversed = <String>[
+      'Dial Tone',
+      'Copper',
+      'Bridges',
+      'Amber',
+    ];
+
+    testWidgets('reads the list once more, each time', (
+      WidgetTester tester,
+    ) async {
+      await openInOrder(tester);
+      final List<String> before = rows(tester);
+      await shuffle(tester, on: true);
+      // What shows stays until the answer comes.
+      expect(rows(tester), before);
+      expect(player.reads, 1);
+      await settle(tester);
+      expect(rows(tester), reversed);
+      expect(player.reads, 2);
+      await tester.pump(const Duration(minutes: 5));
+      expect(player.reads, 2);
+
+      await shuffle(tester, on: false);
+      await settle(tester);
+      expect(rows(tester), before);
+      expect(player.reads, 3);
+    });
+
+    testWidgets('twice in a row reads it once', (WidgetTester tester) async {
+      await openInOrder(tester);
+      await shuffle(tester, on: true);
+      await tester.pump(const Duration(milliseconds: 300));
+      await shuffle(tester, on: false);
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 5));
+      expect(player.reads, 2);
+    });
+
+    testWidgets('with a new song at the same time reads it once', (
+      WidgetTester tester,
+    ) async {
+      for (final String order in <String>['one', 'shuffle', 'song']) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        player = FakeQueuePlayer(
+          fakeTrack('Midnight Drive'),
+          songs(<String>['Amber', 'Bridges', 'Copper', 'Dial Tone']),
+        );
+        await openInOrder(tester);
+        switch (order) {
+          case 'one':
+            player.isShuffling = true;
+            await advance(tester);
+          case 'shuffle':
+            await shuffle(tester, on: true);
+            await tester.pump(const Duration(milliseconds: 100));
+            await advance(tester);
+          case 'song':
+            await advance(tester);
+            await tester.pump(const Duration(milliseconds: 100));
+            await shuffle(tester, on: true);
+        }
+        await settle(tester);
+        await tester.pump(const Duration(seconds: 5));
+        expect(player.reads, 2, reason: order);
+      }
+    });
+
+    testWidgets('drops an answer that was on its way', (
+      WidgetTester tester,
+    ) async {
+      player.isShuffling = false;
+      final Completer<void> gate = player.queueGate = Completer<void>();
+      await start(tester, withLyrics: false);
+      await pressCenter(tester);
+      await shuffle(tester, on: true);
+      player.queueGate = null;
+      gate.complete();
+      await tester.pump();
+      expect(rows(tester), isEmpty);
+      await settle(tester);
+      expect(rows(tester), reversed);
+      expect(player.reads, 2);
+    });
+
+    testWidgets('reads nothing when Spotify only starts or stops telling', (
+      WidgetTester tester,
+    ) async {
+      await open(tester);
+      for (final bool? isShuffling in <bool?>[true, null, false]) {
+        player
+          ..isShuffling = isShuffling
+          ..reportCurrent(position: const Duration(minutes: 1));
+        await tester.pump(const Duration(seconds: 5));
+      }
+      expect(player.reads, 1);
+    });
+
+    testWidgets('reads nothing while the panel is closed', (
+      WidgetTester tester,
+    ) async {
+      await openInOrder(tester);
+      await shuffle(tester, on: true);
+      // Closed before the read, and then while it's closed.
+      await pressCenter(tester);
+      expect(panel(tester), isNot(NowPlayingPanel.upNext));
+      await tester.pump(const Duration(seconds: 5));
+      await shuffle(tester, on: false);
+      await tester.pump(const Duration(seconds: 5));
+      expect(player.reads, 1);
+    });
+
+    testWidgets('waits while another screen is in front', (
+      WidgetTester tester,
+    ) async {
+      await openInOrder(tester);
+      await holdCenter(tester);
+      await shuffle(tester, on: true);
+      await tester.pump(const Duration(seconds: 5));
+      expect(player.reads, 1);
+      await pressMenu(tester);
+      await tester.pump();
+      expect(player.reads, 2);
+      expect(rows(tester), reversed);
+    });
+
+    testWidgets('waits as long as Spotify asks', (WidgetTester tester) async {
+      player
+        ..isShuffling = false
+        ..queueError = const SpotifyRateLimited(
+          retryAfter: Duration(seconds: 15),
+        );
+      await open(tester);
+      expect(player.reads, 1);
+      player.queueError = null;
+      await shuffle(tester, on: true);
+      await tester.pump(const Duration(seconds: 12));
+      expect(player.reads, 1);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      expect(player.reads, 2);
+      expect(rows(tester), reversed);
+      await tester.pump(UpNextPanel.retryDelay * 2);
+      expect(player.reads, 2);
+    });
+  });
+
   group('answers', () {
     SpotifyUpNext late() => SpotifyUpNext(
       current: FakeQueuePlayer.nameOf(fakeTrack('Before')),
