@@ -1,6 +1,6 @@
 # Web player
 
-Rotor has a player that plays Spotify in the app itself, without the Spotify app. It runs Spotify's [Web Playback SDK](https://developer.spotify.com/documentation/web-playback-sdk) in a hidden `WKWebView`, which becomes a Spotify Connect device named "Rotor". Nothing in the app uses it yet, and until its first `load` there is no web view, no request and no change to the audio session. [Playback](playback.md) goes through the Spotify app.
+Rotor has a player that plays Spotify in the app itself, without the Spotify app. It runs Spotify's [Web Playback SDK](https://developer.spotify.com/documentation/web-playback-sdk) in a hidden `WKWebView`, which becomes a Spotify Connect device named "Rotor". Only [`RotorPlayback`](rotor-playback.md) uses it, which the app doesn't use yet, and until its first `load` there is no web view, no request and no change to the audio session. [Playback](playback.md) goes through the Spotify app.
 
 ```
 WebPlayer (interface)      load, commands, events                lib/src/playback/web_player.dart
@@ -20,6 +20,7 @@ Make one `WebViewWebPlayer` for the app's life. It owns the channel and the one 
 - **`load(accessToken)`** loads the page. `SpotifyAuth.accessToken` fits as the token callback. `WebPlayerReady` follows, and `deviceId` is then the ID for `PUT /me/player/play?device_id=`. The SDK can't choose music, only control it. Each load gets a new ID, so it's kept in memory only.
 - **`unload()`** pauses, closes the connection and removes the page. The SDK doesn't say when the connection is closed, so the page stays half a second longer, and 1.5 seconds at most. A `load` doesn't wait for the page before it.
 - **`pause`, `resume`, `seek`, `next`, `previous`** answer a `WebPlayerCommandResult`: `sent`, `nothingLoaded` (such as after another device took over), `notReady` (no page, one that hasn't been ready yet, or one iOS ended; the web view isn't called) or `failed`. The SDK doesn't say whether a sent command worked: a refusal arrives as a `playback` failure. They also work offline, on what is buffered. A page that doesn't answer within 3 seconds (`answerTimeout`) counts as `failed`, and doesn't hold up `unload` either. `previous` always goes to the track before, unlike the lock screen's button, which first restarts a track that has played for 3 seconds.
+- **`isSoundInUse()`** tells whether there is a call or another app plays, for music that would start without a press. It answers true when that isn't known.
 - **`events`**:
 
 | Event | Meaning |
@@ -45,7 +46,7 @@ This is normal, such as after a few silent minutes in the background. iOS may on
 
 The SDK sends bursts of states that differ only in the position. One is passed on only if anything else changed, or if the position is over a second (`positionTolerance`) from where playback should have got to since the last one passed on. While paused or loading, the position is expected to stand still.
 
-The page reads `duration` and `loading`, which the SDK sends but its reference doesn't describe. If `duration` is missing, the track's own length is used. `contextUri` is what the track plays from, and `originalUri` the track asked for when Spotify plays another version of it; both are null when Spotify names none. `canSeek`, `canSkipNext` and `canSkipPrevious` come from the SDK's `disallows`. A state that names no track is dropped, so it isn't mistaken for another device taking over. The reference doesn't say in which order the covers come, so the page takes the widest.
+The page reads `duration` and `loading`, which the SDK sends but its reference doesn't describe. If `duration` is missing, the track's own length is used. `contextUri` is what the track plays from, and `originalUri` the track asked for when Spotify plays another version of it; `nextUri` and `previousUri` are the tracks around it. Each is null when Spotify names none. `canSeek`, `canSkipNext` and `canSkipPrevious` come from the SDK's `disallows`. A state that names no track is dropped, so it isn't mistaken for another device taking over. The reference doesn't say in which order the covers come, so the page takes the widest.
 
 ## Tokens
 
