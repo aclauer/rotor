@@ -230,6 +230,8 @@ void webPlayerPageTests() {
           .invokeMethod<String>('soundInUse'),
       isIn(<String>['none', 'other']),
     );
+    // The simulator shares the computer's network, which the tests need.
+    expect(await player.isOffline(), isFalse);
   });
 
   testWidgets('a page that hangs holds up neither commands nor unloading', (

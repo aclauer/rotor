@@ -83,6 +83,8 @@ class FakeWebPage {
         );
       case 'soundInUse':
         return 'none';
+      case 'isOffline':
+        return !_spotify.online;
     }
     throw MissingPluginException(call.method);
   }

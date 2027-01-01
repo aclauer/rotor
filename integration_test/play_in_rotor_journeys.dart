@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rotor/src/device/status_icons.dart';
 import 'package:rotor/src/library/permission_prompt.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
+import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/playback/rotor_playback.dart';
 import 'package:rotor/src/search/search_screen.dart';
 import 'package:rotor/src/settings/play_in_rotor.dart';
@@ -478,6 +479,21 @@ void playInRotorJourneys() {
     await rotor.seeNowPlaying(online);
     await rotor.waitUntil('music in Rotor', () => rotor.page.isPlaying);
     expect(rotor.spotify.appSwitches, 1);
+  });
+
+  testWidgets('offline, Play/Pause shows an error and never opens the Spotify '
+      'app', (WidgetTester tester) async {
+    final RotorRobot rotor = await install(tester);
+    final String song = await playAlbumSong(rotor);
+    await letPlay(rotor, song);
+    rotor.page.goOffline();
+    await rotor.seePlayIndicator(PlayIndicator.playing);
+    // Pauses what is left in the buffer, and then wants it back.
+    await rotor.playPause();
+    await rotor.playPause();
+    await rotor.see(const ConnectionFailed().message);
+    expect(rotor.spotify.appSwitches, 0);
+    expect(rotor.spotify.remoteCalls, isEmpty);
   });
 
   testWidgets('logging out ends the music, and a new login plays again', (
