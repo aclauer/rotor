@@ -48,6 +48,10 @@ abstract interface class WebPlayer {
   /// Goes to the previous track, however far into the current one playback
   /// is.
   Future<WebPlayerCommandResult> previous();
+
+  /// Whether a call or another app uses the sound now, or it isn't known, so
+  /// music shouldn't start without a press.
+  Future<bool> isSoundInUse();
 }
 
 /// How far a command of a [WebPlayer] got.
@@ -183,6 +187,8 @@ class WebPlayerState {
     this.coverUrl,
     this.contextUri,
     this.originalUri,
+    this.nextUri,
+    this.previousUri,
   });
 
   /// Reads the state the page sends, or returns null if it isn't one.
@@ -229,6 +235,8 @@ class WebPlayerState {
       canSkipPrevious: map['canSkipPrevious'] != false,
       contextUri: optional('contextUri'),
       originalUri: optional('originalUri'),
+      nextUri: optional('nextUri'),
+      previousUri: optional('previousUri'),
     );
   }
 
@@ -238,6 +246,10 @@ class WebPlayerState {
   /// The URI of the track asked for, when Spotify plays another version of
   /// it, which has a URI of its own ([uri]).
   final String? originalUri;
+
+  /// The URIs of the tracks after and before this one, if Spotify names them.
+  final String? nextUri;
+  final String? previousUri;
 
   /// The URI of what the track plays from, such as a playlist or album, if
   /// Spotify names one.
@@ -270,6 +282,8 @@ class WebPlayerState {
       other.uri == uri &&
       other.originalUri == originalUri &&
       other.contextUri == contextUri &&
+      other.nextUri == nextUri &&
+      other.previousUri == previousUri &&
       other.name == name &&
       listEquals(other.artists, artists) &&
       other.albumName == albumName &&
@@ -293,6 +307,8 @@ class WebPlayerState {
     uri,
     originalUri,
     contextUri,
+    nextUri,
+    previousUri,
     name,
     Object.hashAll(artists),
     albumName,
@@ -430,6 +446,13 @@ class WebViewWebPlayer implements WebPlayer {
 
   @override
   Future<WebPlayerCommandResult> previous() => _command('previousTrack');
+
+  @override
+  Future<bool> isSoundInUse() async {
+    final Object? use = await _invokeInTime('soundInUse');
+    debugPrint('Playback: sound in use: ${use ?? 'not known'}');
+    return use != 'none';
+  }
 
   Future<WebPlayerCommandResult> _command(String name, [int? argument]) async {
     if (!_started) {
