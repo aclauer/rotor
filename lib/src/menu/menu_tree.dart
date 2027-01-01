@@ -186,15 +186,18 @@ abstract final class MenuTree {
 
   /// Settings → Similar Songs: whether similar music follows a song from
   /// Search, and what is sent to find it.
-  static const ListSpec similarSongs = ListSpec(
+  static const ListSpec similarSongs = ListSpec.source(
     title: 'Similar Songs',
-    items: <ListItem>[
-      ListItem(title: 'After Search', toggles: BoolSetting.similarSongs),
-    ],
-    note:
-        'After a song from Search, similar music plays. To find it, Rotor '
-        "sends only the song's title and artist to ListenBrainz.",
+    source: _similarSongs,
   );
+
+  /// What [similarSongs] says is sent.
+  static const String similarSongsNote =
+      'After a song from Search, similar music plays. To find it, Rotor sends '
+      "only the song's title and artist to ListenBrainz.";
+
+  static ListSource _similarSongs(BuildContext context) =>
+      const _SimilarSongsSource();
 
   /// The rows that choose the podcast speed.
   static List<ListItem> speedOptions() => <ListItem>[
@@ -251,4 +254,30 @@ abstract final class MenuTree {
 
   static ListSource _main(BuildContext context) =>
       NowPlayingGateSource(mainItems, PlaybackScope.maybeOf(context));
+}
+
+/// The switch of [MenuTree.similarSongs], with the note below it. It never
+/// changes: the list screen follows the setting itself.
+class _SimilarSongsSource implements ListSource {
+  const _SimilarSongsSource();
+
+  @override
+  ListRows get value => const ListRows(
+    items: <ListItem>[
+      ListItem(title: 'After Search', toggles: BoolSetting.similarSongs),
+    ],
+    note: MenuTree.similarSongsNote,
+  );
+
+  @override
+  void request(int count) {}
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
+
+  @override
+  void dispose() {}
 }

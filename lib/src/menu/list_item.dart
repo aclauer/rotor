@@ -35,7 +35,6 @@ final class ListSpec extends ScreenSpec {
     required List<ListItem> this.items,
     this.art,
     this.longTitle,
-    this.note,
   }) : _source = null;
 
   /// A list whose rows come from the source [source] makes.
@@ -44,16 +43,11 @@ final class ListSpec extends ScreenSpec {
     required ListSource Function(BuildContext context) this._source,
     this.art,
     this.longTitle,
-  }) : items = null,
-       note = null;
+  }) : items = null;
 
   /// A fuller title, such as the title with the artist it belongs to, that
   /// the title bar shows in place of [title] when it fits whole, or null.
   final String? longTitle;
-
-  /// Text about the list, shown below its rows, or null. Only for a list
-  /// short enough to leave room for it.
-  final String? note;
 
   /// The image the art panel shows for the whole list, whatever row is
   /// highlighted and while it has no rows, such as the song an options
@@ -350,6 +344,7 @@ class ListRows {
     this.error,
     this.errorMessage,
     this.emptyMessage,
+    this.note,
     this.order = 0,
     this.letters,
   }) : assert(
@@ -396,6 +391,12 @@ class ListRows {
   /// null to show nothing.
   final String? emptyMessage;
 
+  /// Text below the rows, wrapped, such as why a screen asks something, or
+  /// null. Text too long for the space left is drawn smaller, never cut off.
+  /// For a short list that leaves room for it: it doesn't scroll with the
+  /// rows.
+  final String? note;
+
   /// Which order the rows are in. A source that puts its rows in a new
   /// order changes it, and the list screen then goes back to the first
   /// row, so the highlight never lands on a different item.
@@ -415,6 +416,7 @@ class ListRows {
           error: error,
           errorMessage: errorMessage,
           emptyMessage: emptyMessage,
+          note: note,
           order: order,
           letters: letters,
         );
