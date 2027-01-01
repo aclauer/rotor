@@ -23,7 +23,7 @@ SpotifyiOS (App Remote SDK) → the Spotify app
   - `errors`: each failed command's `PlaybackError`.
   - `play(PlayRequest)`, `togglePlayPause()`, `skipNext()`, `skipPrevious()` and `seek(position)`. They never throw: failures go to `errors`.
   - `fetchImage(imageRef)`: a cover as image bytes, or null. It never throws and reports no errors. See [Now Playing](now-playing.md#cover-art).
-- **`PlayerState`:** the track URI and name, artist, album, image reference (`imageRef`, Spotify's image identifier), position, duration, paused, episode or not, the context URI and title, the playback speed, whether Spotify allows seeking (`canSeek`), and `reportedAt`, when Rotor received it, so the position can move on between states. An empty track URI means no track is loaded (`hasTrack`).
+- **`PlayerState`:** the track URI and name, artist, album, image reference (`imageRef`, Spotify's image identifier), position, duration, paused, episode or not, the context URI and title, the playback speed, whether Spotify allows seeking (`canSeek`), whether shuffle is on (`isShuffling`, from the SDK's `playbackOptions`, or null when unknown), and `reportedAt`, when Rotor received it, so the position can move on between states. An empty track URI means no track is loaded (`hasTrack`).
 - **`PlayRequest`** is one of:
   - `track(uri, resumeAt:)`: one track or episode on its own.
   - Both `track` and `inContext` take `resumeAt`, an episode's resume point. See [Resuming an episode](#resuming-an-episode).

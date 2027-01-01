@@ -80,6 +80,10 @@ class ConnectSnapshot {
           : null,
       canSeek:
           disallows is! Map<String, Object?> || disallows['seeking'] != true,
+      isShuffling: switch (json['shuffle_state']) {
+        final bool on => on,
+        _ => null,
+      },
     );
   }
 
@@ -428,6 +432,7 @@ class ConnectPlayback implements Playback {
     contextTitle: player.contextTitle,
     playbackSpeed: player.playbackSpeed,
     canSeek: player.canSeek,
+    isShuffling: player.isShuffling,
     reportedAt: at ?? clock.now(),
   );
 
