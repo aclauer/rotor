@@ -255,6 +255,7 @@ Rotor shows its own Live Activity on the lock screen and in the Dynamic Island w
 | `ConnectionCancelled` (declined in Spotify, or came back without approving) | Spotify didn't connect. |
 | `ConnectionLost` | Lost the connection to Spotify. |
 | `PlayRefused` (also any unexpected error) | Spotify couldn't play that. |
+| `LoginNeeded` (only from [`RotorPlayback`](rotor-playback.md)) | Log in to Spotify again in Settings. |
 | `PlaybackNotSetUp` (no Client ID) | the login's "No Spotify Client ID…" message |
 
 ## The iOS SDK

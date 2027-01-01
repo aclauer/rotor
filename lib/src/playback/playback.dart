@@ -165,6 +165,24 @@ class PlayerState {
     reportedAt: time,
   );
 
+  /// This state, paused at [position].
+  PlayerState pausedAt(Duration position) => PlayerState(
+    trackUri: trackUri,
+    trackName: trackName,
+    artistName: artistName,
+    albumName: albumName,
+    imageRef: imageRef,
+    position: position,
+    duration: duration,
+    isPaused: true,
+    isEpisode: isEpisode,
+    contextUri: contextUri,
+    contextTitle: contextTitle,
+    playbackSpeed: playbackSpeed,
+    canSeek: canSeek,
+    reportedAt: reportedAt,
+  );
+
   /// The Spotify URI of the track or episode.
   final String trackUri;
   final String trackName;
@@ -276,8 +294,11 @@ sealed class PlayRequest {
   /// The tracks [uris], in order, from the one at [index], for a list
   /// Spotify has no URI for. A player that can't start a list of tracks
   /// plays the track at [index] on its own.
-  const factory PlayRequest.trackList(List<String> uris, {required int index}) =
-      PlayTrackList;
+  const factory PlayRequest.trackList(
+    List<String> uris, {
+    required int index,
+    Duration? resumeAt,
+  }) = PlayTrackList;
 
   /// A whole playlist or album from the start.
   const factory PlayRequest.context(String uri) = PlayContext;
@@ -400,13 +421,16 @@ final class PlayInContext extends PlayRequest {
 }
 
 final class PlayTrackList extends PlayRequest {
-  const PlayTrackList(this.uris, {required this.index});
+  const PlayTrackList(this.uris, {required this.index, this.resumeAt});
 
   /// The tracks, in the order they play. Never empty.
   final List<String> uris;
 
   /// Where the selected track is in [uris].
   final int index;
+
+  @override
+  final Duration? resumeAt;
 
   /// The selected track.
   String get trackUri => uris[index];
@@ -418,10 +442,11 @@ final class PlayTrackList extends PlayRequest {
   bool operator ==(Object other) =>
       other is PlayTrackList &&
       listEquals(other.uris, uris) &&
-      other.index == index;
+      other.index == index &&
+      other.resumeAt == resumeAt;
 
   @override
-  int get hashCode => Object.hash(Object.hashAll(uris), index);
+  int get hashCode => Object.hash(Object.hashAll(uris), index, resumeAt);
 
   @override
   String toString() =>
@@ -542,6 +567,16 @@ final class ConnectionCancelled extends PlaybackError {
 /// Spotify refused the command.
 final class PlayRefused extends PlaybackError {
   const PlayRefused() : super("Spotify couldn't play that.");
+}
+
+/// Spotify is limiting how often Rotor may ask it for something.
+final class SpotifyBusy extends PlaybackError {
+  const SpotifyBusy() : super('Spotify is busy. Try again in a moment.');
+}
+
+/// The login ended or lacks a permission that playing needs.
+final class LoginNeeded extends PlaybackError {
+  const LoginNeeded() : super('Log in to Spotify again in Settings.');
 }
 
 /// The device that plays refused a pause, a skip or a seek.
