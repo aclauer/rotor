@@ -6,6 +6,7 @@ The menus docs have one file per menu or area:
 - [Navigation](navigation.md): how wheel input reaches the screen on top, and going back
 - [Spotify library menus](library.md): Music, Podcasts and Settings → Spotify
 - [Library options](library-options.md): adding songs and albums to the library and removing them, Get Info, and going to a song's album or artist
+- [Permission prompt](permissions.md): asking for a new login when a feature needs a permission
 - [Search](search.md): Music → Search
 - [Stats](stats.md): Main → Stats
 - [Extras](extras.md): Extras → Clock and Stopwatch
