@@ -617,7 +617,7 @@ void main() {
       'the similar songs',
       () =>
           rotor.spotify.similarRequests.length == 3 &&
-          rotor.spotify.requests.contains('GET tracks'),
+          rotor.spotify.requests.contains('GET albums/album1/tracks'),
     );
     // The song plays on in its album meanwhile.
     expect(rotor.player.contextUri, 'spotify:album:album1');

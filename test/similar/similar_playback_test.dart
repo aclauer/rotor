@@ -1,16 +1,18 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart' hide test;
 
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/similar/similar_playback.dart';
 import 'package:rotor/src/similar/similar_songs.dart';
 import 'package:rotor/src/similar/song_name.dart';
+import 'package:rotor/src/spotify/spotify_models.dart';
 
 import '../support/fake_playback.dart';
 import '../support/fake_time.dart';
 
-/// Answers after [delay], or never while [hangs].
+/// Answers after [delay].
 class _FakeSource implements SimilarSongsSource {
   final List<SongName> asked = <SongName>[];
   int cancelled = 0;
@@ -21,10 +23,10 @@ class _FakeSource implements SimilarSongsSource {
   @override
   Future<List<SimilarSong>> find(
     SongName song, {
-    Future<void>? cancelled,
+    required Cancellation cancelled,
   }) async {
     asked.add(song);
-    unawaited(cancelled?.then((_) => this.cancelled++));
+    unawaited(cancelled.whenCancelled.then((_) => this.cancelled++));
     await Future<void>.delayed(delay);
     if (fails) {
       throw const SimilarSongsUnavailable();
@@ -42,15 +44,21 @@ class _FakeSource implements SimilarSongsSource {
 
 void main() {
   const Duration length = Duration(minutes: 3);
+  const String album = 'spotify:album:album';
   late FakePlayback inner;
   late _FakeSource source;
   late SimilarPlayback playback;
-  late bool isOn;
+  late ValueNotifier<bool> isOn;
+
+  /// The titles of the album's songs, in order.
+  late List<String> albumSongs;
+  late int albumReads;
+  late int checks;
+  late bool albumFails;
 
   PlayRequest chosen(String title) => PlayRequest.inContext(
-    contextUri: 'spotify:album:album',
+    contextUri: album,
     trackUri: 'spotify:track:$title',
-    index: 0,
     similarTo: SongName(title: title, artists: const <String>['Artist']),
   );
 
@@ -62,39 +70,79 @@ void main() {
 
   Future<void> wait(Duration time) => Future<void>.delayed(time);
 
-  /// Spotify reports [title], from the album unless [album] differs.
+  Duration seconds(int count) => Duration(seconds: count);
+
   void report(
     String title, {
     Duration at = Duration.zero,
     bool isPaused = false,
-    String album = 'Album',
-    String? context = 'spotify:album:album',
+    String? context = album,
+    String? uri,
+    Duration duration = length,
+    String artist = 'Artist',
   }) => inner.report(
     PlayerState(
-      trackUri: 'spotify:track:$title',
+      trackUri: uri ?? 'spotify:track:$title',
       trackName: title,
-      artistName: 'Artist',
-      albumName: album,
+      artistName: artist,
+      albumName: 'Album',
       position: at,
-      duration: length,
+      duration: duration,
       isPaused: isPaused,
       contextUri: context,
     ),
   );
 
+  /// Chooses [title] and plays it to its end.
+  Future<void> playToEnd(String title) async {
+    await playback.play(chosen(title));
+    report(title);
+    await wait(length);
+  }
+
   setUpInFakeTime(() {
     inner = FakePlayback();
     source = _FakeSource();
-    isOn = true;
+    isOn = ValueNotifier<bool>(true);
+    albumSongs = <String>['one', 'two', 'three', 'four'];
+    albumReads = 0;
+    checks = 0;
+    albumFails = false;
     playback = SimilarPlayback(
       inner,
       source: source,
-      playable: (List<SimilarSong> songs) async => songs,
-      isOn: () => isOn,
+      playable: (List<SimilarSong> songs, Cancellation cancelled) async {
+        checks++;
+        return songs;
+      },
+      albumSongs: (String uri) async {
+        expect(uri, album);
+        albumReads++;
+        if (albumFails) {
+          throw Exception('No answer');
+        }
+        return <SpotifyTrack>[
+          for (final String title in albumSongs)
+            SpotifyTrack(
+              id: title,
+              uri: 'spotify:track:$title',
+              name: title,
+              duration: length,
+            ),
+        ];
+      },
+      isOn: () => isOn.value,
+      changes: isOn,
     );
   });
 
   tearDown(() => playback.dispose());
+
+  /// That nothing was sent but what the user chose.
+  void expectAlbumPlaysOn() {
+    expect(inner.wentOn, isEmpty);
+    expect(inner.requests, hasLength(1));
+  }
 
   test('starts the song at once, asks once it plays, and goes on with '
       'similar songs after it', () async {
@@ -103,178 +151,323 @@ void main() {
     expect(source.asked, isEmpty);
 
     report('one');
-    await wait(const Duration(seconds: 10));
+    await wait(seconds(10));
     expect(source.asked, <SongName>[
       const SongName(title: 'one', artists: <String>['Artist']),
     ]);
+    expect((checks, albumReads), (1, 1));
     // Nothing is sent while the song plays.
-    expect(inner.commands, hasLength(1));
-    await wait(length - const Duration(seconds: 10));
+    expectAlbumPlaysOn();
+    await wait(length - seconds(10));
     report('two');
-    await wait(Duration.zero);
+    await wait(const Duration(milliseconds: 100));
+    expect(inner.wentOn, <PlayRequest>[similarTo('one')]);
 
-    expect(inner.requests.last, similarTo('one'));
-    expect(inner.commands, hasLength(2));
-
-    // Only once.
-    report('one-0', album: 'Other', context: null);
+    // Only once, and it's no selection of the user's.
+    report('one-0', context: null);
     report('two');
-    await wait(const Duration(seconds: 5));
-    expect(inner.commands, hasLength(2));
+    await wait(seconds(5));
+    expect(inner.wentOn, hasLength(1));
+    expect(inner.requests, hasLength(1));
   });
 
-  test('plays the songs the user queued first', () async {
-    await playback.play(chosen('one'));
-    report('one');
-    await wait(length);
-    report('queued', album: 'Queued Album');
-    await wait(length);
-    expect(inner.commands, hasLength(1));
-
+  test('reads nothing of the album before there are similar songs', () async {
+    source.count = SimilarPlayback.minSongs - 1;
+    await playToEnd('one');
     report('two');
+    await wait(length);
+    report('three');
     await wait(Duration.zero);
-    expect(inner.requests.last, similarTo('one'));
+    expect((checks, albumReads), (0, 0));
+    expectAlbumPlaysOn();
   });
 
-  test('leaves the album alone without enough songs or an answer', () async {
-    for (final void Function() change in <void Function()>[
-      () => source.count = SimilarPlayback.minSongs - 1,
-      () => source.fails = true,
-    ]) {
-      change();
-      inner.commands.clear();
-      await playback.play(chosen('one'));
-      report('one');
-      await wait(length);
-      report('two');
-      await wait(length);
-      report('three');
-      await wait(Duration.zero);
-      expect(inner.commands, hasLength(1));
-    }
+  test('leaves the album alone when something can not be asked', () async {
+    source.fails = true;
+    await playToEnd('one');
+    report('two');
+    await wait(Duration.zero);
+    expectAlbumPlaysOn();
+
+    source.fails = false;
+    albumFails = true;
+    inner.commands.clear();
+    await playToEnd('one');
+    report('two');
+    await wait(Duration.zero);
+    expectAlbumPlaysOn();
   });
 
   test('a late answer waits for the next start of a song', () async {
-    source.delay = const Duration(seconds: 30);
+    source.delay = seconds(30);
     await playback.play(chosen('one'));
     report('one');
-    await wait(const Duration(seconds: 2));
+    await wait(seconds(2));
     await playback.skipNext();
     report('two');
-    await wait(const Duration(seconds: 40));
-    // A position reported later doesn't count as a start.
-    report('two', at: const Duration(seconds: 40));
-    await wait(Duration.zero);
-    expect(inner.requests, hasLength(1));
-
+    await wait(seconds(40));
+    expectAlbumPlaysOn();
+    await wait(length - seconds(40));
     report('three');
-    await wait(Duration.zero);
-    expect(inner.requests.last, similarTo('one'));
+    await wait(const Duration(milliseconds: 100));
+    expect(inner.wentOn, <PlayRequest>[similarTo('one')]);
   });
 
-  test('an answer right after a song began still replaces it', () async {
+  test('an answer right after a skip still replaces the song', () async {
     await playback.play(chosen('one'));
     report('one');
-    await wait(const Duration(seconds: 1));
+    await wait(seconds(1));
     await playback.skipNext();
     report('two');
-    await wait(const Duration(seconds: 3));
-    expect(inner.requests.last, similarTo('one'));
+    await wait(seconds(3));
+    expect(inner.wentOn, <PlayRequest>[similarTo('one')]);
   });
 
   test('a new selection ends the search for the one before', () async {
     await playback.play(chosen('one'));
     report('one');
-    await wait(const Duration(seconds: 1));
-    await playback.play(chosen('new'));
+    await wait(seconds(1));
+    await playback.play(const PlayRequest.context(album));
     await wait(Duration.zero);
     expect(source.cancelled, 1);
-    report('new');
-    await wait(length);
+    await wait(length - seconds(1));
     report('two');
-    await wait(Duration.zero);
-    expect(inner.requests.last, similarTo('new'));
-
-    // Anything else chosen leaves what follows alone.
-    await playback.play(chosen('one'));
-    report('one');
-    await wait(length);
-    await playback.play(const PlayRequest.context('spotify:album:album'));
-    final int commands = inner.commands.length;
-    report('two');
-    await wait(const Duration(seconds: 10));
-    expect(inner.commands, hasLength(commands));
+    await wait(seconds(10));
+    expect(inner.wentOn, isEmpty);
   });
 
-  test('asks nothing for other selections, or while it is off', () async {
+  test('asks nothing for other selections', () async {
     await playback.play(const PlayRequest.track('spotify:track:one'));
     report('one');
-    isOn = false;
-    await playback.play(chosen('one'));
-    report('one');
-    await wait(const Duration(seconds: 5));
+    await wait(seconds(5));
     expect(source.asked, isEmpty);
   });
 
-  test('turning it off meanwhile leaves the album alone', () async {
-    await playback.play(chosen('one'));
-    report('one');
-    await wait(length);
-    isOn = false;
+  test('a refused list leaves the album alone, for good', () async {
+    inner.goesOn = false;
+    await playToEnd('one');
     report('two');
-    await wait(Duration.zero);
-    expect(inner.commands, hasLength(1));
+    await wait(length);
+    report('three');
+    await wait(seconds(5));
+    expect(inner.wentOn, hasLength(1));
+    expect(inner.requests, hasLength(1));
   });
 
-  test('sends nothing while not connected', () async {
-    await playback.play(chosen('one'));
-    report('one');
+  group('music never starts when Rotor was away', () {
+    test('after a song alone on its album, opened much later', () async {
+      albumSongs = <String>['one'];
+      await playback.play(chosen('one'));
+      report('one');
+      // Suspended: nothing is heard of its end until much later.
+      await wait(const Duration(minutes: 50));
+      report('one', isPaused: true);
+      await wait(seconds(10));
+      expectAlbumPlaysOn();
+    });
+
+    test('with the stop heard in time, but Rotor suspended then', () async {
+      albumSongs = <String>['one'];
+      await playToEnd('one');
+      inner.setConnection(PlaybackConnection.disconnected);
+      report('one', isPaused: true);
+      await wait(seconds(10));
+      expectAlbumPlaysOn();
+    });
+
+    test('after the connection was lost for a moment', () async {
+      await playback.play(chosen('one'));
+      report('one');
+      await wait(const Duration(minutes: 1));
+      inner.setConnection(PlaybackConnection.disconnected);
+      await wait(seconds(5));
+      report('one', at: const Duration(minutes: 1, seconds: 5));
+      await wait(length - const Duration(minutes: 1, seconds: 5));
+      report('two');
+      await wait(seconds(5));
+      expectAlbumPlaysOn();
+    });
+
+    test('with the next song, heard late', () async {
+      await playback.play(chosen('one'));
+      report('one');
+      await wait(const Duration(minutes: 50));
+      report('two');
+      await wait(seconds(5));
+      expectAlbumPlaysOn();
+    });
+  });
+
+  group('music started elsewhere goes on', () {
+    test('from another list, also when it comes to the same song', () async {
+      await playback.play(chosen('one'));
+      report('one');
+      await wait(const Duration(minutes: 1));
+      report('two', context: 'spotify:playlist:other');
+      await wait(seconds(5));
+      // Ended for good, whatever plays later.
+      report('one');
+      await wait(length);
+      report('two');
+      await wait(seconds(5));
+      expectAlbumPlaysOn();
+    });
+
+    test('from another place in the same album', () async {
+      await playback.play(chosen('one'));
+      report('one');
+      await wait(const Duration(minutes: 1));
+      report('three');
+      await wait(length);
+      report('four');
+      await wait(seconds(5));
+      expectAlbumPlaysOn();
+    });
+
+    test('with a song that only has the same title', () async {
+      await playToEnd('one');
+      report(
+        'two',
+        uri: 'spotify:track:another',
+        duration: const Duration(minutes: 5),
+      );
+      await wait(seconds(5));
+      expectAlbumPlaysOn();
+    });
+  });
+
+  test('songs the user queued play first, also from the same album', () async {
+    await playToEnd('one');
+    report('queued', context: null);
     await wait(length);
+    report('one', uri: 'spotify:track:one-live', artist: 'Other');
+    await wait(length);
+    expectAlbumPlaysOn();
+
     report('two');
-    inner.setConnection(PlaybackConnection.disconnected);
-    await wait(const Duration(seconds: 5));
-    expect(inner.commands, hasLength(1));
+    await wait(const Duration(milliseconds: 100));
+    expect(inner.wentOn, <PlayRequest>[similarTo('one')]);
+  });
+
+  group('turning it off', () {
+    test('ends a search that runs', () async {
+      await playback.play(chosen('one'));
+      report('one');
+      await wait(seconds(1));
+      isOn.value = false;
+      await wait(Duration.zero);
+      expect(source.cancelled, 1);
+      await wait(seconds(5));
+      expect((checks, albumReads), (0, 0));
+
+      // Turning it on again doesn't take it up.
+      isOn.value = true;
+      await wait(length);
+      report('two');
+      await wait(seconds(5));
+      expectAlbumPlaysOn();
+    });
+
+    test('after the search leaves the album alone', () async {
+      await playToEnd('one');
+      isOn.value = false;
+      report('two');
+      await wait(seconds(5));
+      expectAlbumPlaysOn();
+    });
+
+    test('just before the list is sent, sends none', () async {
+      inner.goOnDelay = seconds(1);
+      await playToEnd('one');
+      report('two');
+      await wait(const Duration(milliseconds: 500));
+      isOn.value = false;
+      await wait(seconds(5));
+      expectAlbumPlaysOn();
+    });
+
+    test('asks nothing for a song chosen after it', () async {
+      isOn.value = false;
+      await playToEnd('one');
+      expect(source.asked, isEmpty);
+    });
+  });
+
+  group('a pause is never overridden', () {
+    test('just before the next song begins', () async {
+      await playback.play(chosen('one'));
+      report('one');
+      await wait(length - seconds(1));
+      unawaited(playback.togglePlayPause());
+      await wait(seconds(1));
+      // It began before the pause arrived.
+      report('two');
+      await wait(seconds(10));
+      expectAlbumPlaysOn();
+    });
+
+    test('while the list is about to be sent', () async {
+      inner.goOnDelay = seconds(1);
+      await playToEnd('one');
+      report('two');
+      await wait(const Duration(milliseconds: 500));
+      unawaited(playback.togglePlayPause());
+      await wait(seconds(10));
+      expectAlbumPlaysOn();
+    });
+
+    test('made elsewhere, also once it plays again', () async {
+      source.delay = length + seconds(2);
+      await playToEnd('one');
+      report('two');
+      await wait(const Duration(milliseconds: 500));
+      report('two', at: const Duration(milliseconds: 500), isPaused: true);
+      await wait(seconds(1));
+      report('two', at: const Duration(milliseconds: 500));
+      await wait(seconds(10));
+      expectAlbumPlaysOn();
+    });
   });
 
   group('when nothing follows the song', () {
+    setUpInFakeTime(() => albumSongs = <String>['zero', 'one']);
+
     test('goes on once the music has stopped', () async {
-      await playback.play(chosen('one'));
-      report('one');
-      await wait(length);
+      await playToEnd('one');
       report('one', isPaused: true);
-      expect(inner.commands, hasLength(1));
-      await wait(SimilarPlayback.stopSettle * 2);
-      expect(inner.requests.last, similarTo('one'));
+      await wait(const Duration(milliseconds: 500));
+      expectAlbumPlaysOn();
+      await wait(seconds(1));
+      expect(inner.wentOn, <PlayRequest>[similarTo('one')]);
     });
 
-    test('never takes a pause by the user for the end', () async {
+    test('takes a stop before the last song for a pause', () async {
+      albumSongs = <String>['one', 'two'];
+      await playToEnd('one');
+      report('one', isPaused: true);
+      await wait(seconds(10));
+      expectAlbumPlaysOn();
+    });
+
+    test('never takes a pause for the end', () async {
       await playback.play(chosen('one'));
       report('one');
-      await wait(length - const Duration(seconds: 2));
+      await wait(length - seconds(2));
       await playback.togglePlayPause();
-      report('one', at: length, isPaused: true);
-      await wait(const Duration(seconds: 10));
-      report('one', at: length, isPaused: true);
-      await wait(const Duration(seconds: 10));
-      expect(inner.requests, hasLength(1));
-
-      // Nor one in the middle, started over.
-      report('one');
-      await wait(const Duration(minutes: 1));
+      report('one', at: length - seconds(2), isPaused: true);
+      await wait(seconds(10));
       report('one', isPaused: true);
-      await wait(const Duration(seconds: 10));
-      expect(inner.requests, hasLength(1));
+      await wait(seconds(10));
+      expectAlbumPlaysOn();
     });
 
     test('a pause between two songs is not the end', () async {
-      await playback.play(chosen('one'));
-      report('one');
-      await wait(length);
+      await playToEnd('one');
       report('one', isPaused: true);
       await wait(const Duration(milliseconds: 300));
-      report('queued', album: 'Queued Album');
-      await wait(const Duration(seconds: 10));
-      expect(inner.commands, hasLength(1));
+      report('queued', context: null);
+      await wait(seconds(10));
+      expectAlbumPlaysOn();
     });
   });
 }

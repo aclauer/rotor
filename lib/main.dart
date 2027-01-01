@@ -135,7 +135,11 @@ Future<void> main() async {
       playback: SimilarPlayback(
         playback,
         source: ListenBrainzSource(httpClient),
-        playable: (List<SimilarSong> songs) => PlayableSongs.check(api, songs),
+        playable: (List<SimilarSong> songs, Cancellation cancelled) =>
+            PlayableSongs.from(api, songs, cancelled),
+        albumSongs: (String uri) =>
+            PlayableSongs.ofAlbum(SpotifyWebLibrary(api), uri),
+        changes: Listenable.merge(<Listenable>[settings, account]),
         isOn: () => settings[BoolSetting.similarSongs] && account.isLoggedIn,
       ),
       lyrics: lyrics,

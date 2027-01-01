@@ -22,7 +22,7 @@ Spotify has no API for similar songs that Rotor can use, so Rotor asks the labs 
 2. `similar-recordings`: songs that many people play in the same sitting. That says what's played together, not what sounds alike, so hits lead to other hits of their time.
 3. `spotify-id-from-mbid`: the Spotify IDs of the best 50.
 
-Then `PlayableSongs` asks Spotify about them in one request, and leaves out what can't play in the user's country or has another title. If Spotify doesn't answer, they all stay.
+Then `PlayableSongs` asks Spotify about the first of them, and goes on to the next, up to the third, until one can play in the user's country and has the same title. The rest aren't checked, which keeps it to one request most of the time. Last, it reads the songs of the album, to know what would follow.
 
 `SimilarPicker` keeps the order, and leaves out the chosen song in any version, repeats, and more than 2 songs by one artist. At most 30 songs follow. With fewer than 3, the album does.
 
@@ -30,22 +30,25 @@ A request fails after 10 seconds, and an answer over 512 KB fails. Nothing is re
 
 ## Playing them
 
-`SimilarPlayback` wraps the app's `Playback`. A `PlayRequest` with `similarTo` asks for it, and everything else passes through.
+`SimilarPlayback` wraps the app's `Playback`. A `PlayRequest` with `similarTo` asks for it, and everything else passes through. **When in doubt, it does nothing and the album plays on,** since the user pressed nothing.
 
 - **The song starts at once,** in its album, as it would without this. The search begins once it plays.
-- **The song is never interrupted.** A new list can't be sent to Spotify while a song plays without a break in it, so the similar songs take over between two songs: in the first 3 seconds of the album's next song (`startWindow`), which may be heard for a moment, or once the music has stopped after the song.
-- **Songs the user queued** play first. They come from another album, so they're not taken for the album going on. One queued from the same album is, as Spotify doesn't tell them apart.
-- **A late answer** waits for the next start of a song of the album.
-- **A new selection** ends the search for the one before it, its request included.
-- **Nothing is opened for it.** While Rotor isn't connected, such as when iOS has suspended it, the album plays on.
-- **A pause is not an end.** Music starts after a stop only when the song had reached its end, nobody pressed a button in Rotor just before, and the stop lasts a second.
+- **The song is never interrupted.** A new list can't be sent to Spotify while a song plays without a break in it, so the similar songs take over between two songs: in the first 3 seconds of the album's next song (`startWindow`), which may be heard for a moment, or once the music has stopped after the last song of the album.
+- **Only the album going on counts.** The song that begins has to be the one right after the last one of the album, by its URI, or by its title and length when Spotify plays another copy. A song the user queued plays, and the plan waits. Another list, or a jump within the album, ends it for good.
+- **Only on time.** The song before has to be due to end, or be skipped. Up to 5 seconds late is fine (`endWindow`), and anything later means that Rotor was away. Losing the connection ends the plan too, so nothing starts when Rotor is opened again.
+- **A pause is never overridden.** Nothing happens for 5 seconds after ⏯ (`afterToggle`), nor for a song that was paused, here or elsewhere.
+- **A late answer** waits for the next song of the album.
+- **A new selection,** or turning the setting off, ends the plan at once, with the request that runs. Each step asks again before it sends anything.
 - The song itself is first in the new list, so ⏮ goes back to it.
 
-It works with whichever player is in charge, since it only uses `Playback`.
+**Going on is not a selection.** `GoesOn.goOn` plays the list where the music plays now and nowhere else. It connects to nothing, opens nothing, gives way to any command, and when Spotify refuses the list, the album plays on without an error and nothing is tried again. Every player that can be in charge needs it.
+
+One thing can't be told apart: with a song that is the last of its album, a stop right at its end may also come from Spotify's sleep timer.
 
 ## Tests
 
 - `test/similar/listenbrainz_test.dart`, on a made-up service: exactly what is sent, the order, what is left out, failures, waits and cancelling.
-- `test/similar/similar_playback_test.dart`, in fake time: when the similar songs take over and when they don't.
+- `test/similar/similar_playback_test.dart`, in fake time: when the similar songs take over, and everything that keeps them from it.
+- `test/playback/play_track_list_test.dart`: going on in the Spotify app, and that it tries nothing else.
 - `test/similar/playable_songs_test.dart` and `test/settings/similar_songs_test.dart`.
 - Two journeys ([End-to-end tests](end-to-end-tests.md)), on a made-up service too. No test asks the real one.

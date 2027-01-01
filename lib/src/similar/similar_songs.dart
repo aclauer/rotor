@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import 'package:rotor/src/lyrics/lrclib.dart';
@@ -31,18 +33,37 @@ class SimilarSong {
   String toString() => 'SimilarSong($uri)';
 }
 
+/// Ends a search that is no longer wanted.
+class Cancellation {
+  final Completer<void> _cancelled = Completer<void>();
+
+  bool get isCancelled => _cancelled.isCompleted;
+
+  /// Completes once it's cancelled.
+  Future<void> get whenCancelled => _cancelled.future;
+
+  void cancel() {
+    if (!isCancelled) {
+      _cancelled.complete();
+    }
+  }
+}
+
 /// No similar songs because the service couldn't be asked, such as while
-/// offline, rather than because it knows none.
+/// offline, or the search was cancelled, rather than because it knows none.
 class SimilarSongsUnavailable implements Exception {
   const SimilarSongsUnavailable();
 }
 
 /// Finds songs like another one.
 abstract interface class SimilarSongsSource {
-  /// Songs like [song], the most similar first, or none. Ends early, with
-  /// any result, once [cancelled] completes. Throws
-  /// [SimilarSongsUnavailable] when it can't tell.
-  Future<List<SimilarSong>> find(SongName song, {Future<void>? cancelled});
+  /// Songs like [song], the most similar first, or none. Throws
+  /// [SimilarSongsUnavailable] when it can't tell. Once [cancelled], it sends
+  /// nothing more, ends the request that runs, and throws it too.
+  Future<List<SimilarSong>> find(
+    SongName song, {
+    required Cancellation cancelled,
+  });
 }
 
 /// Chooses among similar songs.

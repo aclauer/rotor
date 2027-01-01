@@ -438,13 +438,8 @@ class FakeSpotify {
       case ('GET', ['tracks', final String id]):
         final Json? track = catalog.tracks['spotify:track:$id'];
         return track == null ? _refuse(404) : _json(track);
-      case ('GET', ['tracks']):
-        return _json(<String, Object?>{
-          'tracks': <Json>[
-            for (final String id in query['ids']!.split(','))
-              catalog.songs[int.parse(id.substring(4))],
-          ],
-        });
+      case ('GET', ['tracks', final String id]) when id.startsWith('copy'):
+        return _json(catalog.songs[int.parse(id.substring(4))]);
       case ('GET', ['albums', final String id, 'tracks']):
         return page(catalog.albumSongs[id]!);
       case ('GET', ['me', 'following']):

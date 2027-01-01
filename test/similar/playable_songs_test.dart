@@ -31,14 +31,17 @@ void main() {
     'is_playable': isPlayable,
   };
 
-  (SpotifyWebApi, List<Uri>) api(Object? answer, {int status = 200}) {
+  (SpotifyWebApi, List<Uri>) api(Object? Function(String path) answer) {
     final List<Uri> asked = <Uri>[];
     return (
       SpotifyWebApi(
         auth: FakeSpotifyAuth(loggedIn: true),
         httpClient: MockClient((http.Request request) async {
           asked.add(request.url);
-          return http.Response(jsonEncode(answer), status);
+          final Object? body = answer(request.url.path);
+          return body is int
+              ? http.Response('{}', body)
+              : http.Response(jsonEncode(body), 200);
         }),
         delay: (_) async {},
       ),
@@ -46,37 +49,65 @@ void main() {
     );
   }
 
-  test('keeps the songs that can play and have the same title', () async {
-    final (SpotifyWebApi spotify, List<Uri> asked) = api(<String, Object?>{
-      'tracks': <Object?>[
-        // Another copy, which plays in the user's country.
-        track('a2', 'First - Remastered 2011'),
-        track('b', 'Second', isPlayable: false),
-        track('c', 'Something Else'),
-        null,
-      ],
-    });
+  Future<List<String>> from(SpotifyWebApi spotify) async => <String>[
+    for (final SimilarSong song in await PlayableSongs.from(
+      spotify,
+      songs,
+      Cancellation(),
+    ))
+      song.uri,
+  ];
 
-    final List<SimilarSong> kept = await PlayableSongs.check(spotify, songs);
+  test('asks about one song when the first can play', () async {
+    final (SpotifyWebApi spotify, List<Uri> asked) = api(
+      // Another copy, which plays in the user's country.
+      (_) => track('a2', 'First - Remastered 2011'),
+    );
 
-    expect(kept.map((SimilarSong song) => song.uri), <String>[
+    expect(await from(spotify), <String>[
       'spotify:track:a2',
+      'spotify:track:b',
+      'spotify:track:c',
+      'spotify:track:d',
     ]);
-    expect(asked.single.path, '/v1/tracks');
+    expect(asked.single.path, '/v1/tracks/a');
     expect(asked.single.queryParameters, <String, String>{
-      'ids': 'a,b,c,d',
       'market': 'from_token',
     });
   });
 
-  test('takes them all when Spotify does not say', () async {
-    for (final (Object? answer, int status) in <(Object?, int)>[
-      (<String, Object?>{}, 404),
-      (<String, Object?>{'tracks': null}, 200),
-      (<String, Object?>{'tracks': <Object?>[]}, 200),
-    ]) {
-      final (SpotifyWebApi spotify, _) = api(answer, status: status);
-      expect(await PlayableSongs.check(spotify, songs), songs);
-    }
+  test('starts at the first song that can play under its title', () async {
+    final (SpotifyWebApi spotify, _) = api(
+      (String path) => switch (path) {
+        '/v1/tracks/a' => track('a', 'First', isPlayable: false),
+        '/v1/tracks/b' => track('b', 'Something Else'),
+        _ => track('c', 'Third'),
+      },
+    );
+
+    expect(await from(spotify), <String>['spotify:track:c', 'spotify:track:d']);
+  });
+
+  test('has none when the first few can not play', () async {
+    final (SpotifyWebApi spotify, List<Uri> asked) = api((_) => 404);
+
+    expect(await from(spotify), isEmpty);
+    expect(asked, hasLength(PlayableSongs.maxChecks));
+  });
+
+  test('throws when Spotify can not be asked', () async {
+    final (SpotifyWebApi spotify, _) = api((_) => 403);
+
+    await expectLater(from(spotify), throwsException);
+  });
+
+  test('asks nothing once cancelled', () async {
+    final (SpotifyWebApi spotify, List<Uri> asked) = api((_) => 404);
+
+    expect(
+      await PlayableSongs.from(spotify, songs, Cancellation()..cancel()),
+      isEmpty,
+    );
+    expect(asked, isEmpty);
   });
 }

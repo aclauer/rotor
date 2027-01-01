@@ -1,50 +1,68 @@
-import 'package:flutter/foundation.dart';
-
 import 'package:rotor/src/similar/similar_songs.dart';
+import 'package:rotor/src/spotify/spotify_api_exception.dart';
+import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_web_api.dart';
 
-/// Which of some similar songs the user can play on Spotify.
+/// What Spotify is asked about songs found elsewhere.
 abstract final class PlayableSongs {
-  /// The most songs Spotify takes in one request.
-  static const int maxSongs = 50;
+  /// How many songs are looked at to find one that can play.
+  static const int maxChecks = 3;
 
-  /// The songs of [songs] that Spotify has under the same title and can play
-  /// for the user, in the same order. It's one request. If it fails, they
-  /// are all taken to be playable. Nothing is kept.
-  static Future<List<SimilarSong>> check(
+  /// [songs] from the first one on that Spotify has under the same title and
+  /// can play for the user. It takes one request for each song looked at,
+  /// usually one in all. None when the first [maxChecks] can't play, or once
+  /// [cancelled]. Throws when Spotify can't be asked. Nothing is kept.
+  ///
+  /// The songs after that one aren't checked.
+  static Future<List<SimilarSong>> from(
     SpotifyWebApi api,
     List<SimilarSong> songs,
+    Cancellation cancelled,
   ) async {
-    final List<SimilarSong> asked = songs.take(maxSongs).toList();
-    if (asked.isEmpty) {
-      return asked;
-    }
-    final Object? tracks;
-    try {
-      final Map<String, Object?> answer = await api.getJson(
-        api.endpoint('tracks', <String, String>{
-          'ids': asked
-              .map((SimilarSong song) => song.uri.split(':').last)
-              .join(','),
-          // The user's country, so Spotify says what can't play there, and
-          // swaps in playable copies.
-          'market': 'from_token',
-        }),
-      );
-      tracks = answer['tracks'];
-    } on Object catch (error) {
-      debugPrint("Similar songs: couldn't check them: ${error.runtimeType}");
-      return asked;
-    }
-    if (tracks is! List<Object?> || tracks.length != asked.length) {
-      return asked;
-    }
-    return <SimilarSong>[
-      for (final (int i, SimilarSong song) in asked.indexed)
-        if (SpotifyTrack.tryParse(tracks[i]) case final SpotifyTrack track
-            when SimilarPicker.sameTitle(track.name, song.title))
+    for (final (int i, SimilarSong song) in songs.take(maxChecks).indexed) {
+      if (cancelled.isCancelled) {
+        break;
+      }
+      final SpotifyTrack? track;
+      try {
+        track = SpotifyTrack.tryParse(
+          await api.getJson(
+            api.endpoint(
+              'tracks/${song.uri.split(':').last}',
+              // The user's country, so Spotify says whether the song can play
+              // there, or swaps in a copy that can.
+              <String, String>{'market': 'from_token'},
+            ),
+          ),
+        );
+      } on SpotifyApiNotFound {
+        continue;
+      }
+      if (track != null && SimilarPicker.sameTitle(track.name, song.title)) {
+        return <SimilarSong>[
           SimilarSong(uri: track.uri, title: track.name, artist: song.artist),
-    ];
+          ...songs.skip(i + 1),
+        ];
+      }
+    }
+    return const <SimilarSong>[];
+  }
+
+  /// The songs of the album at [albumUri], in order. It's one request for
+  /// most albums.
+  static Future<List<SpotifyTrack>> ofAlbum(
+    SpotifyLibrary library,
+    String albumUri,
+  ) async {
+    final List<SpotifyTrack> songs = <SpotifyTrack>[];
+    SpotifyPage<SpotifyTrack>? page = await library.albumTracks(
+      SpotifyAlbum(id: albumUri.split(':').last, uri: albumUri, name: ''),
+    );
+    while (page != null) {
+      songs.addAll(page.items);
+      page = page.hasNext ? await page.next() : null;
+    }
+    return songs;
   }
 }

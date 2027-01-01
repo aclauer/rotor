@@ -235,6 +235,21 @@ class PlayerState {
   );
 }
 
+/// A [Playback] that can go on with other music by itself, when the user
+/// asked for nothing.
+abstract interface class GoesOn implements Playback {
+  /// Plays [list] in place of what would play on, where the music plays now,
+  /// and answers whether Spotify took it.
+  ///
+  /// Unlike [play], it isn't a selection: it connects to nothing, opens
+  /// nothing, moves the music to no other device, and tries nothing else when
+  /// it fails. A failure is no error for the user, and what plays goes on.
+  ///
+  /// It does nothing while a command waits or runs, and [isWanted] is asked
+  /// before each request. A command given meanwhile runs after it.
+  Future<bool> goOn(PlayTrackList list, {required bool Function() isWanted});
+}
+
 /// What to play.
 @immutable
 sealed class PlayRequest {

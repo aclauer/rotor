@@ -99,7 +99,7 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 /// plays, and when it changes. A failure is only logged and tried once more
 /// with the episode's next state; otherwise the episode plays at the speed
 /// Spotify has. Null leaves Spotify's speed alone: nothing is sent.
-class SpotifyPlayback implements Playback {
+class SpotifyPlayback implements GoesOn {
   SpotifyPlayback({
     required this._remote,
     required this._auth,
@@ -192,6 +192,9 @@ class SpotifyPlayback implements Playback {
 
   /// How many commands were queued so far.
   int _queuedCommands = 0;
+
+  /// How many of them wait or run.
+  int _runningCommands = 0;
 
   /// The last selection queued, while it can still be replaced: it hasn't
   /// started, and nothing was queued after it.
@@ -385,6 +388,33 @@ class SpotifyPlayback implements Playback {
     } finally {
       unawaited(states.cancel());
     }
+  }
+
+  /// Only through the Web API on Spotify's active device, which is what App
+  /// Remote reports.
+  @override
+  Future<bool> goOn(
+    PlayTrackList list, {
+    required bool Function() isWanted,
+  }) async {
+    final SpotifyWebPlayer? webPlayer = _webPlayer;
+    bool isConnected() =>
+        !_disposed && _state.value.connection == PlaybackConnection.connected;
+    if (webPlayer == null || _runningCommands > 0 || !isConnected()) {
+      return false;
+    }
+    bool plays = false;
+    final int commands = _queuedCommands + 1;
+    await _enqueue(() async {
+      final WebPlayPath? path = await webPlayer.play(
+        list,
+        isWanted: () =>
+            commands == _queuedCommands && isConnected() && isWanted(),
+        onActiveDevice: true,
+      );
+      plays = path != null;
+    });
+    return plays;
   }
 
   /// Whether [request] goes through the Web API first: any selection while
@@ -672,6 +702,7 @@ class SpotifyPlayback implements Playback {
   Future<void> _enqueue(Future<void> Function() command) {
     final int failedConnections = _failedConnections;
     _queuedCommands++;
+    _runningCommands++;
     if (_reconnecting &&
         _state.value.connection == PlaybackConnection.disconnected) {
       // Someone waits for the quiet reconnect now: it isn't quiet anymore.
@@ -691,7 +722,9 @@ class SpotifyPlayback implements Playback {
       }
     });
     // [done] never fails, but keep the queue going whatever happens.
-    _tail = done.catchError((Object _) {});
+    _tail = done
+        .catchError((Object _) {})
+        .whenComplete(() => _runningCommands--);
     return _tail;
   }
 

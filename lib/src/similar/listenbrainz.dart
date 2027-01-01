@@ -75,22 +75,13 @@ class ListenBrainzSource implements SimilarSongsSource {
   @override
   Future<List<SimilarSong>> find(
     SongName song, {
-    Future<void>? cancelled,
+    required Cancellation cancelled,
   }) async {
     final List<SimilarSong>? kept = _kept.remove(song);
     if (kept != null) {
       return _kept[song] = kept;
     }
-    bool isCancelled = false;
-    unawaited(cancelled?.then((_) => isCancelled = true));
-    final List<SimilarSong>? found = await _find(
-      song,
-      cancelled,
-      () => isCancelled,
-    );
-    if (found == null || isCancelled) {
-      return const <SimilarSong>[];
-    }
+    final List<SimilarSong> found = await _find(song, cancelled);
     _kept[song] = found;
     if (_kept.length > maxKept) {
       _kept.remove(_kept.keys.first);
@@ -98,12 +89,7 @@ class ListenBrainzSource implements SimilarSongsSource {
     return found;
   }
 
-  /// The songs, or null once [isCancelled].
-  Future<List<SimilarSong>?> _find(
-    SongName song,
-    Future<void>? cancelled,
-    bool Function() isCancelled,
-  ) async {
+  Future<List<SimilarSong>> _find(SongName song, Cancellation cancelled) async {
     final String title = LrclibSource.plainTitle(song.title);
     final List<Map<String, Object?>> names = await _post(
       'acr-lookup/json',
@@ -117,8 +103,8 @@ class ListenBrainzSource implements SimilarSongsSource {
       cancelled,
     );
     final String? id = _bestMatch(names);
-    if (id == null || isCancelled()) {
-      return isCancelled() ? null : const <SimilarSong>[];
+    if (id == null) {
+      return const <SimilarSong>[];
     }
     final List<Map<String, Object?>> similar = await _post(
       'similar-recordings/json',
@@ -144,8 +130,8 @@ class ListenBrainzSource implements SimilarSongsSource {
           artist: (Map<String, Object?> row) =>
               row['artist_credit_name']! as String,
         );
-    if (best.isEmpty || isCancelled()) {
-      return isCancelled() ? null : const <SimilarSong>[];
+    if (best.isEmpty) {
+      return const <SimilarSong>[];
     }
     final List<Map<String, Object?>> ids = await _post(
       'spotify-id-from-mbid/json',
@@ -206,8 +192,11 @@ class ListenBrainzSource implements SimilarSongsSource {
   Future<List<Map<String, Object?>>> _post(
     String path,
     List<Object> body,
-    Future<void>? cancelled,
+    Cancellation cancelled,
   ) async {
+    if (cancelled.isCancelled) {
+      throw const SimilarSongsUnavailable();
+    }
     if (_waitUntil?.isAfter(clock.now()) ?? false) {
       throw const SimilarSongsUnavailable();
     }
@@ -219,13 +208,16 @@ class ListenBrainzSource implements SimilarSongsSource {
       }
     }
 
-    unawaited(cancelled?.then((_) => end()));
+    unawaited(cancelled.whenCancelled.then((_) => end()));
     try {
-      return await _send(
+      final List<Map<String, Object?>> rows = await _send(
         _baseUrl.resolve(path),
         jsonEncode(body),
         done.future,
       ).timeout(timeout);
+      return cancelled.isCancelled
+          ? throw const SimilarSongsUnavailable()
+          : rows;
     } on TimeoutException {
       throw const SimilarSongsUnavailable();
     } on http.ClientException {

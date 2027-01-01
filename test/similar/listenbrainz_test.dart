@@ -26,7 +26,10 @@ void main() {
   });
 
   test('finds songs in three requests', () async {
-    final List<SimilarSong> found = await source.find(song);
+    final List<SimilarSong> found = await source.find(
+      song,
+      cancelled: Cancellation(),
+    );
 
     expect(service.paths, <String>[
       '/acr-lookup/json',
@@ -45,7 +48,7 @@ void main() {
   });
 
   test('sends only the title, the artists and a generic client name', () async {
-    await source.find(song);
+    await source.find(song, cancelled: Cancellation());
 
     for (final http.Request request in service.requests) {
       expect(request.url.scheme, 'https');
@@ -78,7 +81,7 @@ void main() {
     'takes the match for all artists before the one for the first',
     () async {
       service.matches = <int>[1, 0];
-      await source.find(song);
+      await source.find(song, cancelled: Cancellation());
 
       expect(service.requests[1].body, contains('match-0'));
     },
@@ -95,7 +98,10 @@ void main() {
       ('Three', 'Same & Other'),
       ('Four', 'Different'),
     ];
-    final List<SimilarSong> found = await source.find(song);
+    final List<SimilarSong> found = await source.find(
+      song,
+      cancelled: Cancellation(),
+    );
 
     expect(found.map((SimilarSong song) => song.title), <String>[
       'One',
@@ -108,7 +114,10 @@ void main() {
     service.ids[0] = <Object?>[];
     service.ids[1] = <Object?>['not an id', 3, FakeListenBrainz.spotifyId(1)];
     service.ids[2] = null;
-    final List<SimilarSong> found = await source.find(song);
+    final List<SimilarSong> found = await source.find(
+      song,
+      cancelled: Cancellation(),
+    );
 
     expect(found, hasLength(8));
     expect(found.first.title, 'Similar 1');
@@ -117,21 +126,21 @@ void main() {
   test('knows nothing like a song it has no match for', () async {
     service.matches = <int>[];
 
-    expect(await source.find(song), isEmpty);
+    expect(await source.find(song, cancelled: Cancellation()), isEmpty);
     expect(service.paths, hasLength(1));
   });
 
   test('asks about a song once, but again after a failure', () async {
     service.status = 500;
     await expectLater(
-      source.find(song),
+      source.find(song, cancelled: Cancellation()),
       throwsA(isA<SimilarSongsUnavailable>()),
     );
     service.status = 200;
-    await source.find(song);
+    await source.find(song, cancelled: Cancellation());
     expect(service.paths, hasLength(4));
 
-    expect(await source.find(song), hasLength(10));
+    expect(await source.find(song, cancelled: Cancellation()), hasLength(10));
     expect(service.paths, hasLength(4));
   });
 
@@ -140,19 +149,19 @@ void main() {
       ..status = 429
       ..retryAfter = '30';
     await expectLater(
-      source.find(song),
+      source.find(song, cancelled: Cancellation()),
       throwsA(isA<SimilarSongsUnavailable>()),
     );
     service.status = 200;
     await Future<void>.delayed(const Duration(seconds: 29));
     await expectLater(
-      source.find(song),
+      source.find(song, cancelled: Cancellation()),
       throwsA(isA<SimilarSongsUnavailable>()),
     );
     expect(service.paths, hasLength(1));
 
     await Future<void>.delayed(const Duration(seconds: 2));
-    expect(await source.find(song), hasLength(10));
+    expect(await source.find(song, cancelled: Cancellation()), hasLength(10));
   });
 
   test('gives up on a slow, unreachable or broken service', () async {
@@ -166,23 +175,24 @@ void main() {
               http.Response('[${' ' * ListenBrainzSource.maxBytes}]', 200),
         ]) {
       await expectLater(
-        ListenBrainzSource(MockClient(answer)).find(song),
+        ListenBrainzSource(MockClient(answer))
+            .find(song, cancelled: Cancellation()),
         throwsA(isA<SimilarSongsUnavailable>()),
       );
     }
   });
 
   test('asks nothing more once cancelled', () async {
-    final Completer<void> cancelled = Completer<void>();
+    final Cancellation cancelled = Cancellation();
     service.delay = const Duration(seconds: 1);
     final Future<List<SimilarSong>> finding = source.find(
       song,
-      cancelled: cancelled.future,
+      cancelled: cancelled,
     );
     await Future<void>.delayed(const Duration(milliseconds: 500));
-    cancelled.complete();
+    cancelled.cancel();
 
-    expect(await finding, isEmpty);
+    await expectLater(finding, throwsA(isA<SimilarSongsUnavailable>()));
     expect(service.paths, hasLength(1));
   });
 }
