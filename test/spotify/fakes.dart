@@ -15,12 +15,19 @@ class InMemoryTokenStore implements TokenStore {
   SpotifyTokens? tokens;
   int writes = 0;
 
+  /// Thrown by [write], if set.
+  Exception? writeError;
+
   @override
   Future<SpotifyTokens?> read() async => tokens;
 
   @override
   Future<void> write(SpotifyTokens tokens) async {
     writes++;
+    final Exception? error = writeError;
+    if (error != null) {
+      throw error;
+    }
     this.tokens = tokens;
   }
 
@@ -85,6 +92,9 @@ class FakeSpotifyAuth implements SpotifyAuth {
   /// What [grantedScopes] answers.
   Set<String>? scopes;
 
+  /// What [grantedScopes] answers after the next successful [logIn], if set.
+  Set<String>? newScopes;
+
   @override
   Future<bool> isLoggedIn() async => loggedIn;
 
@@ -94,12 +104,14 @@ class FakeSpotifyAuth implements SpotifyAuth {
   @override
   Future<void> logIn() async {
     logInCalls++;
+    await logInGate?.future;
     final SpotifyAuthException? error = logInError;
     if (error != null) {
       logInError = null;
       throw error;
     }
     loggedIn = true;
+    scopes = newScopes ?? scopes;
   }
 
   @override
@@ -118,6 +130,9 @@ class FakeSpotifyAuth implements SpotifyAuth {
         ? 'fake-access-token'
         : 'fake-access-token-$forceRefreshCalls';
   }
+
+  /// Holds [logIn] back until completed, if set.
+  Completer<void>? logInGate;
 
   /// Holds [logOut] back until completed, if set.
   Completer<void>? logOutGate;
@@ -238,6 +253,10 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
           orElse: () => throw const SpotifyApiNotFound(),
         );
   }
+
+  @override
+  Future<SpotifyPage<SpotifyTrack>> savedTracksFrom(int offset) =>
+      _page('savedTracksFrom', savedTrackList, offset);
 
   @override
   Future<SpotifyPage<SpotifyAlbum>> savedAlbums() =>
