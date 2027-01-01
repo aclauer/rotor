@@ -868,6 +868,7 @@ abstract final class SpotifyMenus {
     ),
     art: art,
     onHold: onHold,
+    startsBelow: true,
   );
 
   /// [source] below a row that shuffles [uri], with [art] and [onHold].
@@ -877,10 +878,12 @@ abstract final class SpotifyMenus {
     ListSource source, {
     required ItemArt art,
     void Function(BuildContext context)? onHold,
+    bool startsBelow = false,
   }) => ShuffleListSource(
     source,
     ShuffleList.row(uri, art: art, onHold: onHold),
     account: spotify.account,
+    startsBelow: startsBelow,
   );
 
   /// The detail of a song in [album]'s song list: its length, as on an

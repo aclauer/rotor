@@ -353,6 +353,7 @@ class ListRows {
     this.errorMessage,
     this.emptyMessage,
     this.order = 0,
+    this.start = 0,
     this.letters,
   }) : assert(
          letters == null || letters.length == items.length,
@@ -399,9 +400,13 @@ class ListRows {
   final String? emptyMessage;
 
   /// Which order the rows are in. A source that puts its rows in a new
-  /// order changes it, and the list screen then goes back to the first
-  /// row, so the highlight never lands on a different item.
+  /// order changes it, and the list screen then goes back to the [start], so
+  /// the highlight never lands on a different item.
   final int order;
+
+  /// The row the highlight starts on, when the list opens and in a new
+  /// [order]. The rows above it are in view then.
+  final int start;
 
   /// The letter each row is filed under, one per item, for a list in
   /// alphabetical order, or null for a list in any other order. While the
@@ -418,6 +423,7 @@ class ListRows {
           errorMessage: errorMessage,
           emptyMessage: emptyMessage,
           order: order,
+          start: start,
           letters: letters,
         );
 }

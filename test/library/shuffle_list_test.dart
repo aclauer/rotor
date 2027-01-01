@@ -191,9 +191,9 @@ void main() {
       await start(tester);
       await go(tester, path);
       expect(_titles(tester).first, ShuffleList.title);
-      expect(_selected(tester), 0);
       expect(find.byKey(ListRow.playMarkerKey), findsOneWidget);
 
+      await highlight(tester, ShuffleList.title);
       await pressCenter(tester);
       expect(playback.requests, <PlayRequest>[PlayRequest.shuffle(uri)]);
       expect(_title(tester), 'Now Playing');
@@ -323,7 +323,7 @@ void main() {
         'hint says', (WidgetTester tester) async {
       await start(tester, settings: RotorSettings.inMemory());
       await go(tester, path);
-      expect(_titles(tester)[_selected(tester)], ShuffleList.title);
+      await highlight(tester, ShuffleList.title);
       await tester.pump(HoldHint.rest);
       expect(find.text(HoldHint.text), findsOneWidget);
 
@@ -353,6 +353,7 @@ void main() {
   ) async {
     await start(tester, settings: RotorSettings.inMemory());
     await go(tester, <String>['Music', 'Playlists', 'Grown']);
+    await highlight(tester, ShuffleList.title);
     await tester.pump(HoldHint.rest);
     expect(find.text(HoldHint.text), findsNothing);
 
@@ -385,6 +386,7 @@ void main() {
   ) async {
     await start(tester);
     await go(tester, kinds['an album']!.$1);
+    await highlight(tester, ShuffleList.title);
     playback.error = const PlayRefused();
     await pressCenter(tester);
 
@@ -418,6 +420,7 @@ void main() {
     usePhone(tester, narrowPhone);
     await tester.pumpAndSettle();
     await go(tester, kinds['an album']!.$1);
+    await highlight(tester, ShuffleList.title);
 
     expect(tester.takeException(), isNull);
     final RenderParagraph drawn = tester.renderObject(
@@ -446,6 +449,7 @@ void main() {
   ) async {
     await start(tester);
     await go(tester, kinds['an album']!.$1);
+    await highlight(tester, ShuffleList.title);
     playback.playGate = Completer<void>();
     await pressCenter(tester);
     await pressCenter(tester);
@@ -469,6 +473,7 @@ void main() {
   ) async {
     await start(tester);
     await go(tester, kinds['an album']!.$1);
+    await highlight(tester, ShuffleList.title);
     playback.playGate = Completer<void>();
     await pressCenter(tester);
     await go(tester, <String>['Song 2', ShuffleList.title]);
@@ -568,6 +573,110 @@ void main() {
       }
     });
   }
+
+  group('the highlight starts', () {
+    for (final String kind in <String>['a playlist', 'an album']) {
+      testWidgets('on the first song of $kind, so a press plays it in order, '
+          'with Shuffle in view above', (WidgetTester tester) async {
+        final (List<String> path, String uri) = kinds[kind]!;
+        await start(tester);
+        await go(tester, path);
+        expect(_titles(tester), <String>[
+          ShuffleList.title,
+          'Song 1',
+          'Song 2',
+          'Song 3',
+        ]);
+        expect(_selected(tester), 1);
+        expect(
+          tester.getRect(find.byType(ListRow).first).top,
+          greaterThanOrEqualTo(tester.getRect(find.byType(TitleBar)).bottom),
+        );
+
+        await pressCenter(tester);
+        expect(playback.requests, <PlayRequest>[
+          PlayRequest.inContext(
+            contextUri: uri,
+            trackUri: 'spotify:track:Song 1',
+            index: 0,
+            trackName: 'Song 1',
+          ),
+        ]);
+        await finish(tester);
+      });
+    }
+
+    testWidgets('on Shuffle for an artist, whose other rows play nothing', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await go(tester, kinds['an artist']!.$1);
+      expect(_selected(tester), 0);
+    });
+
+    testWidgets('on the first song once it loads, also after an error', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await go(tester, <String>['Music', 'Playlists']);
+      await highlight(tester, 'Mine');
+      library.gate = Completer<void>();
+      library.errors['playlistTracks'] = const SpotifyApiFailed(500);
+      await pressCenter(tester);
+      // The wheel moves nothing while there are no rows.
+      await turnWheel(tester, 2);
+      library.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(_titles(tester), isEmpty);
+
+      library.errors.clear();
+      now = now.add(const Duration(seconds: 2));
+      await pressCenter(tester);
+      expect(_titles(tester), hasLength(4));
+      expect(_selected(tester), 1);
+    });
+
+    testWidgets(
+      'once: pages that come later leave it where the user moved it',
+      (WidgetTester tester) async {
+        await start(
+          tester,
+          from: FakeSpotifyLibrary(
+            pageSize: 30,
+            savedAlbumList: <SpotifyAlbum>[_album('long', 'Long')],
+            albumTrackLists: <String, List<SpotifyTrack>>{'long': _songs(90)},
+          ),
+        );
+        await go(tester, <String>['Music', 'Albums', 'Long']);
+        expect(_selected(tester), 1);
+        for (final (int steps, int at) in <(int, int)>[(-1, 0), (14, 14)]) {
+          final Completer<void> gate = library.gate = Completer<void>();
+          final int loaded = library.pagesLoaded['albumTracks']!;
+          await turnWheel(tester, steps);
+          expect(_selected(tester), at);
+          gate.complete();
+          library.gate = null;
+          await tester.pumpAndSettle();
+          expect(_selected(tester), at);
+          if (steps > 0) {
+            expect(library.pagesLoaded['albumTracks'], greaterThan(loaded));
+          }
+        }
+      },
+    );
+
+    testWidgets('over when a logout takes Shuffle off', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await go(tester, kinds['an album']!.$1);
+      await highlight(tester, 'Song 3');
+      await spotify.account.logOut();
+      await tester.pumpAndSettle();
+      expect(_titles(tester), isNot(contains(ShuffleList.title)));
+      expect(_selected(tester), 0);
+    });
+  });
 
   testWidgets('one song, no song and podcasts have no Shuffle', (
     WidgetTester tester,
@@ -734,6 +843,7 @@ void main() {
         rows,
         ShuffleList.row('spotify:album:a'),
         account: spotify.account,
+        startsBelow: true,
       );
       addTearDown(source.dispose);
     }
@@ -745,11 +855,15 @@ void main() {
       final Object error = Exception('later page');
       await build(ListRows(items: _two, error: error, errorMessage: 'No'));
       expect(titles(), <String>['Shuffle', 'One', 'Two']);
+      expect(source.value.start, 1);
+      // Kept by a list that sets the order of its rows.
+      expect(source.value.inOrder(9).start, 1);
       expect(source.value.error, error);
       expect(source.value.errorMessage, 'No');
 
       rows.value = const ListRows(emptyMessage: 'No songs');
       expect(titles(), isEmpty);
+      expect(source.value.start, 0);
       expect(source.value.emptyMessage, 'No songs');
 
       source.request(7);
@@ -759,6 +873,7 @@ void main() {
     test('shows above one row only while more load, and then stays', () async {
       await build(ListRows(items: _two.sublist(0, 1)));
       expect(titles(), <String>['One']);
+      expect(source.value.start, 0);
 
       await build(ListRows(items: _two.sublist(0, 1), isLoading: true));
       expect(titles(), <String>['Shuffle', 'One']);

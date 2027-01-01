@@ -38,19 +38,13 @@ void main() {
     for (final Json saved in spotify.catalog.savedSongs) nameOf(saved['track']),
   ];
 
-  /// Plays the first song of the open album or playlist, below Shuffle.
-  Future<void> playFirstSong(RotorRobot rotor) async {
-    await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 2);
-    await rotor.turn(1);
-    await rotor.center();
-  }
-
   /// Plays an album and goes back to the main menu, which leaves Rotor
   /// connected to Spotify. Only then does a list without a Spotify URI, such
   /// as search results, play on after its first song on a fresh install.
   Future<void> connect(RotorRobot rotor) async {
     await rotor.go(<String>['Music', 'Albums', 'Rain Check']);
-    await playFirstSong(rotor);
+    await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 1);
+    await rotor.center();
     await rotor.seeScreen('Now Playing');
     await rotor.home();
   }
@@ -128,7 +122,7 @@ void main() {
       await rotor.go(<String>['Music', 'Playlists', 'Twice Around']);
       // Shuffle comes first.
       await rotor.waitUntil('4 songs', () => rotor.rowTitles.length == 5);
-      await rotor.turn(3);
+      await rotor.turn(2);
       expect(rotor.highlighted, songs[2]);
       await rotor.center();
       await rotor.seeNowPlaying(songs[2]);
@@ -310,7 +304,8 @@ void main() {
     ) async {
       final RotorRobot rotor = await RotorRobot.install(tester);
       await rotor.go(<String>['Music', 'Albums', 'Rain Check']);
-      await playFirstSong(rotor);
+      await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 1);
+      await rotor.center();
       await rotor.seeScreen('Now Playing');
 
       final Json other = rotor.spotify.catalog.albumSongs['album3']!.first;
@@ -481,8 +476,11 @@ void main() {
       ) async {
         final RotorRobot rotor = await RotorRobot.install(tester);
         await rotor.go(<String>['Music', ...path]);
-        await rotor.waitUntil('Shuffle', () => rotor.highlighted == 'Shuffle');
-        await rotor.center();
+        await rotor.waitUntil('the rows', () => rotor.rowTitles.length > 2);
+        // Above the first song, in view.
+        expect(rotor.rowTitles.first, 'Shuffle');
+        expect(rotor.highlighted == 'Shuffle', kind == 'an artist');
+        await rotor.choose('Shuffle');
         await rotor.seeScreen('Now Playing');
         expect(rotor.player.shuffle, isTrue);
         expect(rotor.player.contextUri, uri);
@@ -532,7 +530,7 @@ void main() {
         if (name == 'Rainy Commute') {
           // Holding Shuffle on its own screen opens the same options.
           await rotor.center();
-          await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 2);
+          await rotor.highlight('Shuffle');
           final int plays = rotor.spotify.plays;
           expect(plays, greaterThan(0));
           await rotor.holdCenter();
@@ -563,7 +561,7 @@ void main() {
         rotor.spotify.catalog.albumSongs['album3']!,
       );
       await rotor.choose('Kitchen Radio');
-      await rotor.waitUntil('Shuffle', () => rotor.highlighted == 'Shuffle');
+      await rotor.highlight('Shuffle');
 
       // Holding Shuffle there opens the same options and plays nothing.
       final int plays = rotor.spotify.plays;
@@ -634,7 +632,8 @@ void main() {
       rotor.player.seek(const Duration(minutes: 5));
       await rotor.home();
       await rotor.go(<String>['Music', 'Albums', 'Rain Check']);
-      await playFirstSong(rotor);
+      await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 1);
+      await rotor.center();
       await rotor.waitUntil('a song to play', () => !rotor.player.isEpisode);
       await rotor.home();
       await rotor.go(<String>['Podcasts', 'The Lost Umbrella']);
@@ -1037,7 +1036,8 @@ void main() {
       await rotor.go(<String>['Settings', 'Background Updates']);
       await rotor.home();
       await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio']);
-      await playFirstSong(rotor);
+      await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 1);
+      await rotor.center();
       await rotor.seeScreen('Now Playing');
       expect(rotor.keepaliveRuns, isFalse);
 
@@ -1057,7 +1057,8 @@ void main() {
     ) async {
       final RotorRobot rotor = await RotorRobot.install(tester);
       await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio']);
-      await playFirstSong(rotor);
+      await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 1);
+      await rotor.center();
       await rotor.seeScreen('Now Playing');
       final String song = rotor.player.currentName!;
 
@@ -1103,7 +1104,8 @@ void main() {
         prepare: (FakeSpotify spotify) => spotify.installed = false,
       );
       await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio']);
-      await playFirstSong(rotor);
+      await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 1);
+      await rotor.center();
       await rotor.see("Spotify isn't installed.");
       expect(rotor.title, 'Kitchen Radio');
       rotor.spotify
@@ -1217,7 +1219,8 @@ void main() {
     ) async {
       final RotorRobot rotor = await RotorRobot.install(tester);
       await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio']);
-      await playFirstSong(rotor);
+      await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 1);
+      await rotor.center();
       await rotor.seeScreen('Now Playing');
 
       await rotor.holdMenu();
