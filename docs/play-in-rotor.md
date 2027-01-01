@@ -1,6 +1,6 @@
 # The Play in Rotor setting
 
-Settings → Play in Rotor makes songs play in Rotor itself instead of the Spotify app. It's on until the user turns it off (`PlayInRotor`, `lib/src/settings/play_in_rotor.dart`). While it's off, playback works exactly as described in [Playback](playback.md), and nothing below runs.
+Settings → Play in Rotor makes songs play in Rotor itself instead of the Spotify app. It's on until the user turns it off (`PlayInRotor`, `lib/src/settings/play_in_rotor.dart`). Only iOS has a player for it: on Android the row is hidden and the setting counts as off. While it's off, playback works exactly as described in [Playback](playback.md), and nothing below runs.
 
 ## Who plays
 
@@ -11,10 +11,13 @@ Settings → Play in Rotor makes songs play in Rotor itself instead of the Spoti
 | A song, album, playlist or Shuffle Songs, from any menu | Rotor ([`RotorPlayback`](rotor-playback.md)) |
 | The same, while another device plays, such as a speaker | that device ([`ConnectPlayback`](playback.md)), where the music stays |
 | An episode | the Spotify app, which can change its speed |
-| What Rotor can't play | the Spotify app, see below |
+| A song or list, when Rotor can't play at all | the Spotify app, see below |
 
 - **Looking for a device** is one `GET /me/player` before a selection, unless Rotor has a song loaded. It's given a second. Without an answer, music on a followed device stays there, and otherwise Rotor plays. A paused device, one that takes no commands, a phone (its Spotify app is what Rotor plays in place of) and an earlier Rotor that Spotify still lists don't count.
-- **What Rotor can't play** goes to the Spotify app (`PlaybackSwitch.playInstead`), which may have it downloaded: when Rotor is offline, or its player doesn't load or work even after a reload. That may open the Spotify app, so it's only done while Rotor is in front. What Spotify refuses, and a missing Premium or login, show their message instead. The next selection tries Rotor again, or goes straight to the Spotify app if Spotify still doesn't answer.
+- **When Rotor can't play a chosen song,** the Spotify app plays it, which may have it downloaded (`RotorPlayback.playChosen`, `CannotPlay`). That may open the Spotify app, so it takes one of two things: the phone has no network at all (`WebPlayer.isOffline`), or Rotor's player doesn't work even after it was loaded again. A slow network, a play Spotify doesn't answer or refuses, and a missing Premium or login show their message instead.
+  - **Only for a song or list the user chose.** ⏯, ⏭ and ⏮ show an error, and what Rotor does by itself, such as playing on after its page ended, never leads there.
+  - **Not if anything came since:** a newer selection plays instead, and after a button, such as a pause, or with Rotor in the background, only the error shows.
+  - **After that,** songs go straight to the Spotify app for as long as the phone is offline. When the player didn't work, they do for 5 minutes (`skipsRotorFor`), so each song doesn't wait for it in vain. Being back online after that, or coming back to Rotor after 30 seconds or more, ends it early.
 - **The buttons** go to whatever played last. It also looks once when the app opens, so ⏯ pauses a speaker that plays rather than taking its music.
 - **When another device takes over** from Rotor, Now Playing and the buttons follow it. Spotify may name it late, so it looks up to three times, over 6 seconds. Rotor is in charge again when it plays, or when no device is active.
 - **One change at a time.** The player in charge changes only in a queue, and a selection is handed over in it. A logout, or turning the setting off, ends the selections and buttons that still wait: they neither load the page again nor open Spotify. When Rotor takes over from the Spotify app, `SpotifyPlayback.release` drops what waits there.
