@@ -1256,6 +1256,7 @@ void main() {
         'Background Updates',
         'Sorting',
         'Podcasts',
+        'Similar Songs',
         'Engraving',
         'Speakers',
         'Spotify',

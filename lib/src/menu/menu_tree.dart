@@ -98,8 +98,8 @@ abstract final class MenuTree {
   );
 
   /// Settings: About, the toggles, which show On or Off and change with the
-  /// center button, Backlight, Sorting, Podcasts, Engraving, Speakers, then
-  /// the Spotify account.
+  /// center button, Backlight, Sorting, Podcasts, Similar Songs, Engraving,
+  /// Speakers, then the Spotify account.
   static const ListSpec settings = ListSpec(
     title: 'Settings',
     items: <ListItem>[
@@ -121,6 +121,11 @@ abstract final class MenuTree {
       ListItem(title: 'Background Updates', toggles: BoolSetting.keepalive),
       ListItem(title: 'Sorting', opens: sorting),
       ListItem(title: 'Podcasts', opens: podcastSettings),
+      ListItem(
+        title: 'Similar Songs',
+        showsChoiceOf: SwitchState.similarSongs,
+        opens: similarSongs,
+      ),
       // The engraving screen has text fields, so it isn't a list spec.
       ListItem(
         title: EngravingScreen.title,
@@ -177,6 +182,18 @@ abstract final class MenuTree {
         opens: ListSpec.source(title: 'Speed', source: _speeds),
       ),
     ],
+  );
+
+  /// Settings → Similar Songs: whether similar music follows a song from
+  /// Search, and what is sent to find it.
+  static const ListSpec similarSongs = ListSpec(
+    title: 'Similar Songs',
+    items: <ListItem>[
+      ListItem(title: 'After Search', toggles: BoolSetting.similarSongs),
+    ],
+    note:
+        'After a song from Search, similar music plays. To find it, Rotor '
+        "sends only the song's title and artist to ListenBrainz.",
   );
 
   /// The rows that choose the podcast speed.

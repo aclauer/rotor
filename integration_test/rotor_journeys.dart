@@ -582,8 +582,68 @@ void main() {
         );
         await playsInAlbum(rotor);
       });
+
+      testWidgets('also with Similar Songs off, when nothing is sent', (
+        WidgetTester tester,
+      ) async {
+        final RotorRobot rotor = await RotorRobot.install(
+          tester,
+          prepare: (FakeSpotify spotify) => spotify.knowsSimilarSongs = true,
+        );
+        await rotor.go(<String>['Settings', 'Similar Songs', 'After Search']);
+        await rotor.home();
+        await playsInAlbum(rotor);
+        expect(rotor.spotify.similarRequests, isEmpty);
+      });
     },
   );
+
+  testWidgets('similar songs follow a song from Search, and Previous goes back '
+      'to it', (WidgetTester tester) async {
+    final RotorRobot rotor = await RotorRobot.install(
+      tester,
+      prepare: (FakeSpotify spotify) => spotify.knowsSimilarSongs = true,
+    );
+    final Json chosen = rotor.spotify.catalog.albumSongs['album1']!.first;
+    await rotor.go(<String>['Music', 'Search']);
+    await rotor.seeScreen('Search');
+    await tester.enterText(find.byType(EditableText), nameOf(chosen));
+    await rotor.see(nameOf(chosen));
+    // Right after new results show, a press does nothing.
+    await tester.pump(SearchScreen.replacedPause);
+    await rotor.choose(nameOf(chosen));
+    await rotor.seeNowPlaying(nameOf(chosen));
+    await rotor.waitUntil(
+      'the similar songs',
+      () =>
+          rotor.spotify.similarRequests.length == 3 &&
+          rotor.spotify.requests.contains('GET tracks'),
+    );
+    // The song plays on in its album meanwhile.
+    expect(rotor.player.contextUri, 'spotify:album:album1');
+    expect(rotor.player.currentName, nameOf(chosen));
+    // Only its title and artist were sent.
+    expect(
+      rotor.spotify.similarRequests.first,
+      '/acr-lookup/json [{"artist_credit_name":"The Paper Lanterns",'
+      '"recording_name":"${nameOf(chosen)}"}]',
+    );
+
+    rotor.player.skipToEnd();
+    await rotor.waitUntil(
+      'a song by another artist',
+      () =>
+          rotor.player.contextUri == null &&
+          rotor.player.currentName != nameOf(chosen),
+    );
+    final List<String> upcoming = rotor.player.upcoming;
+    expect(upcoming, isNot(contains(FakeCatalog.uriOf(chosen))));
+    expect(upcoming.toSet(), hasLength(upcoming.length));
+    await rotor.seeNowPlaying(rotor.player.currentName!);
+
+    await rotor.previous();
+    await rotor.seeNowPlaying(nameOf(chosen));
+  });
 
   testWidgets('typing on and pressing quickly in Search never plays a song of '
       'the last search', (WidgetTester tester) async {

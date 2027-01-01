@@ -23,7 +23,11 @@ enum BoolSetting {
 
   /// Bigger text on the screen: list rows and the title bar, and the
   /// theme's Now Playing text. See `RotorTheme.largeText`.
-  largeText(key: 'large_text', defaultValue: false);
+  largeText(key: 'large_text', defaultValue: false),
+
+  /// Going on with similar music after a song from Search. Finding it sends
+  /// the song's title and artist to ListenBrainz. See `SimilarPlayback`.
+  similarSongs(key: 'similar_songs', defaultValue: true);
 
   const BoolSetting({required this.key, required this.defaultValue});
 
@@ -37,6 +41,22 @@ enum BoolSetting {
   static Set<String> get keys => <String>{
     for (final BoolSetting setting in values) setting.key,
   };
+}
+
+/// Shows whether an on/off setting is on, for a row that opens a screen
+/// about it.
+enum SwitchState implements ChoiceSetting {
+  similarSongs(BoolSetting.similarSongs);
+
+  const SwitchState(this.setting);
+
+  final BoolSetting setting;
+
+  @override
+  String labelIn(RotorSettings settings) => settings[setting] ? 'On' : 'Off';
+
+  @override
+  String? shortLabelIn(RotorSettings settings) => null;
 }
 
 /// A way to order a library list.

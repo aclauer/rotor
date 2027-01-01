@@ -23,7 +23,7 @@ The app starts through `lib/main.dart`, unchanged, and nothing in `lib/` knows a
 
 | Replaced | By |
 |---|---|
-| HTTP requests (`http.runWithClient`) | `FakeSpotifyClient`: the Web API, the token endpoint and the cover images |
+| HTTP requests (`http.runWithClient`) | `FakeSpotifyClient`: the Web API, the token endpoint, the cover images, and ListenBrainz, which knows no songs unless `knowsSimilarSongs` is set |
 | The Spotify bridge (`rotor/spotify_remote`) | `FakeSpotify.handleRemote`: the Spotify app |
 | The login page (`flutter_web_auth_2`) | a user who always agrees |
 | The Live Activity and the background keepalive, in the tests only | a record of what they were sent |

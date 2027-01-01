@@ -21,6 +21,10 @@ import 'package:rotor/src/playback/spotify_web_player.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/settings/settings_store.dart';
+import 'package:rotor/src/similar/listenbrainz.dart';
+import 'package:rotor/src/similar/playable_songs.dart';
+import 'package:rotor/src/similar/similar_playback.dart';
+import 'package:rotor/src/similar/similar_songs.dart';
 import 'package:rotor/src/spotify/spotify_auth_service.dart';
 import 'package:rotor/src/spotify/spotify_config.dart';
 import 'package:rotor/src/spotify/spotify_devices.dart';
@@ -128,7 +132,12 @@ Future<void> main() async {
   runApp(
     RotorApp(
       spotify: spotify,
-      playback: playback,
+      playback: SimilarPlayback(
+        playback,
+        source: ListenBrainzSource(httpClient),
+        playable: (List<SimilarSong> songs) => PlayableSongs.check(api, songs),
+        isOn: () => settings[BoolSetting.similarSongs] && account.isLoggedIn,
+      ),
       lyrics: lyrics,
       // Where the phone reports no battery, as in the iOS Simulator, the
       // title bar shows none.

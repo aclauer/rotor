@@ -99,6 +99,9 @@ class ListScreen extends StatefulWidget {
   /// The key of [retryHint], for tests.
   static const Key retryHintKey = Key('list-retry-hint');
 
+  /// The [ListSpec.note].
+  static const Key noteKey = Key('list-note');
+
   /// What a screen reader reads as the wheel's value while
   /// [RetryOffer.offersRetryOf]: the error, and how to try again.
   static WheelSemanticsValue retrySemantics(ListRows rows) {
@@ -691,7 +694,7 @@ class ListScreenState extends State<ListScreen> with RetryOffer<ListScreen> {
                 : items.isEmpty && !rows.isLoading
                 ? rows.emptyMessage
                 : null;
-            final Widget list;
+            Widget list;
             // An error or an empty list's message is centered; loading
             // shows in the first row's place, as it does below rows.
             if (items.isEmpty && status != null && !rows.isLoading) {
@@ -749,6 +752,26 @@ class ListScreenState extends State<ListScreen> with RetryOffer<ListScreen> {
                         : _StatusRow(text: status!),
                   ),
                 ),
+              );
+            }
+            final String? note = widget.spec.note;
+            if (note != null) {
+              list = Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  list,
+                  Positioned(
+                    top: items.length * rowHeight + ListRow.padding,
+                    left: ListRow.padding,
+                    right: ListRow.padding,
+                    child: Text(
+                      note,
+                      key: ListScreen.noteKey,
+                      textScaler: TextScaler.noScaling,
+                      style: theme.listDetailTextStyle,
+                    ),
+                  ),
+                ],
               );
             }
             final Widget letter = LetterOverlay(

@@ -35,6 +35,7 @@ final class ListSpec extends ScreenSpec {
     required List<ListItem> this.items,
     this.art,
     this.longTitle,
+    this.note,
   }) : _source = null;
 
   /// A list whose rows come from the source [source] makes.
@@ -43,11 +44,16 @@ final class ListSpec extends ScreenSpec {
     required ListSource Function(BuildContext context) this._source,
     this.art,
     this.longTitle,
-  }) : items = null;
+  }) : items = null,
+       note = null;
 
   /// A fuller title, such as the title with the artist it belongs to, that
   /// the title bar shows in place of [title] when it fits whole, or null.
   final String? longTitle;
+
+  /// Text about the list, shown below its rows, or null. Only for a list
+  /// short enough to leave room for it.
+  final String? note;
 
   /// The image the art panel shows for the whole list, whatever row is
   /// highlighted and while it has no rows, such as the song an options

@@ -31,11 +31,13 @@ void main() {
     expect(BoolSetting.clickSound.key, 'click_sound');
     expect(BoolSetting.keepalive.key, 'background_keepalive');
     expect(BoolSetting.largeText.key, 'large_text');
+    expect(BoolSetting.similarSongs.key, 'similar_songs');
     expect(BoolSetting.keys, <String>{
       'haptics',
       'click_sound',
       'background_keepalive',
       'large_text',
+      'similar_songs',
     });
   });
 
