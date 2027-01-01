@@ -308,6 +308,9 @@ class SpotifyPlayback implements Playback {
           }
           // A newer selection replaced it and ended the attempt: try that
           // one instead.
+          if (pending.request is! PlayShuffled) {
+            await webPlayer.undoShuffle();
+          }
           continue;
         }
         debugPrint(switch (path) {
@@ -317,6 +320,8 @@ class SpotifyPlayback implements Playback {
             'Playback: played through the Web API after a device lookup',
           WebPlayPath.activeDevice =>
             'Playback: played through the Web API on the active device',
+          WebPlayPath.givenDevice =>
+            'Playback: played through the Web API on the given device',
         });
         if (_state.value.connection != PlaybackConnection.connected) {
           await _connectQuietly();
@@ -332,6 +337,10 @@ class SpotifyPlayback implements Playback {
         // Taken once connected, so the newest selection plays.
         _take(pending);
         final PlayRequest request = pending.request;
+        if (request is! PlayShuffled) {
+          // A shuffle that this one replaced may have left it on.
+          await webPlayer?.undoShuffle();
+        }
         if (!_canPlayOnDemand) {
           throw const PremiumRequired();
         }
@@ -384,6 +393,9 @@ class SpotifyPlayback implements Playback {
       });
     } finally {
       unawaited(states.cancel());
+      // Nothing to do unless the Web API turned shuffle on and nothing
+      // shuffled played.
+      await _webPlayer?.undoShuffle();
     }
   }
 
@@ -1038,6 +1050,7 @@ class SpotifyPlayback implements Playback {
 
   Future<void> _playShuffled(PlayShuffled request) async {
     await _remote.setShuffle(true);
+    _webPlayer?.keepShuffle();
     for (final String uri in <String>[
       request.contextUri,
       ?request.alternativeContextUri,
