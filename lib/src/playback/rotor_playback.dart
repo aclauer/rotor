@@ -213,9 +213,13 @@ class RotorPlayback implements Playback {
   ({int selection, CannotPlay reason})? _gaveUp;
 
   /// How often the load that runs has failed, and whether the player didn't
-  /// get ready the last time even after another try.
+  /// get ready the last time even after another try: a second one at once, or
+  /// after a slow one, the next load.
   int _failedLoads = 0;
   bool _doesNotLoad = false;
+
+  /// How many loads in a row took too long, and none got ready between.
+  int _slowLoads = 0;
 
   /// Counts what the user pressed.
   int _presses = 0;
@@ -584,7 +588,9 @@ class RotorPlayback implements Playback {
       final WebPlayFailure? failure = await _sendSelection(
         request,
         device,
-        isWanted,
+        // An earlier try may start it while this one is on its way, which
+        // would put it back to its beginning.
+        () => isWanted() && !watch.shows,
         watch,
       );
       final bool isDropped =
@@ -819,7 +825,10 @@ class RotorPlayback implements Playback {
       _reloadTimer = Timer(reloadDelay, () => unawaited(_loadPage()));
       return;
     }
-    _doesNotLoad = wasQuick && _failedLoads > 1;
+    if (!wasQuick && error is ConnectionFailed) {
+      _slowLoads++;
+    }
+    _doesNotLoad = wasQuick ? _failedLoads > 1 : _slowLoads > 1;
     _reloadTimer?.cancel();
     _loadError = error;
     _isLoading = false;
@@ -1025,6 +1034,7 @@ class RotorPlayback implements Playback {
     _refreshedLogin = false;
     _isLoading = false;
     _doesNotLoad = false;
+    _slowLoads = 0;
     _setConnection(PlaybackConnection.connected);
     if (_isOffline) {
       _isOffline = false;

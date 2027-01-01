@@ -161,7 +161,7 @@ class PlaybackSwitch implements Playback {
   static const String _phone = 'Smartphone';
 
   final Playback _spotifyApp;
-  final void Function() _releaseSpotifyApp;
+  final void Function({required bool pauses}) _releaseSpotifyApp;
   final RotorPlayback _rotor;
   final ConnectPlayback _connect;
   final PlaysInRotor _playsInRotor;
@@ -446,7 +446,9 @@ class PlaybackSwitch implements Playback {
     _setActive(_rotor, forSelection: forSelection);
     _connect.stop();
     if (fromSpotifyApp) {
-      await _leaveSpotifyApp();
+      // Its music would go on until the selection plays, and if that fails,
+      // with no button that reaches it. Without a selection it may go on.
+      await _leaveSpotifyApp(pauses: forSelection);
     }
   }
 
@@ -455,12 +457,12 @@ class PlaybackSwitch implements Playback {
     _connect.start(snapshot);
     _setActive(_connect);
     if (fromSpotifyApp) {
-      await _leaveSpotifyApp();
+      await _leaveSpotifyApp(pauses: false);
     }
   }
 
-  Future<void> _leaveSpotifyApp() async {
-    _releaseSpotifyApp();
+  Future<void> _leaveSpotifyApp({required bool pauses}) async {
+    _releaseSpotifyApp(pauses: pauses);
     await _hold().timeout(holdTimeout, onTimeout: () {});
   }
 
