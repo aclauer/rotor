@@ -59,8 +59,9 @@ abstract final class SpotifyConfig {
 
 /// Every permission Rotor asks for, in one place.
 ///
-/// Adding a scope later means users have to log in again, so this list
-/// covers everything the app reads from or controls in Spotify.
+/// A login keeps the scopes it was made with, so adding one here changes
+/// nothing for existing logins: a feature that needs it asks for a new login
+/// (`PermissionPrompt`).
 abstract final class SpotifyScopes {
   static const List<String> all = <String>[
     // Saved songs, albums and podcasts.
@@ -74,6 +75,8 @@ abstract final class SpotifyScopes {
     'playlist-read-collaborative',
     // Followed artists.
     'user-follow-read',
+    // Adding artists to the library and removing them.
+    'user-follow-modify',
     // Top artists and tracks.
     'user-top-read',
     // Recently played tracks.
@@ -87,5 +90,8 @@ abstract final class SpotifyScopes {
     // The subscription level (`product` in `GET /v1/me`), to check for
     // Premium before using App Remote. The display name needs no scope.
     'user-read-private',
+    'streaming',
+    // Required together with `streaming`.
+    'user-read-email',
   ];
 }
