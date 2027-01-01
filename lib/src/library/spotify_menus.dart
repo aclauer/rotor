@@ -14,6 +14,7 @@ import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/library_sort.dart';
 import 'package:rotor/src/library/library_sources.dart';
+import 'package:rotor/src/library/random_liked_songs.dart';
 import 'package:rotor/src/library/smart_playlists.dart';
 import 'package:rotor/src/library/song_links.dart';
 import 'package:rotor/src/library/spotify_account.dart';
@@ -40,13 +41,15 @@ class RotorSpotify {
     required this.account,
     required this.library,
     required this.stats,
+    SpotifyLibrary? quickLibrary,
     this.devices,
     this.search,
     this.art,
     HistoryStore? historyStore,
     AlbumOfTheDayStore? albumOfTheDayStore,
     DateTime Function()? clock,
-  }) : clock = clock ?? DateTime.now,
+  }) : quickLibrary = quickLibrary ?? library,
+       clock = clock ?? DateTime.now,
        cache = LibraryCache(clock: clock),
        _historyStore = historyStore ?? MemoryHistoryStore(),
        _albumOfTheDayStore = albumOfTheDayStore ?? MemoryAlbumOfTheDayStore(),
@@ -56,6 +59,10 @@ class RotorSpotify {
 
   final SpotifyAccount account;
   final SpotifyLibrary library;
+
+  /// The same library for requests that are worth little when late: they
+  /// fail fast instead of waiting and retrying. Defaults to [library].
+  final SpotifyLibrary quickLibrary;
 
   /// The listening stats behind Main → Stats.
   final SpotifyStats stats;
@@ -545,6 +552,9 @@ abstract final class SpotifyMenus {
   /// [likedSongsAlternativeUri], as when a liked song is selected. Without
   /// the profile, only [likedSongsAlternativeUri]. If Spotify refuses both,
   /// a random liked song plays, picked from those loaded so far, if any.
+  ///
+  /// The request can also draw [RandomLikedSongs], for a player that can't
+  /// shuffle the collection itself.
   static PlayRequest shuffleLikedSongs(RotorSpotify spotify) {
     final String? userId = spotify.account.profile?.id;
     final List<SpotifyTrack> loaded = spotify.savedTracks.items
@@ -553,15 +563,18 @@ abstract final class SpotifyMenus {
     final String? fallback = loaded.isEmpty
         ? null
         : loaded[random.nextInt(loaded.length)].uri;
+    final ShuffleQueue queue = RandomLikedSongs(spotify, random);
     return userId == null
         ? PlayRequest.shuffle(
             likedSongsAlternativeUri,
             fallbackTrackUri: fallback,
+            queue: queue,
           )
         : PlayRequest.shuffle(
             likedSongsUri(userId),
             alternativeContextUri: likedSongsAlternativeUri,
             fallbackTrackUri: fallback,
+            queue: queue,
           );
   }
 
