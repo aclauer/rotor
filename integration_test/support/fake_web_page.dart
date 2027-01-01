@@ -119,6 +119,13 @@ class FakeWebPage {
     }
   }
 
+  /// Pauses what plays from it, for an app that ends.
+  void settle() {
+    if (isPlaying) {
+      _spotify.player.pause();
+    }
+  }
+
   /// Makes Spotify forget the device, as it does with an idle one. The page
   /// can't tell.
   void drop() {
