@@ -55,6 +55,18 @@ class SpotifyAccount extends ChangeNotifier {
   /// belongs to another login and must not be shown.
   int get session => _session;
 
+  /// Whether the login is known to have every one of [scopes]. A login
+  /// whose permissions aren't known counts as lacking them, so a feature
+  /// asks for a new login rather than failing. Doesn't touch the network.
+  Future<bool> hasPermissions(Set<String> scopes) async {
+    try {
+      final Set<String>? granted = await _auth.grantedScopes();
+      return granted != null && granted.containsAll(scopes);
+    } on Exception {
+      return false;
+    }
+  }
+
   /// Reads the stored login and, if there is one, loads the profile.
   Future<void> start() async {
     final bool loggedIn = await _auth.isLoggedIn();
