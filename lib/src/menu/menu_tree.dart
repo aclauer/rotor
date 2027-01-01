@@ -119,7 +119,10 @@ abstract final class MenuTree {
       ),
       // Keeps the Live Activity current while locked. Its buttons only show
       // while this is on, since they need Rotor running in the background.
-      const ListItem(title: 'Background Updates', toggles: BoolSetting.keepalive),
+      const ListItem(
+        title: 'Background Updates',
+        toggles: BoolSetting.keepalive,
+      ),
       const ListItem(title: 'Sorting', opens: sorting),
       const ListItem(title: 'Podcasts', opens: podcastSettings),
       // The engraving screen has text fields, so it isn't a list spec.
