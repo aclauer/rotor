@@ -72,11 +72,15 @@ void main() {
     String kind = 'track',
     String? contextUri,
     String? originalUri,
+    String? nextUri,
+    String? previousUri,
   }) => <String, Object?>{
     'state': <String, Object?>{
       'uri': uri,
       'originalUri': originalUri,
       'contextUri': contextUri,
+      'nextUri': nextUri,
+      'previousUri': previousUri,
       'name': 'Song',
       'artists': <String>['One', 'Two'],
       'album': 'Album',
@@ -203,6 +207,14 @@ void main() {
     });
   });
 
+  test('asks whether something else uses the sound', () async {
+    for (final Object? answered in <Object?>['call', 'other', 'none', null]) {
+      answer((MethodCall call) => answered);
+      expect(await player.isSoundInUse(), answered != 'none');
+    }
+    expect(calls.last.method, 'soundInUse');
+  });
+
   group('ready', () {
     test('gives the device ID, and goes away and comes back', () async {
       await player.load(accessToken);
@@ -321,6 +333,15 @@ void main() {
         null,
         'spotify:track:b',
       ]);
+    });
+
+    test('names the tracks around it', () async {
+      await send(
+        'state',
+        song(nextUri: 'spotify:track:n', previousUri: 'spotify:track:p'),
+      );
+      expect(states().single!.nextUri, 'spotify:track:n');
+      expect(states().single!.previousUri, 'spotify:track:p');
     });
 
     test('is null once nothing is loaded, and only once', () async {
