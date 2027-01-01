@@ -210,6 +210,45 @@ void main() {
       expect(player.commands, isEmpty);
     });
 
+    for (final (Phone phone, bool largeText, int count) in <(Phone, bool, int)>[
+      (iPhone14ProMax, false, 7),
+      (iPhone14ProMax, true, 6),
+      (iPhone17Pro, false, 6),
+      (iPhone17Pro, true, 5),
+      (smallPhone, false, 4),
+      (smallPhone, true, 3),
+      (narrowPhone, false, 3),
+      (narrowPhone, true, 2),
+      (largePhone, false, 7),
+      (largePhone, true, 6),
+    ]) {
+      testWidgets('takes the room the lyrics take, for $count songs, on a '
+          '${phone.name}, large text: $largeText', (WidgetTester tester) async {
+        player.upcoming = songs(<String>[
+          for (int i = 0; i < 20; i++) 'Song $i',
+        ]);
+        await start(tester, phone: phone, largeText: largeText);
+        (Rect, double) room() => (
+          tester.getRect(find.byKey(NowPlayingScreen.artKey)),
+          tester.getRect(find.byKey(NowPlayingScreen.elapsedKey)).bottom,
+        );
+        await pressCenter(tester);
+        expect(panel(tester), NowPlayingPanel.upNext);
+        expect(rows(tester), hasLength(count));
+        expect(tester.takeException(), isNull);
+        final (Rect, double) here = room();
+        await tester.pumpWidget(const SizedBox.shrink());
+        await start(
+          tester,
+          phone: phone,
+          largeText: largeText,
+          saved: NowPlayingPanel.lyrics.value,
+        );
+        expect(panel(tester), NowPlayingPanel.lyrics);
+        expect(room(), here);
+      });
+    }
+
     testWidgets('scrolls by whole rows, and back to the top after a rest', (
       WidgetTester tester,
     ) async {
@@ -226,7 +265,7 @@ void main() {
         await pressCenter(tester);
         expect(tester.takeException(), isNull);
         final int fit = rows(tester).length;
-        expect(fit, inInclusiveRange(3, 6));
+        expect(fit, inInclusiveRange(2, 6));
         final double bottom = tester.getRect(find.byType(ListRow).last).bottom;
         expect(
           bottom,

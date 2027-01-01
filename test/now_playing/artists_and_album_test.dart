@@ -828,6 +828,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.byType(LyricsPanel), findsOneWidget);
           expect(few, greaterThanOrEqualTo(cover()));
+          final double most = tester.getRect(find.byType(LyricsPanel)).top;
 
           // Many artists scroll.
           library.tracks['many'] = _full(
@@ -846,7 +847,8 @@ void main() {
           await tester.pump(ArtistsAndAlbumPanel.settleDelay);
           await tester.pumpAndSettle();
           final Rect full = tester.getRect(find.byType(ArtistsAndAlbumPanel));
-          expect(screen.bottom - full.top, lessThanOrEqualTo(third));
+          // No more than the lyrics take.
+          expect(full.top, greaterThanOrEqualTo(most - 0.5));
           expect(rows(tester).length, lessThan(13));
           await turnWheel(tester, 13);
           expect(highlighted(tester), 'Night Routes');
