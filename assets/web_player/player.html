@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Rotor</title>
+</head>
+<body>
+<script>
+  // Runs Spotify's Web Playback SDK for the app. Everything the player
+  // reports goes to the app as {type, data} through the `rotor` message
+  // handler (ios/Runner/WebPlayerBridge.swift), and the app calls the
+  // functions on `window.rotor`. See docs/web-player.md.
+  (function () {
+    var player = null;
+    var tokenRequests = {};
+    var tokenRequestCount = 0;
+
+    function post(type, data) {
+      // Gone once the app unloads the page, which still has to disconnect.
+      var app = window.webkit?.messageHandlers?.rotor;
+      if (app) app.postMessage({ type: type, data: data || {} });
+    }
+
+    // The widest cover. Spotify promises neither the order of the covers nor
+    // their sizes, so without sizes the last one is taken.
+    function cover(images) {
+      return (images || []).reduce(function (best, image) {
+        return !best || (image.width || 0) >= (best.width || 0) ? image : best;
+      }, null);
+    }
+
+    // What the app needs from the SDK's state. Null only when the SDK has no
+    // state, as nothing is loaded here, such as after another device took
+    // over. A state without a track has no `uri`.
+    function summary(state) {
+      if (!state) return null;
+      var track = state.track_window && state.track_window.current_track;
+      if (!track) return {};
+      var disallows = state.disallows || {};
+      var album = track.album || {};
+      var image = cover(album.images);
+      return {
+        uri: track.uri,
+        // The track asked for, when Spotify plays another version of it.
+        originalUri: track.linked_from && track.linked_from.uri,
+        contextUri: state.context && state.context.uri,
+        name: track.name,
+        artists: (track.artists || []).map(function (artist) { return artist.name; }),
+        album: album.name,
+        coverUrl: image && image.url,
+        kind: track.type,
+        positionMs: state.position,
+        durationMs: state.duration || track.duration_ms,
+        paused: state.paused,
+        loading: state.loading,
+        canSeek: !disallows.seeking,
+        canSkipNext: !disallows.skipping_next,
+        canSkipPrevious: !disallows.skipping_prev
+      };
+    }
+
+    window.rotor = {
+      // Answers one of the SDK's token requests.
+      provideToken: function (id, token) {
+        var answer = tokenRequests[id];
+        delete tokenRequests[id];
+        if (answer) answer(token);
+      },
+
+      // Runs a player method. Answers false when nothing is loaded here. The
+      // SDK doesn't say whether a method worked: a failure comes as a
+      // `playback_error`.
+      command: async function (name, argument) {
+        if (!player || !(await player.getCurrentState())) return false;
+        // The SDK tells a null argument from a missing one.
+        await (argument === null ? player[name]() : player[name](argument));
+        return true;
+      },
+
+      // Stops the music and closes the connection. The SDK doesn't say when
+      // it has done either, so the page has to stay a little longer.
+      disconnect: async function () {
+        if (!player) return;
+        try {
+          await player.pause();
+        } finally {
+          await player.disconnect();
+        }
+      },
+
+      scriptFailed: function () {
+        post('script_failed');
+      }
+    };
+
+    window.onSpotifyWebPlaybackSDKReady = function () {
+      player = new Spotify.Player({
+        name: 'Rotor',
+        // The SDK gives iOS the track and the lock-screen buttons.
+        enableMediaSession: true,
+        getOAuthToken: function (answer) {
+          var id = ++tokenRequestCount;
+          tokenRequests[id] = answer;
+          post('token_request', { id: id });
+        }
+      });
+      ['ready', 'not_ready'].forEach(function (name) {
+        player.addListener(name, function (device) { post(name, { deviceId: device.device_id }); });
+      });
+      player.addListener('player_state_changed', function (state) {
+        post('state', { state: summary(state) });
+      });
+      [
+        'initialization_error',
+        'authentication_error',
+        'account_error',
+        'playback_error',
+        'autoplay_failed'
+      ].forEach(function (name) {
+        player.addListener(name, function (error) { post(name, { message: error && error.message }); });
+      });
+      player.connect().then(
+        function (connected) { if (!connected) post('connect_failed'); },
+        function () { post('connect_failed'); }
+      );
+    };
+  })();
+</script>
+<script src="https://sdk.scdn.co/spotify-player.js" onerror="rotor.scriptFailed()"></script>
+</body>
+</html>
