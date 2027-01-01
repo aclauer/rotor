@@ -15,11 +15,14 @@ class SpotifyTokens {
   /// Reads a token response from `POST /api/token`.
   ///
   /// Spotify may leave out `refresh_token` on a refresh; then
-  /// [previousRefreshToken] is kept.
+  /// [previousRefreshToken] is kept. It may also leave out `scope` when the
+  /// scopes are the ones already known: [knownScope], those asked for at
+  /// login or granted before a refresh.
   factory SpotifyTokens.fromTokenResponse(
     Map<String, Object?> json, {
     required DateTime now,
     String? previousRefreshToken,
+    String knownScope = '',
   }) {
     final Object? accessToken = json['access_token'];
     final Object? expiresIn = json['expires_in'];
@@ -34,7 +37,7 @@ class SpotifyTokens {
       accessToken: accessToken,
       refreshToken: refreshToken,
       expiresAt: now.add(Duration(seconds: expiresIn)),
-      scope: scope is String ? scope : '',
+      scope: scope is String ? scope : knownScope,
     );
   }
 

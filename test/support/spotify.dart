@@ -3,6 +3,7 @@ import 'package:rotor/src/history/history_store.dart';
 import 'package:rotor/src/library/album_of_the_day.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
+import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_devices.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_profile.dart';
@@ -27,7 +28,7 @@ const SpotifyProfile fakeProfile = SpotifyProfile(
 /// against the current time, so they need a [clock]: on the real one, a test
 /// would pass or fail depending on the day it runs.
 RotorSpotify fakeSpotify({
-  FakeSpotifyAuth? auth,
+  SpotifyAuth? auth,
   SpotifyLibrary? library,
   SpotifySearch? search,
   SpotifyStats? stats,
