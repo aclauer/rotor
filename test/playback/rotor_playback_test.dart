@@ -181,7 +181,8 @@ void main() {
       await playback.play(a);
       expect(page.calls, <String>['load']);
       expect(beforeLoads, 1);
-      expect(plays(), <String>['{"uris":["spotify:track:a"]}']);
+      // From its start, whatever Spotify last had of the same song.
+      expect(plays(), <String>['{"uris":["spotify:track:a"],"position_ms":0}']);
       expect(devices.toSet(), <String?>{'rotor-device'});
       expect(connection(), PlaybackConnection.connected);
       expect(player().trackUri, 'spotify:track:a');
@@ -550,7 +551,8 @@ void main() {
         expect(
           plays().last,
           '{"context_uri":"spotify:album:x",'
-          '"offset":{"uri":"spotify:track:${next ? 'n' : 'p'}"}}',
+          '"offset":{"uri":"spotify:track:${next ? 'n' : 'p'}"},'
+          '"position_ms":0}',
         );
       }
     });
@@ -830,6 +832,153 @@ void main() {
       expect(page.calls, <String>['load', 'load']);
       expect(playback.deviceId, 'new-device');
     });
+  });
+
+  group('when Spotify drops the device of a silent player', () {
+    // What Spotify answers about a device that isn't there.
+    http.Response? dropped(http.Request request) =>
+        request.url.queryParameters['device_id'] == 'rotor-device'
+        ? error(404, 'Device not found')
+        : null;
+
+    Future<void> pauseAndDrop() async {
+      await playback.play(a);
+      page
+        ..report(WebPlayerStateChanged(song('a', seconds: 5)))
+        ..report(WebPlayerStateChanged(song('a', seconds: 5, paused: true)))
+        ..readyAs = 'new-device';
+      await pass(const Duration(seconds: 1));
+      requests.clear();
+      devices.clear();
+      refuse = dropped;
+      listed = <String>['phone'];
+    }
+
+    Future<void> beAway(Duration time) async {
+      inForeground.value = false;
+      await pass(time);
+      inForeground.value = true;
+      await pass(const Duration(seconds: 1));
+    }
+
+    test('a selection loads another at once', () async {
+      await pauseAndDrop();
+      final Stopwatch waited = clock.stopwatch()..start();
+      await playback.play(b);
+      expect(loads(), 2);
+      expect(plays(), hasLength(2));
+      expect(devices, <String>['rotor-device', 'new-device']);
+      expect(waited.elapsed, lessThan(RotorPlayback.deviceRetries.first));
+      expect(player().trackUri, 'spotify:track:b');
+      expect(errors, isEmpty);
+    });
+
+    test('pressing again keeps the one new player, and plays the last '
+        'song', () async {
+      await pauseAndDrop();
+      page.readyAs = null;
+      final Future<void> first = playback.play(b);
+      for (final String id in <String>['c', 'd', 'e']) {
+        await pass(const Duration(milliseconds: 700));
+        unawaited(playback.play(PlayRequest.track('spotify:track:$id')));
+      }
+      page.report(const WebPlayerReady('new-device'));
+      await first;
+      expect(loads(), 2);
+      expect(plays(), hasLength(2));
+      expect(player().trackUri, 'spotify:track:e');
+      expect(errors, isEmpty);
+    });
+
+    test('a return after a while replaces it, and starts nothing', () async {
+      await pauseAndDrop();
+      await beAway(RotorPlayback.checksAfter);
+      expect(requests, <String>['/devices']);
+      expect(loads(), 2);
+      expect(player().isPaused, isTrue);
+      expect(connection(), PlaybackConnection.connected);
+      expect(takeovers, 0);
+
+      await playback.togglePlayPause();
+      expect(plays(), <String>[
+        '{"uris":["spotify:track:a"],"position_ms":5000}',
+      ]);
+      expect(devices.last, 'new-device');
+    });
+
+    test('a button waits for the check', () async {
+      await pauseAndDrop();
+      final Completer<http.Response?> answered = Completer<http.Response?>();
+      refuse = (http.Request request) =>
+          request.url.path.endsWith('/devices') ? answered.future : null;
+      await beAway(RotorPlayback.checksAfter);
+      final Future<void> pressed = playback.togglePlayPause();
+      await pass(const Duration(milliseconds: 100));
+      expect(page.calls, isNot(contains('resume')));
+      answered.complete(null);
+      await pressed;
+      expect(page.calls, isNot(contains('resume')));
+      expect(devices.last, 'new-device');
+    });
+
+    test('a selection does not wait for the check', () async {
+      await pauseAndDrop();
+      refuse = (http.Request request) => request.url.path.endsWith('/devices')
+          ? Completer<http.Response?>().future
+          : dropped(request);
+      await beAway(RotorPlayback.checksAfter);
+      await playback.play(b);
+      await pass(const Duration(minutes: 1));
+      expect(loads(), 2);
+      expect(player().trackUri, 'spotify:track:b');
+    });
+
+    test('one that is still listed, or not known to be gone, stays', () async {
+      await pauseAndDrop();
+      listed = null;
+      await beAway(RotorPlayback.checksAfter);
+      refuse = (_) => throw http.ClientException('No network');
+      await beAway(RotorPlayback.checksAfter);
+      expect(requests, <String>['/devices', '/devices']);
+      expect(loads(), 1);
+      await playback.togglePlayPause();
+      expect(page.calls.last, 'resume');
+    });
+
+    test('a short time away, or music, asks nothing', () async {
+      await pauseAndDrop();
+      await beAway(RotorPlayback.checksAfter - const Duration(seconds: 1));
+      page.report(WebPlayerStateChanged(song('a', seconds: 5)));
+      await beAway(RotorPlayback.checksAfter);
+      expect(requests, isEmpty);
+      expect(loads(), 1);
+    });
+  });
+
+  test('pressing again does not make a device that stays unknown take '
+      'longer', () async {
+    refuse = (http.Request request) {
+      if (request.url.queryParameters['device_id'] == 'rotor-device') {
+        page.readyAs = 'new-device';
+        return error(404, 'Device not found');
+      }
+      return null;
+    };
+    final Stopwatch waited = clock.stopwatch()..start();
+    final Future<void> first = playback.play(a);
+    // More often than the longest wait between two tries.
+    for (int i = 0; i < 3; i++) {
+      await pass(const Duration(milliseconds: 900));
+      unawaited(playback.play(i.isEven ? b : a));
+    }
+    await first;
+    final Duration waits = RotorPlayback.deviceRetries.reduce(
+      (Duration one, Duration two) => one + two,
+    );
+    expect(waited.elapsed, lessThan(waits + const Duration(milliseconds: 200)));
+    expect(loads(), 2);
+    expect(player().trackUri, 'spotify:track:b');
+    expect(errors, isEmpty);
   });
 
   group('after being offline', () {

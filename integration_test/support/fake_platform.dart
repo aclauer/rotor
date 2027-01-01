@@ -113,8 +113,10 @@ class FakeSpotifyHost {
   /// with it, so that it doesn't answer to the system any more, such as on
   /// the way to the background. It stays in memory, and its timers still
   /// run: an app that ended while paused ends its Live Activity minutes
-  /// later.
+  /// later. Its web player is left paused, as one that waits for its song to
+  /// end would load again then, and take the page of the app launched last.
   Future<void> settle() async {
+    page.settle();
     spotify.dropConnection();
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }

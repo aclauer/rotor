@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart' show appFlavor;
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/library/permission_prompt.dart';
@@ -10,9 +9,6 @@ import 'package:rotor/src/playback/playback_message.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 
 /// Settings → Play in Rotor: songs play in Rotor instead of the Spotify app.
-///
-/// Only Rotor Dev offers it. Elsewhere the row is hidden and the setting
-/// counts as off, whatever is saved.
 abstract final class PlayInRotor {
   static const String title = 'Play in Rotor';
 
@@ -23,22 +19,11 @@ abstract final class PlayInRotor {
   /// The permissions Spotify's web player needs.
   static const Set<String> scopes = <String>{'streaming', 'user-read-email'};
 
-  /// Whether this build offers the setting.
-  static const bool isInBuild = appFlavor == 'dev';
-
-  /// Stands in for [isInBuild] in tests.
-  @visibleForTesting
-  static bool? isInBuildForTest;
-
-  static bool isOnIn(RotorSettings settings) =>
-      (isInBuildForTest ?? isInBuild) && settings[BoolSetting.playInRotor];
-
   /// The row in Settings.
   static const ListItem row = ListItem(
     title: title,
     toggles: BoolSetting.playInRotor,
     beforeTurningOn: _ensureAllowed,
-    hidden: !isInBuild,
   );
 
   /// The logins that chose Not Now, which aren't asked again before the next
@@ -83,7 +68,7 @@ abstract final class PlayInRotor {
     final SpotifyAccount? account = SpotifyScope.maybeOf(context)?.account;
     if (settings == null ||
         account == null ||
-        !isOnIn(settings) ||
+        !settings[BoolSetting.playInRotor] ||
         !account.isLoggedIn ||
         isEpisode(request) ||
         _declined[account] == account.session) {

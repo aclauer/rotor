@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rotor/src/device/status_icons.dart';
 import 'package:rotor/src/library/permission_prompt.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
+import 'package:rotor/src/playback/rotor_playback.dart';
+import 'package:rotor/src/search/search_screen.dart';
 import 'package:rotor/src/settings/play_in_rotor.dart';
 import 'package:rotor/src/spotify/spotify_config.dart';
 
@@ -196,8 +198,9 @@ void playInRotorJourneys() {
       await rotor.go(<String>['Music', 'Search']);
       await rotor.seeScreen('Search');
       await rotor.tester.enterText(find.byType(EditableText), 'marlow');
-      await rotor.see('Songs');
-      await rotor.choose('Songs');
+      await rotor.see('All Songs');
+      await rotor.tester.pump(SearchScreen.replacedPause);
+      await rotor.choose('All Songs');
       await rotor.waitUntil(
         'the songs',
         () => rotor.title != 'Search' && rotor.rowTitles.length > 2,
@@ -395,6 +398,88 @@ void playInRotorJourneys() {
     });
   });
 
+  group('when Spotify drops the player during a pause', () {
+    /// Plays a song for a while and pauses it.
+    Future<RotorRobot> playAndPause(WidgetTester tester) async {
+      final RotorRobot rotor = await install(tester);
+      final String song = await playAlbumSong(rotor);
+      await letPlay(rotor, song);
+      await rotor.playPause();
+      await rotor.seePlayIndicator(PlayIndicator.paused);
+      return rotor;
+    }
+
+    testWidgets('the next song plays in a new one, however often it is '
+        'pressed', (WidgetTester tester) async {
+      final RotorRobot rotor = await playAndPause(tester);
+      rotor.page.drop();
+      await rotor.menu();
+      await rotor.seeScreen('Harbour Lights');
+      final String first = albumSongs(rotor, 'album1')[2];
+      final String last = albumSongs(rotor, 'album1')[3];
+      await rotor.highlight(first);
+      // Slow enough to press again meanwhile.
+      rotor.spotify.latency = const Duration(milliseconds: 400);
+      final Stopwatch waited = Stopwatch()..start();
+      await rotor.center();
+      await rotor.center();
+      await rotor.turn(1);
+      await rotor.center();
+      await rotor.center();
+      await rotor.seeNowPlaying(last);
+      expect(waited.elapsed, lessThan(const Duration(seconds: 8)));
+      expect(rotor.page.loads, 2);
+      expectInRotor(rotor);
+    });
+
+    testWidgets('while away, a new one waits on the return, still paused', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await playAndPause(tester);
+      final Duration paused = rotor.player.position;
+      final int plays = rotor.spotify.webPlays.length;
+      await rotor.leave();
+      rotor.page.drop();
+      await Future<void>.delayed(
+        RotorPlayback.checksAfter + const Duration(seconds: 1),
+      );
+      await rotor.comeBack();
+      await rotor.waitUntil('a new page', () => rotor.page.isReady);
+      await tester.pump(const Duration(seconds: 2));
+      expect(rotor.page.loads, 2);
+      expect(rotor.playIndicator, PlayIndicator.paused);
+      expect(rotor.spotify.webPlays, hasLength(plays));
+
+      await rotor.playPause();
+      await rotor.waitUntil('music again', () => rotor.page.isPlaying);
+      expect(rotor.player.position, greaterThanOrEqualTo(paused));
+      expect(rotor.page.loads, 2);
+      expectInRotor(rotor);
+    });
+  });
+
+  testWidgets('offline, songs play in the Spotify app, and in Rotor again '
+      'after', (WidgetTester tester) async {
+    final RotorRobot rotor = await install(tester);
+    final String song = await playAlbumSong(rotor);
+    await letPlay(rotor, song);
+    rotor.page.goOffline();
+    await rotor.menu();
+    final String offline = albumSongs(rotor, 'album1')[2];
+    await rotor.choose(offline);
+    await rotor.seeNowPlaying(offline);
+    expect(rotor.spotify.appSwitches, 1);
+    expect(rotor.page.isLoaded, isFalse);
+
+    rotor.spotify.online = true;
+    await rotor.menu();
+    final String online = albumSongs(rotor, 'album1')[3];
+    await rotor.choose(online);
+    await rotor.seeNowPlaying(online);
+    await rotor.waitUntil('music in Rotor', () => rotor.page.isPlaying);
+    expect(rotor.spotify.appSwitches, 1);
+  });
+
   testWidgets('logging out ends the music, and a new login plays again', (
     WidgetTester tester,
   ) async {
@@ -473,7 +558,20 @@ void playInRotorJourneys() {
     });
   });
 
-  testWidgets('the setting is off at first, and turns it on and off', (
+  testWidgets('the setting is on at first', (WidgetTester tester) async {
+    final RotorRobot rotor = await RotorRobot.install(
+      tester,
+      playsInRotor: null,
+    );
+    await playAlbumSong(rotor);
+    expect(rotor.page.isPlaying, isTrue);
+    await rotor.home();
+    await rotor.go(<String>['Settings']);
+    await rotor.highlight(PlayInRotor.title);
+    expect(rotor.detailOf(PlayInRotor.title), 'On');
+  });
+
+  testWidgets('a setting turned off stays off, and turns on and off', (
     WidgetTester tester,
   ) async {
     final RotorRobot rotor = await RotorRobot.install(tester);

@@ -37,7 +37,7 @@ class PlaysInRotor extends ChangeNotifier implements ValueListenable<bool> {
   /// another account, starts afresh.
   void _changed() {
     final bool isPossible =
-        PlayInRotor.isOnIn(_settings) && _account.isLoggedIn;
+        _settings[BoolSetting.playInRotor] && _account.isLoggedIn;
     final (bool, int) now = (isPossible, _account.session);
     if (now == _checkedFor) {
       return;
@@ -83,6 +83,9 @@ class PlaysInRotor extends ChangeNotifier implements ValueListenable<bool> {
 ///   such as a speaker, where they stay. A device that takes no commands
 ///   can't be given a song, so Rotor plays it.
 /// - **Episodes** play in the Spotify app, which can change their speed.
+/// - **What Rotor can't play,** as it's offline or its player doesn't work,
+///   plays in the Spotify app too, which may have it downloaded. The next
+///   selection tries Rotor again, unless Spotify still can't be reached.
 /// - **The buttons** go to whatever played last.
 /// - **Another device** that takes over from Rotor, or plays already when
 ///   this starts, is followed, and Rotor is in charge again once it plays.
@@ -176,6 +179,9 @@ class PlaybackSwitch implements Playback {
   /// haven't ended.
   Future<void> _changes = Future<void>.value();
   int _changing = 0;
+
+  /// Whether the Spotify app is in charge because Rotor couldn't play.
+  bool _stoodIn = false;
 
   // The newest selection, which older ones that haven't started wait for.
   int _selections = 0;
@@ -271,6 +277,24 @@ class PlaybackSwitch implements Playback {
     }
   }
 
+  /// Plays [request] in the Spotify app, as Rotor can't, unless something
+  /// newer came meanwhile.
+  Future<void> playInstead(PlayRequest request) async {
+    final int selection = _selections;
+    Future<void>? played;
+    await _change(() async {
+      if (selection == _selections &&
+          _playsInRotor.value &&
+          identical(_active, _rotor)) {
+        debugPrint("Playback: Rotor can't play it, so the Spotify app does");
+        await _useSpotifyApp(forSelection: true);
+        _stoodIn = true;
+        played = _spotifyApp.play(request);
+      }
+    });
+    await played;
+  }
+
   /// Puts the player for [request] in charge.
   Future<Playback> _playerFor(PlayRequest request) async {
     if (!_playsInRotor.value || PlayInRotor.isEpisode(request)) {
@@ -285,6 +309,10 @@ class PlaybackSwitch implements Playback {
         return _connect;
       }
       final SpotifyDevice? followed = _connect.device.value;
+      if (!isKnown && _stoodIn && identical(_active, _spotifyApp)) {
+        // Still out of reach.
+        return _spotifyApp;
+      }
       if (!isKnown &&
           identical(_active, _connect) &&
           followed != null &&
@@ -374,6 +402,7 @@ class PlaybackSwitch implements Playback {
 
   void _setActive(Playback player, {bool forSelection = false}) {
     _active = player;
+    _stoodIn = false;
     debugPrint(
       identical(player, _rotor)
           ? 'Playback: Rotor is in charge'

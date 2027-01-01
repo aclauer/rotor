@@ -85,6 +85,9 @@ void main() {
   late Duration lookDelay;
   late bool looksFail;
 
+  /// Whether no request reaches Spotify.
+  late bool isOffline;
+
   /// Awaited before the keepalive counts as stopped.
   late Completer<void>? holdGate;
 
@@ -112,6 +115,9 @@ void main() {
   };
 
   Future<http.Response> answer(http.Request request) async {
+    if (isOffline) {
+      throw http.ClientException('No network');
+    }
     final String path = request.url.path.split('me/player').last;
     if (request.method == 'GET') {
       if (path.isEmpty) {
@@ -190,6 +196,7 @@ void main() {
         accessToken: auth.accessToken,
         loadImage: (String url) async => Uint8List(1),
         inForeground: inForeground,
+        playElsewhere: (PlayRequest request) => playback.playInstead(request),
         beforeLoad: () =>
             hold().timeout(PlaybackSwitch.holdTimeout, onTimeout: () {}),
       ),
@@ -214,15 +221,13 @@ void main() {
   }
 
   setUpInFakeTime(() {
-    PlayInRotor.isInBuildForTest = true;
     auth = FakeSpotifyAuth(loggedIn: true)..scopes = PlayInRotor.scopes;
     account = SpotifyAccount(
       auth: auth,
       loadProfile: () async => const SpotifyProfile(id: 'me'),
     );
     unawaited(account.start());
-    settings = RotorSettings(FakeSettingsStore())
-      ..set(BoolSetting.playInRotor, true);
+    settings = RotorSettings(FakeSettingsStore());
     spotifyApp = FakePlayback();
     page = FakeWebPlayer();
     steps = <String>[];
@@ -233,6 +238,7 @@ void main() {
     elsewhere = null;
     lookDelay = Duration.zero;
     looksFail = false;
+    isOffline = false;
     holdGate = null;
     Future<void> hold() async {
       steps.add('hold, page ${page.isLoaded ? 'loaded' : 'gone'}');
@@ -247,8 +253,6 @@ void main() {
     errors = <PlaybackError>[];
     playback.errors.listen(errors.add);
   });
-
-  tearDown(() => PlayInRotor.isInBuildForTest = null);
 
   group('everything stays with the Spotify app', () {
     Future<void> expectUntouched() async {
@@ -269,14 +273,66 @@ void main() {
       await expectUntouched();
     });
 
-    test('in a build that does not offer it', () async {
-      PlayInRotor.isInBuildForTest = false;
-      await expectUntouched();
-    });
-
     test('without the permission', () async {
       auth.scopes = const <String>{'user-library-read'};
       await expectUntouched();
+    });
+  });
+
+  group('what Rotor can\'t play', () {
+    testLoggedIn('plays in the Spotify app without a player', () async {
+      page
+        ..available = false
+        ..report(const WebPlayerEnded());
+      await playback.play(_song);
+      expect(spotifyApp.requests, <PlayRequest>[_song]);
+      expect(errors, isEmpty);
+      expect(page.isLoaded, isFalse);
+      expect(steps.last, 'let go, page gone');
+      spotifyApp.report(_playerState('spotify:track:a'));
+      expect(playing(), 'spotify:track:a');
+      await playback.togglePlayPause();
+      expect(spotifyApp.commands.last, 'playPause');
+    });
+
+    testLoggedIn('stays there while offline, and comes back after', () async {
+      const PlayRequest other = PlayRequest.track('spotify:track:o');
+      await playback.play(_song);
+      isOffline = true;
+      page.report(const WebPlayerNotReady());
+      await playback.play(_song);
+      expect(spotifyApp.requests, <PlayRequest>[_song]);
+      expect(errors, isEmpty);
+
+      final int loads = page.calls.length;
+      await playback.play(other);
+      expect(spotifyApp.requests, <PlayRequest>[_song, other]);
+      expect(page.calls, hasLength(loads));
+
+      isOffline = false;
+      await playback.play(other);
+      expect(spotifyApp.requests, hasLength(2));
+      expect(page.isLoaded, isTrue);
+      expect(playing(), 'spotify:track:o');
+    });
+
+    testLoggedIn('is only the newest selection', () async {
+      const PlayRequest other = PlayRequest.track('spotify:track:o');
+      await playback.play(_song);
+      isOffline = true;
+      page.report(const WebPlayerNotReady());
+      final Future<void> first = playback.play(_song);
+      await pass(const Duration(seconds: 1));
+      await playback.play(other);
+      await first;
+      expect(spotifyApp.requests, <PlayRequest>[other]);
+    });
+
+    testLoggedIn('is not what Spotify refuses', () async {
+      refusesPlay = true;
+      await playback.play(_song);
+      expect(errors.single, isA<PlayRefused>());
+      expect(spotifyApp.requests, isEmpty);
     });
   });
 
