@@ -263,6 +263,10 @@ class FakeSpotifyLibrary implements SpotifyLibrary {
   }
 
   @override
+  Future<SpotifyPage<SpotifyTrack>> savedTracksFrom(int offset) =>
+      _page('savedTracksFrom', savedTrackList, offset);
+
+  @override
   Future<SpotifyPage<SpotifyAlbum>> savedAlbums() =>
       _page('savedAlbums', savedAlbumList);
 
