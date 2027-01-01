@@ -32,11 +32,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final int row = MenuTree.settings.items!.indexOf(
-      MenuTree.settings.items!.firstWhere(
-        (ListItem item) => item.title == 'Similar Songs',
-      ),
-    );
+    final int row = MenuTree.settings.items!
+        .where((ListItem item) => !item.hidden)
+        .toList()
+        .indexWhere((ListItem item) => item.title == 'Similar Songs');
     await turnWheel(tester, row);
     await pressCenter(tester);
   }
