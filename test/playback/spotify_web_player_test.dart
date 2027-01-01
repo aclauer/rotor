@@ -1122,7 +1122,11 @@ void main() {
           await player.play(shuffle(queue), deviceId: 'phone-1'),
           WebPlayPath.givenDevice,
         );
-        expect(spotify.calls, <String>[shuffleOn, playMine]);
+        expect(spotify.calls, <String>[
+          shuffleOn,
+          // Where to start is said, unlike for the phone.
+          playMine.replaceFirst('}', ',"position_ms":0}'),
+        ]);
 
         spotify.calls.clear();
         expect(await player.play(shuffle(queue), deviceId: 'gone'), isNull);

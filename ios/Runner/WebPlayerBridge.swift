@@ -1,4 +1,5 @@
 import AVFoundation
+import CallKit
 import Flutter
 import UIKit
 import WebKit
@@ -15,6 +16,8 @@ import WebKit
 /// - `unload`: stops the music and removes the page.
 /// - `command` with `name` and `argument`: runs a player method. Answers the
 ///   name of a `WebPlayerCommandResult`.
+/// - `soundInUse`: answers `call`, `other` for audio of another app, or
+///   `none`. iOS counts the web view as another app while it plays.
 /// - `token` with `page`, `request` and `token`: answers the page's token
 ///   request.
 ///
@@ -51,6 +54,9 @@ final class WebPlayerBridge: NSObject {
 
   private let channel: FlutterMethodChannel
   private let registrar: FlutterPluginRegistrar
+
+  /// Made with the first page, as it takes a moment to know the calls.
+  private var calls: CXCallObserver?
 
   private var webView: WKWebView?
   private var page = 0
@@ -97,6 +103,12 @@ final class WebPlayerBridge: NSObject {
           result(self?.webView == nil ? "notReady" : "failed")
         }
       }
+    case "soundInUse":
+      if calls?.calls.contains(where: { !$0.hasEnded }) ?? false {
+        result("call")
+      } else {
+        result(AVAudioSession.sharedInstance().isOtherAudioPlaying ? "other" : "none")
+      }
     case "token":
       // A page only gets the answers to its own requests.
       guard args["page"] as? Int == page else {
@@ -116,6 +128,9 @@ final class WebPlayerBridge: NSObject {
 
   private func load(page: Int, asset: String) -> Bool {
     unload {}
+    if calls == nil {
+      calls = CXCallObserver()
+    }
     guard
       let window = Self.window(),
       let path = Bundle.main.path(
