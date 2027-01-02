@@ -182,5 +182,5 @@ Rotor bundles [Source Sans 3](https://github.com/adobe-fonts/source-sans) by Ado
 - [Now Playing](docs/now-playing.md): the Now Playing screen, its progress, scrubbing with the wheel, cover art and the Live Activity
 - [Home screen widget](docs/home-screen-widget.md): what the widget shows, its buttons, how fresh it stays and how the track gets to it
 - [Lyrics](docs/lyrics.md): the lyrics in Now Playing's panel, where they come from, how they're matched and kept, and their timing
-- [Up Next](docs/up-next.md): the songs that play next, in Now Playing's panel, and how they stay current
+- [Up Next](docs/up-next.md): the songs that play next, in Now Playing's panel, how they stay current, and playing one of them
 - [Similar songs](docs/similar-songs.md): what follows a song from Search, and what is sent to find it

@@ -176,7 +176,18 @@ class FakeSpotify {
     sendEvent(<String, Object?>{'event': 'disconnected'});
   }
 
+  /// How long after a change the Spotify app reports it.
+  Duration reportDelay = Duration.zero;
+
   void _report() {
+    if (reportDelay == Duration.zero) {
+      _reportNow();
+    } else {
+      unawaited(_wait(reportDelay).then((_) => _reportNow()));
+    }
+  }
+
+  void _reportNow() {
     if (connected) {
       sendEvent(<String, Object?>{
         'event': 'playerState',
@@ -554,6 +565,7 @@ class FakeSpotify {
                   (Json device) => device['is_active'] == true,
                 ),
                 'is_playing': !player.paused,
+                'shuffle_state': player.shuffle,
                 'progress_ms': player.position.inMilliseconds,
                 'item': track,
                 'context': player.contextUri == null

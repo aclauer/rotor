@@ -1,13 +1,19 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:clock/clock.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/navigation/wheel_router.dart';
 import 'package:rotor/src/now_playing/up_next.dart';
+import 'package:rotor/src/now_playing/up_next_jump.dart';
+import 'package:rotor/src/playback/counted_playback.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_queue.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
@@ -19,7 +25,18 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// then moves the highlight, with a tick, and none at either end. It goes
 /// [highlightDelay] after the last turn, and the list goes back to its top.
 /// With a screen reader on, it stays, since reading a row aloud takes its
-/// time.
+/// time, and a turn back past the first row takes it away.
+///
+/// **A press goes by what was highlighted when it began**, so the highlight
+/// never goes while a finger is on the wheel. If its song starts meanwhile,
+/// the press does nothing, and neither does one that begins within
+/// [pressRest] after the highlight went by itself: it was meant for that.
+///
+/// **The center button** plays the highlighted song ([UpNextPanelState.select]),
+/// and what follows it still does: see [UpNextJump]. Its row says so until it
+/// starts, and then it goes, with the rows before it. Any other command,
+/// switching the panel, leaving Now Playing or Rotor ends that, and choosing
+/// another row starts that one instead.
 ///
 /// Only whole rows show. While there are none, a message says why; next to
 /// rows, an error takes the place of the last one. After a failure, the list
@@ -33,6 +50,7 @@ class UpNextPanel extends StatefulWidget {
     required this.playback,
     this.added,
     this.recentlyAdded,
+    required this.plan,
     this.onError,
     this.onChanged,
     super.key,
@@ -47,6 +65,9 @@ class UpNextPanel extends StatefulWidget {
   /// Answers the URIs of those added just before the panel opened.
   final Set<String> Function()? recentlyAdded;
 
+  /// See [UpNextJump.plan].
+  final UpNextPlan Function(List<SpotifyTrack?> entries, int index) plan;
+
   /// Hears about each failed request.
   final void Function(Object error)? onError;
 
@@ -54,7 +75,10 @@ class UpNextPanel extends StatefulWidget {
   final VoidCallback? onChanged;
 
   /// How long after the last turn the highlight stays.
-  static const Duration highlightDelay = Duration(seconds: 5);
+  static const Duration highlightDelay = Duration(seconds: 3);
+
+  /// How long after the highlight went a new press does nothing.
+  static const Duration pressRest = Duration(milliseconds: 500);
 
   /// How long after a failure the list is read once more.
   static const Duration retryDelay = Duration(seconds: 20);
@@ -72,12 +96,24 @@ class UpNextPanelState extends State<UpNextPanel> {
     added: widget.added,
     recentlyAdded: widget.recentlyAdded?.call() ?? const <String>{},
     onError: widget.onError,
+    onLost: () {
+      if (widget.playback case final CountedPlayback playback) {
+        playback.report(const SongsNotKept());
+      }
+    },
   );
   late final AppLifecycleListener _lifecycle;
 
   // The highlighted row, or null.
   int? _selected;
   Timer? _highlightTimer;
+
+  // When the highlight last went by itself.
+  DateTime? _wentAt;
+
+  // The fingers on the wheel, and what the press under way is for.
+  ValueListenable<bool>? _isTouched;
+  ({int? id, bool isLate})? _press;
 
   // The first row in view, and how many fit, from the last layout.
   int _first = 0;
@@ -90,10 +126,61 @@ class UpNextPanelState extends State<UpNextPanel> {
   Timer? _retryTimer;
   bool _hasRetried = false;
 
+  // Plays the chosen song, while that runs, and completes once the last one
+  // has ended.
+  UpNextJump? _jump;
+  Future<void> _jumpEnd = Future<void>.value();
+
   bool _isCovered = false;
   bool _isAppHidden = false;
 
   List<ListItem> get _items => _source.value.items;
+
+  int? get _selectedId => switch (_selected) {
+    final int index when index < _items.length => _source.rowIds[index],
+    _ => null,
+  };
+
+  bool get _hasJustGone =>
+      _wentAt != null &&
+      clock.now().difference(_wentAt!) < UpNextPanel.pressRest;
+
+  /// What a press or a hold of the center button is for now: whether it's for
+  /// this panel, and the index of its row, or null if that has gone.
+  ({bool isMine, int? row}) get _target {
+    final ({int? id, bool isLate}) press =
+        _press ?? (id: _selectedId, isLate: _hasJustGone);
+    final int? id = press.id;
+    if (id == null) {
+      return (isMine: press.isLate, row: null);
+    }
+    final int row = _source.rowIds.indexOf(id);
+    return (isMine: true, row: row < 0 ? null : row);
+  }
+
+  void _touchChanged() {
+    if (_isTouched!.value) {
+      // The newest touch is the press; one before it may only be resting.
+      _press = (id: _selectedId, isLate: _hasJustGone);
+      _highlightTimer?.cancel();
+      return;
+    }
+    if (_selected != null) {
+      _restartHighlightTimer();
+    }
+    // The wheel acts on a lift in the same event, before or after this.
+    scheduleMicrotask(() {
+      if (!(_isTouched?.value ?? false)) {
+        _press = null;
+      }
+    });
+  }
+
+  /// The highlight goes by itself, not because the user took it away.
+  void _loseHighlight() {
+    _selected = null;
+    _wentAt = clock.now();
+  }
 
   /// The highlighted row, or null while none is.
   ListItem? get highlighted => switch (_selected) {
@@ -119,6 +206,9 @@ class UpNextPanelState extends State<UpNextPanel> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // The router is fixed for the screen's life.
+    _isTouched ??= WheelRouter.maybeOf(context)?.isTouched
+      ?..addListener(_touchChanged);
     // A covered screen's tickers are off.
     _setInFront(isCovered: !TickerMode.valuesOf(context).enabled);
   }
@@ -127,11 +217,16 @@ class UpNextPanelState extends State<UpNextPanel> {
     _isCovered = isCovered ?? _isCovered;
     _isAppHidden = isAppHidden ?? _isAppHidden;
     _source.isInFront = !_isCovered && !_isAppHidden;
+    if (!_source.isInFront) {
+      _stopJump();
+    }
   }
 
   @override
   void dispose() {
+    _stopJump();
     _lifecycle.dispose();
+    _isTouched?.removeListener(_touchChanged);
     _highlightTimer?.cancel();
     _retryTimer?.cancel();
     _source
@@ -145,14 +240,20 @@ class UpNextPanelState extends State<UpNextPanel> {
       final int? selected = _selected;
       if (_source.order != _order) {
         // Another list.
-        _selected = null;
+        if (selected != null) {
+          _loseHighlight();
+        }
         _first = 0;
       } else if (selected != null) {
         // The highlight stays on its song, and goes when that starts.
         final int moved = selected < _ids.length
             ? _source.rowIds.indexOf(_ids[selected])
             : -1;
-        _selected = moved < 0 ? null : moved;
+        if (moved < 0) {
+          _loseHighlight();
+        } else {
+          _selected = moved;
+        }
       }
       _order = _source.order;
       _ids = _source.rowIds;
@@ -187,16 +288,20 @@ class UpNextPanelState extends State<UpNextPanel> {
   bool step(int direction) {
     final int? selected = _selected;
     final int next = selected == null ? 0 : selected + direction;
-    _highlightTimer?.cancel();
-    if (!MediaQuery.accessibleNavigationOf(context)) {
-      _highlightTimer = Timer(UpNextPanel.highlightDelay, () {
+    if (MediaQuery.accessibleNavigationOf(context) &&
+        direction < 0 &&
+        (selected ?? 0) == 0) {
+      // The only way for a screen reader to take the highlight away.
+      if (selected != null) {
         setState(() {
           _selected = null;
           _keepInView();
         });
         widget.onChanged?.call();
-      });
+      }
+      return selected != null;
     }
+    _restartHighlightTimer();
     if (next == selected || next < 0 || next >= _items.length) {
       return false;
     }
@@ -206,6 +311,85 @@ class UpNextPanelState extends State<UpNextPanel> {
     });
     widget.onChanged?.call();
     return true;
+  }
+
+  /// Lets the highlight go after a rest, but not while its song starts.
+  void _restartHighlightTimer() {
+    _highlightTimer?.cancel();
+    if (_jump != null ||
+        (_isTouched?.value ?? false) ||
+        MediaQuery.accessibleNavigationOf(context)) {
+      return;
+    }
+    _highlightTimer = Timer(UpNextPanel.highlightDelay, () {
+      setState(() {
+        _loseHighlight();
+        _keepInView();
+      });
+      widget.onChanged?.call();
+    });
+  }
+
+  /// Opens the options of the highlighted song. Returns null when the hold
+  /// isn't for a row, and otherwise whether it did.
+  bool? hold(BuildContext context) {
+    final (:bool isMine, :int? row) = _target;
+    if (!isMine) {
+      return null;
+    }
+    final void Function(BuildContext context)? onHold = row == null
+        ? null
+        : _items[row].onHold;
+    onHold?.call(context);
+    return onHold != null;
+  }
+
+  /// Plays the highlighted song, or while another one is still starting, goes
+  /// to this one instead. Returns false when the press isn't for a row.
+  bool select() {
+    final (:bool isMine, row: int? selected) = _target;
+    final Playback playback = widget.playback;
+    if (!isMine || playback is! CountedPlayback) {
+      return false;
+    }
+    if (selected == null) {
+      return true;
+    }
+    _source.starting = _source.rowIds[selected];
+    // One that was stopped can't be sent elsewhere: another takes over.
+    if (!(_jump?.isWanted ?? false)) {
+      _stopJump();
+      final UpNextJump jump = UpNextJump(
+        playback: playback,
+        source: _source,
+        mayGoOn: () => mounted && _source.isInFront,
+        plan: widget.plan,
+      );
+      _jump = jump;
+      _jumpEnd = _run(jump, after: _jumpEnd);
+    }
+    _restartHighlightTimer();
+    return true;
+  }
+
+  Future<void> _run(UpNextJump jump, {required Future<void> after}) async {
+    // One at a time: a stopped one may still wait for its last command.
+    await after;
+    await jump.run();
+    // Another may have taken over, whose song is starting now.
+    if (_jump != null && !identical(_jump, jump)) {
+      return;
+    }
+    _jump = null;
+    _source.starting = null;
+    if (mounted) {
+      _restartHighlightTimer();
+    }
+  }
+
+  void _stopJump() {
+    _jump?.stop();
+    _jump = null;
   }
 
   /// What a screen reader reads as the wheel's value while [hasRows].
@@ -219,18 +403,16 @@ class UpNextPanelState extends State<UpNextPanel> {
       return item.detail == null ? title : '$title, ${item.detail}';
     }
 
+    final String all =
+        'Up Next, ${_items.length} '
+        '${_items.length == 1 ? 'song' : 'songs'}';
     final int? selected = _selected;
     return selected == null
-        ? WheelSemanticsValue(
-            'Up Next, ${_items.length} '
-            '${_items.length == 1 ? 'song' : 'songs'}',
-            increased: spoken(0),
-            decreased: spoken(0),
-          )
+        ? WheelSemanticsValue(all, increased: spoken(0))
         : WheelSemanticsValue(
             spoken(selected) ?? '',
             increased: spoken(selected + 1),
-            decreased: spoken(selected - 1),
+            decreased: selected == 0 ? all : spoken(selected - 1),
           );
   }
 

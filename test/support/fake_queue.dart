@@ -20,6 +20,14 @@ class FakeQueuePlayer extends FakePlayback implements SpotifyQueue {
 
   bool isPaused = true;
 
+  bool? isShuffling;
+
+  /// ⏯ waits for it, if set.
+  Completer<void>? toggleGate;
+
+  /// The list the songs are from, if any.
+  String? contextUri;
+
   /// How many times the queue was read.
   int reads = 0;
 
@@ -47,8 +55,14 @@ class FakeQueuePlayer extends FakePlayback implements SpotifyQueue {
   /// Answers of [upNext] wait for it, if set.
   Completer<void>? queueGate;
 
-  /// Whether ⏭ reports the song it plays.
+  /// Whether ⏭ and a play report the song that plays.
   bool reportsSkips = true;
+
+  /// ⏭ waits for it, if set.
+  Completer<void>? skipGate;
+
+  /// Whether a play changes nothing, as when Spotify hasn't started it yet.
+  bool ignoresPlays = false;
 
   static ({String uri, String name}) nameOf(SpotifyTrack track) =>
       (uri: track.uri, name: track.name);
@@ -64,6 +78,8 @@ class FakeQueuePlayer extends FakePlayback implements SpotifyQueue {
       duration: current.duration,
       isPaused: isPaused,
       isEpisode: current.isEpisode,
+      contextUri: contextUri,
+      isShuffling: isShuffling,
     ),
   );
 
@@ -81,6 +97,7 @@ class FakeQueuePlayer extends FakePlayback implements SpotifyQueue {
   @override
   Future<void> skipNext() async {
     await super.skipNext();
+    await skipGate?.future;
     if (error == null) {
       advance();
       if (reportsSkips) {
@@ -90,8 +107,38 @@ class FakeQueuePlayer extends FakePlayback implements SpotifyQueue {
   }
 
   @override
+  Future<void> play(PlayRequest request) async {
+    await super.play(request);
+    if (error != null || ignoresPlays) {
+      return;
+    }
+    switch (request) {
+      case PlayInContext(:final String trackUri):
+        while (current.uri != trackUri && upcoming.isNotEmpty) {
+          advance();
+        }
+      case PlayTrackList(:final List<String> uris, :final int index):
+        final List<SpotifyTrack> songs = <SpotifyTrack>[
+          for (final String uri in uris.skip(index))
+            fakeTrack(uri.split(':').last),
+        ];
+        current = songs.first;
+        upcoming = <SpotifyTrack?>[
+          ...upcoming.take(_queued),
+          ...songs.sublist(1),
+        ];
+      case _:
+        break;
+    }
+    if (reportsSkips) {
+      reportCurrent();
+    }
+  }
+
+  @override
   Future<void> togglePlayPause() async {
     await super.togglePlayPause();
+    await toggleGate?.future;
     isPaused = !isPaused;
     reportCurrent();
   }

@@ -970,8 +970,10 @@ class SpotifyWebPlayer {
         }
       }
     }
+    final bool isListed = request.queueUris.isNotEmpty;
     await _put(url, <String, Object>{
-      'uris': <String>[request.trackUri],
+      'uris': isListed ? request.queueUris : <String>[request.trackUri],
+      if (isListed) 'offset': <String, Object>{'position': request.queueIndex},
       ...?_resumeBody(request),
     }, attempt);
   }

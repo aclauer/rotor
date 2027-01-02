@@ -13,18 +13,20 @@ import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/lyrics/lyrics_library.dart';
 import 'package:rotor/src/lyrics/lyrics_panel.dart';
-import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/navigation/wheel_router.dart';
 import 'package:rotor/src/now_playing/album_art.dart';
 import 'package:rotor/src/now_playing/page_dots.dart';
 import 'package:rotor/src/now_playing/progress_bar.dart';
 import 'package:rotor/src/now_playing/track_progress.dart';
+import 'package:rotor/src/now_playing/up_next_jump.dart';
 import 'package:rotor/src/now_playing/up_next_panel.dart';
+import 'package:rotor/src/playback/counted_playback.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/screens/hold_hint.dart';
 import 'package:rotor/src/screens/screen_page.dart';
 import 'package:rotor/src/settings/hold_hint_place.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_queue.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
 
@@ -78,6 +80,9 @@ enum NowPlayingPanel {
 /// which it scrolls, and over what plays next, where it moves a highlight.
 /// Without a [LyricsScope], there are no lyrics, and without a login with a
 /// queue, nothing plays next.
+///
+/// While a row of Up Next is highlighted, the center button plays its song
+/// instead ([UpNextPanelState.select]).
 ///
 /// **Holding the center button** opens the [LibraryOptions] of the song
 /// playing, to add it to the library or remove it. An episode or a local
@@ -525,10 +530,9 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   /// it did.
   bool _hold() {
     // The options of the row highlighted in Up Next, if there is one.
-    final ListItem? row = _upNextRows?.highlighted;
-    if (row != null) {
-      row.onHold?.call(context);
-      return row.onHold != null;
+    final bool? held = _upNext.currentState?.hold(context);
+    if (held != null) {
+      return held;
     }
     final PlayerState? player = _player;
     if (player == null || !_hasOptions) {
@@ -557,6 +561,8 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   void _select() {
     if (_scrubbing) {
       _endScrub();
+    } else if (_upNext.currentState?.select() ?? false) {
+      // The highlighted song plays, or the press came too late for it.
     } else if (_hasPanels && _panels.length > 1) {
       final List<NowPlayingPanel> panels = _panels;
       setState(
@@ -575,6 +581,31 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
       _scrolledLyrics?.adjust(direction) ??
       _upNextRows?.step(direction) ??
       _step(direction);
+
+  /// How to play the entry at [index] of the Up Next list: see [upNextPlan].
+  UpNextPlan _plan(List<SpotifyTrack?> entries, int index) {
+    final PlayerState? player = _player;
+    final Playback? playback = _playback;
+    final String? contextUri = player?.contextUri;
+    final bool isLiked = contextUri?.contains(':collection') ?? false;
+    final ({List<SpotifyTrack> songs, bool areAll})? loaded = contextUri == null
+        ? null
+        : SpotifyScope.maybeOf(context)?.loadedSongsOf(contextUri);
+    return upNextPlan(
+      entries: entries,
+      index: index,
+      added: SpotifyScope.maybeOf(context)?.queuedByRotor ?? const <String>[],
+      contextUri: contextUri,
+      alternativeContextUri: isLiked
+          ? SpotifyMenus.likedSongsAlternativeUri
+          : null,
+      currentUri: player?.trackUri,
+      songs: loaded?.songs ?? const <SpotifyTrack>[],
+      hasAllSongs: loaded?.areAll ?? false,
+      isShuffling: player?.isShuffling,
+      listed: playback is CountedPlayback ? playback.listed : const <String>[],
+    );
+  }
 
   bool _previous() => _skip(-TrackProgress.skipBack);
 
@@ -640,6 +671,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
             key: _upNext,
             queue: queue,
             playback: _playback!,
+            plan: _plan,
             added: SpotifyScope.maybeOf(context)?.addedToUpNext,
             recentlyAdded: () =>
                 SpotifyScope.maybeOf(context)?.recentlyAddedToUpNext ??

@@ -30,7 +30,7 @@ import 'package:rotor/src/spotify/spotify_models.dart';
 /// - Losing the connection, turning it off or a new selection ends the plan,
 ///   its requests included.
 /// - It plays only through [GoesOn.goOn], once, whether or not that works.
-class SimilarPlayback implements Playback {
+class SimilarPlayback implements PlansAhead {
   /// [isOn] is asked before each step, and again whenever [changes] tells.
   SimilarPlayback(
     this.inner, {
@@ -109,6 +109,9 @@ class SimilarPlayback implements Playback {
     }
     return inner.play(request);
   }
+
+  @override
+  void forgetPlan() => _drop();
 
   @override
   Future<void> togglePlayPause() {

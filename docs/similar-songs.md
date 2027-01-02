@@ -38,7 +38,7 @@ A request fails after 10 seconds, and an answer over 512 KB fails. Nothing is re
 - **Only on time.** The song before has to be due to end, or be skipped. Up to 5 seconds late is fine (`endWindow`), and anything later means that Rotor was away. Losing the connection ends the plan too, so nothing starts when Rotor is opened again.
 - **A pause is never overridden.** Nothing happens for 5 seconds after ⏯ (`afterToggle`), nor for a song that was paused, here or elsewhere.
 - **A late answer** waits for the next song of the album.
-- **A new selection,** or turning the setting off, ends the plan at once, with the request that runs. Each step asks again before it sends anything.
+- **A new selection,** also of a song in [Up Next](up-next.md#playing-a-song) (`PlansAhead`), or turning the setting off, ends the plan at once, with the request that runs. Each step asks again before it sends anything.
 - The song itself is first in the new list, so ⏮ goes back to it.
 
 **Going on is not a selection.** `GoesOn.goOn` plays the list where the music plays now and nowhere else. It connects to nothing, opens nothing, gives way to any command, and when Spotify refuses the list, the album plays on without an error and nothing is tried again. Every player that can be in charge needs it.
