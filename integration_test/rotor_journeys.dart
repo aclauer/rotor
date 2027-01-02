@@ -1232,6 +1232,175 @@ void main() {
     });
   }
 
+  group("The artist's row in a song's options", () {
+    /// The artist the first song of [album] credits.
+    Json artistOf(RotorRobot rotor, String album) =>
+        (rotor.spotify.catalog.albumSongs[album]!.first['artists']!
+                    as List<Object?>)
+                .single!
+            as Json;
+
+    /// Removes the artist called [name] and adds them back, from the options
+    /// of what [screen] has highlighted or plays.
+    Future<void> changeArtist(
+      RotorRobot rotor,
+      Json artist, {
+      required String song,
+      required String screen,
+    }) async {
+      final String name = nameOf(artist);
+      final String uri = FakeCatalog.uriOf(artist);
+      await rotor.holdCenter();
+      await rotor.see('Remove Artist');
+      expect(rotor.highlighted, 'Get Info');
+      expect(rotor.rowTitles.last, 'Remove Artist');
+      await rotor.choose('Remove Artist');
+      await rotor.seeScreen('Remove Artist?');
+      expect(rotor.highlighted, 'Cancel');
+      await rotor.see("You'll stop following $name in Spotify.");
+      await rotor.center();
+      await rotor.seeScreen(song);
+      expect(rotor.spotify.isSaved(uri), isTrue);
+
+      await rotor.choose('Remove Artist');
+      await rotor.seeScreen('Remove Artist?');
+      await rotor.choose('Remove Artist');
+      await rotor.see('Artist Removed');
+      await rotor.seeScreen(screen);
+      expect(rotor.spotify.isSaved(uri), isFalse);
+
+      // Adding asks nothing, and the song itself never changes.
+      await rotor.holdCenter();
+      await rotor.choose('Add Artist');
+      await rotor.see('Artist Added');
+      await rotor.seeScreen(screen);
+      expect(rotor.spotify.isSaved(uri), isTrue);
+      for (final String method in <String>['PUT', 'DELETE']) {
+        expect(
+          rotor.spotify.requests.where(
+            (String line) => line == '$method me/library',
+          ),
+          hasLength(1),
+          reason: method,
+        );
+      }
+    }
+
+    testWidgets('on a song row removes the artist, if sure, and adds them '
+        'back', (WidgetTester tester) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      final Json song = rotor.spotify.catalog.albumSongs['album3']!.first;
+      final String album = nameOf(song['album']);
+      await rotor.go(<String>['Music', 'Albums', album]);
+      await rotor.highlight(nameOf(song));
+      await changeArtist(
+        rotor,
+        artistOf(rotor, 'album3'),
+        song: nameOf(song),
+        screen: album,
+      );
+    });
+
+    testWidgets('on Now Playing does the same for the song playing', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      final Json song = rotor.spotify.catalog.albumSongs['album3']!.first;
+      await rotor.go(<String>[
+        'Music',
+        'Albums',
+        nameOf(song['album']),
+        nameOf(song),
+      ]);
+      await rotor.seeNowPlaying(nameOf(song));
+      await changeArtist(
+        rotor,
+        artistOf(rotor, 'album3'),
+        song: nameOf(song),
+        screen: 'Now Playing',
+      );
+      await rotor.seeNowPlaying(nameOf(song));
+    });
+
+    testWidgets('lets one of several artists be picked, and only then checks '
+        'them', (WidgetTester tester) async {
+      const List<String> credited = <String>[
+        'The Paper Lanterns',
+        'Vector Gardens',
+      ];
+      final RotorRobot rotor = await RotorRobot.install(
+        tester,
+        prepare: (FakeSpotify spotify) {
+          spotify.catalog.albumSongs['album1']!.first['artists'] = <Json>[
+            for (final Json artist in spotify.catalog.artists.values)
+              if (credited.contains(nameOf(artist))) artist,
+          ];
+        },
+      );
+      final Json song = rotor.spotify.catalog.albumSongs['album1']!.first;
+      final String picked = FakeCatalog.uriOf(
+        rotor.spotify.catalog.artists.values.firstWhere(
+          (Json artist) => nameOf(artist) == credited.last,
+        ),
+      );
+      await rotor.go(<String>['Music', 'Albums', nameOf(song['album'])]);
+      await rotor.highlight(nameOf(song));
+
+      await rotor.holdCenter();
+      await rotor.see('Remove from Library');
+      final int checks = rotor.spotify.libraryChecks;
+      await rotor.choose('Artists in Library');
+      await rotor.seeScreen('Add or Remove');
+      expect(rotor.rowTitles, credited);
+      expect(rotor.spotify.libraryChecks, checks);
+
+      await rotor.choose(credited.last);
+      await rotor.seeScreen(credited.last);
+      await rotor.choose('Remove from Library');
+      await rotor.seeScreen('Remove from Library?');
+      await rotor.choose('Remove from Library');
+      await rotor.see('Removed from Library');
+      await rotor.seeScreen('Add or Remove');
+      expect(rotor.spotify.isSaved(picked), isFalse);
+
+      await rotor.menu();
+      await rotor.seeScreen(nameOf(song['album']));
+    });
+
+    testWidgets('offline on Now Playing, one Try Again finds out about the '
+        'song and the artist', (WidgetTester tester) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      final Json song = rotor.spotify.catalog.albumSongs['album3']!.first;
+      await rotor.go(<String>[
+        'Music',
+        'Albums',
+        nameOf(song['album']),
+        nameOf(song),
+      ]);
+      await rotor.seeNowPlaying(nameOf(song));
+      // The player only names the artist, and the song isn't among the first
+      // liked songs, which load ahead, so Rotor has to look it up.
+      rotor.spotify.online = false;
+      await rotor.holdCenter();
+      await rotor.see('Try Again');
+      await rotor.waitUntil(
+        "the artist's row to give up",
+        () => rotor.rowTitles.last == 'Artist',
+      );
+      final List<String> rows = rotor.rowTitles;
+      expect(rows.where((String row) => row == 'Try Again'), hasLength(1));
+      expect(rows.indexOf('Try Again'), 1);
+
+      await rotor.highlight('Try Again');
+      rotor.spotify.online = true;
+      await rotor.center();
+      await rotor.see('Remove from Library');
+      await rotor.see('Remove Artist');
+      expect(rotor.rowTitles, hasLength(rows.length));
+      expect(rotor.highlighted, 'Remove from Library');
+    });
+  });
+
   group("An artist's options", () {
     const String name = 'The Paper Lanterns';
 
