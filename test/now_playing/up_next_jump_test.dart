@@ -92,6 +92,9 @@ void main() {
   test('without word about shuffle, three songs have to follow as shown', () {
     expect(ways('cdef', shuffled: null).first, 'album from c at 2');
     expect(ways('cde', shuffled: null).first, isNot(contains('album')));
+    // The last one, and others after it.
+    expect(ways('hcab', shuffled: null).first, startsWith('hcab'));
+    expect(ways('h', shuffled: null).first, 'album from h at 7');
   });
 
   test('a song that may come later in the album is looked for there', () {

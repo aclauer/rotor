@@ -339,6 +339,7 @@ int? _placeOf<T>(
   }
   int next = at + 1;
   int found = 0;
+  bool isCutShort = false;
   for (final SpotifyTrack? track in after) {
     if (track == null) {
       continue;
@@ -347,6 +348,7 @@ int? _placeOf<T>(
     if (place < 0) {
       // More may follow than the list has so far.
       if (next >= list.length) {
+        isCutShort = true;
         break;
       }
       return null;
@@ -354,5 +356,6 @@ int? _placeOf<T>(
     next = place + 1;
     found++;
   }
-  return isInOrder || found >= _minFollowing || next >= list.length ? at : null;
+  final bool isAtEnd = next >= list.length && !isCutShort;
+  return isInOrder || found >= _minFollowing || isAtEnd ? at : null;
 }
