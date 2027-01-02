@@ -110,7 +110,9 @@ class PlaybackSwitch implements Playback {
     required this._inForeground,
     required this._hold,
     required this._letGo,
-  }) : _active = _spotifyApp,
+    Future<void> Function()? showSpotifyApp,
+  }) : _showSpotifyApp = showSpotifyApp ?? (() async {}),
+       _active = _spotifyApp,
        _state = ValueNotifier<PlaybackState>(_spotifyApp.state.value) {
     for (final Playback player in <Playback>[_spotifyApp, _rotor, _connect]) {
       player.state.addListener(() => _stateChanged(player));
@@ -162,6 +164,7 @@ class PlaybackSwitch implements Playback {
 
   final Playback _spotifyApp;
   final void Function({required bool pauses}) _releaseSpotifyApp;
+  final Future<void> Function() _showSpotifyApp;
   final RotorPlayback _rotor;
   final ConnectPlayback _connect;
   final PlaysInRotor _playsInRotor;
@@ -210,6 +213,18 @@ class PlaybackSwitch implements Playback {
 
   @override
   Stream<PlaybackError> get errors => _errors.stream;
+
+  /// Shows what the Spotify app plays already, for when Rotor opens, if it's
+  /// in charge. While music plays in Rotor, this looks for another device by
+  /// itself instead.
+  Future<void> showWhatPlays() async {
+    await _playsInRotor.checking;
+    if (!_playsInRotor.value &&
+        _changing == 0 &&
+        identical(_active, _spotifyApp)) {
+      await _showSpotifyApp();
+    }
+  }
 
   // The buttons.
 

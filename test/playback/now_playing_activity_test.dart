@@ -89,6 +89,7 @@ void main() {
   late RotorSettings settings;
   late ValueNotifier<bool> loggedIn;
   late ValueNotifier<bool> inForeground;
+  late ValueNotifier<bool> controls;
   late NowPlayingActivityController controller;
 
   /// Runs [body] in fake time with a fresh controller.
@@ -100,6 +101,7 @@ void main() {
       settings = RotorSettings.inMemory();
       loggedIn = ValueNotifier<bool>(true);
       inForeground = ValueNotifier<bool>(true);
+      controls = ValueNotifier<bool>(true);
       controller = NowPlayingActivityController(
         playback: playback,
         activity: activity,
@@ -107,6 +109,7 @@ void main() {
         settings: settings,
         loggedIn: loggedIn,
         inForeground: inForeground,
+        controls: controls,
       );
       async.flushMicrotasks();
       body(async);
@@ -174,6 +177,21 @@ void main() {
           ),
         );
         expect(controller.isShowing, isTrue);
+      });
+    });
+
+    test('waits, with the keepalive, until Rotor is used', () {
+      run((FakeAsync async) {
+        controls.value = false;
+        playback.report(_player());
+        async.elapse(const Duration(minutes: 1));
+        expect(activity.calls, isEmpty);
+        expect(keepalive.starts, 0);
+
+        controls.value = true;
+        async.flushMicrotasks();
+        expect(activity.calls, contains('start'));
+        expect(keepalive.running, isTrue);
       });
     });
 
