@@ -183,7 +183,7 @@ Now Playing opens once the command ends, so it opens on the resumed position.
 
 ## Playing on another device
 
-`ConnectPlayback` (`lib/src/playback/connect_playback.dart`) is a `Playback` for another Spotify Connect device, such as a speaker, through the Web API only. It never opens the Spotify app. The app doesn't use it yet.
+`ConnectPlayback` (`lib/src/playback/connect_playback.dart`) is a `Playback` for another Spotify Connect device, such as a speaker, through the Web API only. It never opens the Spotify app. It's used only with the [Play in Rotor](play-in-rotor.md) setting on.
 
 - **Following.** `read()` asks once what plays where. `start` follows it, from that answer or from a new read, and `stop` ends it: no more requests, and late answers are dropped. `device` is the device the music plays on, which may change. The caller decides which devices to follow.
 - **Reading the player.** It reads `GET /me/player` every 5 seconds, sooner when the track is about to end, and every 15 seconds while paused. It reads only while the app is in the foreground, and at once when it comes back. After a failure it waits twice as long each time, up to a minute, and after a rate limit at least as long as Spotify asked. `playerStates` gets only what's new: another track, a pause, or a position more than a second off.
