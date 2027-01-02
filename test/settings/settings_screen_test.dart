@@ -91,9 +91,10 @@ void main() {
 
   /// Highlights the row titled [title] on the screen on top.
   Future<void> highlight(WidgetTester tester, String title) async {
-    final int index = MenuTree.settings.items!.indexWhere(
-      (ListItem item) => item.title == title,
-    );
+    final int index = MenuTree.settings.items!
+        .where((ListItem item) => !item.hidden)
+        .toList()
+        .indexWhere((ListItem item) => item.title == title);
     await turnWheel(tester, index - _selected(tester));
     expect(_selected(tester), index);
   }
