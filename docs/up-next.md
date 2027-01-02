@@ -31,24 +31,25 @@ The list is read with `GET /me/player/queue`, for whichever device plays, with a
 
 The center button plays the highlighted song, and what follows it still does. The row says "Starting…", also to a screen reader, and leaves the list once the song plays. The panel stays open.
 
-Neither the Web API nor App Remote can jump to a place in the queue, so `UpNextJump` does one of two things:
+Neither the Web API nor App Remote can jump to a place in the queue. `UpNextJump` never gets there by skipping, since each song on the way would be heard and a slow connection could leave one of them playing. Only the very next song is a skip (⏭), which changes nothing else. Any other song **starts directly**, in one command, the first of these ways that fits (`upNextRequests`):
 
-- **Start the playlist or album at the song,** in one command, when the outcome is certain: at least 4 rows up to the song (`minContextPath`) are exactly what follows the current song in the list Rotor has loaded, both songs are in it once, and `GET /me/player` says within a second (`contextTimeout`) that it plays in order.
-- **Skip forward a song at a time** otherwise. That keeps a shuffled order and the songs the user queued. The songs passed leave the queue, as with ⏭, and each may sound for a moment. How fast real skips are hasn't been tried.
+1. **The playlist, album or Liked Songs that plays, from that song on,** if the songs Rotor has loaded of it go on as shown. Without word from Spotify on shuffle, at least three songs have to. A song that isn't among the loaded ones is looked for there too if it plays in order and there may be more. The song is named by its URI, never by its place alone, so a list that changed since it was loaded can't start another song.
+2. **The list last chosen in Rotor,** such as search results, if it goes on as shown.
+3. **A list of its own:** the song, the ones shown after it, and then the rest of the playlist or album, up to 100 songs (`maxUpNextList`). Shuffled music plays this way: the order shown stays, and the other songs follow mixed, those heard already among them. Spotify then plays a list in order, so shuffle is off from there.
 
-**Each skip is waited for.** The rows leave the list as their songs start, which shows the progress. The next skip goes out as soon as another song is reported, whichever row it is, so a song Spotify passes by itself isn't counted twice. A report of the song before the skip doesn't count. An entry without a row counts once anything else plays. Before a skip to the same song again, it lets the song play for 1.5 s (`repeatDelay`), since only the position then shows that it started over. If nothing new is reported for 2 s (`stepTimeout`), it gives up.
+Songs the user queued stay as shown in a list of its own. Choosing one further down leaves out the rows before it.
 
-**It can be stopped.** Right before every command, it checks that it's still wanted. These end it:
+**It checks what plays.** Another song may show for a moment. If one plays for 1.5 s (`wrongAfter`), nothing new shows for 6 s (`startTimeout`), or the song doesn't stay for 700 ms (`settle`), it's started once more, the next way that fits. If that fails as well, "Spotify didn't start that song." shows, and the list is read again. Before the same song again, the one playing goes on for 1.5 s (`repeatDelay`), since only the position then shows that it started over.
+
+**It can be stopped.** Right before every command, it checks that it's still wanted. These end it, but don't take back a command already sent:
 
 - any other command: ⏯, ⏮, ⏭, or playing something else. `CountedPlayback`, which `RotorApp` puts around its `Playback`, counts them, wherever they come from in the app
 - MENU, switching the panel, opening a song's options, or anything else that covers or leaves Now Playing
 - leaving Rotor
 
-Choosing another row on the way goes there instead. Choosing one right after it was stopped starts anew, once the skip already sent has shown or timed out.
+Choosing another row meanwhile starts that one instead.
 
-**At the end,** the song has to stay for 700 ms (`settle`). If it doesn't, or something went wrong, the list is read again. Music that was paused then plays. The rest comes first because Spotify can report a pause while a song only loads.
-
-**An experiment.** In Rotor Dev, holding the center button on Settings → About → Version opens Experiments, where Pause to Skip pauses the music first and plays it at the end, however it ends unless the user left Rotor, to hear whether that hides the songs passed. It's off by default, and Rotor doesn't offer it.
+**At the end,** music that was paused plays. That waits until the song stayed, because Spotify can report a pause while a song only loads.
 
 ## Adding a song
 
@@ -60,6 +61,7 @@ Spotify puts the song after the ones the user queued before it, and has no way t
 
 - `test/spotify/spotify_queue_test.dart`: reading the answer, entries that can't be shown, a filled-up list, and nothing loaded.
 - `test/now_playing/up_next_test.dart` drives the app with `FakeQueuePlayer`: the panel and its dots, the highlight, a 320 pt phone in both text sizes, new songs, late, wrong and failed answers, choosing a song and everything that stops it, songs added, episodes, being covered or in the background, the screen reader, and golden images.
-- `test/now_playing/up_next_jump_test.dart`: when a playlist or album can be started at the song.
+- `test/now_playing/up_next_jump_test.dart`: which ways there are to start a song, best first.
+- `test/now_playing/up_next_start_test.dart`: what is heard on a made-up web player with realistic timings (`FakeWebSpotify`), on a slow connection, shuffled, with songs Spotify can't play, a changed playlist, queued songs, and a wrong song that starts.
 - `test/library/add_to_up_next_test.dart`: the row, the confirmation, pressing it several times, errors, and leaving meanwhile.
 - In the simulator, the "Up Next:" journeys ([End-to-end tests](end-to-end-tests.md)): what follows in an album, shuffled and at the end, songs ending, a late answer, a failure, adding a song, and playing one in an album and from a shuffled list.

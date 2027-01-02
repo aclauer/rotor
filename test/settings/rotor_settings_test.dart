@@ -38,7 +38,6 @@ void main() {
       'background_keepalive',
       'large_text',
       'play_in_rotor',
-      'pauses_to_skip',
     });
   });
 

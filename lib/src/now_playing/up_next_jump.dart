@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
@@ -9,15 +10,15 @@ import 'package:rotor/src/spotify/spotify_models.dart';
 
 /// Plays a song of the Up Next list, so that what follows it still does.
 ///
-/// Spotify has no command to jump ahead in its queue. When [inContext] knows
-/// a playlist or album that goes on just like the list, playing that from
-/// the song is one command. Otherwise it skips forward a song at a time,
-/// which keeps the shuffled order and the songs the user queued. The songs
-/// passed leave the list as they go by, and may sound for a moment.
+/// Spotify has no command to jump ahead in its queue, so the song starts
+/// anew, with what is shown after it ([requests]): no other song is heard on
+/// the way, however slowly songs start. Only the very next one is a skip,
+/// which changes nothing else.
 ///
-/// It waits until each skip shows in the list, so it never skips past the
-/// song when Spotify passes some by itself. It gives up when a skip doesn't
-/// show within [stepTimeout], or when the song doesn't stay for [settle].
+/// **It checks what plays.** Another song may show for a moment. If one plays
+/// for [wrongAfter], or nothing new shows within [startTimeout], the song is
+/// started once more, another way. If that fails as well, it tells
+/// ([SongNotStarted]), rather than leaving another song playing in silence.
 ///
 /// Before each command it checks that it's still wanted: it stops for good
 /// after [stop], once [mayGoOn] answers false, and after any other command
@@ -27,8 +28,7 @@ class UpNextJump {
     required this.playback,
     required this.source,
     required this.mayGoOn,
-    required this.inContext,
-    this.pausesFirst = false,
+    required this.requests,
   }) : _commands = playback.commands,
        _playCommands = playback.playCommands;
 
@@ -38,23 +38,25 @@ class UpNextJump {
   /// Whether the user is still where they chose the song.
   final bool Function() mayGoOn;
 
-  /// A request that plays the last of the songs given from a playlist or
-  /// album that has them all, in order, right after the current one, or null
-  /// if that isn't certain.
-  final Future<PlayRequest?> Function(List<SpotifyTrack?> path) inContext;
+  /// The ways to play a song and then the ones shown after it, the best one
+  /// first. Never empty.
+  final List<PlayRequest> Function(SpotifyTrack song, List<SpotifyTrack?> after)
+  requests;
 
-  /// Whether music that plays is paused while it skips, so the songs passed
-  /// may not sound. An experiment.
-  final bool pausesFirst;
+  /// How long a command may take.
+  static const Duration commandTimeout = Duration(seconds: 30);
 
-  static const Duration stepTimeout = Duration(seconds: 2);
-  static const Duration startTimeout = Duration(seconds: 4);
+  /// How long a song may take to show after that. In Rotor's own player, one
+  /// takes about 2 s on a good connection.
+  static const Duration startTimeout = Duration(seconds: 6);
+
+  /// How long another song than the one chosen may play before it counts.
+  static const Duration wrongAfter = Duration(milliseconds: 1500);
+
+  /// How long the song has to stay.
   static const Duration settle = Duration(milliseconds: 700);
 
-  /// How long [inContext] may take before it skips instead.
-  static const Duration contextTimeout = Duration(seconds: 1);
-
-  /// How long a song plays before a skip to the same song again, so that one
+  /// How long a song plays before the same song is started again, so that one
   /// can be told from it: only its position says that it started over.
   static const Duration repeatDelay = Duration(milliseconds: 1500);
 
@@ -78,76 +80,92 @@ class UpNextJump {
   /// the way, and returns whether it does.
   Future<bool> run() async {
     final Playback inner = playback.inner;
-    final bool wasPaused = _isPaused;
     bool failed = false;
     final StreamSubscription<PlaybackError> errors = playback.errors.listen(
       (_) => failed = true,
     );
     try {
-      final int? id = source.starting;
-      final List<SpotifyTrack?>? path = source.pathToStarting;
-      final PlayRequest? request = path == null
-          ? null
-          : await inContext(path)
-                .timeout(contextTimeout, onTimeout: () => null);
-      if (request != null && isWanted && source.starting == id) {
-        final int songs = source.songs;
-        await inner.play(request);
-        if (failed || !isWanted || !await _nextSong(songs, startTimeout)) {
-          return false;
-        }
-        if (source.current != id) {
-          return false;
-        }
-      } else if (pausesFirst && !wasPaused && isWanted) {
-        await inner.togglePlayPause();
-        if (!isWanted) {
-          return false;
-        }
-        await _until(() => _isPaused, stepTimeout);
-      }
+      int? id;
+      int tries = 0;
+      bool hasSkipped = false;
+      List<PlayRequest> ways = const <PlayRequest>[];
       while (true) {
-        while (!_hasArrived) {
-          final List<SpotifyTrack?>? path = source.pathToStarting;
-          if (failed || !isWanted || path == null) {
-            return false;
-          }
-          if (path.first?.uri == playback.state.value.player?.trackUri) {
-            await Future<void>.delayed(repeatDelay);
-            if (!isWanted) {
-              return false;
-            }
-          }
-          final int songs = source.songs;
-          await inner.skipNext();
-          if (failed || !isWanted || !await _nextSong(songs, stepTimeout)) {
+        final SpotifyTrack? song = source.startingSong;
+        if (failed || !isWanted || song == null) {
+          return false;
+        }
+        if (source.starting != id) {
+          // The first, or another one chosen on the way.
+          id = source.starting;
+          tries = 0;
+          hasSkipped = false;
+          ways = requests(song, source.afterStarting);
+        }
+        if (song.uri == playback.state.value.player?.trackUri) {
+          await Future<void>.delayed(repeatDelay);
+          if (!isWanted) {
             return false;
           }
         }
-        await Future<void>.delayed(settle);
-        if (_hasArrived) {
+        final int songs = source.songs;
+        final Future<void> command;
+        if (tries == 0 && source.isStartingNext) {
+          hasSkipped = true;
+          command = inner.skipNext();
+        } else {
+          final int way = hasSkipped ? tries - 1 : tries;
+          command = playback.playOn(ways[math.min(way, ways.length - 1)]);
+        }
+        tries++;
+        if (await _plays(id!, songs, command, () => failed)) {
           return true;
         }
-        // Another song was chosen during the rest, which this goes on to, or
-        // the song didn't stay, which ends it.
+        if (source.starting == id && tries == 2) {
+          if (!failed && isWanted) {
+            playback.report(const SongNotStarted());
+          }
+          return false;
+        }
       }
     } finally {
-      // Music paused before plays once the song is there, and music paused by
-      // this plays however it ended. Paused states can also come while a song
-      // loads, so this reads the state only after a rest, and leaves alone
-      // what the user decided meanwhile.
-      final bool pausedByThis = pausesFirst && !wasPaused;
-      if (pausedByThis && !_hasArrived) {
-        await Future<void>.delayed(settle);
-      }
+      // Music paused before plays once the song is there, and what the user
+      // decided meanwhile is left alone.
       if (_isPaused &&
           playback.playCommands == _playCommands &&
-          (pausedByThis || (!failed && _hasArrived && isWanted)) &&
+          !failed &&
+          _hasArrived &&
+          isWanted &&
           !_isInBackground) {
         await inner.togglePlayPause();
       }
       unawaited(errors.cancel());
     }
+  }
+
+  /// Waits for the song [id] to play and stay after [command], and returns
+  /// whether it does. Ends early when another was chosen or this isn't wanted
+  /// any more. [songs] is [UpNextSource.songs] from before the command.
+  Future<bool> _plays(
+    int id,
+    int songs,
+    Future<void> command,
+    bool Function() hasFailed,
+  ) async {
+    bool isSent = false;
+    unawaited(command.whenComplete(() => isSent = true));
+    bool isOver() => hasFailed() || !isWanted || source.starting != id;
+    bool hasNews() => _hasArrived || source.songs != songs || isOver();
+    // A player may try for a while by itself.
+    await _until(() => hasNews() || isSent, commandTimeout);
+    await _until(hasNews, startTimeout);
+    if (!_hasArrived && !isOver() && source.songs != songs) {
+      await _until(() => _hasArrived || isOver(), wrongAfter);
+    }
+    if (!_hasArrived) {
+      return false;
+    }
+    await Future<void>.delayed(settle);
+    return _hasArrived;
   }
 
   /// From there, playing could open the Spotify app.
@@ -159,14 +177,12 @@ class UpNextJump {
         _ => false,
       };
 
-  Future<bool> _nextSong(int before, Duration timeout) =>
-      _until(() => source.songs != before, timeout);
-
-  /// Waits until [condition] holds, and returns whether it did in time. It's
-  /// checked whenever the list or the player changes.
-  Future<bool> _until(bool Function() condition, Duration timeout) async {
+  /// Waits until [condition] holds, or for [timeout]. It's checked whenever
+  /// the list or the player changes, and once a second, as the user may have
+  /// left without either.
+  Future<void> _until(bool Function() condition, Duration timeout) async {
     if (condition()) {
-      return true;
+      return;
     }
     final Completer<void> done = Completer<void>();
     void check() {
@@ -177,53 +193,166 @@ class UpNextJump {
 
     source.addListener(check);
     playback.state.addListener(check);
+    final Timer timer = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => check(),
+    );
     await done.future.timeout(timeout, onTimeout: () {});
+    timer.cancel();
     source.removeListener(check);
     playback.state.removeListener(check);
-    return condition();
   }
 }
 
-/// The request that plays the last of [path] in the playlist or album
-/// [contextUri], whose songs are [songs] as far as loaded, or null unless
-/// [path] is exactly what follows [currentUri] there.
+/// The ways to play [song] and then what is shown after it in Up Next
+/// ([after]), the best one first.
 ///
-/// A song that is in the list twice makes its place uncertain. So does a
-/// short [path], which could match by chance; skipping is quick then anyway.
-PlayRequest? requestInContext({
-  required String contextUri,
+/// 1. From the playlist, album or collection that plays ([contextUri]), so all
+///    of it follows. Only if it goes on from the song as shown: [songs] is
+///    what Rotor has loaded of it, in order. For a song that isn't among them
+///    although there may be more ([hasAllSongs]), it's enough that Spotify
+///    says it plays in order ([isShuffling]). The song is named by its URI,
+///    never by its place alone, since a list may have changed.
+/// 2. From the list of songs that was last chosen ([listed], as URIs), if that
+///    goes on as shown.
+/// 3. As a list of its own, with the songs shown, and after them what is left
+///    of [songs]: in order, or when it plays shuffled, mixed by [random].
+List<PlayRequest> upNextRequests({
+  required SpotifyTrack song,
+  required List<SpotifyTrack?> after,
+  required String? contextUri,
+  required String? currentUri,
   required List<SpotifyTrack> songs,
-  required String currentUri,
-  required List<SpotifyTrack?> path,
+  required bool hasAllSongs,
+  required bool? isShuffling,
+  required List<String> listed,
+  String? alternativeContextUri,
+  math.Random? random,
 }) {
-  int count(String uri) =>
-      songs.where((SpotifyTrack song) => song.uri == uri).length;
-  final SpotifyTrack? target = path.lastOrNull;
-  final int start =
-      songs.indexWhere((SpotifyTrack song) => song.uri == currentUri) + 1;
-  if (path.length < minContextPath ||
-      target == null ||
-      count(currentUri) != 1 ||
-      count(target.uri) != 1 ||
-      start + path.length > songs.length) {
-    return null;
-  }
-  for (int i = 0; i < path.length; i++) {
-    if (songs[start + i].uri != path[i]?.uri) {
-      return null;
+  final List<String> shown = <String>[
+    song.uri,
+    for (final SpotifyTrack? track in after)
+      if (track != null && _isSong(track)) track.uri,
+  ];
+  final int? at = isShuffling ?? false
+      ? null
+      : _placeOf<SpotifyTrack>(
+          songs,
+          song,
+          after,
+          _isSame,
+          isInOrder: isShuffling == false,
+        );
+  final bool mayComeLater =
+      isShuffling == false &&
+      !hasAllSongs &&
+      contextUri != null &&
+      !contextUri.contains(':collection') &&
+      !songs.any((SpotifyTrack other) => _isSame(other, song));
+  final int? listedAt = _placeOf<String>(
+    listed,
+    song,
+    after,
+    (String uri, SpotifyTrack track) => uri == track.uri,
+    isInOrder: false,
+  );
+  final List<SpotifyTrack> rest = at != null
+      ? songs.sublist(at + 1)
+      : isShuffling ?? true
+      ? (<SpotifyTrack>[
+          for (final SpotifyTrack other in songs)
+            if (other.uri != currentUri) other,
+        ]..shuffle(random))
+      : _afterLast(songs, after);
+  return <PlayRequest>[
+    if (contextUri != null && (at != null || mayComeLater))
+      PlayRequest.inContext(
+        contextUri: contextUri,
+        trackUri: at == null ? song.uri : songs[at].uri,
+        index: at == null ? null : songs[at].position,
+        isIndexCertain: false,
+        trackName: song.name,
+        alternativeContextUri: alternativeContextUri,
+        queueUris: _withRest(shown, rest),
+      ),
+    if (listedAt != null) PlayRequest.trackList(listed, index: listedAt),
+    PlayRequest.trackList(_withRest(shown, rest), index: 0),
+  ];
+}
+
+/// The most songs [upNextRequests] lists.
+const int maxUpNextList = 100;
+
+/// How many songs have to follow as shown to tell that a list plays in order,
+/// without Spotify saying so.
+const int _minFollowing = 3;
+
+/// Not an episode or a local file, which a list can't hold.
+bool _isSong(SpotifyTrack track) => track.uri.startsWith('spotify:track:');
+
+/// [shown], and after it those of [rest] that aren't in it.
+List<String> _withRest(List<String> shown, List<SpotifyTrack> rest) {
+  final Set<String> uris = shown.toSet();
+  return <String>[
+    ...shown,
+    for (final SpotifyTrack track in rest)
+      if (_isSong(track) && uris.add(track.uri)) track.uri,
+  ].take(maxUpNextList).toList();
+}
+
+/// What comes in [songs] after the last of [shown] that is there once.
+List<SpotifyTrack> _afterLast(
+  List<SpotifyTrack> songs,
+  List<SpotifyTrack?> shown,
+) {
+  for (final SpotifyTrack? track in shown.reversed) {
+    if (track == null) {
+      continue;
+    }
+    bool isIt(SpotifyTrack other) => _isSame(other, track);
+    final int at = songs.indexWhere(isIt);
+    if (at >= 0 && songs.lastIndexWhere(isIt) == at) {
+      return songs.sublist(at + 1);
     }
   }
-  final SpotifyTrack song = songs[start + path.length - 1];
-  final int? position = song.position;
-  return position == null
-      ? null
-      : PlayRequest.inContext(
-          contextUri: contextUri,
-          trackUri: song.uri,
-          index: position,
-          trackName: song.name,
-        );
+  return const <SpotifyTrack>[];
 }
 
-/// The fewest songs [requestInContext] goes by.
-const int minContextPath = 4;
+/// Spotify can list a song under another URI than it plays it.
+bool _isSame(SpotifyTrack a, SpotifyTrack b) =>
+    a.uri == b.uri ||
+    (a.name.isNotEmpty && a.name == b.name && a.artistNames == b.artistNames);
+
+/// Where [song] is in [list], if the list goes on from there with [after], or
+/// null. Songs Spotify passes over may be missing in [after]. A song that is
+/// there twice has no certain place.
+int? _placeOf<T>(
+  List<T> list,
+  SpotifyTrack song,
+  List<SpotifyTrack?> after,
+  bool Function(T entry, SpotifyTrack track) isSame, {
+  required bool isInOrder,
+}) {
+  final int at = list.indexWhere((T entry) => isSame(entry, song));
+  if (at < 0 || list.lastIndexWhere((T entry) => isSame(entry, song)) != at) {
+    return null;
+  }
+  int next = at + 1;
+  int found = 0;
+  for (final SpotifyTrack? track in after) {
+    if (track == null) {
+      continue;
+    }
+    final int place = list.indexWhere((T entry) => isSame(entry, track), next);
+    if (place < 0) {
+      // More may follow than the list has so far.
+      if (next >= list.length) {
+        break;
+      }
+      return null;
+    }
+    next = place + 1;
+    found++;
+  }
+  return isInOrder || found >= _minFollowing || next >= list.length ? at : null;
+}

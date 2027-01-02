@@ -277,11 +277,11 @@ sealed class PlayRequest {
   /// a player that needs it plays the track on its own. With
   /// [isIndexCertain] false, only a player that checks what it started may
   /// go by [index]. If Spotify refuses the context,
-  /// [alternativeContextUri] is tried, if given, and then the track plays on
-  /// its own. [trackName] helps recognize the track when Spotify plays it
+  /// [alternativeContextUri] is tried, if given, and then the track plays
+  /// without it. [trackName] helps recognize the track when Spotify plays it
   /// under another URI (a relinked track). [queueUris] lists the track
   /// among the ones around it, at [queueIndex], for a player that can't
-  /// start the context by its URI.
+  /// start the context by its URI, or not at all.
   const factory PlayRequest.inContext({
     required String contextUri,
     required String trackUri,
@@ -581,6 +581,11 @@ final class ConnectionCancelled extends PlaybackError {
 /// Spotify refused the command.
 final class PlayRefused extends PlaybackError {
   const PlayRefused() : super("Spotify couldn't play that.");
+}
+
+/// Spotify took the command, but didn't play the song chosen.
+final class SongNotStarted extends PlaybackError {
+  const SongNotStarted() : super("Spotify didn't start that song.");
 }
 
 /// Spotify is limiting how often Rotor may ask it for something.

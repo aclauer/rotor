@@ -2221,35 +2221,50 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    /// Chooses the row [down] below the first, and checks that it plays and that the
-    /// rest follows.
+    /// How many commands so far started a song or skipped to one.
+    int starts(RotorRobot rotor) =>
+        rotor.spotify.webPlays.length +
+        rotor.spotify.remoteCalls
+            .where(
+              (String call) =>
+                  call.startsWith('play') || call.startsWith('skip'),
+            )
+            .length;
+
+    /// Chooses the row [down] below the first, and checks that it starts in
+    /// one command and that the rest of the rows follow.
     Future<void> play(RotorRobot rotor, int down) async {
-      final List<String> after = following(rotor).sublist(down + 1);
+      // Spotify lists the next 20.
+      final List<String> after = following(rotor)
+          .take(20)
+          .skip(down + 1)
+          .toList();
       // The first turn highlights the first row.
       await rotor.turn(down + 1);
       final String song = rotor.highlighted!;
+      final int before = starts(rotor);
       await rotor.center();
       await rotor.seeNowPlaying(song);
-      expect(following(rotor), after);
+      expect(following(rotor).take(after.length), after);
       expect(rotor.player.paused, isFalse);
+      await rotor.tester.pump(const Duration(seconds: 2));
+      expect(rotor.player.currentName, song);
+      expect(starts(rotor), before + 1);
     }
 
-    int skips(RotorRobot rotor) => rotor.spotify.remoteCalls
-        .where((String call) => call.startsWith('skipNext'))
-        .length;
-
-    testWidgets('plays a song of an album further on in one command', (
+    testWidgets('plays a song of an album further on, and the rest', (
       WidgetTester tester,
     ) async {
       final RotorRobot rotor = await open(tester);
       await seeFollowing(rotor);
-      await play(rotor, 6);
-      expect(skips(rotor), 0);
+      final int left = following(rotor).length;
+      await play(rotor, 5);
+      expect(following(rotor), hasLength(left - 6));
+      expect(rotor.player.contextUri, endsWith(':album3'));
     });
 
-    testWidgets('skips to a shuffled song, and keeps the order', (
-      WidgetTester tester,
-    ) async {
+    /// Opens Up Next in the shuffled songs.
+    Future<RotorRobot> openShuffled(WidgetTester tester) async {
       final RotorRobot rotor = await RotorRobot.install(tester);
       await rotor.go(<String>['Shuffle Songs']);
       await rotor.seeScreen(NowPlayingScreen.title);
@@ -2257,73 +2272,67 @@ void main() {
       await rotor.see(rotor.player.currentName!);
       await rotor.showPanel(NowPlayingPanel.upNext);
       await seeFollowing(rotor);
+      return rotor;
+    }
+
+    testWidgets('plays a shuffled song further on, and keeps the order', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await openShuffled(tester);
       await play(rotor, 5);
-      expect(skips(rotor), 6);
+      await seeFollowing(rotor);
+      // And from the list that plays now.
+      await play(rotor, 3);
     });
 
-    /// Opens Up Next in a shuffled list, with a slow player and a row further
-    /// down highlighted, and presses center.
+    /// Chooses a shuffled song while the player is slow to tell.
     Future<(RotorRobot, String, List<String>)> startSlowly(
       WidgetTester tester,
     ) async {
-      final RotorRobot rotor = await RotorRobot.install(tester);
-      await rotor.go(<String>['Shuffle Songs']);
-      await rotor.seeScreen(NowPlayingScreen.title);
-      await rotor.waitUntil('a song', () => !rotor.player.paused);
-      await rotor.see(rotor.player.currentName!);
-      await rotor.showPanel(NowPlayingPanel.upNext);
-      await seeFollowing(rotor);
+      final RotorRobot rotor = await openShuffled(tester);
       await rotor.turn(7);
       final String song = rotor.highlighted!;
-      final List<String> after = following(rotor).sublist(7);
-      rotor.spotify.reportDelay = const Duration(milliseconds: 600);
+      final List<String> after = following(rotor).take(20).skip(7).toList();
+      rotor.spotify.reportDelay = const Duration(milliseconds: 1500);
+      final int before = starts(rotor);
       await rotor.center();
-      await rotor.waitUntil('two skips', () => skips(rotor) >= 2);
+      await rotor.waitUntil('the command', () => starts(rotor) > before);
       return (rotor, song, after);
     }
 
-    testWidgets('⏯ stops the way to a song, and center goes on at once', (
+    testWidgets('⏯ while a song starts pauses, and nothing plays again', (
       WidgetTester tester,
     ) async {
       final (RotorRobot rotor, String song, List<String> after) =
           await startSlowly(tester);
+      final int sent = starts(rotor);
       await rotor.playPause();
-      final int sent = skips(rotor);
-      await tester.pump(const Duration(seconds: 3));
-      expect(skips(rotor), sent);
+      await tester.pump(const Duration(seconds: 4));
+      expect(starts(rotor), sent);
       expect(rotor.player.paused, isTrue);
 
-      await rotor.center();
-      await rotor.waitUntil('a skip', () => skips(rotor) > sent);
       await rotor.playPause();
-      await rotor.center();
-      await rotor.seeNowPlaying(song);
-      expect(following(rotor), after);
       await rotor.waitUntil('music', () => !rotor.player.paused);
+      await rotor.seeNowPlaying(song);
+      expect(following(rotor).take(after.length), after);
     });
 
-    testWidgets('leaving the app stops the way to a song', (
+    testWidgets('leaving the app while a song starts sends nothing more', (
       WidgetTester tester,
     ) async {
       final (RotorRobot rotor, String song, List<String> after) =
           await startSlowly(tester);
       await rotor.leave();
-      final int sent = skips(rotor);
-      await Future<void>.delayed(const Duration(seconds: 3));
-      expect(skips(rotor), sent);
+      final int sent = starts(rotor);
+      await Future<void>.delayed(const Duration(seconds: 4));
+      expect(starts(rotor), sent);
       await rotor.comeBack();
       await seePanel(rotor);
-      await rotor.seeNoMore(UpNextSource.startingDetail);
-      await tester.pump(const Duration(seconds: 2));
-      expect(skips(rotor), sent);
-
-      await rotor.waitUntil('no highlight', () => rotor.highlighted == null);
-      await seeFollowing(rotor);
-      await rotor.turn(following(rotor).indexOf(song) + 1);
-      expect(rotor.highlighted, song);
-      await rotor.center();
       await rotor.seeNowPlaying(song);
-      expect(following(rotor), after);
+      await rotor.seeNoMore(UpNextSource.startingDetail);
+      expect(following(rotor).take(after.length), after);
+      await seeFollowing(rotor);
+      expect(starts(rotor), sent);
     });
 
     testWidgets('two quick presses on the first row play it once', (

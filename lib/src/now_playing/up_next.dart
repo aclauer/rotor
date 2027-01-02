@@ -83,7 +83,7 @@ class UpNextSource extends ChangeNotifier implements ListSource {
   int _songs = 0;
 
   /// The ID of the entry about to play, or null. Meanwhile its row says so,
-  /// and the queue isn't read: the rows go as their songs pass.
+  /// and the queue isn't read: the rows stay until it plays.
   int? get starting => _starting;
   int? _starting;
   set starting(int? id) {
@@ -92,6 +92,7 @@ class UpNextSource extends ChangeNotifier implements ListSource {
     }
     final bool ended = id == null;
     _starting = id;
+    _startingSong = _startingAt < 0 ? null : _entries[_startingAt];
     _cancel();
     _update();
     if (ended) {
@@ -99,12 +100,17 @@ class UpNextSource extends ChangeNotifier implements ListSource {
     }
   }
 
-  /// The entries up to and including the one [starting], or null when it
-  /// isn't in the list.
-  List<SpotifyTrack?>? get pathToStarting {
-    final int index = _ids.indexWhere((int id) => id == _starting);
-    return index < 0 ? null : _entries.sublist(0, index + 1);
-  }
+  int get _startingAt => _ids.indexWhere((int id) => id == _starting);
+
+  /// The song [starting], or null when it wasn't in the list.
+  SpotifyTrack? get startingSong => _startingSong;
+  SpotifyTrack? _startingSong;
+
+  /// What comes after [startingSong].
+  List<SpotifyTrack?> get afterStarting => _entries.sublist(_startingAt + 1);
+
+  /// Whether the song [starting] is the very next one.
+  bool get isStartingNext => _startingAt == 0;
 
   bool _isDisposed = false;
 
@@ -182,10 +188,14 @@ class UpNextSource extends ChangeNotifier implements ListSource {
     }
     if (old != null && player != null && old.trackUri == player.trackUri) {
       if (_starting != null) {
-        // Only a skip starts it over now, unless it had barely begun.
-        if (_mayRepeat(old, player, margin: const Duration(seconds: 1))) {
+        // The same song was chosen, and only that starts it over now, unless
+        // it had barely begun.
+        final SpotifyTrack? song = startingSong;
+        if (song != null &&
+            _isPlaying(player, song.uri, song.name) &&
+            _startsOver(old, player, margin: const Duration(seconds: 1))) {
           _songs++;
-          _drop(1);
+          _drop(_startingAt + 1);
           _update();
         }
       } else if (_mayRepeat(old, player)) {
@@ -199,6 +209,20 @@ class UpNextSource extends ChangeNotifier implements ListSource {
     _awaited.clear();
     _error = null;
     _songs++;
+    if (_starting != null) {
+      // Other songs show at most for a moment, and the list stays until the
+      // chosen one plays.
+      final SpotifyTrack? song = startingSong;
+      if (song == null || !_isPlaying(player, song.uri, song.name)) {
+        _current = null;
+      } else if (_startingAt < 0) {
+        _current = _starting;
+      } else {
+        _drop(_startingAt + 1);
+      }
+      _update();
+      return;
+    }
     final int index = _entries.indexWhere(
       (SpotifyTrack? track) =>
           track != null && _isPlaying(player, track.uri, track.name),
@@ -212,27 +236,30 @@ class UpNextSource extends ChangeNotifier implements ListSource {
       _current = null;
       _replace();
     }
-    _isLoading = _entries.isEmpty && _starting == null;
+    _isLoading = _entries.isEmpty;
     _update();
-    if (_starting == null) {
-      _timer = Timer(settleDelay, _read);
-    }
+    _timer = Timer(settleDelay, _read);
   }
 
   /// Whether [player] may be the first row's song, played after itself: the
   /// song starts over, and is also the one that follows it. Without that, a
   /// song that starts over is still the same one, such as after ⏮.
-  bool _mayRepeat(
-    PlayerState old,
-    PlayerState player, {
-    Duration margin = Duration.zero,
-  }) {
+  bool _mayRepeat(PlayerState old, PlayerState player) {
     final SpotifyTrack? next = _entries.firstOrNull;
     return next != null &&
         _isPlaying(player, next.uri, next.name) &&
-        player.position + margin <
-            TrackProgress.positionAt(old, player.reportedAt ?? clock.now());
+        _startsOver(old, player);
   }
+
+  /// Whether the song is further back than it would be had it played on, by
+  /// more than [margin].
+  static bool _startsOver(
+    PlayerState old,
+    PlayerState player, {
+    Duration margin = Duration.zero,
+  }) =>
+      player.position + margin <
+      TrackProgress.positionAt(old, player.reportedAt ?? clock.now());
 
   /// Whether [player] plays the song or episode [uri], called [name].
   /// Spotify can play a song under another URI than the one listed, so the

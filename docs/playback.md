@@ -49,7 +49,7 @@ What each selection sends:
 |---|---|
 | `track(uri)`, a song or episode | `{"uris": [uri]}` |
 | `context(uri)` | `{"context_uri": uri}`, after shuffle off as for `inContext` |
-| `inContext(...)` in an album or playlist | `{"context_uri": contextUri, "offset": {"uri": trackUri}}`, which starts at exactly that track. If refused, or if the track is in the loaded list more than once (`PlayInContext.trackRepeats`), `"offset": {"position": index}`, unless the index isn't certain (`isIndexCertain`): then the track plays on its own |
+| `inContext(...)` in an album or playlist | `{"context_uri": contextUri, "offset": {"uri": trackUri}}`, which starts at exactly that track. If refused, or if the track is in the loaded list more than once (`PlayInContext.trackRepeats`), `"offset": {"position": index}`, unless the index isn't certain (`isIndexCertain`): then the tracks around it play as a list (`queueUris`), or without one, the track on its own |
 | `inContext(...)` in another context, such as a show | `{"context_uri": contextUri, "offset": {"position": index}}` |
 | `trackList(uris, index:)` | `{"uris": uris, "offset": {"position": index}}`, after shuffle off as for `inContext`. While App Remote is connected, on the active device, without `device_id` |
 | `inContext(...)` in a collection, such as Liked Songs | `{"uris": queueUris, "offset": {"position": queueIndex}}`: up to 50 liked songs around the track in saved order, with up to 10 before it, more near the end (`PlayInContext.queueUris`), since `context_uri` only takes albums, artists, playlists and shows. Without a queue, the track on its own |
