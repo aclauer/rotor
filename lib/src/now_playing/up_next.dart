@@ -41,6 +41,7 @@ class UpNextSource extends ChangeNotifier implements ListSource {
     Stream<String>? added,
     Set<String> recentlyAdded = const <String>{},
     this.onError,
+    this.onLost,
   }) : _player = playback.state.value.player {
     playback.state.addListener(_stateChanged);
     _added = added?.listen(_songAdded);
@@ -53,6 +54,10 @@ class UpNextSource extends ChangeNotifier implements ListSource {
 
   /// Hears about each failed request.
   final void Function(Object error)? onError;
+
+  /// Called when a song chosen here plays, but nothing of what should follow
+  /// it does.
+  final VoidCallback? onLost;
 
   /// How long a new song plays before the queue is read again.
   static const Duration settleDelay = Duration(milliseconds: 700);
@@ -87,7 +92,7 @@ class UpNextSource extends ChangeNotifier implements ListSource {
   int _songs = 0;
 
   /// The ID of the entry about to play, or null. Meanwhile its row says so,
-  /// and the queue isn't read: the rows go as their songs pass.
+  /// and the queue isn't read: the rows stay until it plays.
   int? get starting => _starting;
   int? _starting;
   set starting(int? id) {
@@ -96,6 +101,9 @@ class UpNextSource extends ChangeNotifier implements ListSource {
     }
     final bool ended = id == null;
     _starting = id;
+    _startingSong = startingAt < 0 ? null : _entries[startingAt];
+    _keptFrom = 0;
+    _keptTo = 0;
     _cancel();
     _update();
     if (ended) {
@@ -103,12 +111,42 @@ class UpNextSource extends ChangeNotifier implements ListSource {
     }
   }
 
-  /// The entries up to and including the one [starting], or null when it
-  /// isn't in the list.
-  List<SpotifyTrack?>? get pathToStarting {
-    final int index = _ids.indexWhere((int id) => id == _starting);
-    return index < 0 ? null : _entries.sublist(0, index + 1);
+  /// Where the entry [starting] is in [entries], or -1.
+  int get startingAt =>
+      _starting == null ? -1 : _ids.indexWhere((int id) => id == _starting);
+
+  /// The song [starting], or null when it wasn't in the list.
+  SpotifyTrack? get startingSong => _startingSong;
+  SpotifyTrack? _startingSong;
+
+  /// What plays next, in order. An entry that can't be shown is null.
+  List<SpotifyTrack?> get entries => _entries;
+
+  // The entries before the one starting that play after it.
+  int _keptFrom = 0;
+  int _keptTo = 0;
+
+  /// Says that of the entries before the one [starting], those from [from] up
+  /// to [to] play right after it, rather than being passed.
+  void keep(int from, int to) {
+    _keptFrom = from;
+    _keptTo = to;
   }
+
+  /// Which of [entries] plays, among those after the one at [after] and up to
+  /// [upTo], or null when none does.
+  int? placePlaying({required int after, required int upTo}) {
+    for (int i = after + 1; i <= upTo && i < _entries.length; i++) {
+      final SpotifyTrack? track = _entries[i];
+      if (track != null && _isPlaying(_player, track)) {
+        return i;
+      }
+    }
+    return null;
+  }
+
+  // What should follow the song that was chosen, until the queue was read.
+  List<SpotifyTrack>? _expected;
 
   bool _isDisposed = false;
 
@@ -186,10 +224,15 @@ class UpNextSource extends ChangeNotifier implements ListSource {
     }
     if (old != null && player != null && old.trackUri == player.trackUri) {
       if (_starting != null) {
-        // Only a skip starts it over now, unless it had barely begun.
-        if (_mayRepeat(old, player, margin: const Duration(seconds: 1))) {
+        // The same song was chosen, and only that starts it over now, unless
+        // it had barely begun.
+        final SpotifyTrack? song = startingSong;
+        if (song != null &&
+            startingAt >= 0 &&
+            _isPlaying(player, song) &&
+            _startsOver(old, player, margin: const Duration(seconds: 1))) {
           _songs++;
-          _drop(1);
+          _arrive();
           _update();
         }
       } else if (_mayRepeat(old, player)) {
@@ -206,11 +249,25 @@ class UpNextSource extends ChangeNotifier implements ListSource {
     }
     _cancel();
     _awaited.clear();
+    _expected = null;
     _error = null;
     _songs++;
+    if (_starting != null) {
+      // Other songs show at most for a moment, and the list stays until the
+      // chosen one plays.
+      final SpotifyTrack? song = startingSong;
+      if (song == null || !_isPlaying(player, song)) {
+        _current = null;
+      } else if (startingAt < 0) {
+        _current = _starting;
+      } else {
+        _arrive();
+      }
+      _update();
+      return;
+    }
     final int index = _entries.indexWhere(
-      (SpotifyTrack? track) =>
-          track != null && _isPlaying(player, track.uri, track.name),
+      (SpotifyTrack? track) => track != null && _isPlaying(player, track),
     );
     if (index >= 0) {
       _drop(index + 1);
@@ -221,11 +278,9 @@ class UpNextSource extends ChangeNotifier implements ListSource {
       _current = null;
       _replace();
     }
-    _isLoading = _entries.isEmpty && _starting == null;
+    _isLoading = _entries.isEmpty;
     _update();
-    if (_starting == null) {
-      _timer = Timer(settleDelay, _read);
-    }
+    _timer = Timer(settleDelay, _read);
   }
 
   /// Whether shuffle was turned on or off. Not when Spotify only starts or
@@ -238,22 +293,36 @@ class UpNextSource extends ChangeNotifier implements ListSource {
   /// Whether [player] may be the first row's song, played after itself: the
   /// song starts over, and is also the one that follows it. Without that, a
   /// song that starts over is still the same one, such as after ⏮.
-  bool _mayRepeat(
+  bool _mayRepeat(PlayerState old, PlayerState player) {
+    final SpotifyTrack? next = _entries.firstOrNull;
+    return next != null && _isPlaying(player, next) && _startsOver(old, player);
+  }
+
+  /// Whether the song is further back than it would be had it played on, by
+  /// more than [margin].
+  static bool _startsOver(
     PlayerState old,
     PlayerState player, {
     Duration margin = Duration.zero,
-  }) {
-    final SpotifyTrack? next = _entries.firstOrNull;
-    return next != null &&
-        _isPlaying(player, next.uri, next.name) &&
-        player.position + margin <
-            TrackProgress.positionAt(old, player.reportedAt ?? clock.now());
-  }
+  }) =>
+      player.position + margin <
+      TrackProgress.positionAt(old, player.reportedAt ?? clock.now());
 
-  /// Whether [player] plays the song or episode [uri], called [name].
-  /// Spotify can play a song under another URI than the one listed, so the
-  /// same name counts too.
-  static bool _isPlaying(PlayerState? player, String uri, String name) =>
+  /// Whether [player] plays [track]. Spotify can play a song under another
+  /// URI than the one listed, so the same name by one of its artists counts
+  /// too.
+  static bool _isPlaying(PlayerState? player, SpotifyTrack track) =>
+      player?.trackUri == track.uri ||
+      (_isNamed(player, track.uri, track.name) &&
+          (player!.artistName.isEmpty ||
+              track.artists.isEmpty ||
+              track.artists.any(
+                (SpotifyArtist artist) =>
+                    player.artistName.contains(artist.name),
+              )));
+
+  /// Whether [player] plays the song or episode [uri], or one called [name].
+  static bool _isNamed(PlayerState? player, String uri, String name) =>
       player != null &&
       player.hasTrack &&
       (player.trackUri == uri || (name.isNotEmpty && player.trackName == name));
@@ -263,6 +332,21 @@ class UpNextSource extends ChangeNotifier implements ListSource {
     _current = _ids[count - 1];
     _entries = _entries.sublist(count);
     _ids = _ids.sublist(count);
+  }
+
+  /// The entry [starting] plays: the ones before it go, except those that
+  /// still come.
+  void _arrive() {
+    final int at = startingAt;
+    final int to = math.min(_keptTo, at);
+    final int from = math.min(_keptFrom, to);
+    _current = _starting;
+    _entries = <SpotifyTrack?>[
+      ..._entries.sublist(from, to),
+      ..._entries.sublist(at + 1),
+    ];
+    _ids = <int>[..._ids.sublist(from, to), ..._ids.sublist(at + 1)];
+    _expected = _entries.nonNulls.take(3).toList();
   }
 
   void _cancel() {
@@ -355,7 +439,7 @@ class UpNextSource extends ChangeNotifier implements ListSource {
     }
     final bool isLastTry = attempt == retryDelays.length;
     final bool counts = switch (answer.current) {
-      (:final String uri, :final String name) => _isPlaying(_player, uri, name),
+      (:final String uri, :final String name) => _isNamed(_player, uri, name),
       // Nothing is loaded on any device, unless Spotify is only late.
       null => isLastTry && answer.entries.isEmpty,
     };
@@ -364,6 +448,17 @@ class UpNextSource extends ChangeNotifier implements ListSource {
       _timer = Timer(retryDelays[attempt], () => unawaited(_ask(attempt + 1)));
     } else if (counts) {
       _awaited.clear();
+      final List<SpotifyTrack> expected = _expected ?? const <SpotifyTrack>[];
+      _expected = null;
+      if (expected.isNotEmpty &&
+          !expected.any(
+            (SpotifyTrack track) => answer.entries.any(
+              (SpotifyTrack? entry) =>
+                  entry?.uri == track.uri || entry?.name == track.name,
+            ),
+          )) {
+        onLost?.call();
+      }
       _replace(answer.entries);
       _isLoading = false;
       _error = null;

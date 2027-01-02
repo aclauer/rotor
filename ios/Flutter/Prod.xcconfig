@@ -5,3 +5,6 @@ APP_DISPLAY_NAME = Rotor
 // return to Rotor. Must match
 // SpotifyConfig.callbackSchemeFor in lib/src/spotify/spotify_config.dart.
 APP_URL_SCHEME = rotor
+// Keychain group the app shares with its widget extension, for what is
+// playing. Never for tokens.
+SHARED_KEYCHAIN_GROUP = com.andrewlauer.rotor.nowplaying

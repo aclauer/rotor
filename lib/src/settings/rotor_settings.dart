@@ -15,6 +15,10 @@ enum BoolSetting {
   /// A click sound on each wheel step that moves.
   clickSound(key: 'click_sound', defaultValue: true),
 
+  /// Going on with similar music after a song from Search. Finding it sends
+  /// the song's title and artist to ListenBrainz. See `SimilarPlayback`.
+  similarSongs(key: 'similar_songs', defaultValue: true),
+
   /// Keeping Rotor running in the background while Spotify plays, so the
   /// Live Activity stays current. Its play/pause and next buttons need it:
   /// with it off they're hidden, and a tap on the activity opens Rotor. See
@@ -25,10 +29,9 @@ enum BoolSetting {
   /// theme's Now Playing text. See `RotorTheme.largeText`.
   largeText(key: 'large_text', defaultValue: false),
 
-  /// An experiment: pausing while skipping ahead to a song in Up Next, so the
-  /// songs passed may not sound. Only Rotor Dev can turn it on, in
-  /// `AboutMenu.experiments`.
-  pausesToSkip(key: 'pauses_to_skip', defaultValue: false);
+  /// Playing songs in Rotor itself instead of the Spotify app. Not every
+  /// platform can, so read it through `PlayInRotor`.
+  playInRotor(key: 'play_in_rotor', defaultValue: true);
 
   const BoolSetting({required this.key, required this.defaultValue});
 
@@ -42,6 +45,22 @@ enum BoolSetting {
   static Set<String> get keys => <String>{
     for (final BoolSetting setting in values) setting.key,
   };
+}
+
+/// Shows whether an on/off setting is on, for a row that opens a screen
+/// about it.
+enum SwitchState implements ChoiceSetting {
+  similarSongs(BoolSetting.similarSongs);
+
+  const SwitchState(this.setting);
+
+  final BoolSetting setting;
+
+  @override
+  String labelIn(RotorSettings settings) => settings[setting] ? 'On' : 'Off';
+
+  @override
+  String? shortLabelIn(RotorSettings settings) => null;
 }
 
 /// A way to order a library list.

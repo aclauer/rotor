@@ -758,7 +758,7 @@ void main() {
         <bool>[false, true, false],
       );
       await pressCenter(tester);
-      await turnWheel(tester, 1);
+      await turnWheel(tester, 2);
       await pressCenter(tester);
       await tester.pumpAndSettle();
       expect(library.artistsAsked, contains('two'));

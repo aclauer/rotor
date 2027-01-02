@@ -14,6 +14,7 @@ import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
+import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 
 import '../spotify/fakes.dart';
@@ -53,6 +54,8 @@ void main() {
         settings: settings,
         spotify: fakeSpotify(
           library: library,
+          auth: FakeSpotifyAuth(loggedIn: true)
+            ..scopes = const <String>{SpotifyLibrary.followModifyScope},
           queue: withQueue ? player : null,
         ),
         root: ListSpec(
@@ -98,6 +101,7 @@ void main() {
       LibraryOptions.upNextTitle,
       SongLinks.albumTitle,
       SongLinks.artistTitle,
+      'Add Artist',
     ]);
     await add(tester);
     await tester.pump();
@@ -153,13 +157,30 @@ void main() {
       await add(tester);
       await tester.pump();
       expect(find.text(error.message), findsOneWidget);
-      expect(titles(tester), hasLength(5));
+      expect(titles(tester), hasLength(6));
     }
     player.addError = null;
     await add(tester);
     await tester.pump();
     expect(titles(tester), <String>[LibraryOptions.addedToUpNextTitle]);
     await tester.pump(LibraryOptions.confirmationDuration);
+  });
+
+  testWidgets('its message goes when the artist row is used', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    player.addError = const SpotifyNothingPlaying();
+    await add(tester);
+    await tester.pump();
+    expect(find.text(const SpotifyNothingPlaying().message), findsOneWidget);
+
+    library.errors['addToLibrary'] = const SpotifyApiUnreachable('offline');
+    await turnWheel(tester, 3);
+    await pressCenter(tester);
+    await tester.pump();
+    expect(find.text(const SpotifyNothingPlaying().message), findsNothing);
+    expect(find.text('offline'), findsOneWidget);
   });
 
   testWidgets('every row fits a narrow phone with Large Text', (
@@ -170,7 +191,7 @@ void main() {
     addTearDown(settings.dispose);
     await start(tester, phone: narrowPhone, settings: settings);
     expect(tester.takeException(), isNull);
-    expect(titles(tester), hasLength(5));
+    expect(titles(tester), hasLength(6));
     final RenderParagraph text = tester.renderObject(
       find.descendant(
         of: find.text(LibraryOptions.upNextTitle),
