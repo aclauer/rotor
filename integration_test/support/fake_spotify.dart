@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:rotor/src/playback/spotify_remote.dart';
 
 import 'fake_catalog.dart';
+import 'fake_lrclib.dart';
 import 'fake_player.dart';
 
 /// A made-up Spotify: the Web API ([client]) and the Spotify app behind
@@ -56,6 +57,9 @@ class FakeSpotify {
 
   /// Every command sent to the Spotify app, such as `play spotify:track:x`.
   final List<String> remoteCalls = <String>[];
+
+  /// The lyrics service, behind the same network.
+  final FakeLrclib lrclib = FakeLrclib();
 
   // The Web API.
 
@@ -350,6 +354,9 @@ class FakeSpotify {
         fakeCover(seed, size: int.parse(file.split('.').first)),
         200,
       );
+    }
+    if (url.host == 'lrclib.net') {
+      return lrclib.answer(request);
     }
     if (url.host == 'accounts.spotify.com') {
       return _json(<String, Object?>{
