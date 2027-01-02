@@ -148,6 +148,7 @@ Future<void> main() async {
     spotifyApp: spotifyApp,
     releaseSpotifyApp: spotifyApp.release,
     showSpotifyApp: spotifyApp.showWhatPlays,
+    refreshSpotifyApp: spotifyApp.refresh,
     rotor: RotorPlayback(
       player: WebViewWebPlayer(),
       web: devicePlayer,
@@ -213,7 +214,7 @@ Future<void> main() async {
     playback: pressed,
     widget: homeWidget,
     loggedIn: loggedIn,
-    refresh: spotifyApp.refresh,
+    refresh: playback.refresh,
   );
   // Kept for the app's life, like the account they follow.
   final AppForeground foreground = AppForeground();

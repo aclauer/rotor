@@ -296,6 +296,15 @@ class ConnectPlayback implements GoesOn {
     _device.dispose();
   }
 
+  /// Reads the device once more, also in the background, unless Spotify asked
+  /// to wait. Does nothing while no device is followed.
+  Future<void> refresh() async {
+    final DateTime? notBefore = _notBefore;
+    if (_following && (notBefore == null || !clock.now().isBefore(notBefore))) {
+      await _poll();
+    }
+  }
+
   void _foregroundChanged() {
     if (inForeground.value) {
       _pollIn(Duration.zero);

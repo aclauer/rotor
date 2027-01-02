@@ -168,7 +168,10 @@ class PlayerState {
   );
 
   /// This state, paused at [position].
-  PlayerState pausedAt(Duration position) => PlayerState(
+  PlayerState pausedAt(Duration position) => at(position, isPaused: true);
+
+  /// This state at [position], playing or paused.
+  PlayerState at(Duration position, {required bool isPaused}) => PlayerState(
     trackUri: trackUri,
     trackName: trackName,
     artistName: artistName,
@@ -176,7 +179,7 @@ class PlayerState {
     imageRef: imageRef,
     position: position,
     duration: duration,
-    isPaused: true,
+    isPaused: isPaused,
     isEpisode: isEpisode,
     contextUri: contextUri,
     contextTitle: contextTitle,

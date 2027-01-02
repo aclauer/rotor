@@ -343,6 +343,19 @@ class RotorPlayback implements GoesOn {
     return gaveUp?.selection == selection ? gaveUp!.reason : null;
   }
 
+  /// Reports anew that music plays, where it is by now. The player says when
+  /// it stops, so without news it goes on, unless Spotify has lost it.
+  void refresh() {
+    final PlayerState? player = _state.value.player;
+    if (_hasItem && !_isLost && player != null && !player.isPaused) {
+      _state.value = _state.value.copyWith(
+        player: player
+            .at(_positionOf(player), isPaused: false)
+            .receivedAt(clock.now()),
+      );
+    }
+  }
+
   /// One try, on the player as it is: it's neither loaded nor loaded again,
   /// and nothing is reported.
   ///
