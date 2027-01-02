@@ -63,10 +63,13 @@ class CachedList<T> extends ChangeNotifier {
   final Map<Object, _ConfirmedChange<T>> _confirmed =
       <Object, _ConfirmedChange<T>>{};
 
-  // The removed items Spotify still listed, and how many items it listed,
-  // since the last first page.
-  final Set<Object> _stillListed = <Object>{};
-  int _listed = 0;
+  // The items Spotify listed since the last first page, by ID, while there
+  // are changes.
+  final Set<Object> _listed = <Object>{};
+
+  // Whether a change that may have corrected the pages loading now is over,
+  // so the list is out of date again once they're in.
+  bool _outdated = false;
 
   /// How long requests are ignored after a failure.
   final Duration retryGap;
@@ -367,13 +370,9 @@ class CachedList<T> extends ChangeNotifier {
       present: present,
       item: item,
       until: _clock().add(confirmedFor),
-      // Spotify's list from before still has the items removed lately.
-      index: index < 0
-          ? null
-          : index +
-                _confirmed.values
-                    .where((_ConfirmedChange<T> other) => !other.present)
-                    .length,
+      next: index >= 0 && index + 1 < _items.length
+          ? idOf(_items[index + 1])
+          : null,
     );
     if (_last != null) {
       if (index >= 0) {
@@ -396,6 +395,9 @@ class CachedList<T> extends ChangeNotifier {
     );
     if (_confirmed.length != before) {
       _markStale();
+      if (_loading) {
+        _outdated = true;
+      }
     }
   }
 
@@ -439,19 +441,18 @@ class CachedList<T> extends ChangeNotifier {
   void _addPage(List<T> loaded, SpotifyPage<T> page, {required bool first}) {
     if (first) {
       _dropOldChanges();
-      _stillListed.clear();
-      _listed = 0;
+      _outdated = false;
+      _listed.clear();
     }
-    _listed += page.items.length;
     if (_confirmed.isEmpty) {
       loaded.addAll(page.items);
       return;
     }
     for (final T item in page.items) {
       final Object id = idOf!(item);
+      _listed.add(id);
       final bool? present = _confirmed[id]?.present;
       if (present == false) {
-        _stillListed.add(id);
         continue;
       }
       if (present ?? false) {
@@ -468,17 +469,14 @@ class CachedList<T> extends ChangeNotifier {
     if (first) {
       _putFirst(loaded);
     }
-    // A removed item is gone once Spotify listed everything up to where it
-    // was, or the whole list, without it.
-    final int added = _confirmed.values
-        .where((_ConfirmedChange<T> change) => change.present)
-        .length;
-    _confirmed.removeWhere((Object id, _ConfirmedChange<T> change) {
-      final int? index = change.index;
-      return !change.present &&
-          !_stillListed.contains(id) &&
-          (!page.hasNext || (index != null && _listed > index + added));
-    });
+    // A removed item is gone once Spotify listed the one after it, or the
+    // whole list, without it.
+    _confirmed.removeWhere(
+      (Object id, _ConfirmedChange<T> change) =>
+          !change.present &&
+          !_listed.contains(id) &&
+          (!page.hasNext || _listed.contains(change.next)),
+    );
   }
 
   /// Whether [cancel] was called.
@@ -544,7 +542,8 @@ class CachedList<T> extends ChangeNotifier {
         _last = last;
         _pageCount = pages;
         _skipped = skipped;
-        _stale = false;
+        _stale = _outdated;
+        _refreshTarget = _items.length;
         _generation++;
       }
     } on Object catch (error) {
@@ -573,7 +572,7 @@ class _ConfirmedChange<T> {
     required this.present,
     required this.until,
     this.item,
-    this.index,
+    this.next,
   });
 
   /// Whether the item was added, not removed.
@@ -585,9 +584,9 @@ class _ConfirmedChange<T> {
   /// Until when the change counts over Spotify's list.
   final DateTime until;
 
-  /// Where a removed item was at most in Spotify's list, or null when it
-  /// wasn't loaded.
-  final int? index;
+  /// The ID of the item that came right after a removed one, or null when
+  /// it wasn't known.
+  final Object? next;
 }
 
 /// The library lists loaded in this app session, by key.
