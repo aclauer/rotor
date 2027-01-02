@@ -37,7 +37,7 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// button goes through them.
 enum NowPlayingPanel {
   none(value: 'none', label: 'Panel closed'),
-  upNext(value: 'up_next', label: 'Up Next'),
+  upNext(value: 'up_next', label: 'Up Next', share: 1 / 3),
   artistsAndAlbum(
     value: 'artists_and_album',
     label: 'Artists and Album',
@@ -54,10 +54,9 @@ enum NowPlayingPanel {
   final String label;
 
   /// The share of the screen's height below the title bar it takes, with the
-  /// dots, while the cover grows into the rest. Null leaves the cover at its
-  /// usual size, or smaller where that gives the panel
-  /// [NowPlayingScreen.panelRows]. [artistsAndAlbum] takes less when its rows
-  /// need less.
+  /// dots, while the cover grows into the rest. It's rounded up to whole rows
+  /// where that costs the cover next to nothing. [artistsAndAlbum] takes less
+  /// when its rows need less. Null when nothing shows.
   final double? share;
 }
 
@@ -159,10 +158,6 @@ class NowPlayingScreen extends StatefulWidget {
   /// The most of the content's width the cover takes over a panel with a
   /// [NowPlayingPanel.share], so the names beside it stay readable.
   static const double largeArtFraction = 0.62;
-
-  /// How many list rows high an open panel without a [NowPlayingPanel.share]
-  /// is at least, where the cover can give way.
-  static const double panelRows = 4.6;
 
   /// The gap between the screen's edges and the content.
   static const double margin = 14;
@@ -750,6 +745,16 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     );
   }
 
+  /// How high a line of text in [style] is.
+  static double _textHeight(BuildContext context, TextStyle style) =>
+      _namesHeight(context, <(String, TextStyle, int)>[
+        ('0', style, 1),
+      ], double.infinity) -
+      _namesGaps;
+
+  /// The gaps above the artist and the album.
+  static const double _namesGaps = 4 + 3;
+
   /// How high [names] are below each other in [width], each in its style and
   /// with its most lines, and with the gaps between them.
   static double _namesHeight(
@@ -758,7 +763,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     double width,
   ) {
     final bool isBold = MediaQuery.boldTextOf(context);
-    double height = 4 + 3;
+    double height = _namesGaps;
     for (final (String text, TextStyle style, int lines) in names) {
       final TextPainter painter = TextPainter(
         text: TextSpan(
@@ -837,55 +842,66 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
           width * NowPlayingScreen.artFraction,
           height - 90,
         );
-        if (isOpen) {
-          art = math.min(
-            art,
-            math.max(
-              height - 74 - theme.listRowHeight * NowPlayingScreen.panelRows,
-              theme.listRowHeight * 2.4,
-            ),
-          );
-        }
         // What the cover can't take is spread over the gaps, up to a limit.
         double spare = 0;
         final double? share = panel.share;
+        final double row = theme.listRowHeight;
         // The height of the artists and the album, in whole rows.
         double? links;
-        if (panel == NowPlayingPanel.artistsAndAlbum) {
-          final int count = math.max(
+        int linkRows(double room) => math.min(
+          math.max(
             1,
             _links.currentState?.rowCount(player) ??
                 ArtistsAndAlbumPanel.rowsAtFirst(player, _songLookup),
-          );
-          final int fits = ListScreen.rowsThatFit(
-            height - constraints.maxHeight * (1 - share!) - 1,
-            theme.listRowHeight,
-          );
-          links = theme.listRowHeight * math.min(count, math.max(1, fits));
-        }
+          ),
+          math.max(1, ListScreen.rowsThatFit(room, row)),
+        );
         if (share != null && showsArt) {
-          const double around = 64;
-          final double least = theme.listRowHeight * 2.4;
-          final double lines =
-              _lyrics.currentState?.leastHeight(
-                context,
-                player,
-                constraints.maxWidth,
-              ) ??
-              0;
-          final double room =
-              (links == null
-                  ? math.min(
-                      constraints.maxHeight * (1 - share),
-                      height - lines,
-                    )
-                  : height - links) -
-              around;
-          art = math.min(
-            math.max(room, least),
-            width * NowPlayingScreen.largeArtFraction,
-          );
-          spare = (room - art).clamp(0, 24);
+          // Everything but the cover, the spare and the panel: the gaps, the
+          // bar, the times and the divider.
+          final double around =
+              12 +
+              10 +
+              theme.progressBarHeight * 2 +
+              2 +
+              _textHeight(context, theme.progressTimeTextStyle) +
+              6 +
+              1;
+          void fit(double room) {
+            art = math.min(
+              math.max(room, row * 2.4),
+              width * NowPlayingScreen.largeArtFraction,
+            );
+            spare = (room - art).clamp(0, 24);
+          }
+
+          double left() => height - around - art - spare;
+
+          fit(constraints.maxHeight * (1 - share) - around);
+          // A hair more than whole rows, so rounding never costs one.
+          final double missing = (left() / row).ceil() * row + 0.1 - left();
+          if (missing <= row / 3 && missing <= spare + row / 8) {
+            final double fromSpare = math.min(missing, spare);
+            spare -= fromSpare;
+            art -= missing - fromSpare;
+          }
+          if (panel == NowPlayingPanel.artistsAndAlbum) {
+            links = row * linkRows(left());
+            fit(height - links - around);
+          } else if (panel == NowPlayingPanel.lyrics) {
+            final double lines =
+                _lyrics.currentState?.leastHeight(
+                  context,
+                  player,
+                  constraints.maxWidth,
+                ) ??
+                0;
+            if (lines > left()) {
+              fit(height - lines - around);
+            }
+          }
+        } else if (panel == NowPlayingPanel.artistsAndAlbum) {
+          links = row * linkRows(constraints.maxHeight * share! - 1);
         }
         art = math.max(0, art);
         _NameLines nameLines = (
