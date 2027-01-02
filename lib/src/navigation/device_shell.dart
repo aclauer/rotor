@@ -112,6 +112,9 @@ class _DeviceShellState extends State<DeviceShell> with WidgetsBindingObserver {
   bool _hold() => _backlight.accepts() && _router.hold();
 
   void _menu() {
+    if (_router.menu()) {
+      return;
+    }
     final Future<bool>? popped = widget.navigatorKey.currentState?.maybePop();
     if (popped != null) {
       unawaited(popped);
