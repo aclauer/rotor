@@ -408,10 +408,9 @@ class SpotifyPlayback implements GoesOn {
               await _remote.play(uri);
             }
           case PlayTrackList(:final String trackUri) ||
-              PlayInContext(:final String trackUri, index: null) ||
-              PlayInContext(:final String trackUri, isIndexCertain: false):
+              PlayInContext(:final String trackUri, index: null):
             // App Remote can't start a list of tracks, or a context at a
-            // track whose place isn't certain: the track plays on its own.
+            // track whose place isn't known: the track plays on its own.
             if (started != trackUri) {
               await _remote.play(trackUri);
             } else {
@@ -480,12 +479,11 @@ class SpotifyPlayback implements GoesOn {
 
   /// Whether [request] goes through the Web API first: any selection while
   /// not connected. A list of tracks, and a track whose place in its context
-  /// isn't certain, always do, since only the Web API can start those.
+  /// isn't known, always do, since only the Web API can start those.
   bool _triesWebApi(PlayRequest request) =>
       _state.value.connection != PlaybackConnection.connected ||
       request is PlayTrackList ||
-      (request is PlayInContext &&
-          (request.index == null || !request.isIndexCertain));
+      (request is PlayInContext && request.index == null);
 
   /// Stops [pending] from being replaced by a newer selection.
   void _take(_PendingPlay pending) {
