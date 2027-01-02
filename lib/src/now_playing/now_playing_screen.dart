@@ -19,6 +19,7 @@ import 'package:rotor/src/now_playing/artists_and_album_panel.dart';
 import 'package:rotor/src/now_playing/page_dots.dart';
 import 'package:rotor/src/now_playing/panel_rows.dart';
 import 'package:rotor/src/now_playing/progress_bar.dart';
+import 'package:rotor/src/now_playing/scrolling_names.dart';
 import 'package:rotor/src/now_playing/shuffle_icon.dart';
 import 'package:rotor/src/now_playing/track_progress.dart';
 import 'package:rotor/src/now_playing/up_next_jump.dart';
@@ -788,47 +789,37 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   Widget _content(BuildContext context, PlayerState player) {
     final RotorTheme theme = RotorTheme.of(context);
     final bool showsArt = DeviceLayout.of(context).showsArtPanel;
-    final CrossAxisAlignment textAlignment = showsArt
-        ? CrossAxisAlignment.start
-        : CrossAxisAlignment.center;
-    final TextAlign textAlign = showsArt ? TextAlign.start : TextAlign.center;
-
-    Widget line(String text, TextStyle style, {int maxLines = 1}) => Text(
-      text,
-      maxLines: maxLines,
-      overflow: TextOverflow.ellipsis,
-      textAlign: textAlign,
-      // Laid out to fit the screen, like the list rows.
-      textScaler: TextScaler.noScaling,
-      style: style,
-    );
-
     final ({String artist, String album}) labels = NowPlayingScreen.labelsOf(
       player,
     );
     final NowPlayingPanel panel = this.panel;
     final List<NowPlayingPanel> panels = _panels;
-    Widget details(_NameLines lines) => Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: textAlignment,
-      children: <Widget>[
-        line(
+    Widget details(_NameLines lines) => ScrollingNames(
+      textAlign: showsArt ? TextAlign.start : TextAlign.center,
+      // Two things moving at once would pull the eyes from the words.
+      still:
+          panel == NowPlayingPanel.lyrics &&
+          (_lyrics.currentState?.follows(player) ?? false),
+      names: <ScrollingName>[
+        ScrollingName(
           player.trackName,
           theme.nowPlayingTitleStyle,
           maxLines: lines.title,
         ),
-        if (labels.artist.isNotEmpty) ...<Widget>[
-          const SizedBox(height: 4),
-          line(
+        if (labels.artist.isNotEmpty)
+          ScrollingName(
             labels.artist,
             theme.nowPlayingArtistStyle,
             maxLines: lines.artist,
+            gapAbove: 4,
           ),
-        ],
-        if (labels.album.isNotEmpty) ...<Widget>[
-          const SizedBox(height: 3),
-          line(labels.album, theme.nowPlayingAlbumStyle, maxLines: lines.album),
-        ],
+        if (labels.album.isNotEmpty)
+          ScrollingName(
+            labels.album,
+            theme.nowPlayingAlbumStyle,
+            maxLines: lines.album,
+            gapAbove: 3,
+          ),
       ],
     );
 

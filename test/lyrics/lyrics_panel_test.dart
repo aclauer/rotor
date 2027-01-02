@@ -12,6 +12,7 @@ import 'package:rotor/src/lyrics/lyrics_panel.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/now_playing/now_playing_screen.dart';
 import 'package:rotor/src/now_playing/page_dots.dart';
+import 'package:rotor/src/now_playing/scrolling_names.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
@@ -415,6 +416,47 @@ void main() {
       await tester.pumpAndSettle();
       expect(highlighted(tester), 'Placeholder line 40');
       expectInMiddle(tester);
+    });
+
+    testWidgets('long names stand still beside them, and only them', (
+      WidgetTester tester,
+    ) async {
+      final String title = 'A Placeholder Title Without an End ' * 3;
+      ScrollingNamesState names() =>
+          tester.state<ScrollingNamesState>(find.byType(ScrollingNames));
+      await start(tester, open: false, player: _playing(title: title));
+      expect(names().isWaiting, isTrue);
+
+      await showLyrics(tester);
+      expect(panel(tester).follows(_playing()), isTrue);
+      expect(names().isWaiting, isFalse);
+      expect(tester.takeException(), isNull);
+
+      // The next song's lyrics have no times.
+      source.answer = LyricsText(LyricsKind.plain, _long);
+      final PlayerState next = _playing(
+        uri: 'spotify:track:next',
+        title: title,
+      );
+      playback.report(next);
+      await tester.pump();
+      expect(names().isWaiting, isTrue);
+      await tester.pump(LyricsPanel.settleDelay);
+      await tester.pump();
+      expect(find.text(LyricsPanel.unsyncedLabel), findsOneWidget);
+      await tester.pump(ScrollingNames.startDelay);
+      expect(names().scrolling, title);
+
+      // Back to a song with times, and then without the panel.
+      playback.report(_playing(title: title));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      expect(panel(tester).follows(_playing()), isTrue);
+      expect(names().scrolling, isNull);
+      expect(names().isWaiting, isFalse);
+      await pressCenter(tester);
+      expect(names().isWaiting, isTrue);
     });
 
     testWidgets('the wheel scrubs, and the lines follow', (

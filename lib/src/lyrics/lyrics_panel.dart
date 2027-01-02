@@ -126,13 +126,16 @@ class LyricsPanelState extends State<LyricsPanel>
   /// fit.
   bool get scrolls => _lyrics is PlainLyrics && (_rows?.maxOffset ?? 0) > 0;
 
+  /// Whether the lines shown move along with [player]'s song. Not while the
+  /// panel still has the song before.
+  bool follows(PlayerState player) =>
+      _lyrics is SyncedLyrics && widget.player.trackUri == player.trackUri;
+
   /// How high the panel must be, [width] wide, to show any line of [player]'s
   /// song whole and clear of the fading edges while it's sung. 0 without
   /// lines that follow the song.
   double leastHeight(BuildContext context, PlayerState player, double width) {
-    if (_lyrics is! SyncedLyrics ||
-        widget.player.trackUri != player.trackUri ||
-        _lines.isEmpty) {
+    if (!follows(player) || _lines.isEmpty) {
       return 0;
     }
     final _Rows rows = _measured = _layOut(
