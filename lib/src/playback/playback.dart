@@ -180,6 +180,7 @@ class PlayerState {
     isEpisode: isEpisode,
     contextUri: contextUri,
     contextTitle: contextTitle,
+    isShuffling: isShuffling,
     playbackSpeed: playbackSpeed,
     canSeek: canSeek,
     reportedAt: reportedAt,

@@ -27,6 +27,7 @@ WebPlayerState song(
   int seconds = 0,
   bool paused = false,
   bool loading = false,
+  bool? shuffling,
   bool canSkipPrevious = true,
   String? originalUri,
   String? next,
@@ -45,6 +46,7 @@ WebPlayerState song(
   duration: const Duration(minutes: 3),
   isPaused: paused,
   isLoading: loading,
+  isShuffling: shuffling,
   canSkipPrevious: canSkipPrevious,
 );
 
@@ -605,6 +607,18 @@ void main() {
       expect(plays(), hasLength(2));
       expect(player().trackUri, 'spotify:track:b');
     });
+  });
+
+  test('tells whether it shuffles, also once it stopped', () async {
+    await playback.play(a);
+    expect(player().isShuffling, isNull);
+    page.report(WebPlayerStateChanged(song('a', shuffling: true)));
+    await pass();
+    expect(player().isShuffling, isTrue);
+    page.report(const WebPlayerStateChanged(null));
+    await pass();
+    expect(player().isPaused, isTrue);
+    expect(player().isShuffling, isTrue);
   });
 
   group('the buttons', () {

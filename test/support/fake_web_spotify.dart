@@ -124,6 +124,7 @@ class FakeWebSpotify extends FakeWebPlayer {
           duration: const Duration(minutes: 3),
           isPaused: false,
           contextUri: _context,
+          isShuffling: isShuffling,
         ),
       ),
     );
