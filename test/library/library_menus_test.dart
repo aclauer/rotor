@@ -1254,9 +1254,10 @@ void main() {
 
   group('Settings → Spotify', () {
     // After the toggles.
-    final int spotifyRow = MenuTree.settings.items!.indexWhere(
-      (ListItem item) => item.title == 'Spotify',
-    );
+    final int spotifyRow = MenuTree.settings.items!
+        .where((ListItem item) => !item.hidden)
+        .toList()
+        .indexWhere((ListItem item) => item.title == 'Spotify');
 
     testWidgets('shows the account and logs out and in', (
       WidgetTester tester,

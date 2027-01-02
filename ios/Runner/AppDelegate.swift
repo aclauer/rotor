@@ -50,11 +50,12 @@ import UIKit
     return super.application(application, willFinishLaunchingWithOptions: launchOptions)
   }
 
-  /// Rotor won't hear what plays any more, so the widget mustn't go on as if
-  /// it did. iOS doesn't always call this; the widget has its own limits for
-  /// when it doesn't.
+  /// Rotor won't hear what plays any more, so the widget and the Live Activity
+  /// mustn't go on as if it did. iOS doesn't always call this; both have
+  /// their own limits for when it doesn't.
   override func applicationWillTerminate(_ application: UIApplication) {
     HomeWidgetBridge.shared.finishWithLastPlayed()
+    nowPlayingActivity.finish()
     super.applicationWillTerminate(application)
   }
 }

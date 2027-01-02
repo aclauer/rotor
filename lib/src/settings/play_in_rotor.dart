@@ -37,6 +37,14 @@ abstract final class PlayInRotor {
     hidden: !isAvailable,
   );
 
+  /// The row for the little player on the lock screen, which only shows for
+  /// songs that play in Rotor.
+  static ListItem get cardRow => ListItem(
+    title: 'Lock Screen Card',
+    toggles: BoolSetting.lockScreenCard,
+    hidden: !isAvailable,
+  );
+
   /// The logins that chose Not Now, which aren't asked again before the next
   /// launch.
   static final Expando<int> _declined = Expando<int>();

@@ -268,9 +268,10 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final int row = MenuTree.settings.items!.indexWhere(
-        (ListItem item) => item.title == EngravingScreen.title,
-      );
+      final int row = MenuTree.settings.items!
+          .where((ListItem item) => !item.hidden)
+          .toList()
+          .indexWhere((ListItem item) => item.title == EngravingScreen.title);
       await turnWheel(tester, row);
       await pressCenter(tester);
       expect(_title(tester), 'Engraving');

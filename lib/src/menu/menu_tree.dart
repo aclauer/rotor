@@ -123,6 +123,7 @@ abstract final class MenuTree {
         title: 'Background Updates',
         toggles: BoolSetting.keepalive,
       ),
+      PlayInRotor.cardRow,
       const ListItem(title: 'Sorting', opens: sorting),
       const ListItem(title: 'Podcasts', opens: podcastSettings),
       const ListItem(

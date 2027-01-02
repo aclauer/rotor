@@ -31,7 +31,11 @@ enum BoolSetting {
 
   /// Playing songs in Rotor itself instead of the Spotify app. Not every
   /// platform can, so read it through `PlayInRotor`.
-  playInRotor(key: 'play_in_rotor', defaultValue: true);
+  playInRotor(key: 'play_in_rotor', defaultValue: true),
+
+  /// Showing the little player on the lock screen, below iOS's own, while
+  /// songs play in Rotor itself. See `NowPlayingActivityController`.
+  lockScreenCard(key: 'lock_screen_card', defaultValue: true);
 
   const BoolSetting({required this.key, required this.defaultValue});
 

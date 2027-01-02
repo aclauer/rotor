@@ -105,9 +105,10 @@ void main() {
     );
     await turnWheel(tester, settings);
     await pressCenter(tester);
-    final int speakers = MenuTree.settings.items!.indexWhere(
-      (ListItem item) => item.title == SpeakersMenu.title,
-    );
+    final int speakers = MenuTree.settings.items!
+        .where((ListItem item) => !item.hidden)
+        .toList()
+        .indexWhere((ListItem item) => item.title == SpeakersMenu.title);
     await turnWheel(tester, speakers);
     await pressCenter(tester);
     expect(_title(tester), SpeakersMenu.title);

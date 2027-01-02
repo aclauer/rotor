@@ -54,7 +54,8 @@ void playInRotorJourneys() {
     expect(rotor.spotify.remoteCalls, isEmpty);
     expect(rotor.spotify.webPlays, everyElement(startsWith('web-player-')));
     expect(rotor.keepaliveRuns, isFalse);
-    expect(rotor.activity, isNull);
+    // It starts a moment after the music.
+    expect(rotor.activity, anyOf(isNull, containsPair('playsHere', true)));
     expect(rotor.ranBesidePage, isEmpty);
   }
 
@@ -337,8 +338,42 @@ void playInRotorJourneys() {
     expect(rotor.spotify.appSwitches, 1);
     expect(rotor.spotify.connected, isFalse);
     expect(rotor.keepaliveRuns, isFalse);
-    expect(rotor.activity, isNull);
+    await rotor.waitUntil(
+      'the lock screen card',
+      () => rotor.showsCard && rotor.activity?['title'] == song,
+    );
     expect(rotor.ranBesidePage, isEmpty);
+  });
+
+  testWidgets('the lock screen card follows it, and its buttons control it', (
+    WidgetTester tester,
+  ) async {
+    final RotorRobot rotor = await install(tester);
+    final List<String> songs = albumSongs(rotor, 'album1');
+    Future<void> seeCard(String song, {required bool isPaused}) =>
+        rotor.waitUntil(
+          'the card with $song, ${isPaused ? 'paused' : 'playing'}',
+          () =>
+              rotor.showsCard &&
+              rotor.activity?['title'] == song &&
+              rotor.activity?['isPaused'] == isPaused &&
+              rotor.activity?['controlsEnabled'] == true,
+        );
+    await playAlbumSong(rotor);
+    await seeCard(songs[1], isPaused: false);
+
+    await rotor.pressOutside('playPause');
+    await seeCard(songs[1], isPaused: true);
+    expect(rotor.page.isPlaying, isFalse);
+    await rotor.pressOutside('playPause');
+    await seeCard(songs[1], isPaused: false);
+    await rotor.pressOutside('next');
+    await rotor.seeNowPlaying(songs[2]);
+    await seeCard(songs[2], isPaused: false);
+    await rotor.pressOutside('previous');
+    await rotor.seeNowPlaying(songs[1]);
+    await seeCard(songs[1], isPaused: false);
+    expectInRotor(rotor);
   });
 
   group('a speaker', () {

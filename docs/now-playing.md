@@ -163,6 +163,32 @@ NowPlayingActivity extension   the SwiftUI views                           ios/N
 
 The activity only follows playback that Rotor controls: it waits for the first command from Rotor (`SpotifyPlayback.hasCommands`). Opening Rotor while Spotify plays [shows the song](playback.md#showing-what-plays-already), but starts neither the activity nor the keepalive.
 
+### While Rotor plays itself
+
+With [Play in Rotor](play-in-rotor.md), iOS shows its own player for Rotor on the lock screen. It can't be restyled or replaced. Below it, Rotor shows the little player of the [home screen widget](home-screen-widget.md) as its Live Activity: the same drawing (`PodFace`), black on the lock screen even in light mode, with a wheel whose ⏮ ⏯ ⏭ go through the app's `Playback`. A tap elsewhere opens Now Playing. Settings → Lock Screen Card turns it off (on by default, iOS only).
+
+It's the same activity with `playsHere` set in its content, so there's never more than one. What differs from the one for the Spotify app:
+
+| | |
+|---|---|
+| **Keepalive** | None. The music keeps Rotor running, and the web player must not run beside it |
+| **Updates** | Only for a change that shows (`looksSame`), once it has settled for 0.3 seconds, as a new song first loads, and at most once a second. Time passing isn't a change |
+| **Ends** | At once when another player takes over, such as a speaker, and when the setting turns off. As usual on logout, and 5 minutes after a pause |
+| **Cover** | From `Playback.fetchImage`, like the app's own, sent to the bridge with `setCover`. A thumbnail of at most 2,400 bytes, so it looks a little soft |
+| **Buttons** | Only while the player is connected, so not after iOS ended the web page during a pause. A tap then opens Rotor |
+| **Swiped away** | It stays away until another song plays, or music starts again after the activity would have ended. The one for the Spotify app comes back at once |
+| **Stale** | After a song should have ended, or 6 minutes after a pause without news, it says "Last Played", without buttons |
+
+- **It never holds up the music.** `hold` waits for the keepalive only, and the activity runs its calls to iOS on its own, one at a time.
+- **It starts only while Rotor is open,** as iOS requires. Music resumed from the lock screen after it ended brings it back once Rotor is opened.
+- **iOS ends it after 8 hours,** but leaves it on the lock screen for some hours more, and tells nobody. So each time Rotor comes to the front, it asks (`check`), removes an ended one, and starts a new one if music plays.
+- **At most 160 points high** on the lock screen. That's iOS's limit.
+- **On a locked phone,** iOS may ask to unlock before a button works.
+
+### When Rotor quits
+
+An activity outlives the app, and nothing could update it then. So Rotor ends it as it quits (`NowPlayingActivityBridge.finish`), if iOS tells it, and any left over end as soon as Rotor starts again. In between, such as after a crash, it goes stale.
+
 ### Background keepalive
 
 iOS suspends Rotor soon after it goes to the background, and a suspended Rotor hears no player states, so the activity would stop following track changes. To stay awake, Rotor plays silence:

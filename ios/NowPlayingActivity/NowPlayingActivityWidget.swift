@@ -22,9 +22,13 @@ struct NowPlayingActivityBundle: WidgetBundle {
 struct NowPlayingActivityWidget: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: NowPlayingAttributes.self) { context in
-      LockScreenView(state: context.state)
-        .activityBackgroundTint(Palette.screen)
-        .activitySystemActionForegroundColor(Palette.text)
+      if context.state.playsHere == true {
+        PodLockScreenView(state: context.state, isStale: context.isStale)
+      } else {
+        LockScreenView(state: context.state)
+          .activityBackgroundTint(Palette.screen)
+          .activitySystemActionForegroundColor(Palette.text)
+      }
     } dynamicIsland: { context in
       DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
@@ -34,7 +38,9 @@ struct NowPlayingActivityWidget: Widget {
         DynamicIslandExpandedRegion(.trailing) {
           VStack(alignment: .trailing, spacing: 6) {
             if context.state.controlsEnabled {
-              Controls(isPaused: context.state.isPaused, tint: .white)
+              Controls(
+                isPaused: context.state.isPaused, playsHere: context.state.playsHere == true,
+                tint: .white)
             }
             Attribution(trackUri: context.state.trackUri, color: .gray)
           }
@@ -73,6 +79,46 @@ private enum Palette {
   static let progressTrack = Color(red: 0xE3 / 255, green: 0xE3 / 255, blue: 0xE6 / 255)
 }
 
+/// The little player of the home screen widget, for music Rotor plays itself.
+/// iOS shows its own player above it. A tap opens Now Playing, through
+/// `HomeWidgetBridge`.
+///
+/// Once the content is stale, Rotor hasn't said anything for longer than it
+/// would have, such as after a crash. Then the song is only the last one
+/// played.
+private struct PodLockScreenView: View {
+  /// The most iOS shows of a Live Activity on the lock screen.
+  private static let height: CGFloat = 160
+
+  let state: NowPlayingAttributes.ContentState
+  let isStale: Bool
+
+  var body: some View {
+    PaletteReader { palette in
+      PodFace(
+        entry: entry, palette: palette, isWide: true, previous: WidgetPreviousIntent(),
+        playPause: WidgetPlayPauseIntent(), next: WidgetNextIntent()
+      )
+      .frame(height: Self.height)
+      .background(palette.body.vertical)
+      .activitySystemActionForegroundColor(palette.wheelLabel)
+      .widgetURL(nowPlayingURL)
+    }
+  }
+
+  private var entry: PodEntry {
+    PodEntry(
+      date: state.positionDate,
+      phase: isStale ? .lastPlayed : state.isPaused ? .paused : .playing,
+      track: WidgetTrack(
+        title: state.title, artist: state.artist, album: state.album, duration: state.duration,
+        position: state.position, positionDate: state.positionDate, speed: 1,
+        isPaused: state.isPaused, trackUri: state.trackUri, imageId: nil, artwork: state.artwork,
+        isLive: !isStale),
+      takesCommands: state.controlsEnabled)
+  }
+}
+
 private struct LockScreenView: View {
   let state: NowPlayingAttributes.ContentState
 
@@ -99,7 +145,7 @@ private struct LockScreenView: View {
         TrackText(state: state, primary: Palette.text, secondary: Palette.secondaryText)
         Spacer(minLength: 0)
         if state.controlsEnabled {
-          Controls(isPaused: state.isPaused, tint: Palette.text)
+          Controls(isPaused: state.isPaused, playsHere: false, tint: Palette.text)
         }
       }
       .padding(.horizontal, 12)
@@ -203,23 +249,30 @@ private struct Progress: View {
   }
 }
 
+/// The play/pause and next buttons. Those for music Rotor plays itself go
+/// through the app's playback, and the others to the Spotify app.
 private struct Controls: View {
   let isPaused: Bool
+  let playsHere: Bool
   let tint: Color
 
   var body: some View {
     HStack(spacing: 14) {
-      Button(intent: TogglePlayPauseIntent()) {
-        Image(systemName: isPaused ? "play.fill" : "pause.fill")
-      }
-      Button(intent: SkipNextIntent()) {
-        Image(systemName: "forward.fill")
+      if playsHere {
+        Button(intent: WidgetPlayPauseIntent()) { playPause }
+        Button(intent: WidgetNextIntent()) { next }
+      } else {
+        Button(intent: TogglePlayPauseIntent()) { playPause }
+        Button(intent: SkipNextIntent()) { next }
       }
     }
     .buttonStyle(.plain)
     .font(.system(size: 18))
     .foregroundStyle(tint)
   }
+
+  private var playPause: some View { Image(systemName: isPaused ? "play.fill" : "pause.fill") }
+  private var next: some View { Image(systemName: "forward.fill") }
 }
 
 private struct PlayStateGlyph: View {

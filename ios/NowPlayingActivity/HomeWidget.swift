@@ -82,19 +82,25 @@ struct HomeWidget: Widget {
         .containerBackground(for: .widget) {
           PaletteReader { $0.body.vertical }
         }
-        .widgetURL(Self.url(for: entry))
+        .widgetURL(entry.track == nil ? homeURL : nowPlayingURL)
     }
     .configurationDisplayName("Now Playing")
     .description("What Spotify plays, with a click wheel to control it.")
     .supportedFamilies([.systemSmall, .systemMedium])
     .contentMarginsDisabled()
   }
+}
 
-  /// The host is what `HomeWidgetBridge` in the app looks for.
-  private static func url(for entry: PodEntry) -> URL? {
-    let scheme = Bundle.main.object(forInfoDictionaryKey: "RotorURLScheme") as? String ?? ""
-    return URL(string: "\(scheme)://\(entry.track == nil ? "home" : "now-playing")")
-  }
+/// Opens Rotor on Now Playing. The host is what `HomeWidgetBridge` in the app
+/// looks for.
+var nowPlayingURL: URL? { rotorURL("now-playing") }
+
+/// Opens Rotor as it is.
+private var homeURL: URL? { rotorURL("home") }
+
+private func rotorURL(_ host: String) -> URL? {
+  let scheme = Bundle.main.object(forInfoDictionaryKey: "RotorURLScheme") as? String ?? ""
+  return URL(string: "\(scheme)://\(host)")
 }
 
 private struct HomeWidgetView: View {

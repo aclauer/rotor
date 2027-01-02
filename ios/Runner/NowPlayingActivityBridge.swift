@@ -9,14 +9,23 @@ import UIKit
 /// `lib/src/playback/now_playing_activity.dart`); this class only talks to
 /// ActivityKit. Each call takes the content as a map: `title`, `artist`,
 /// `album`, `durationMs`, `positionMs`, `positionAtMs` (milliseconds since
-/// the epoch), `isPaused`, `imageId`, `trackUri` and `controlsEnabled`.
+/// the epoch), `isPaused`, `imageId`, `trackUri`, `controlsEnabled` and
+/// `playsHere`.
 ///
 /// - `start` answers false unless Rotor is in the foreground, as ActivityKit
 ///   requires, and Live Activities are allowed. It ends any activity left
 ///   from an earlier launch first.
-/// - `update` answers false when there is no activity, such as after the
-///   user dismissed it. A stale activity still takes updates.
+/// - `update` answers `showing`, `ended` or `dismissed`, as `ActivityStatus` in
+///   Dart. A stale activity still takes updates. One that iOS ended stays on
+///   the lock screen for hours, so it's removed.
+/// - `check` answers the same, and changes nothing else.
+/// - `setCover` takes the cover for an `imageId` that is a web address, which
+///   the Spotify app can't be asked for. It answers whether it was kept.
 /// - `end` removes the activity at once.
+///
+/// An activity outlives the app, and no other launch can update it. So any
+/// left from an earlier launch end when Rotor starts, and `finish` ends the
+/// current one when Rotor quits.
 ///
 /// Updates run one after another in the order they were made, so the
 /// latest content always wins. Every content state is trimmed to fit
@@ -42,6 +51,10 @@ final class NowPlayingActivityBridge: NSObject {
   private var channel: FlutterMethodChannel?
   private var activity: Activity<NowPlayingAttributes>?
   private var content: NowPlayingAttributes.ContentState?
+  private var startedAt: Date?
+
+  /// About how long iOS lets an activity run.
+  private static let longestActivity: TimeInterval = 8 * 60 * 60 - 60
 
   /// The last request to ActivityKit; the next one waits for it.
   private var lastRequest: Task<Void, Never>?
@@ -61,6 +74,22 @@ final class NowPlayingActivityBridge: NSObject {
     }
     self.channel = channel
     registrar.addSceneDelegate(self)
+    end()
+  }
+
+  /// Ends the activity as Rotor quits, and waits a moment for it, as nothing
+  /// runs after.
+  func finish() {
+    let existing = existingActivities
+    guard !existing.isEmpty else { return }
+    let ended = DispatchSemaphore(value: 0)
+    Task.detached {
+      for activity in existing {
+        await activity.end(nil, dismissalPolicy: .immediate)
+      }
+      ended.signal()
+    }
+    _ = ended.wait(timeout: .now() + 1)
   }
 
   // Flutter calls this on the main thread, where all of the bridge's state
@@ -72,6 +101,16 @@ final class NowPlayingActivityBridge: NSObject {
       result(start(args))
     case "update":
       result(update(args))
+    case "check":
+      result(status())
+    case "setCover":
+      guard let imageId = args["imageId"] as? String,
+        let cover = args["cover"] as? FlutterStandardTypedData
+      else {
+        result(false)
+        return
+      }
+      setCover(cover.data, for: imageId) { result($0) }
     case "end":
       end()
       result(nil)
@@ -98,29 +137,56 @@ final class NowPlayingActivityBridge: NSObject {
       return false
     }
     content = state
+    startedAt = Date()
     loadArtwork()
     return true
   }
 
-  private func update(_ args: [String: Any]) -> Bool {
-    guard let activity = activity,
-      activity.activityState == .active || activity.activityState == .stale
-    else {
-      activity = nil
-      return false
+  /// What became of the activity, letting go of one that's gone.
+  ///
+  /// iOS ends an activity after 8 hours, and removes it some hours later. Once
+  /// removed, it looks like one the user swiped away, except for its age.
+  private func status() -> String {
+    guard let activity = activity else { return "ended" }
+    switch activity.activityState {
+    case .dismissed:
+      let lasted = startedAt.map { Date().timeIntervalSince($0) } ?? 0
+      self.activity = nil
+      content = nil
+      return lasted < Self.longestActivity ? "dismissed" : "ended"
+    case .ended:
+      end()
+      return "ended"
+    default:
+      return "showing"
     }
+  }
+
+  private func update(_ args: [String: Any]) -> String {
+    let status = status()
+    guard activity != nil else { return status }
     wantedImageId = args["imageId"] as? String
     send(contentState(args))
     loadArtwork()
-    return true
+    return status
+  }
+
+  /// The activities that exist now, and the current one even if iOS ended it
+  /// and no longer lists it, as it may still be on the lock screen.
+  private var existingActivities: [Activity<NowPlayingAttributes>] {
+    let listed = Activity<NowPlayingAttributes>.activities
+    guard let activity = activity, !listed.contains(where: { $0.id == activity.id }) else {
+      return listed
+    }
+    return listed + [activity]
   }
 
   /// Ends the activities that exist now. They're listed before the request
   /// is queued, so an activity started right after is never among them.
   private func end() {
+    let existing = existingActivities
     activity = nil
     content = nil
-    let existing = Activity<NowPlayingAttributes>.activities
     guard !existing.isEmpty else { return }
     let previous = lastRequest
     lastRequest = Task {
@@ -143,10 +209,16 @@ final class NowPlayingActivityBridge: NSObject {
     }
   }
 
+  /// How long a pause of music Rotor plays itself counts as news. Dart ends
+  /// the activity by then, unless iOS suspended Rotor meanwhile.
+  private static let pauseLimit: TimeInterval = 6 * 60
+
   /// Marks a playing track stale a little after it should have ended, in
   /// case no update comes, such as when Rotor was suspended.
   private func staleDate(_ state: NowPlayingAttributes.ContentState) -> Date? {
-    state.isPaused ? nil : state.endDate.addingTimeInterval(10)
+    guard state.isPaused else { return state.endDate.addingTimeInterval(10) }
+    return state.playsHere == true
+      ? state.positionDate.addingTimeInterval(Self.pauseLimit) : nil
   }
 
   private func contentState(_ args: [String: Any]) -> NowPlayingAttributes.ContentState {
@@ -166,7 +238,8 @@ final class NowPlayingActivityBridge: NSObject {
       isPaused: args["isPaused"] as? Bool ?? false,
       artwork: imageId != nil && imageId == artworkImageId ? artwork : nil,
       trackUri: trackUri?.isEmpty == false ? trackUri : nil,
-      controlsEnabled: args["controlsEnabled"] as? Bool ?? false)
+      controlsEnabled: args["controlsEnabled"] as? Bool ?? false,
+      playsHere: args["playsHere"] as? Bool ?? false)
   }
 
   /// [state], shortened until its encoding fits within `contentByteLimit`:
@@ -242,7 +315,7 @@ final class NowPlayingActivityBridge: NSObject {
   /// then updates the activity with it.
   private func loadArtwork() {
     guard let imageId = wantedImageId, imageId != artworkImageId,
-      imageId != loadingImageId
+      imageId != loadingImageId, content?.playsHere != true
     else { return }
     loadingImageId = imageId
     SpotifyRemoteBridge.shared.fetchImage(imageId, size: CGSize(width: 128, height: 128)) {
@@ -253,13 +326,33 @@ final class NowPlayingActivityBridge: NSObject {
       }
       // On failure nothing is kept, so the next update tries again.
       guard let image = image, let data = Self.thumbnail(image) else { return }
-      self.artworkImageId = imageId
-      self.artwork = data
-      if var state = self.content, self.wantedImageId == imageId {
-        state.artwork = data
-        self.send(state)
+      self.show(data, for: imageId)
+    }
+  }
+
+  /// Makes the thumbnail of [cover] off the main thread, then shows it.
+  /// Answers whether the activity still wanted it.
+  private func setCover(_ cover: Data, for imageId: String, done: @escaping (Bool) -> Void) {
+    DispatchQueue.global(qos: .utility).async { [weak self] in
+      let data = UIImage(data: cover).flatMap { Self.thumbnail($0) }
+      DispatchQueue.main.async {
+        done(data.flatMap { self?.show($0, for: imageId) } ?? false)
       }
     }
+  }
+
+  /// Keeps the thumbnail of [imageId] and updates the activity, if it still
+  /// wants it. Answers whether it did.
+  @discardableResult
+  private func show(_ thumbnail: Data, for imageId: String) -> Bool {
+    guard wantedImageId == imageId, content != nil else { return false }
+    artworkImageId = imageId
+    artwork = thumbnail
+    if var state = content {
+      state.artwork = thumbnail
+      send(state)
+    }
+    return true
   }
 
   /// The largest JPEG of [image] that fits within `artworkByteLimit`.

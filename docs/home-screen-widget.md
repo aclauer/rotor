@@ -60,7 +60,7 @@ PodFace                    the drawing                          ios/NowPlayingAc
 - **The bridge** decodes and saves off the main thread, in order, and answers `show` once the track is saved. A failed save is logged by its keychain code only, without the track.
 - **The controller** follows `Playback.state` like the Live Activity's does. A new track waits up to a second for its cover (`coverWait`), so both take one redraw.
 - **The intents** (`HomeWidgetIntents.swift`) are `LiveActivityIntent`s, which iOS runs in Rotor's process, not the widget's. They go to Dart as `command`.
-- **`PodFace`** takes plain values and the buttons' intents, so something else in the extension can use it too.
+- **`PodFace`** takes plain values and the buttons' intents, so the [little player on the lock screen](now-playing.md#while-rotor-plays-itself) uses it too, with the same intents.
 - **The widget is in the `NowPlayingActivity` extension**, next to the Live Activity, so it needs no App ID of its own.
 
 ## Signing

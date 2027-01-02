@@ -1,6 +1,7 @@
 import AppIntents
 
-/// What the home screen widget's buttons do, set by the app at launch.
+/// What the buttons of the home screen widget, and of the little player on
+/// the lock screen, do, set by the app at launch.
 ///
 /// The intents are built into both the app and the widget extension, but as
 /// `LiveActivityIntent`s they only ever run in the app's process, which iOS
