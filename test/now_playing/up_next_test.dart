@@ -132,12 +132,12 @@ void main() {
   }
 
   group('the panel', () {
-    testWidgets('center goes from nothing to Up Next to the lyrics', (
+    testWidgets('center goes from nothing to Up Next and on', (
       WidgetTester tester,
     ) async {
       await start(tester);
       PageDots dots() => tester.widget<PageDots>(find.byType(PageDots));
-      expect((dots().count, dots().index), (3, 0));
+      expect((dots().count, dots().index), (4, 0));
       expect(player.reads, 0);
 
       await pressCenter(tester);
@@ -151,8 +151,10 @@ void main() {
       expect(find.byKey(NowPlayingScreen.progressKey), findsOneWidget);
 
       await pressCenter(tester);
+      expect(panel(tester), NowPlayingPanel.artistsAndAlbum);
+      await pressCenter(tester);
       expect(panel(tester), NowPlayingPanel.lyrics);
-      expect(dots().index, 2);
+      expect(dots().index, 3);
       await pressCenter(tester);
       expect(panel(tester), NowPlayingPanel.none);
     });
@@ -204,7 +206,7 @@ void main() {
       await tester.pump(UpNextPanel.highlightDelay);
       await tester.pump(UpNextPanel.pressRest);
       await pressCenter(tester);
-      expect(panel(tester), NowPlayingPanel.none);
+      expect(panel(tester), NowPlayingPanel.artistsAndAlbum);
       expect(player.commands, isEmpty);
     });
 
@@ -315,7 +317,7 @@ void main() {
       expect(wheel().semanticsValue?.value, 'Up Next, 4 songs');
       expect(wheel().onAdjust!(-1), isFalse);
       await pressCenter(tester);
-      expect(panel(tester), NowPlayingPanel.none);
+      expect(panel(tester), NowPlayingPanel.artistsAndAlbum);
       expect(player.commands, isEmpty);
     });
 
@@ -959,7 +961,7 @@ void main() {
 
       await tester.pump(UpNextPanel.pressRest);
       await pressCenter(tester);
-      expect(panel(tester), NowPlayingPanel.none);
+      expect(panel(tester), NowPlayingPanel.artistsAndAlbum);
     });
 
     testWidgets('twice on the first row plays it and stays', (
@@ -1317,6 +1319,7 @@ void main() {
 
       // Opening it again asks.
       await pressCenter(tester);
+      await pressCenter(tester);
       player.queueError = null;
       await pressCenter(tester);
       await tester.pump();
@@ -1344,7 +1347,7 @@ void main() {
         // Also once trying again could help.
         await tester.pump(const Duration(seconds: 5));
         await pressCenter(tester);
-        expect(panel(tester), NowPlayingPanel.lyrics);
+        expect(panel(tester), NowPlayingPanel.artistsAndAlbum);
         expect(player.reads, 1);
       }
     });
