@@ -352,6 +352,28 @@ class SpotifyWebPlayer {
     return null;
   }
 
+  /// Plays [request] on [deviceId], or throws why it doesn't play.
+  Future<void> playOrThrow(
+    PlayRequest request,
+    String deviceId, {
+    bool Function()? isWanted,
+  }) async {
+    WebPlayFailure? failure;
+    if (await play(
+          request,
+          deviceId: deviceId,
+          isWanted: isWanted,
+          onFailure: (WebPlayFailure value) => failure = value,
+        ) !=
+        null) {
+      return;
+    }
+    if (request is PlayShuffled) {
+      await undoShuffle();
+    }
+    throw errorOf(failure ?? WebPlayFailure.refused);
+  }
+
   /// What the user is told about [failure].
   static PlaybackError errorOf(WebPlayFailure failure) => switch (failure) {
     WebPlayFailure.premium => const PremiumRequired(),

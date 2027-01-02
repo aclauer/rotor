@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/screens/screen_route.dart';
+import 'package:rotor/src/settings/play_in_rotor.dart';
 
 /// Fixed rows where a row that opens Now Playing ([NowPlayingSpec]) shows
 /// only while Spotify has a track loaded, playing or paused. Hidden rows are
@@ -77,6 +78,9 @@ Future<void> playAndOpenNowPlaying(
   }
   final NavigatorState navigator = Navigator.of(context);
   final ModalRoute<Object?>? route = ModalRoute.of(context);
+  if (!await PlayInRotor.beforePlay(context, request)) {
+    return;
+  }
   bool failed = false;
   final StreamSubscription<PlaybackError> errors = playback.errors.listen(
     (_) => failed = true,

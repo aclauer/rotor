@@ -23,7 +23,11 @@ enum BoolSetting {
 
   /// Bigger text on the screen: list rows and the title bar, and the
   /// theme's Now Playing text. See `RotorTheme.largeText`.
-  largeText(key: 'large_text', defaultValue: false);
+  largeText(key: 'large_text', defaultValue: false),
+
+  /// Playing songs in Rotor itself instead of the Spotify app. Not every
+  /// platform can, so read it through `PlayInRotor`.
+  playInRotor(key: 'play_in_rotor', defaultValue: true);
 
   const BoolSetting({required this.key, required this.defaultValue});
 

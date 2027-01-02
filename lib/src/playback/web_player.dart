@@ -52,6 +52,10 @@ abstract interface class WebPlayer {
   /// Whether a call or another app uses the sound now, or it isn't known, so
   /// music shouldn't start without a press.
   Future<bool> isSoundInUse();
+
+  /// Whether the phone has no network at all. False when it isn't known, as
+  /// with a weak signal, which may still do.
+  Future<bool> isOffline();
 }
 
 /// How far a command of a [WebPlayer] got.
@@ -338,6 +342,9 @@ class WebViewWebPlayer implements WebPlayer {
 
   static const String channelName = 'rotor/web_player';
 
+  /// The name Spotify lists the player under, which the page sets.
+  static const String deviceName = 'Rotor';
+
   /// The page that runs Spotify's SDK.
   static const String asset = 'assets/web_player/player.html';
 
@@ -453,6 +460,9 @@ class WebViewWebPlayer implements WebPlayer {
     debugPrint('Playback: sound in use: ${use ?? 'not known'}');
     return use != 'none';
   }
+
+  @override
+  Future<bool> isOffline() async => await _invokeInTime('isOffline') == true;
 
   Future<WebPlayerCommandResult> _command(String name, [int? argument]) async {
     if (!_started) {
