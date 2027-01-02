@@ -5,6 +5,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:rotor/src/now_playing/track_progress.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/playback/spotify_remote.dart';
 import 'package:rotor/src/playback/spotify_web_player.dart';
@@ -52,7 +53,8 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 /// doesn't report it starting within [startCheckTimeout], it tries
 /// [PlayShuffled.alternativeContextUri], then
 /// [PlayShuffled.fallbackTrackUri]. If shuffle can't be turned on, nothing
-/// plays.
+/// plays. A context that played already may play on: that counts as started
+/// unless Spotify reports shuffle off.
 ///
 /// **Playing without a connection.** With a [SpotifyWebPlayer], a selection
 /// made while not connected first goes through the Web API, which starts
@@ -160,6 +162,10 @@ class SpotifyPlayback implements Playback {
   /// How far before an episode's resume point Spotify may start it without
   /// Rotor seeking: Spotify may resume a few seconds early itself.
   static const Duration resumeTolerance = Duration(seconds: 10);
+
+  /// How far a track must be behind where it would have played on to for it
+  /// to have started over.
+  static const Duration restartTolerance = Duration(seconds: 2);
 
   /// How long [release] waits for the Spotify app to pause before it
   /// disconnects.
@@ -349,6 +355,12 @@ class SpotifyPlayback implements Playback {
         // Taken once connected, so the newest selection plays.
         _take(pending);
         final PlayRequest request = pending.request;
+        // Asked before shuffle goes off below, which would hide that Spotify
+        // started the context with it on.
+        final bool playsInOrder =
+            request is PlayContext &&
+            started == request.uri &&
+            await _playsInOrder(request.uri);
         if (request is! PlayShuffled) {
           // A shuffle that this one replaced may have left it on.
           await webPlayer?.undoShuffle();
@@ -364,12 +376,19 @@ class SpotifyPlayback implements Playback {
         // none come while disconnected.
         int playedFrom = sent();
         switch (request) {
-          case PlayTrack(:final String uri) || PlayContext(:final String uri):
+          case PlayTrack(:final String uri):
             // After a switch, Spotify may have started it already.
             if (started != uri) {
               await _remote.play(uri);
             } else {
               playedFrom = 0;
+            }
+          case PlayContext(:final String uri):
+            // After a switch, Spotify may have started it already, but at a
+            // random track if shuffle was on.
+            if (!playsInOrder) {
+              await _setShuffleOff();
+              await _remote.play(uri);
             }
           case PlayTrackList(:final String trackUri) ||
               PlayInContext(:final String trackUri, index: null):
@@ -1171,18 +1190,64 @@ class SpotifyPlayback implements Playback {
     await _remote.play(fallback);
   }
 
-  /// Plays [contextUri] and answers whether Spotify started it: a player
-  /// state from that context, or with another track than before. Throws
-  /// the [SpotifyRemoteException] of a refused context.
+  /// Whether Spotify surely plays the context [uri] with shuffle off.
+  Future<bool> _playsInOrder(String uri) async {
+    try {
+      final PlayerState? player = await _remote.playerState();
+      return player != null &&
+          player.contextUri == uri &&
+          !player.isPaused &&
+          player.isShuffling == false;
+    } on SpotifyRemoteException catch (error) {
+      if (error.error != SpotifyRemoteError.requestFailed) {
+        rethrow;
+      }
+      return false;
+    }
+  }
+
+  /// Plays [contextUri] and answers whether Spotify started it. Throws the
+  /// [SpotifyRemoteException] of a refused context.
+  ///
+  /// Another track than before, the context when another one played before,
+  /// a track that started over, or a paused player that plays now says so at
+  /// once. Spotify may also shuffle a context that plays already and let its
+  /// track play on. So without any of those, what plays after
+  /// [startCheckTimeout] decides: that context, unless shuffle is off.
   Future<bool> _playShuffledContext(String contextUri) {
-    final String? before = _state.value.player?.trackUri;
+    final PlayerState? before = _state.value.player;
     bool started(PlayerState player) =>
-        player.contextUri == contextUri || player.trackUri != before;
+        player.trackUri != before?.trackUri ||
+        (_isSameContext(player.contextUri, contextUri) &&
+            !_isSameContext(before?.contextUri, contextUri)) ||
+        (before!.isPaused && !player.isPaused) ||
+        _startedOver(player, before);
     return _checkStart(
       () => _remote.play(contextUri),
       decide: (PlayerState player) => started(player) ? true : null,
-      onTimeout: (PlayerState? player) => player != null && started(player),
+      onTimeout: (PlayerState? player) =>
+          player != null &&
+          (started(player) ||
+              (_isSameContext(player.contextUri, contextUri) &&
+                  !player.isPaused &&
+                  player.isShuffling != false)),
     );
+  }
+
+  /// Whether [a] and [b] name the same context. The liked songs go by more
+  /// than one URI.
+  static bool _isSameContext(String? a, String b) =>
+      a == b ||
+      (a != null &&
+          SpotifyWebPlayer.isQueueOnly(a) &&
+          SpotifyWebPlayer.isQueueOnly(b));
+
+  /// Whether the track of [player] started over since [before], a state of the
+  /// same track: it's behind where it would have played on to.
+  static bool _startedOver(PlayerState player, PlayerState before) {
+    final DateTime now = clock.now();
+    return TrackProgress.positionAt(player, now) + restartTolerance <=
+        TrackProgress.positionAt(before, now);
   }
 
   /// Runs [command], watching the player states Spotify reports from before
