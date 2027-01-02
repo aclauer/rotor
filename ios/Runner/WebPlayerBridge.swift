@@ -1,6 +1,7 @@
 import AVFoundation
 import CallKit
 import Flutter
+import Network
 import UIKit
 import WebKit
 
@@ -18,6 +19,7 @@ import WebKit
 ///   name of a `WebPlayerCommandResult`.
 /// - `soundInUse`: answers `call`, `other` for audio of another app, or
 ///   `none`. iOS counts the web view as another app while it plays.
+/// - `isOffline`: answers whether the phone has no network at all.
 /// - `token` with `page`, `request` and `token`: answers the page's token
 ///   request.
 ///
@@ -55,6 +57,9 @@ final class WebPlayerBridge: NSObject {
   private let channel: FlutterMethodChannel
   private let registrar: FlutterPluginRegistrar
 
+  /// Knows the phone's network from the start, as it takes a moment too.
+  private let network = NWPathMonitor()
+
   /// Made with the first page, as it takes a moment to know the calls.
   private var calls: CXCallObserver?
 
@@ -70,6 +75,7 @@ final class WebPlayerBridge: NSObject {
     channel = FlutterMethodChannel(
       name: Self.channelName, binaryMessenger: registrar.messenger())
     super.init()
+    network.start(queue: .main)
     channel.setMethodCallHandler { [weak self] call, result in
       self?.handle(call, result: result)
     }
@@ -109,6 +115,8 @@ final class WebPlayerBridge: NSObject {
       } else {
         result(AVAudioSession.sharedInstance().isOtherAudioPlaying ? "other" : "none")
       }
+    case "isOffline":
+      result(network.currentPath.status != .satisfied)
     case "token":
       // A page only gets the answers to its own requests.
       guard args["page"] as? Int == page else {
