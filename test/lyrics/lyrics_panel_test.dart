@@ -11,7 +11,7 @@ import 'package:rotor/src/lyrics/lyrics_library.dart';
 import 'package:rotor/src/lyrics/lyrics_panel.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/now_playing/now_playing_screen.dart';
-import 'package:rotor/src/now_playing/page_dots.dart';
+import 'package:rotor/src/now_playing/panel_tabs.dart';
 import 'package:rotor/src/now_playing/scrolling_names.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
@@ -162,19 +162,19 @@ void main() {
     ) async {
       // Logged out, the lyrics are the only choice.
       await start(tester, open: false, loggedIn: false);
-      PageDots dots() => tester.widget<PageDots>(find.byType(PageDots));
-      expect((dots().count, dots().index), (2, 0));
+      PanelTabs tabs() => tester.widget<PanelTabs>(find.byType(PanelTabs));
+      expect((tabs().names, tabs().emphasis), (<String>['Lyrics'], 0));
       expect(find.byType(LyricsPanel), findsNothing);
       expect(source.lookups, isEmpty);
 
       await pressCenter(tester);
-      expect(dots().index, 1);
+      expect(tabs().emphasis, 1);
       expect(find.text(NowPlayingScreen.title), findsOneWidget);
       expectTrackAbovePanel(tester);
 
       await pressCenter(tester);
       expect(find.byType(LyricsPanel), findsNothing);
-      expect(dots().index, 0);
+      expect(tabs().emphasis, 0);
     });
 
     testWidgets('stays open for the next song, and the next launch', (
@@ -242,7 +242,7 @@ void main() {
       WidgetTester tester,
     ) async {
       await start(tester, open: false, withLyrics: false, loggedIn: false);
-      expect(find.byType(PageDots), findsNothing);
+      expect(find.byType(PanelTabs), findsNothing);
       await pressCenter(tester);
       expect(find.byType(LyricsPanel), findsNothing);
 
@@ -250,7 +250,7 @@ void main() {
       await start(tester, open: false, player: _playing(uri: ''));
       await pressCenter(tester);
       expect(find.byType(LyricsPanel), findsNothing);
-      expect(find.byType(PageDots), findsNothing);
+      expect(find.byType(PanelTabs), findsNothing);
       // A choice made before stays for when there is one.
       expect(settings.nowPlayingPanel, isNull);
     });

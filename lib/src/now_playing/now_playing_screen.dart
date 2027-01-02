@@ -1130,7 +1130,8 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
 
   // The names beside the cover, each with an ID it keeps. While the panel opens
   // or closes, they may have to break into other lines: then the ones before
-  // are there too, and fade into the new ones.
+  // are there too, and fade out before the new ones fade in, as two texts in
+  // one place can't be read.
   List<(int, _Names)> _names = const <(int, _Names)>[];
   String? _namesOf;
 
@@ -1158,14 +1159,19 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
 
   Widget _namesLayer(int id, _Names names) {
     final bool isCurrent = id == _names.last.$1;
-    final double shown = _names.length == 1 ? 1 : _slide.progress;
+    final double shown = _names.length == 1
+        ? 1
+        : (isCurrent ? _slide.progress * 2 - 1 : 1 - _slide.progress * 2).clamp(
+            0,
+            1,
+          );
     return TickerMode(
       key: ValueKey<int>(id),
       enabled: isCurrent,
       child: ExcludeSemantics(
         excluding: !isCurrent,
         child: Opacity(
-          opacity: isCurrent ? shown : 1 - shown,
+          opacity: shown,
           child: OverflowBox(
             fit: OverflowBoxFit.deferToChild,
             alignment: Alignment.centerLeft,
