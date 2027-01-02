@@ -1600,6 +1600,32 @@ void main() {
       expect(rows(tester).first, 'Bridges');
     });
 
+    testWidgets('on their way leave the wheel nothing to do', (
+      WidgetTester tester,
+    ) async {
+      await start(tester, withLyrics: false);
+      player.queueGate = Completer<void>();
+      await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
+      // Also before the panel is there.
+      await turnWheel(tester, 2, settle: false);
+      await tester.pump();
+      await turnWheel(tester, 2, settle: false);
+      await tester.pump(NowPlayingScreen.seekDelay);
+      expect(find.text(ListScreen.loadingMessage), findsOneWidget);
+      expect(haptics.ticks, 0);
+      expect(player.seeks, isEmpty);
+      final ClickWheel wheel = tester.widget(find.byType(ClickWheel));
+      expect(wheel.semanticsValue?.value, ListScreen.loadingMessage);
+      expect(wheel.semanticsValue?.increased, ListScreen.loadingMessage);
+
+      player.queueGate!.complete();
+      await tester.pumpAndSettle();
+      await turnWheel(tester, 1);
+      expect(highlighted(tester), 'Amber');
+      expect(haptics.ticks, 1);
+      expect(player.seeks, isEmpty);
+    });
+
     testWidgets('with nothing say so, and the wheel scrubs', (
       WidgetTester tester,
     ) async {

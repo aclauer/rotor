@@ -266,6 +266,12 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     return (rows?.hasRows ?? false) ? rows : null;
   }
 
+  /// Whether Up Next is open and has no rows yet, so the wheel has nothing to
+  /// do: it was turned for them, not for the song.
+  bool get _waitsForRows =>
+      panel == NowPlayingPanel.upNext &&
+      (_upNext.currentState?.isLoading ?? true);
+
   /// The lyrics, while the wheel scrolls them rather than the song.
   LyricsPanelState? get _scrolledLyrics {
     final LyricsPanelState? lyrics = _lyrics.currentState;
@@ -598,12 +604,12 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   bool _turn(int direction) =>
       _scrolledLyrics?.step(direction) ??
       _rows?.step(direction) ??
-      _step(direction);
+      (!_waitsForRows && _step(direction));
 
   bool _adjust(int direction) =>
       _scrolledLyrics?.adjust(direction) ??
       _rows?.step(direction) ??
-      _step(direction);
+      (!_waitsForRows && _step(direction));
 
   /// How to play the entry at [index] of the Up Next list: see [upNextPlan].
   UpNextPlan _plan(List<SpotifyTrack?> entries, int index) {
@@ -664,7 +670,9 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
       semanticsValue:
           _scrolledLyrics?.semanticsValue ??
           _rows?.semanticsValue ??
-          _semanticsValue(player),
+          (_waitsForRows
+              ? const WheelSemanticsValue(ListScreen.loadingMessage)
+              : _semanticsValue(player)),
       child: ScreenPage(
         title: NowPlayingScreen.title,
         // Next to a highlighted row, the hint would mean the options of that.
