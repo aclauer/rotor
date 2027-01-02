@@ -414,6 +414,55 @@ void main() {
     });
   });
 
+  testWidgets('a screen reader hears the song again once a panel is left, also '
+      'paused', (WidgetTester tester) async {
+    WheelSemanticsValue? value() =>
+        tester.widget<ClickWheel>(find.byType(ClickWheel)).semanticsValue;
+    const String time = '1:00 of 3:00';
+    player.upcoming = <SpotifyTrack>[fakeTrack('Amber')];
+    await start(tester);
+    expect(value()?.value, time);
+    for (final String heard in <String>[
+      'Up Next, 1 song',
+      'Artists and Album',
+      // The lyrics follow the song, so the wheel is for that.
+      time,
+      time,
+    ]) {
+      await press(tester);
+      await tester.pumpAndSettle();
+      expect(value()?.value, heard);
+    }
+
+    // An episode has no artists or album, so the panel closes by itself.
+    await press(tester);
+    await press(tester);
+    await tester.pumpAndSettle();
+    expect(value()?.value, 'Artists and Album');
+    player
+      ..current = SpotifyTrack(
+        id: 'drive',
+        uri: 'spotify:episode:drive',
+        name: 'Midnight Drive',
+        duration: const Duration(minutes: 3),
+        artists: const <SpotifyArtist>[],
+        isEpisode: true,
+      )
+      ..report(_playing(isEpisode: true));
+    await tester.pumpAndSettle();
+    expect(panel(tester), NowPlayingPanel.none);
+    expect(value()?.value, time);
+
+    // From Up Next to the lyrics, as an episode has nothing between.
+    await press(tester);
+    await tester.pumpAndSettle();
+    expect(value()?.value, 'Up Next, 1 song');
+    await press(tester);
+    await tester.pumpAndSettle();
+    expect(panel(tester), NowPlayingPanel.lyrics);
+    expect(value()?.value, time);
+  });
+
   group('the center button', () {
     testWidgets('opens the highlighted artist or album, and MENU comes back', (
       WidgetTester tester,
@@ -632,6 +681,54 @@ void main() {
       await pressCenter(tester);
       expect(lookups(), 2);
       expect(title(tester), 'Night Routes');
+    });
+
+    testWidgets('waits again when Spotify asks again', (
+      WidgetTester tester,
+    ) async {
+      library.errors['track'] = const SpotifyRateLimited(
+        retryAfter: Duration(seconds: 30),
+      );
+      await open(tester);
+      await tester.pump(const Duration(seconds: 60));
+      for (int i = 0; i < 2; i++) {
+        await turnWheel(tester, 2);
+        await pressCenter(tester);
+        expect(lookups(), 2);
+        await tester.pump(const Duration(seconds: 5));
+      }
+    });
+
+    testWidgets('opens a liked song\'s while Spotify wants no requests', (
+      WidgetTester tester,
+    ) async {
+      library.savedTrackList.add(
+        _full(id: 'liked', album: 'Day Routes', guests: <String>['Friend']),
+      );
+      library.errors['track'] = const SpotifyRateLimited(
+        retryAfter: Duration(minutes: 10),
+      );
+      await open(tester);
+      final RotorSpotify spotify = SpotifyScope.maybeOf(
+        tester.element(find.byType(NowPlayingScreen)),
+      )!;
+      spotify.savedTracks.request(1);
+      await tester.pumpAndSettle();
+      expect(rows(tester), atFirst);
+
+      player.report(_playing(id: 'liked', album: 'Day Routes'));
+      await tester.pump();
+      await tester.pump(ArtistsAndAlbumPanel.settleDelay);
+      await tester.pump();
+      expect(rows(tester), <String>[
+        'The Placeholders, Artist',
+        'Friend, Artist',
+        'Day Routes, Album',
+      ]);
+      await turnWheel(tester, 3);
+      await pressCenter(tester);
+      expect(title(tester), 'Day Routes');
+      expect(library.songsAsked, isNot(contains('liked')));
     });
 
     testWidgets('tells artists of the same name apart', (

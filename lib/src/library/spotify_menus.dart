@@ -323,10 +323,9 @@ class RotorSpotify {
         onError: loadFailed,
       );
 
-  /// [track] with its album and every artist, also when it only has their
-  /// names: from the liked songs loaded so far, if it's one, else from
-  /// Spotify, in one request.
-  Future<SpotifyTrack> fullSong(SpotifyTrack track) async {
+  /// [track] with its album and every artist, as far as that's known without a
+  /// request: from [track] itself or the liked songs loaded so far, or null.
+  SpotifyTrack? knownSong(SpotifyTrack track) {
     bool isFull(SpotifyTrack track) =>
         SongLinks.albumOf(track) != null &&
         SongLinks.artistsOf(track).isNotEmpty;
@@ -338,8 +337,14 @@ class RotorSpotify {
         return known;
       }
     }
-    return _reportingErrors(() => library.track(track.uri.split(':').last));
+    return null;
   }
+
+  /// [track] with its album and every artist, also when it only has their
+  /// names: the [knownSong], or else from Spotify, in one request.
+  Future<SpotifyTrack> fullSong(SpotifyTrack track) async =>
+      knownSong(track) ??
+      await _reportingErrors(() => library.track(track.uri.split(':').last));
 
   /// Whether the song, album or artist with Spotify URI [uri] is in the
   /// library. A change Spotify confirmed counts until its own list shows

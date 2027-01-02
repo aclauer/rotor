@@ -1235,7 +1235,10 @@ void main() {
       WidgetTester tester,
     ) async {
       player.lateAnswers.add(late());
-      await open(tester);
+      await start(tester, withLyrics: false);
+      // Settling would take some of the time until the next try.
+      await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
+      await tester.pump();
       expect(player.reads, 1);
       await holdCenter(tester);
       await tester.pump(const Duration(seconds: 10));

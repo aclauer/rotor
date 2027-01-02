@@ -631,9 +631,22 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
 
   bool _next() => _skip(TrackProgress.skipForward);
 
+  // The panel as last built.
+  NowPlayingPanel _builtPanel = NowPlayingPanel.none;
+
   @override
   Widget build(BuildContext context) {
     final PlayerState? player = _player;
+    if (panel != _builtPanel) {
+      _builtPanel = panel;
+      // The panel before is still there during this build, and what the wheel
+      // does and reads comes from the one that is there.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          setState(() {});
+        }
+      });
+    }
     final bool skips = _ownsSkipButtons(player);
     return WheelInput(
       onStep: _turn,
