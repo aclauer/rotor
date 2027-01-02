@@ -23,7 +23,11 @@ enum BoolSetting {
 
   /// Bigger text on the screen: list rows and the title bar, and the
   /// theme's Now Playing text. See `RotorTheme.largeText`.
-  largeText(key: 'large_text', defaultValue: false);
+  largeText(key: 'large_text', defaultValue: false),
+
+  /// Playing songs in Rotor itself instead of the Spotify app. Not every
+  /// platform can, so read it through `PlayInRotor`.
+  playInRotor(key: 'play_in_rotor', defaultValue: true);
 
   const BoolSetting({required this.key, required this.defaultValue});
 
@@ -329,6 +333,7 @@ class RotorSettings extends ChangeNotifier {
     stopwatchStateKey,
     serialNumberKey,
     engravingKey,
+    nowPlayingPanelKey,
   };
 
   /// The key [chartRange] is saved under.
@@ -346,6 +351,9 @@ class RotorSettings extends ChangeNotifier {
   /// The key [engraving] is saved under.
   static const String engravingKey = 'engraving';
 
+  /// The key [nowPlayingPanel] is saved under.
+  static const String nowPlayingPanelKey = 'now_playing_panel';
+
   /// How many lines an engraving has.
   static const int engravingLines = 2;
 
@@ -359,6 +367,7 @@ class RotorSettings extends ChangeNotifier {
   BacklightTimer? _changedBacklight;
   PodcastSpeed? _changedSpeed;
   String? _changedChartRange;
+  String? _changedPanel;
   String? _changedStopwatchLogs;
   bool _stopwatchLogsChanged = false;
   String? _changedStopwatchState;
@@ -534,6 +543,27 @@ class RotorSettings extends ChangeNotifier {
     _changedChartRange = range;
     unawaited(
       _save(chartRangeKey, () => _store.setString(chartRangeKey, range)),
+    );
+  }
+
+  /// What the panel on Now Playing shows, as its saved value, or null before
+  /// it was chosen. The screen reads it; a value it doesn't know reads as
+  /// its default.
+  String? get nowPlayingPanel =>
+      _changedPanel ?? _store.getString(nowPlayingPanelKey);
+
+  /// Keeps [panel] as the [nowPlayingPanel]. Nothing listens for it, so it
+  /// doesn't notify.
+  void setNowPlayingPanel(String panel) {
+    if (nowPlayingPanel == panel) {
+      return;
+    }
+    _changedPanel = panel;
+    unawaited(
+      _save(
+        nowPlayingPanelKey,
+        () => _store.setString(nowPlayingPanelKey, panel),
+      ),
     );
   }
 

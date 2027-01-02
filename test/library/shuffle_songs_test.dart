@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -121,6 +122,30 @@ void main() {
     expect(_selected(tester), shuffleRow);
   });
 
+  testWidgets('a second press while it starts doesn\'t start it again', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    // Loaded, so each press draws a fallback track of its own.
+    await open(tester, 0);
+    await open(tester, 5);
+    await pressMenu(tester);
+    await pressMenu(tester);
+    playback.playGate = Completer<void>();
+    SpotifyMenus.random = _FixedRandom(0);
+    await open(tester, shuffleRow);
+    SpotifyMenus.random = _FixedRandom(1);
+    await pressCenter(tester);
+    expect(playback.requests, hasLength(1));
+
+    playback.playGate!.complete();
+    await tester.pumpAndSettle();
+    expect(_title(tester), 'Now Playing');
+    await finish(tester);
+    await pressMenu(tester);
+    expect(_title(tester), 'Rotor');
+  });
+
   testWidgets('picks a random loaded liked song as the fallback', (
     WidgetTester tester,
   ) async {
@@ -138,6 +163,7 @@ void main() {
     final PlayShuffled request = playback.requests.single as PlayShuffled;
     expect(request.fallbackTrackUri, _liked[2].uri);
     expect(request.contextUri, SpotifyMenus.likedSongsUri(fakeProfile.id));
+    expect(request.queue, isNotNull);
     await finish(tester);
   });
 
