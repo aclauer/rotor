@@ -760,6 +760,31 @@ abstract final class SpotifyMenus {
     return PlayRequest.trackList(uris, index: index);
   }
 
+  /// Plays [track] and goes on with the rest of its album, for a song found
+  /// outside any list worth playing on, such as in search results.
+  ///
+  /// The track starts by its URI. Its number tells its likely place on the
+  /// first disc only, as Spotify numbers the tracks of each disc from 1. A
+  /// track without an album plays on its own.
+  static PlayRequest playInAlbum(SpotifyTrack track) {
+    final SpotifyAlbum? album = track.album;
+    final int number = track.trackNumber ?? 0;
+    final bool isPlaceKnown = number > 0 && (track.discNumber ?? 1) == 1;
+    if (album == null || !track.uri.startsWith('spotify:track:')) {
+      return PlayRequest.track(
+        track.uri,
+        resumeAt: track.resumePoint?.resumeAt,
+      );
+    }
+    return PlayRequest.inContext(
+      contextUri: album.uri,
+      trackUri: track.uri,
+      index: isPlaceKnown ? number - 1 : null,
+      isIndexCertain: false,
+      trackName: track.name,
+    );
+  }
+
   /// The most songs [playFrom] lists for a queue.
   static const int maxQueue = 50;
 
