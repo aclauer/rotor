@@ -2863,6 +2863,33 @@ void main() {
       expect(starts(rotor), sent);
     });
 
+    testWidgets('a highlighted song can be left without playing it', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await open(tester);
+      await seeFollowing(rotor);
+      final String playing = rotor.player.currentName!;
+      await rotor.turn(8);
+      expect(rotor.highlighted, following(rotor)[7]);
+      await rotor.menu();
+      await rotor.seeScreen(NowPlayingScreen.title);
+      expect(rotor.highlighted, isNull);
+      await seeFollowing(rotor);
+
+      await rotor.turn(1);
+      expect(rotor.highlighted, following(rotor).first);
+      await rotor.turn(-1);
+      expect(rotor.highlighted, isNull);
+      await rotor.center();
+      expect(find.byType(UpNextPanel), findsNothing);
+      await rotor.turn(1);
+      await rotor.menu();
+      await rotor.seeScreen(NowPlayingScreen.title);
+      await rotor.menu();
+      await rotor.seeScreen('Kitchen Radio');
+      expect(rotor.player.currentName, playing);
+    });
+
     testWidgets('two quick presses on the first row play it once', (
       WidgetTester tester,
     ) async {
