@@ -6,6 +6,7 @@ import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 
 import '../spotify/fakes.dart';
@@ -20,6 +21,11 @@ final SpotifyArtist _otherArtist = SpotifyArtist(
   id: 'o',
   uri: 'spotify:artist:o',
   name: 'O',
+);
+final SpotifyArtist _ann = SpotifyArtist(
+  id: 'ann',
+  uri: 'spotify:artist:ann',
+  name: 'Ann',
 );
 final SpotifyAlbum _album = SpotifyAlbum(
   id: 'x',
@@ -253,6 +259,121 @@ void main() {
       expect(list.confirmed(_artist.uri), isNull);
     },
   );
+
+  test('a removal stays while Spotify answers late, also with items added '
+      'elsewhere in between', () async {
+    final List<SpotifyTrack> songs = <SpotifyTrack>[
+      for (int i = 0; i < 6; i++) fakeTrack('Song $i'),
+    ];
+    final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+      savedTrackList: songs,
+      pageSize: 1,
+    );
+    final RotorSpotify spotify = fakeSpotify(library: library);
+    final CachedList<SpotifyTrack> list = spotify.savedTracks;
+    await list.loadAtLeast(3);
+    library.answersLate = true;
+    final SpotifyTrack removed = songs[1];
+    await spotify.setInLibrary(
+      removed.uri,
+      saved: false,
+      item: SongInfo(removed),
+    );
+    // Liked in the Spotify app, which moves every other song down.
+    library.savedTrackList.insertAll(0, <SpotifyTrack>[
+      fakeTrack('New 1'),
+      fakeTrack('New 2'),
+    ]);
+
+    for (int count = 1; count <= 7; count++) {
+      await list.loadAtLeast(count);
+      expect(_uris(list), isNot(contains(removed.uri)), reason: '$count');
+      expect(list.confirmed(removed.uri), isFalse, reason: '$count');
+    }
+
+    // Settled by the song after it, before the whole list is in.
+    library.catchUp();
+    list.refresh();
+    await list.loadAtLeast(4);
+    expect(list.items[3].uri, songs[2].uri);
+    expect(list.isComplete, isFalse);
+    expect(list.confirmed(removed.uri), isNull);
+  });
+
+  test(
+    'a removal whose next item is gone too waits for the whole list',
+    () async {
+      final List<SpotifyTrack> songs = <SpotifyTrack>[
+        for (int i = 0; i < 5; i++) fakeTrack('Song $i'),
+      ];
+      final FakeSpotifyLibrary library = FakeSpotifyLibrary(
+        savedTrackList: songs,
+        pageSize: 1,
+      );
+      final RotorSpotify spotify = fakeSpotify(library: library);
+      final CachedList<SpotifyTrack> list = spotify.savedTracks;
+      await list.loadAtLeast(3);
+      await spotify.setInLibrary(
+        songs.first.uri,
+        saved: false,
+        item: SongInfo(songs.first),
+      );
+      await library.removeFromLibrary(songs[1].uri);
+
+      await list.loadAtLeast(2);
+      expect(list.confirmed(songs.first.uri), isFalse);
+      await list.loadAtLeast(100);
+      expect(list.confirmed(songs.first.uri), isNull);
+    },
+  );
+
+  test('a change that runs out while the list loads again leaves it out of '
+      'date', () async {
+    DateTime now = DateTime.utc(2026, 12, 9, 12);
+    int loads = 0;
+    late final CachedList<SpotifyArtist> list;
+    list = CachedList<SpotifyArtist>(
+      () async {
+        loads++;
+        return SpotifyPage<SpotifyArtist>(
+          items: <SpotifyArtist>[_otherArtist],
+          total: 2,
+          next: () async {
+            // Between the pages of the first load after the change.
+            if (loads == 2) {
+              now = now.add(CachedList.confirmedFor);
+              expect(list.confirmed(_artist.uri), isNull);
+            }
+            return SpotifyPage<SpotifyArtist>(
+              items: <SpotifyArtist>[_ann],
+              total: 2,
+            );
+          },
+        );
+      },
+      idOf: (SpotifyArtist artist) => artist.uri,
+      clock: () => now,
+    );
+    await list.loadAtLeast(100);
+
+    // The first page was corrected by a change that no longer counts.
+    void listener() {}
+    list.addListener(listener);
+    list
+      ..confirm(_artist.uri, present: true, item: _artist)
+      ..request(100);
+    await pumpEventQueue();
+    expect(loads, 2);
+    expect(_uris(list), contains(_artist.uri));
+    expect(list.isStale, isTrue);
+
+    list.request(1);
+    await pumpEventQueue();
+    expect(loads, 3);
+    expect(_uris(list), <String>[_otherArtist.uri, _ann.uri]);
+    expect(list.isStale, isFalse);
+    list.removeListener(listener);
+  });
 
   test('a list with a change Spotify did not show yet loads again when it '
       'opens', () async {
