@@ -16,6 +16,7 @@ import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/hold_hint.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/search/search_screen.dart';
+import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/stats/charts/chart_screen.dart';
 import 'package:rotor/src/stats/charts/chart_views.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -745,6 +746,39 @@ void main() {
         ),
         isEmpty,
       );
+    });
+
+    testWidgets('Try Again asks nothing while Spotify wants Rotor to wait', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      await rotor.go(<String>['Music', 'Liked Songs']);
+      await rotor.waitUntil('the songs', () => rotor.highlighted != null);
+      // For the song, and for its artist if that has to be asked too. Rotor
+      // waits at least a minute after a used-up quota.
+      rotor.spotify.failNext(
+        'GET me/library/contains',
+        429,
+        times: 2,
+        reason: 'QUOTA_EXCEEDED',
+      );
+      await rotor.holdCenter();
+      await rotor.see('Try Again');
+      final String message = const SpotifyQuotaExceeded().message;
+      await rotor.see(message);
+      final List<String> rows = rotor.rowTitles;
+      final int checks = rotor.spotify.libraryChecks;
+
+      await rotor.highlight('Try Again');
+      for (int i = 0; i < 3; i++) {
+        await rotor.center();
+      }
+      // The press shows "Loading…" for a moment, then the message is back.
+      await tester.pump(const Duration(seconds: 1));
+      await rotor.see(message);
+      expect(rotor.spotify.libraryChecks, checks);
+      expect(rotor.rowTitles, rows);
+      expect(rotor.highlighted, 'Try Again');
     });
 
     testWidgets('a change Spotify refuses can be tried again', (

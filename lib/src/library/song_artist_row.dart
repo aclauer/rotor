@@ -83,6 +83,13 @@ class SongArtistRow extends ChangeNotifier {
   /// Why finding out about the artist, or changing them, failed, or null.
   Object? get error => _error;
 
+  /// Why finding out about the artist failed, or null.
+  Object? get findError => _findFailed ? _error : null;
+
+  /// When that was.
+  DateTime? get failedAt => _failedAt;
+  DateTime? _failedAt;
+
   /// Tries again after finding out about the artist failed.
   void retry() {
     if (_findFailed) {
@@ -151,6 +158,7 @@ class SongArtistRow extends ChangeNotifier {
         return;
       }
       _findFailed = true;
+      _failedAt = spotify.clock();
       _error = error;
     }
     _changed();
@@ -174,9 +182,11 @@ class SongArtistRow extends ChangeNotifier {
   /// The row, or null for none. [enabled] is whether it may start a change
   /// now, and [onChanged] runs once Spotify confirmed one, with the title to
   /// show for it. [onPick] opens the list of several artists. With
-  /// [retriedElsewhere], another row offers to try again.
+  /// [retriedElsewhere], another row offers to try again. [onRetry] does,
+  /// once Spotify allows it.
   ListItem? row({
     required bool retriedElsewhere,
+    required VoidCallback onRetry,
     required bool Function() enabled,
     required void Function(BuildContext context, ListSpec list) onPick,
     required void Function(
@@ -195,7 +205,7 @@ class SongArtistRow extends ChangeNotifier {
         detail: names.isEmpty ? null : names,
         dropsDetail: true,
         speaksDetail: true,
-        onSelect: retriedElsewhere ? null : (_) => retry(),
+        onSelect: retriedElsewhere ? null : (_) => onRetry(),
       );
     }
     final List<SpotifyArtist>? artists = _artists;
