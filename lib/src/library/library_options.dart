@@ -28,8 +28,8 @@ import 'package:rotor/src/spotify/spotify_retry.dart';
 /// follows. A song also has rows that lead to its album and artists
 /// ([SongLinks]), and one that adds or removes its artist
 /// ([SongArtistRow]). An artist or an album also has a row that shuffles it
-/// ([ShuffleList]), after [GetInfo]. The art panel shows the item's art, as
-/// on its row.
+/// ([ShuffleList]), after [GetInfo]; a playlist has only that row. The art
+/// panel shows the item's art, as on its row.
 ///
 /// The rows show at once: [GetInfo.title] first, where the highlight
 /// starts, then [checkingTitle], which does nothing,
@@ -590,8 +590,8 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
   );
 
   /// The rows that change nothing: [GetInfo], if there is one, and
-  /// [ShuffleList] for an artist, or for an album not known to have fewer
-  /// than two songs.
+  /// [ShuffleList] for an artist, a playlist, or an album not known to have
+  /// fewer than two songs.
   List<ListItem> get _topRows => <ListItem>[
     if (info case final InfoSubject info) GetInfo.row(info, art: art),
     if (_canShuffle)
@@ -764,7 +764,12 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     }
     switch (_stage) {
       case _Stage.infoOnly:
-        return ListRows(items: _topRows);
+        final List<ListItem> rows = _topRows;
+        // A logout may leave no row.
+        const Object error = SpotifyNotLoggedIn();
+        return rows.isEmpty
+            ? ListRows(error: error, errorMessage: libraryErrorMessage(error))
+            : ListRows(items: rows);
       case _Stage.checking:
         return _withLinks(<ListItem>[..._topRows, _checking]);
       case _Stage.ready:

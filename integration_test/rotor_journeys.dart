@@ -510,6 +510,53 @@ void main() {
       });
     }
 
+    for (final (String kind, String name, String uri)
+        in <(String, String, String)>[
+          ('of the user', 'Rainy Commute', 'spotify:playlist:playlist1'),
+          (
+            'whose songs Spotify does not share',
+            'Someone Else’s Mix',
+            'spotify:playlist:playlist3',
+          ),
+        ]) {
+      testWidgets('a playlist $kind shuffles from its options', (
+        WidgetTester tester,
+      ) async {
+        final RotorRobot rotor = await RotorRobot.install(tester);
+        await rotor.go(<String>['Music', 'Playlists']);
+        await rotor.highlight(name);
+        await rotor.holdCenter();
+        await rotor.seeScreen(name);
+        expect(rotor.rowTitles, <String>['Shuffle']);
+        await rotor.center();
+        await rotor.seeScreen('Now Playing');
+        expect(rotor.player.shuffle, isTrue);
+        expect(rotor.player.contextUri, uri);
+        final String second = nameOf(
+          rotor.spotify.catalog.tracks[rotor.player.upcoming[1]],
+        );
+        await followsWith(rotor, second);
+
+        await rotor.menu();
+        await rotor.seeScreen('Playlists');
+        expect(rotor.highlighted, name);
+
+        if (name == 'Rainy Commute') {
+          // Holding Shuffle on its own screen opens the same options.
+          await rotor.center();
+          await rotor.highlight('Shuffle');
+          final int plays = rotor.spotify.plays;
+          expect(plays, greaterThan(0));
+          await rotor.holdCenter();
+          await rotor.waitUntil(
+            'the options',
+            () => rotor.rowTitles.length == 1,
+          );
+          expect(rotor.spotify.plays, plays);
+        }
+      });
+    }
+
     testWidgets('an album shuffles from its options, and a song of it still '
         'plays in order', (WidgetTester tester) async {
       final RotorRobot rotor = await RotorRobot.install(tester);

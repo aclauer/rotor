@@ -1123,6 +1123,7 @@ abstract final class SpotifyMenus {
         title: playlist.name,
         art: SpotifyArt(playlist.images),
         detail: count?.toString(),
+        onHold: playlistOptions(playlist),
         opens: ListSpec.source(
           title: playlist.name,
           source: (_) => _inContext(
@@ -1130,6 +1131,7 @@ abstract final class SpotifyMenus {
             playlist.uri,
             spotify.playlistTracks(playlist),
             art: SpotifyArt(playlist.images),
+            onHold: playlistOptions(playlist),
           ),
         ),
       );
@@ -1168,8 +1170,23 @@ abstract final class SpotifyMenus {
     art: SpotifyArt(playlist.images),
     onSelect: (BuildContext context) =>
         _play(context, PlayRequest.context(playlist.uri)),
+    onHold: playlistOptions(playlist),
     startsPlayback: true,
   );
+
+  /// What holding the center button on [playlist]'s row, or on Shuffle on its
+  /// screen, does: opens its options, which only shuffle it, also when Spotify
+  /// won't share its songs. Nothing for one known to have fewer than two.
+  static void Function(BuildContext context)? playlistOptions(
+    SpotifyPlaylist playlist,
+  ) => switch (playlist.totalItems) {
+    0 || 1 => null,
+    _ => LibraryOptions.onHold(
+      uri: playlist.uri,
+      title: playlist.name,
+      art: SpotifyArt(playlist.images),
+    ),
+  };
 
   static ListItem Function(SpotifyArtist artist) _artist(
     RotorSpotify spotify,
