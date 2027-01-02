@@ -264,7 +264,7 @@ class ListScreenState extends State<ListScreen> with RetryOffer<ListScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _startOnCurrentChoice();
+    _placeHighlight();
   }
 
   // Whether the highlight was placed for the first rows.
@@ -272,17 +272,18 @@ class ListScreenState extends State<ListScreen> with RetryOffer<ListScreen> {
 
   /// Once the first rows are in, moves the highlight to the current choice
   /// of a choice list, so pressing the center button right away keeps it.
-  /// Other lists start on their first row.
-  void _startOnCurrentChoice() {
+  /// Other lists start on [ListRows.start].
+  void _placeHighlight() {
     if (_placed || _items.isEmpty) {
       return;
     }
     _placed = true;
     final RotorSettings? settings = RotorSettings.maybeRead(context);
-    final int index = _items.indexWhere(
+    final int choice = _items.indexWhere(
       (ListItem item) => item.isCurrentChoice(settings),
     );
-    if (index <= 0) {
+    final int index = choice < 0 ? _source.value.start : choice;
+    if (index == 0) {
       return;
     }
     _selected = index;
@@ -315,7 +316,7 @@ class ListScreenState extends State<ListScreen> with RetryOffer<ListScreen> {
       if (_scroll.hasClients) {
         _scroll.jumpTo(0);
       }
-      _startOnCurrentChoice();
+      _placeHighlight();
       _requestRows();
     }
   }
@@ -333,10 +334,10 @@ class ListScreenState extends State<ListScreen> with RetryOffer<ListScreen> {
   void _rowsChanged() {
     final int order = _source.value.order;
     if (order != _order) {
-      // The rows were put in a new order: start over at the first row, so
-      // the highlight doesn't land on a different item.
+      // The rows were put in a new order: start over, so the highlight
+      // doesn't land on a different item.
       _order = order;
-      _selected = 0;
+      _selected = _source.value.start;
       _retried = null;
       _acceleration.reset();
       _hideLetter();
@@ -344,7 +345,7 @@ class ListScreenState extends State<ListScreen> with RetryOffer<ListScreen> {
         _scroll.jumpTo(0);
       }
     }
-    _startOnCurrentChoice();
+    _placeHighlight();
     setState(() {
       _selected = math.max(0, math.min(_selected, _items.length - 1));
       // Rows that lost their letters have no letter to show.
@@ -517,15 +518,17 @@ class ListScreenState extends State<ListScreen> with RetryOffer<ListScreen> {
   }
 
   /// Runs the highlighted row's [ListItem.onHold], and returns whether it
-  /// has one.
+  /// has one, or ignores a hold ([ListItem.ignoresHold]). While the first
+  /// rows load, a hold is ignored too: letting go would press whichever row
+  /// came in meanwhile.
   bool _hold() {
     if (_selected >= _items.length) {
-      return false;
+      return _source.value.isLoading;
     }
-    final void Function(BuildContext context)? onHold =
-        _items[_selected].onHold;
+    final ListItem item = _items[_selected];
+    final void Function(BuildContext context)? onHold = item.onHold;
     if (onHold == null) {
-      return false;
+      return item.ignoresHold;
     }
     HoldHint.end(context, HoldHintPlace.lists);
     onHold(context);

@@ -3,12 +3,12 @@ import 'dart:async';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart' show BuildContext, RichText;
 import 'package:flutter_test/flutter_test.dart';
-
 import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/history/history_store.dart';
 import 'package:rotor/src/history/listening_history.dart';
 import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_options.dart';
+import 'package:rotor/src/library/shuffle_list.dart';
 import 'package:rotor/src/library/song_artist_row.dart';
 import 'package:rotor/src/library/song_links.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
@@ -603,6 +603,7 @@ void main() {
       expect(title(tester), 'The Fakes');
       expect(titles(tester), <String>[
         GetInfo.title,
+        ShuffleList.title,
         LibraryOptions.removeTitle,
       ]);
 

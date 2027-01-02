@@ -1024,7 +1024,7 @@ void main() {
       await turnWheel(tester, _mockRows.indexOf('The Mockers'));
       await pressCenter(tester);
       expect(_title(tester), 'The Mockers');
-      await turnWheel(tester, 1);
+      await turnWheel(tester, 2);
       await pressCenter(tester);
       expect(_titles(tester), <String>['Mock Album']);
     });
