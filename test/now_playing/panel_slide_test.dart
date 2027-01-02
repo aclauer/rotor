@@ -13,6 +13,7 @@ import 'package:rotor/src/now_playing/artists_and_album_panel.dart';
 import 'package:rotor/src/now_playing/now_playing_screen.dart';
 import 'package:rotor/src/now_playing/panel_tabs.dart';
 import 'package:rotor/src/now_playing/up_next_panel.dart';
+import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/screens/screen_route.dart';
@@ -342,6 +343,47 @@ void main() {
           expect(tabs(tester).emphasis, 1);
         }
         expect(tester.takeException(), isNull);
+      }
+    });
+
+    testWidgets('keep the line when one of them comes or goes', (
+      WidgetTester tester,
+    ) async {
+      await start(tester, saved: NowPlayingPanel.lyrics);
+      for (final bool isEpisode in <bool>[true, false]) {
+        player.report(
+          PlayerState(
+            trackUri: 'spotify:${isEpisode ? 'episode' : 'track'}:next',
+            trackName: 'Next',
+            artistName: 'Test Artist',
+            albumName: 'Night Routes',
+            position: Duration.zero,
+            duration: const Duration(minutes: 3),
+            isPaused: true,
+            isEpisode: isEpisode,
+          ),
+        );
+        await tester.pump();
+        expect(panel(tester), NowPlayingPanel.lyrics);
+        expect(tabs(tester).names, hasLength(isEpisode ? 2 : 3));
+        void inPlace() => expect(
+          tester.getCenter(find.byKey(PanelTabs.lineKey)).dx,
+          moreOrLessEquals(
+            tester
+                .getCenter(
+                  find.descendant(
+                    of: find.byType(PanelTabs),
+                    matching: find.text('Lyrics'),
+                  ),
+                )
+                .dx,
+            epsilon: 1,
+          ),
+        );
+        inPlace();
+        await tester.pump();
+        await eachFrame(tester, inPlace);
+        await tester.pumpAndSettle();
       }
     });
 

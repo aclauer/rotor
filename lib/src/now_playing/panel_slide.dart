@@ -181,7 +181,17 @@ class PanelSlide<T> {
       _current = null;
       to = PanelPose(open: 0, place: to.place, tab: to.tab, room: room);
     } else {
-      if (_current?.panel != panel) {
+      if (_current?.panel == panel) {
+        if (tab != to.tab) {
+          // Another tab came or went, and the names with it, at once.
+          from = PanelPose(
+            open: from.open,
+            place: from.place,
+            tab: tab.toDouble(),
+            room: from.room,
+          );
+        }
+      } else {
         // A panel can't be in two places.
         _pages.removeWhere((PanelPage<T> page) => page.panel == panel);
         if (from.open == 0) {
@@ -219,6 +229,10 @@ class PanelSlide<T> {
       );
     }
     if (to == _to) {
+      return;
+    }
+    if (to == from && !isMoving) {
+      _from = _to = to;
       return;
     }
     _to = to;

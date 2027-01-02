@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/widgets.dart';
@@ -92,7 +93,7 @@ class PanelTabs extends StatelessWidget {
   /// Where a box as wide as one of [count] names goes for the one at
   /// [position], as an [Alignment.x].
   static double _across(int count, double position) =>
-      lerpDouble(-1, 1, position / (count - 1))!;
+      lerpDouble(-1, 1, math.min(1, position / (count - 1)))!;
 
   /// How much the name at [index] is the current one, from 0 to 1.
   double _share(int index) =>
