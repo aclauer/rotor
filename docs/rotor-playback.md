@@ -33,6 +33,13 @@ Whatever is left over is `ConnectionFailed`. `playChosen` tells it apart when no
 - A `playback` failure of the player shows only within 10 seconds of a selection or a button.
 - `unload()` drops every button and selection that still waits.
 
+## Going on by itself
+
+`goOn` plays a list nobody asked for, such as [similar songs](similar-songs.md), on the player as it is: one try, no loading, no error. No button or selection waits for it. On a slow network the list may still start after one, so until it shows (`startTimeout` after the answer), the user's last press decides:
+
+- After a pause, the music pauses again. A second ⏯ means play, and the list stays.
+- After a selection, ⏭, ⏮ or a scrub, what played before the list plays on from where it was.
+
 ## Keeping the player usable
 
 The player stays loaded from `load()`, or the first command, to `unload()`. When it stops working, `_recover` shows the track paused, loads the player again and, if music was playing, plays on. It stays paused if the user paused or pressed anything meanwhile, if the last song had ended with none after it, and during a call or while another app plays (`WebPlayer.isSoundInUse`, asked again after 2 seconds, since iOS may still count the page before as another app).

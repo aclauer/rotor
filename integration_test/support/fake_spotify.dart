@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:rotor/src/playback/spotify_remote.dart';
+import 'package:rotor/src/similar/listenbrainz.dart';
 
 import 'fake_catalog.dart';
 import 'fake_lrclib.dart';
@@ -71,6 +72,19 @@ class FakeSpotify {
 
   /// Every request, as `METHOD path`.
   final List<String> requests = <String>[];
+
+  // ListenBrainz, which finds similar songs.
+
+  /// Whether ListenBrainz knows the songs of the catalog. Then those by
+  /// other artists are similar to each of them.
+  bool knowsSimilarSongs = false;
+
+  /// What ListenBrainz was asked, as the path and the body.
+  final List<String> similarRequests = <String>[];
+
+  /// The Spotify ID ListenBrainz gives for the song [number] of the catalog:
+  /// another copy of it, which Spotify swaps for its own.
+  static String _copyId(int number) => 'copy${'$number'.padLeft(18, '0')}';
 
   final List<_Refusal> _refusals = <_Refusal>[];
   final List<(String, Duration)> _lateAnswers = <(String, Duration)>[];
@@ -372,6 +386,9 @@ class FakeSpotify {
     if (url.host == 'lrclib.net') {
       return lrclib.answer(request);
     }
+    if (url.host == ListenBrainzSource.host) {
+      return _similar(url.path, request.body);
+    }
     if (url.host == 'accounts.spotify.com') {
       return _json(<String, Object?>{
         'access_token': accessToken,
@@ -459,6 +476,8 @@ class FakeSpotify {
               },
             },
         ]);
+      case ('GET', ['tracks', final String id]) when id.startsWith('copy'):
+        return _json(catalog.songs[int.parse(id.substring(4))]);
       case ('GET', ['tracks', final String id]):
         final Json? track = catalog.tracks['spotify:track:$id'];
         return track == null ? _refuse(404) : _json(track);
@@ -651,6 +670,49 @@ class FakeSpotify {
       at: at == null ? null : Duration(milliseconds: at),
     );
     return http.Response('', 204);
+  }
+
+  http.Response _similar(String path, String body) {
+    similarRequests.add('$path $body');
+    final List<Json> songs = catalog.songs;
+    final List<Json> asked = (jsonDecode(body) as List<Object?>).cast<Json>();
+    String artistOf(Json song) =>
+        FakeCatalog.nameOf((song['artists']! as List<Object?>).first! as Json);
+    List<Object?> rows = const <Object?>[];
+    if (path.startsWith('/acr-lookup')) {
+      rows = <Json>[
+        for (final (int index, Json name) in asked.indexed)
+          for (final (int i, Json song) in songs.indexed)
+            if (knowsSimilarSongs &&
+                FakeCatalog.nameOf(song) == name['recording_name'] &&
+                artistOf(song) == name['artist_credit_name'])
+              <String, Object?>{'index': index, 'recording_mbid': '$i'},
+      ];
+    } else if (path.startsWith('/similar-recordings')) {
+      final Object? id =
+          (asked.single['recording_mbids']! as List<Object?>).single;
+      final String artist = artistOf(songs[int.parse(id! as String)]);
+      rows = <Json>[
+        for (final (int i, Json song) in songs.indexed)
+          if (artistOf(song) != artist)
+            <String, Object?>{
+              'recording_mbid': '$i',
+              'recording_name': FakeCatalog.nameOf(song),
+              'artist_credit_name': artistOf(song),
+            },
+      ];
+    } else if (path.startsWith('/spotify-id-from-mbid')) {
+      rows = <Json>[
+        for (final Json row in asked)
+          <String, Object?>{
+            ...row,
+            'spotify_track_ids': <String>[
+              _copyId(int.parse(row['recording_mbid']! as String)),
+            ],
+          },
+      ];
+    }
+    return http.Response.bytes(utf8.encode(jsonEncode(rows)), 200);
   }
 
   http.Response _search(Uri url, Map<String, String> query) {

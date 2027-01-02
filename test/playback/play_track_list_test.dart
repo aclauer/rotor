@@ -276,6 +276,80 @@ void main() {
       expect(errors, isEmpty);
     });
 
+    group('going on by itself', () {
+      test('plays on the active device, through the Web API only', () async {
+        await connect();
+
+        expect(
+          await playback.goOn(list as PlayTrackList, isWanted: () => true),
+          isTrue,
+        );
+
+        expect(spotify.calls, <String>[
+          activeShuffleOff,
+          '$activePlayUrl $listBody',
+        ]);
+        expect(remote.calls, isEmpty);
+      });
+
+      test('tries nothing else and reports nothing when refused', () async {
+        await connect();
+        for (final int status in <int>[403, 404, 400]) {
+          spotify.playStatus = status;
+          expect(
+            await playback.goOn(list as PlayTrackList, isWanted: () => true),
+            isFalse,
+          );
+        }
+        expect(remote.calls, isEmpty);
+        expect(errors, isEmpty);
+        expect(playback.state.value.connection, PlaybackConnection.connected);
+      });
+
+      test('connects to nothing', () async {
+        await devices.remember('phone-1', 'Phone');
+
+        expect(
+          await playback.goOn(list as PlayTrackList, isWanted: () => true),
+          isFalse,
+        );
+
+        expect(spotify.calls, isEmpty);
+        expect(remote.calls, isEmpty);
+      });
+
+      test('gives way to a command before or after it', () async {
+        await connect();
+        final Future<void> pressed = playback.skipNext();
+        expect(
+          await playback.goOn(list as PlayTrackList, isWanted: () => true),
+          isFalse,
+        );
+        await pressed;
+        expect(spotify.calls, isEmpty);
+
+        final Completer<void> gate = spotify.hangNext = Completer<void>();
+        final Future<bool> goingOn = playback.goOn(list, isWanted: () => true);
+        await until(() => spotify.calls.isNotEmpty);
+        final Future<void> paused = playback.togglePlayPause();
+        gate.complete();
+        expect(await goingOn, isFalse);
+        await paused;
+        expect(spotify.calls, <String>[activeShuffleOff]);
+      });
+
+      test('sends nothing once it is not wanted', () async {
+        await connect();
+
+        expect(
+          await playback.goOn(list as PlayTrackList, isWanted: () => false),
+          isFalse,
+        );
+
+        expect(spotify.calls, isEmpty);
+      });
+    });
+
     group('a track whose place in its album is not known', () {
       const PlayRequest inAlbum = PlayRequest.inContext(
         contextUri: 'spotify:album:a',

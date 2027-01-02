@@ -19,7 +19,7 @@ A little iPod for the iPhone's home screen: its screen shows the track, and its 
 
 ## The buttons
 
-⏮ ⏯ ⏭ run without opening Rotor, through the same `Playback` as the wheel in the app, so they control whichever player Rotor uses. Each icon on the wheel is inside its own touch area; on the small widget, the areas reach out to the edges.
+⏮ ⏯ ⏭ run without opening Rotor, through the same `Playback` as the wheel in the app, so they control whichever player Rotor uses, and [similar songs](similar-songs.md) go on or stop as after a press there. Each icon on the wheel is inside its own touch area; on the small widget, the areas reach out to the edges.
 
 The answer to a button waits until its result is saved, for up to 1.5 seconds (`resultWait`), since iOS redraws the widget as soon as it has the answer. Quick presses all wait for the last one's result. A cover that still loads comes with a later redraw.
 
