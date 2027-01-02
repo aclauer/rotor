@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/library/artist_songs.dart';
 import 'package:rotor/src/library/library_cache.dart';
+import 'package:rotor/src/library/shuffle_list.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
@@ -71,6 +72,7 @@ List<SpotifyTrack> _songs(String album, int count) => <SpotifyTrack>[
 
 /// The artist screen's rows, in order.
 const List<String> _menu = <String>[
+  ShuffleList.title,
   SpotifyMenus.albumsInLibraryTitle,
   SpotifyMenus.allAlbumsTitle,
   SpotifyMenus.singlesTitle,
@@ -149,6 +151,10 @@ void main() {
     await pressCenter(tester);
   }
 
+  /// Opens the [index]th list of the artist's menu, below Shuffle.
+  Future<void> openGroup(WidgetTester tester, int index) =>
+      open(tester, index + 1);
+
   /// Opens Music → Artists → the artist.
   Future<void> openArtist(WidgetTester tester) async {
     await open(tester, 0);
@@ -188,7 +194,7 @@ void main() {
   ) async {
     await start(tester, _library());
     await openArtist(tester);
-    await open(tester, 1);
+    await openGroup(tester, 1);
     expect(
       find.descendant(
         of: find.byType(TitleBar),
@@ -214,7 +220,7 @@ void main() {
     await start(tester, _library());
     await openArtist(tester);
 
-    await open(tester, 0);
+    await openGroup(tester, 0);
     expect(_title(tester), SpotifyMenus.albumsInLibraryTitle);
     expect(_titles(tester), <String>['Newer Saved', 'Older Saved']);
     expect(_details(tester), <String?>['2015', '2001']);
@@ -228,7 +234,7 @@ void main() {
     await start(tester, _library());
     await openArtist(tester);
 
-    await open(tester, 1);
+    await openGroup(tester, 1);
     expect(_title(tester), SpotifyMenus.allAlbumsTitle);
     expect(_titles(tester), <String>['Second', 'First']);
     expect(_details(tester), <String?>['2022', '2018']);
@@ -237,15 +243,19 @@ void main() {
 
     await open(tester, 0);
     expect(_title(tester), 'Second');
-    expect(_titles(tester), <String>['Second 1', 'Second 2']);
+    expect(_titles(tester), <String>[
+      ShuffleList.title,
+      'Second 1',
+      'Second 2',
+    ]);
 
     await pressMenu(tester);
     await pressMenu(tester);
-    await open(tester, 2);
+    await openGroup(tester, 2);
     expect(_titles(tester), <String>['Single']);
 
     await pressMenu(tester);
-    await open(tester, 3);
+    await openGroup(tester, 3);
     // In Spotify's order, which isn't by date.
     expect(_titles(tester), <String>['Guest Spot', 'Newer Guest Spot']);
     expect(library.calls['artistAppearsOn'], 1);
@@ -262,7 +272,7 @@ void main() {
     );
     await openArtist(tester);
 
-    await open(tester, 0);
+    await openGroup(tester, 0);
     expect(_titles(tester), isEmpty);
     expect(_status(tester), SpotifyMenus.noAlbumsMessage);
   });
@@ -271,7 +281,7 @@ void main() {
     await start(tester, _library(singles: <SpotifyAlbum>[]));
     await openArtist(tester);
 
-    await open(tester, 2);
+    await openGroup(tester, 2);
     expect(_titles(tester), isEmpty);
     expect(_status(tester), SpotifyMenus.noAlbumsMessage);
   });
@@ -289,7 +299,7 @@ void main() {
       ),
     );
     await openArtist(tester);
-    await open(tester, 1);
+    await openGroup(tester, 1);
     final int first = library.pagesLoaded['artistAlbums']!;
     expect(first, lessThan(4));
 
@@ -306,12 +316,12 @@ void main() {
     await start(tester, failing);
     await openArtist(tester);
 
-    await open(tester, 2);
+    await openGroup(tester, 2);
     expect(_titles(tester), isEmpty);
     expect(_status(tester), isNotNull);
 
     await pressMenu(tester);
-    await open(tester, 1);
+    await openGroup(tester, 1);
     expect(_titles(tester), <String>['Second', 'First']);
   });
 
@@ -322,7 +332,7 @@ void main() {
       await start(tester, _library());
       await openArtist(tester);
 
-      await open(tester, 4);
+      await openGroup(tester, 4);
       expect(_title(tester), SpotifyMenus.allSongsTitle);
       expect(_titles(tester), <String>[
         'Second 1',
@@ -340,7 +350,7 @@ void main() {
     ) async {
       await start(tester, _library());
       await openArtist(tester);
-      await open(tester, 4);
+      await openGroup(tester, 4);
       expect(_details(tester), <String>[
         'Second',
         'Second',
@@ -355,7 +365,7 @@ void main() {
     ) async {
       await start(tester, _library());
       await openArtist(tester);
-      await open(tester, 4);
+      await openGroup(tester, 4);
 
       await open(tester, 4);
       expect(playback.requests, <PlayRequest>[
@@ -388,7 +398,7 @@ void main() {
       );
       await openArtist(tester);
 
-      await open(tester, 4);
+      await openGroup(tester, 4);
       final int opened = library.calls['albumTracks']!;
       // A screenful of songs needs a few albums, not all of them.
       expect(opened, lessThan(10));
@@ -402,7 +412,7 @@ void main() {
 
       // Going back and opening it again loads nothing more.
       await pressMenu(tester);
-      await open(tester, 4);
+      await openGroup(tester, 4);
       expect(library.calls['albumTracks'], scrolled);
     });
 
@@ -412,7 +422,7 @@ void main() {
       await start(tester, failing);
       await openArtist(tester);
 
-      await open(tester, 4);
+      await openGroup(tester, 4);
       expect(_titles(tester), isEmpty);
       expect(_status(tester), isNotNull);
     });
@@ -426,7 +436,7 @@ void main() {
       );
       await openArtist(tester);
 
-      await open(tester, 4);
+      await openGroup(tester, 4);
       expect(_status(tester), SpotifyMenus.noSongsMessage);
     });
   });

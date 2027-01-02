@@ -15,6 +15,7 @@ import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/library_sort.dart';
 import 'package:rotor/src/library/library_sources.dart';
 import 'package:rotor/src/library/random_liked_songs.dart';
+import 'package:rotor/src/library/shuffle_list.dart';
 import 'package:rotor/src/library/smart_playlists.dart';
 import 'package:rotor/src/library/song_links.dart';
 import 'package:rotor/src/library/spotify_account.dart';
@@ -985,21 +986,47 @@ abstract final class SpotifyMenus {
   static void _play(BuildContext context, PlayRequest request) =>
       unawaited(playAndOpenNowPlaying(context, request));
 
-  /// A row of [list], played as [contextUri].
-  static CachedListSource<SpotifyTrack> _inContext(
+  /// The songs of [list], played as [contextUri], below a row that shuffles
+  /// it, with [art] and what holding the center button on it does, [onHold].
+  static ListSource _inContext(
+    RotorSpotify spotify,
     String contextUri,
     CachedList<SpotifyTrack> list, {
+    required ItemArt art,
+    void Function(BuildContext context)? onHold,
     String? Function(SpotifyTrack track)? detail,
     bool Function(SpotifyTrack track)? titleFirst,
-  }) => CachedListSource<SpotifyTrack>(
-    list,
-    (SpotifyTrack track) => trackRow(
-      track,
-      play: () => playFrom(contextUri, track, loaded: list.items),
-      detail: detail,
-      titleFirst: titleFirst?.call(track) ?? false,
-      openedFrom: contextUri,
+  }) => _shuffled(
+    spotify,
+    contextUri,
+    CachedListSource<SpotifyTrack>(
+      list,
+      (SpotifyTrack track) => trackRow(
+        track,
+        play: () => playFrom(contextUri, track, loaded: list.items),
+        detail: detail,
+        titleFirst: titleFirst?.call(track) ?? false,
+        openedFrom: contextUri,
+      ),
     ),
+    art: art,
+    onHold: onHold,
+    startsBelow: true,
+  );
+
+  /// [source] below a row that shuffles [uri], with [art] and [onHold].
+  static ListSource _shuffled(
+    RotorSpotify spotify,
+    String uri,
+    ListSource source, {
+    required ItemArt art,
+    void Function(BuildContext context)? onHold,
+    bool startsBelow = false,
+  }) => ShuffleListSource(
+    source,
+    ShuffleList.row(uri, art: art, onHold: onHold),
+    account: spotify.account,
+    startsBelow: startsBelow,
   );
 
   /// The detail of a song in [album]'s song list: its length, as on an
@@ -1098,8 +1125,12 @@ abstract final class SpotifyMenus {
         detail: count?.toString(),
         opens: ListSpec.source(
           title: playlist.name,
-          source: (_) =>
-              _inContext(playlist.uri, spotify.playlistTracks(playlist)),
+          source: (_) => _inContext(
+            spotify,
+            playlist.uri,
+            spotify.playlistTracks(playlist),
+            art: SpotifyArt(playlist.images),
+          ),
         ),
       );
     };
@@ -1149,7 +1180,13 @@ abstract final class SpotifyMenus {
         onHold: artistOptions(artist),
         opens: ListSpec.source(
           title: artist.name,
-          source: (_) => StaticListSource(artistMenu(spotify, artist)),
+          source: (_) => _shuffled(
+            spotify,
+            artist.uri,
+            StaticListSource(artistMenu(spotify, artist)),
+            art: SpotifyArt(artist.images),
+            onHold: artistOptions(artist),
+          ),
         ),
       );
 
@@ -1182,8 +1219,8 @@ abstract final class SpotifyMenus {
   /// What a list of songs with none in it says.
   static const String noSongsMessage = 'No songs';
 
-  /// The rows of an artist's screen: the saved albums by them, their
-  /// albums, singles and EPs, the releases they appear on, and all of
+  /// The rows of an artist's screen, below Shuffle: the saved albums by them,
+  /// their albums, singles and EPs, the releases they appear on, and all of
   /// their songs. Each row has the artist's photo for the art panel, and
   /// each list it opens is titled with the artist as well when that fits
   /// the title bar ([artistListTitle]).
@@ -1283,21 +1320,29 @@ abstract final class SpotifyMenus {
         title: album.name,
         art: SpotifyArt(album.images),
         detail: detail(album),
-        onHold: LibraryOptions.onHold(
-          uri: album.uri,
-          title: album.name,
-          art: SpotifyArt(album.images),
-          info: AlbumInfo(album),
-        ),
+        onHold: albumOptions(album),
         opens: ListSpec.source(
           title: album.name,
           source: (_) => _inContext(
+            spotify,
             album.uri,
             spotify.albumTracks(album),
+            art: SpotifyArt(album.images),
+            onHold: albumOptions(album),
             detail: (SpotifyTrack track) => albumTrackDetail(album, track),
             titleFirst: (SpotifyTrack track) => !_showsLength(album, track),
           ),
         ),
+      );
+
+  /// What holding the center button on [album]'s row, or on Shuffle on its
+  /// screen, does: opens its [LibraryOptions].
+  static void Function(BuildContext context) albumOptions(SpotifyAlbum album) =>
+      LibraryOptions.onHold(
+        uri: album.uri,
+        title: album.name,
+        art: SpotifyArt(album.images),
+        info: AlbumInfo(album),
       );
 
   static ListItem Function(SpotifyShow show) _show(RotorSpotify spotify) =>

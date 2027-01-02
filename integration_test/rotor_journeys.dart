@@ -138,7 +138,8 @@ void main() {
         rotor.spotify.catalog.playlistSongs['playlist2']!,
       );
       await rotor.go(<String>['Music', 'Playlists', 'Twice Around']);
-      await rotor.waitUntil('4 songs', () => rotor.rowTitles.length == 4);
+      // Shuffle comes first.
+      await rotor.waitUntil('4 songs', () => rotor.rowTitles.length == 5);
       await rotor.turn(2);
       expect(rotor.highlighted, songs[2]);
       await rotor.center();
@@ -462,6 +463,82 @@ void main() {
       await rotor.see(album);
       expect(rotor.player.shuffle, isFalse);
       expect(rotor.player.current!['track_number'], 1);
+    });
+
+    for (final (String kind, List<String> path, String uri)
+        in <(String, List<String>, String)>[
+          (
+            'an artist',
+            <String>['Artists', 'The Paper Lanterns'],
+            'spotify:artist:artist1',
+          ),
+          (
+            'a playlist',
+            <String>['Playlists', 'Rainy Commute'],
+            'spotify:playlist:playlist1',
+          ),
+          (
+            'an album',
+            <String>['Albums', 'Kitchen Radio'],
+            'spotify:album:album3',
+          ),
+        ]) {
+      testWidgets('$kind plays shuffled from its own screen', (
+        WidgetTester tester,
+      ) async {
+        final RotorRobot rotor = await RotorRobot.install(tester);
+        await rotor.go(<String>['Music', ...path]);
+        await rotor.waitUntil('the rows', () => rotor.rowTitles.length > 2);
+        // Above the first song, in view.
+        expect(rotor.rowTitles.first, 'Shuffle');
+        expect(rotor.highlighted == 'Shuffle', kind == 'an artist');
+        await rotor.choose('Shuffle');
+        await rotor.seeScreen('Now Playing');
+        expect(rotor.player.shuffle, isTrue);
+        expect(rotor.player.contextUri, uri);
+        final String second = nameOf(
+          rotor.spotify.catalog.tracks[rotor.player.upcoming[1]],
+        );
+        await rotor.seeNowPlaying(rotor.player.currentName!);
+        await followsWith(rotor, second);
+
+        await rotor.menu();
+        await rotor.seeScreen(path.last);
+        expect(rotor.highlighted, 'Shuffle');
+      });
+    }
+
+    testWidgets('an album shuffles from its options, and a song of it still '
+        'plays in order', (WidgetTester tester) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      await rotor.go(<String>['Music', 'Albums']);
+      await rotor.highlight('Kitchen Radio');
+      await rotor.holdCenter();
+      await rotor.choose('Shuffle');
+      await rotor.seeScreen('Now Playing');
+      expect(rotor.player.shuffle, isTrue);
+      expect(rotor.player.contextUri, 'spotify:album:album3');
+
+      // MENU goes back to the list, not to the options.
+      await rotor.menu();
+      await rotor.seeScreen('Albums');
+      final List<String> songs = names(
+        rotor.spotify.catalog.albumSongs['album3']!,
+      );
+      await rotor.choose('Kitchen Radio');
+      await rotor.highlight('Shuffle');
+
+      // Holding Shuffle there opens the same options and plays nothing.
+      final int plays = rotor.spotify.plays;
+      expect(plays, greaterThan(0));
+      await rotor.holdCenter();
+      await rotor.see('Get Info');
+      expect(rotor.spotify.plays, plays);
+      await rotor.menu();
+      await rotor.choose(songs[2]);
+      await rotor.seeNowPlaying(songs[2]);
+      expect(rotor.player.shuffle, isFalse);
+      await followsWith(rotor, songs[3]);
     });
   });
 

@@ -8,6 +8,7 @@ import 'package:rotor/src/history/listening_history.dart';
 import 'package:rotor/src/library/album_of_the_day.dart';
 import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_options.dart';
+import 'package:rotor/src/library/shuffle_list.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/menu/menu_tree.dart';
@@ -247,7 +248,92 @@ void main() {
       );
     });
 
-    test('without a context, most of the album in one session counts', () {
+    test('a shuffled album counts once most of it played', () {
+      final Map<DateTime, DayPick> five = <DateTime, DayPick>{
+        monday: _pick('a', tracks: 5),
+      };
+      // The last song comes first.
+      final List<HistoryPlay> shuffled = <HistoryPlay>[
+        for (final (int i, String song) in <String>[
+          'a-last',
+          'a-3',
+          'a-1',
+          'a-2',
+        ].indexed)
+          _play(
+            song,
+            DateTime(2026, 12, 7, 20, i * 3),
+            context: 'spotify:album:a',
+          ),
+      ];
+      expect(AlbumOfTheDayRules.finishedDays(five, shuffled.take(1)), isEmpty);
+      expect(AlbumOfTheDayRules.finishedDays(five, shuffled.take(2)), isEmpty);
+      expect(
+        AlbumOfTheDayRules.finishedDays(five, shuffled.take(3)),
+        <DateTime>{monday},
+      );
+      // Without the last song it isn't finished.
+      expect(AlbumOfTheDayRules.finishedDays(five, shuffled.skip(1)), isEmpty);
+    });
+
+    test('a long break in the album doesn\'t lose the day', () {
+      final Map<DateTime, DayPick> four = <DateTime, DayPick>{
+        monday: _pick('a', tracks: 4),
+      };
+      Set<DateTime> finished(List<(String, DateTime)> plays) =>
+          AlbumOfTheDayRules.finishedDays(four, <HistoryPlay>[
+            for (final (String song, DateTime at) in plays)
+              _play(song, at, context: 'spotify:album:a'),
+          ]);
+      final DateTime morning = DateTime(2026, 12, 7, 9);
+      final DateTime evening = DateTime(2026, 12, 7, 20);
+      expect(
+        finished(<(String, DateTime)>[
+          ('a-1', morning),
+          ('a-2', morning.add(const Duration(minutes: 3))),
+          ('a-3', evening),
+          ('a-last', evening.add(const Duration(minutes: 3))),
+        ]),
+        <DateTime>{monday},
+      );
+      // Shuffled, with the last song before the break.
+      expect(
+        finished(<(String, DateTime)>[
+          ('a-last', morning),
+          ('a-1', evening),
+          ('a-3', evening.add(const Duration(minutes: 3))),
+        ]),
+        <DateTime>{monday},
+      );
+      // The next day's plays belong to that day.
+      expect(
+        finished(<(String, DateTime)>[
+          ('a-1', evening),
+          ('a-2', evening.add(const Duration(minutes: 3))),
+          ('a-last', morning.add(const Duration(days: 1))),
+        ]),
+        isEmpty,
+      );
+    });
+
+    test('an album started in its second half doesn\'t count', () {
+      expect(
+        AlbumOfTheDayRules.finishedDays(
+          <DateTime, DayPick>{monday: _pick('a', tracks: 4)},
+          <HistoryPlay>[
+            _play('a-3', DateTime(2026, 12, 7, 20), context: 'spotify:album:a'),
+            _play(
+              'a-last',
+              DateTime(2026, 12, 7, 20, 3),
+              context: 'spotify:album:a',
+            ),
+          ],
+        ),
+        isEmpty,
+      );
+    });
+
+    test('without a context, most of the album in one day counts', () {
       expect(
         AlbumOfTheDayRules.finishedDays(
           <DateTime, DayPick>{monday: _pick('a', tracks: 3)},
@@ -293,13 +379,16 @@ void main() {
       // A session whose first song started just before midnight counts for
       // that day, though the song was recorded after it.
       expect(
-        AlbumOfTheDayRules.finishedDays(picks, <HistoryPlay>[
-          _play(
-            'b-last',
-            DateTime(2026, 12, 9, 0, 1),
-            context: 'spotify:album:b',
-          ),
-        ]),
+        AlbumOfTheDayRules.finishedDays(
+          <DateTime, DayPick>{tuesday: _pick('b', tracks: 1)},
+          <HistoryPlay>[
+            _play(
+              'b-last',
+              DateTime(2026, 12, 9, 0, 1),
+              context: 'spotify:album:b',
+            ),
+          ],
+        ),
         <DateTime>{tuesday},
       );
       // After a long gap, past midnight is the next day, whose album this
@@ -513,6 +602,7 @@ void main() {
       expect(title(tester), expected.name);
       expect(rows(tester).map((ListItem row) => row.title), <String>[
         GetInfo.title,
+        ShuffleList.title,
         LibraryOptions.removeTitle,
       ]);
       expect(playback.requests, isEmpty);
