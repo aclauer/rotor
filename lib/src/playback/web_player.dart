@@ -348,6 +348,10 @@ class WebViewWebPlayer implements WebPlayer {
   /// The page that runs Spotify's SDK.
   static const String asset = 'assets/web_player/player.html';
 
+  /// The script that corrects the lock screen's times, in each of the page's
+  /// frames.
+  static const String frameScript = 'assets/web_player/media_session.js';
+
   /// How long the page may take to get ready before it counts as failed. It
   /// can still get ready later.
   static const Duration readyTimeout = Duration(seconds: 25);
@@ -406,6 +410,7 @@ class WebViewWebPlayer implements WebPlayer {
     final Object? answer = await _invoke('load', <String, Object?>{
       'page': page,
       'asset': asset,
+      'frameScript': frameScript,
     });
     final bool loaded = answer == true;
     if (!loaded && page == _page) {
