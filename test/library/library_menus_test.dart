@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/library_sources.dart';
+import 'package:rotor/src/library/shuffle_list.dart';
 import 'package:rotor/src/library/smart_playlists.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
@@ -298,8 +299,12 @@ void main() {
 
       await open(tester, _firstPlaylist);
       expect(_title(tester), 'Road Trip');
-      expect(_titles(tester), <String>['Highway', 'Exit 12']);
-      expect(_details(tester), <String?>['Driver', 'Ramp']);
+      expect(_titles(tester), <String>[
+        ShuffleList.title,
+        'Highway',
+        'Exit 12',
+      ]);
+      expect(_details(tester), <String?>[null, 'Driver', 'Ramp']);
     });
 
     testWidgets('a followed playlist plays as a whole without a request', (
@@ -346,7 +351,7 @@ void main() {
 
       await open(tester, 0);
       expect(_title(tester), 'The Fakes');
-      await open(tester, 1);
+      await open(tester, 2);
       expect(_title(tester), SpotifyMenus.allAlbumsTitle);
       expect(_titles(tester), <String>['Stubs']);
       expect(_details(tester), <String?>['2019']);
@@ -417,6 +422,7 @@ void main() {
       await open(tester, 0);
 
       expect(_titles(tester), <String>[
+        ShuffleList.title,
         'Mocked',
         'Guest Spot',
         'Duet',
@@ -424,6 +430,7 @@ void main() {
         'Epic',
       ]);
       expect(_details(tester), <String?>[
+        null,
         '3:00',
         'Someone Else',
         'The Fakes, A Guest',
@@ -433,6 +440,7 @@ void main() {
       ]);
       // Long names give way to the title, and a length never does.
       expect(_rows(tester).map((ListRow row) => row.item.titleFirst), <bool>[
+        false,
         false,
         true,
         true,
@@ -476,7 +484,12 @@ void main() {
       await open(tester, 0);
       expect(_title(tester), 'Stubs');
       // The first page came with the album; only the rest is asked for.
-      expect(_titles(tester), <String>['One', 'Two', 'Three']);
+      expect(_titles(tester), <String>[
+        ShuffleList.title,
+        'One',
+        'Two',
+        'Three',
+      ]);
       expect(library.calls['albumTracks'], isNull);
       expect(laterPages, 1);
 
@@ -694,7 +707,11 @@ void main() {
       await open(tester, 0);
       await open(tester, _firstPlaylist);
 
-      expect(_titles(tester), <String>['Highway', 'Exit 12']);
+      expect(_titles(tester), <String>[
+        ShuffleList.title,
+        'Highway',
+        'Exit 12',
+      ]);
       expect(library.pagesLoaded['playlists'], 1);
       expect(library.pagesLoaded['playlistTracks'], 1);
     });
@@ -708,7 +725,7 @@ void main() {
       await open(tester, _firstPlaylist);
       final int ticks = haptics.ticks;
 
-      await open(tester, 1);
+      await open(tester, 2);
 
       // Now Playing opens over the songs once it starts.
       expect(_title(tester), 'Now Playing');

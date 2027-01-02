@@ -352,6 +352,28 @@ class SpotifyWebPlayer {
     return null;
   }
 
+  /// Plays [request] on [deviceId], or throws why it doesn't play.
+  Future<void> playOrThrow(
+    PlayRequest request,
+    String deviceId, {
+    bool Function()? isWanted,
+  }) async {
+    WebPlayFailure? failure;
+    if (await play(
+          request,
+          deviceId: deviceId,
+          isWanted: isWanted,
+          onFailure: (WebPlayFailure value) => failure = value,
+        ) !=
+        null) {
+      return;
+    }
+    if (request is PlayShuffled) {
+      await undoShuffle();
+    }
+    throw errorOf(failure ?? WebPlayFailure.refused);
+  }
+
   /// What the user is told about [failure].
   static PlaybackError errorOf(WebPlayFailure failure) => switch (failure) {
     WebPlayFailure.premium => const PremiumRequired(),
@@ -642,7 +664,9 @@ class SpotifyWebPlayer {
         }, attempt);
         attempt.retryShuffleOn(deviceId, needed: !shuffleOff);
       case PlayContext(:final String uri):
+        final bool shuffleOff = await _shuffleOff(deviceId, attempt);
         await _put(url, <String, Object>{'context_uri': uri}, attempt);
+        attempt.retryShuffleOn(deviceId, needed: !shuffleOff);
       case PlayInContext():
         final bool shuffleOff = await _shuffleOff(deviceId, attempt);
         final bool isCollection = isQueueOnly(request.contextUri);
@@ -874,7 +898,8 @@ class SpotifyWebPlayer {
   ///
   /// Albums and playlists start at the track's URI, which is exact, unless
   /// the track is in the list more than once. Other contexts start at its
-  /// position, as does an album or playlist that refuses the URI.
+  /// position, as does an album or playlist that refuses the URI. A position
+  /// that isn't certain is never sent, as it could start another track.
   Future<void> _playInContext(
     Uri url,
     PlayInContext request,
@@ -890,7 +915,8 @@ class SpotifyWebPlayer {
               contextUri.startsWith('spotify:playlist:'));
       for (final Map<String, Object> offset in <Map<String, Object>>[
         if (startsAtUri) <String, Object>{'uri': request.trackUri},
-        <String, Object>{'position': request.index},
+        if (request case PlayInContext(isIndexCertain: true, :final int index))
+          <String, Object>{'position': index},
       ]) {
         try {
           await _put(
@@ -918,8 +944,10 @@ class SpotifyWebPlayer {
         }
       }
     }
+    final bool isListed = request.queueUris.isNotEmpty;
     await _put(url, <String, Object>{
-      'uris': <String>[request.trackUri],
+      'uris': isListed ? request.queueUris : <String>[request.trackUri],
+      if (isListed) 'offset': <String, Object>{'position': request.queueIndex},
       ...?_resumeBody(request),
     }, attempt);
   }

@@ -102,6 +102,7 @@ class PlayerState {
     this.contextTitle,
     this.playbackSpeed = 1,
     this.canSeek = true,
+    this.isShuffling,
     this.reportedAt,
   });
 
@@ -138,6 +139,10 @@ class PlayerState {
           ? (map['playbackSpeed']! as num).toDouble()
           : 1,
       canSeek: map['canSeek'] != false,
+      isShuffling: switch (map['isShuffling']) {
+        final bool on => on,
+        _ => null,
+      },
     );
   }
 
@@ -156,6 +161,7 @@ class PlayerState {
     contextTitle: contextTitle,
     playbackSpeed: playbackSpeed,
     canSeek: canSeek,
+    isShuffling: isShuffling,
     reportedAt: time,
   );
 
@@ -206,6 +212,9 @@ class PlayerState {
   /// Whether Spotify allows seeking in this track.
   final bool canSeek;
 
+  /// Whether shuffle is on, or null when that isn't known.
+  final bool? isShuffling;
+
   /// When Rotor received this state, so the position can move on from
   /// [position] until the next one. Null for a state not received yet.
   final DateTime? reportedAt;
@@ -230,6 +239,7 @@ class PlayerState {
       other.contextTitle == contextTitle &&
       other.playbackSpeed == playbackSpeed &&
       other.canSeek == canSeek &&
+      other.isShuffling == isShuffling &&
       other.reportedAt == reportedAt;
 
   @override
@@ -247,6 +257,7 @@ class PlayerState {
     contextTitle,
     playbackSpeed,
     canSeek,
+    isShuffling,
     reportedAt,
   );
 }
@@ -262,16 +273,20 @@ sealed class PlayRequest {
   const factory PlayRequest.track(String uri, {Duration? resumeAt}) = PlayTrack;
 
   /// A playlist, album or collection ([contextUri]) from the track at
-  /// [index], its place in Spotify's list. If Spotify refuses the context,
-  /// [alternativeContextUri] is tried, if given, and then the track plays on
-  /// its own. [trackName] helps recognize the track when Spotify plays it
+  /// [index], its place in Spotify's list. Null when the place isn't known:
+  /// a player that needs it plays the track on its own. With
+  /// [isIndexCertain] false, only a player that checks what it started may
+  /// go by [index]. If Spotify refuses the context,
+  /// [alternativeContextUri] is tried, if given, and then the track plays
+  /// without it. [trackName] helps recognize the track when Spotify plays it
   /// under another URI (a relinked track). [queueUris] lists the track
   /// among the ones around it, at [queueIndex], for a player that can't
-  /// start the context by its URI.
+  /// start the context by its URI, or not at all.
   const factory PlayRequest.inContext({
     required String contextUri,
     required String trackUri,
-    required int index,
+    int? index,
+    bool isIndexCertain,
     String? trackName,
     String? alternativeContextUri,
     Duration? resumeAt,
@@ -343,7 +358,8 @@ final class PlayInContext extends PlayRequest {
   const PlayInContext({
     required this.contextUri,
     required this.trackUri,
-    required this.index,
+    this.index,
+    this.isIndexCertain = true,
     this.trackName,
     this.alternativeContextUri,
     this.resumeAt,
@@ -354,7 +370,14 @@ final class PlayInContext extends PlayRequest {
 
   final String contextUri;
   final String trackUri;
-  final int index;
+
+  /// The track's place in the context, or null when it isn't known.
+  final int? index;
+
+  /// Whether [index] comes from the context's own list, rather than from
+  /// what the track says about itself.
+  final bool isIndexCertain;
+
   final String? trackName;
 
   @override
@@ -384,6 +407,7 @@ final class PlayInContext extends PlayRequest {
       other.contextUri == contextUri &&
       other.trackUri == trackUri &&
       other.index == index &&
+      other.isIndexCertain == isIndexCertain &&
       other.trackName == trackName &&
       other.alternativeContextUri == alternativeContextUri &&
       other.resumeAt == resumeAt &&
@@ -396,6 +420,7 @@ final class PlayInContext extends PlayRequest {
     contextUri,
     trackUri,
     index,
+    isIndexCertain,
     trackName,
     alternativeContextUri,
     resumeAt,
@@ -556,6 +581,11 @@ final class ConnectionCancelled extends PlaybackError {
 /// Spotify refused the command.
 final class PlayRefused extends PlaybackError {
   const PlayRefused() : super("Spotify couldn't play that.");
+}
+
+/// Spotify took the command, but didn't play the song chosen.
+final class SongNotStarted extends PlaybackError {
+  const SongNotStarted() : super("Spotify didn't start that song.");
 }
 
 /// Spotify is limiting how often Rotor may ask it for something.

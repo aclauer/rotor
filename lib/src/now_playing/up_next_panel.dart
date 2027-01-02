@@ -9,7 +9,6 @@ import 'package:rotor/src/now_playing/up_next_jump.dart';
 import 'package:rotor/src/playback/counted_playback.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/screens/list_screen.dart';
-import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_queue.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
@@ -21,9 +20,9 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 ///
 /// **The center button** plays the highlighted song ([UpNextPanelState.select]),
 /// and what follows it still does: see [UpNextJump]. Its row says so until it
-/// starts, and the rows before it go as they're passed. Any other command,
-/// switching the panel, leaving Now Playing or Rotor stops it on the way, and
-/// choosing another row goes there instead.
+/// starts, and then it goes, with the rows before it. Any other command,
+/// switching the panel, leaving Now Playing or Rotor ends that, and choosing
+/// another row starts that one instead.
 ///
 /// Only whole rows show. While there are none, a message says why; next to
 /// rows, an error takes the place of the last one. After a failure, the list
@@ -37,7 +36,7 @@ class UpNextPanel extends StatefulWidget {
     required this.playback,
     this.added,
     this.recentlyAdded,
-    this.inContext,
+    required this.requests,
     this.onError,
     this.onChanged,
     super.key,
@@ -52,8 +51,9 @@ class UpNextPanel extends StatefulWidget {
   /// Answers the URIs of those added just before the panel opened.
   final Set<String> Function()? recentlyAdded;
 
-  /// See [UpNextJump.inContext]. Null never knows a list.
-  final Future<PlayRequest?> Function(List<SpotifyTrack?> path)? inContext;
+  /// See [UpNextJump.requests].
+  final List<PlayRequest> Function(SpotifyTrack song, List<SpotifyTrack?> after)
+  requests;
 
   /// Hears about each failed request.
   final void Function(Object error)? onError;
@@ -207,10 +207,7 @@ class UpNextPanelState extends State<UpNextPanel> with PanelRows<UpNextPanel> {
         playback: playback,
         source: _source,
         mayGoOn: () => mounted && _source.isInFront,
-        inContext: widget.inContext ?? (_) async => null,
-        pausesFirst:
-            RotorSettings.maybeRead(context)?[BoolSetting.pausesToSkip] ??
-            false,
+        requests: widget.requests,
       );
       _jump = jump;
       _jumpEnd = _run(jump, after: _jumpEnd);
@@ -220,7 +217,7 @@ class UpNextPanelState extends State<UpNextPanel> with PanelRows<UpNextPanel> {
   }
 
   Future<void> _run(UpNextJump jump, {required Future<void> after}) async {
-    // One at a time: a stopped one may still wait for its last skip.
+    // One at a time: a stopped one may still wait for its last command.
     await after;
     await jump.run();
     // Another may have taken over, whose song is starting now.

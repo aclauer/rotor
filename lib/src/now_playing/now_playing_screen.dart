@@ -22,6 +22,7 @@ import 'package:rotor/src/now_playing/progress_bar.dart';
 import 'package:rotor/src/now_playing/track_progress.dart';
 import 'package:rotor/src/now_playing/up_next_jump.dart';
 import 'package:rotor/src/now_playing/up_next_panel.dart';
+import 'package:rotor/src/playback/counted_playback.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/screens/hold_hint.dart';
 import 'package:rotor/src/screens/list_screen.dart';
@@ -601,34 +602,29 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
       _rows?.step(direction) ??
       _step(direction);
 
-  /// The request that plays the last of [path] in the playlist or album that
-  /// plays, if Rotor has its songs and [path] is certain to follow there.
-  Future<PlayRequest?> _inContext(List<SpotifyTrack?> path) async {
-    final RotorSpotify? spotify = SpotifyScope.maybeOf(context);
+  /// The ways to play [song] of Up Next and then [after]: see
+  /// [upNextRequests].
+  List<PlayRequest> _requests(SpotifyTrack song, List<SpotifyTrack?> after) {
     final PlayerState? player = _player;
+    final Playback? playback = _playback;
     final String? contextUri = player?.contextUri;
-    final SpotifyQueue? queue = spotify?.queue;
-    final List<SpotifyTrack>? songs = contextUri == null
+    final bool isLiked = contextUri?.contains(':collection') ?? false;
+    final ({List<SpotifyTrack> songs, bool areAll})? loaded = contextUri == null
         ? null
-        : spotify?.loadedSongsOf(contextUri);
-    if (songs == null || queue == null) {
-      return null;
-    }
-    final PlayRequest? request = requestInContext(
-      contextUri: contextUri!,
-      songs: songs,
-      currentUri: player!.trackUri,
-      path: path,
+        : SpotifyScope.maybeOf(context)?.loadedSongsOf(contextUri);
+    return upNextRequests(
+      song: song,
+      after: after,
+      contextUri: contextUri,
+      alternativeContextUri: isLiked
+          ? SpotifyMenus.likedSongsAlternativeUri
+          : null,
+      currentUri: player?.trackUri,
+      songs: loaded?.songs ?? const <SpotifyTrack>[],
+      hasAllSongs: loaded?.areAll ?? false,
+      isShuffling: player?.isShuffling,
+      listed: playback is CountedPlayback ? playback.listed : const <String>[],
     );
-    if (request == null) {
-      return null;
-    }
-    try {
-      final String? inOrder = await queue.contextInOrder();
-      return inOrder == contextUri ? request : null;
-    } on Exception {
-      return null;
-    }
   }
 
   bool _previous() => _skip(-TrackProgress.skipBack);
@@ -695,7 +691,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
             key: _upNext,
             queue: queue,
             playback: _playback!,
-            inContext: _inContext,
+            requests: _requests,
             added: SpotifyScope.maybeOf(context)?.addedToUpNext,
             recentlyAdded: () =>
                 SpotifyScope.maybeOf(context)?.recentlyAddedToUpNext ??

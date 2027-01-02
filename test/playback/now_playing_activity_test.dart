@@ -115,6 +115,42 @@ void main() {
     }, initialTime: DateTime.utc(2026, 12, 1, 8));
   }
 
+  test('while held, neither runs, and both come back after', () {
+    run((FakeAsync async) {
+      playback.report(_player());
+      async.flushMicrotasks();
+      expect(keepalive.running, isTrue);
+      expect(activity.shown, isTrue);
+
+      bool isHeld = false;
+      controller.hold().then((_) => isHeld = true);
+      async.flushMicrotasks();
+      expect(isHeld, isTrue);
+      expect(keepalive.running, isFalse);
+      expect(activity.shown, isFalse);
+
+      playback.report(_player(uri: 'spotify:track:b'));
+      async.elapse(const Duration(minutes: 1));
+      expect(keepalive.running, isFalse);
+      expect(activity.shown, isFalse);
+
+      controller.release();
+      async.flushMicrotasks();
+      expect(keepalive.running, isTrue);
+      expect(activity.shown, isTrue);
+    });
+  });
+
+  test('a hold waits for a keepalive that is starting to stop', () {
+    run((FakeAsync async) {
+      playback.report(_player());
+      bool? ranWhenHeld;
+      controller.hold().then((_) => ranWhenHeld = keepalive.running);
+      async.flushMicrotasks();
+      expect(ranWhenHeld, isFalse);
+    });
+  });
+
   group('the activity', () {
     test('starts when Spotify plays with Rotor in the foreground', () {
       run((FakeAsync async) {
