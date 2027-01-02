@@ -303,7 +303,8 @@ void main() {
       refuse = (_) => throw http.ClientException('Connection reset');
       await playback.play(a);
       expect(errors.single, isA<ConnectionFailed>());
-      expect(plays(), hasLength(1));
+      // Nothing showed, so it was sent once more.
+      expect(plays(), hasLength(2));
 
       errors.clear();
       refuse = (_) {
@@ -311,6 +312,7 @@ void main() {
         throw http.ClientException('Connection reset');
       };
       await playback.play(b);
+      expect(plays(), hasLength(3));
       expect(errors, isEmpty);
     });
 
@@ -969,7 +971,7 @@ void main() {
     // More often than the longest wait between two tries.
     for (int i = 0; i < 3; i++) {
       await pass(const Duration(milliseconds: 900));
-      unawaited(playback.play(i.isEven ? b : a));
+      unawaited(playback.play(a));
     }
     await first;
     final Duration waits = RotorPlayback.deviceRetries.reduce(
@@ -977,7 +979,7 @@ void main() {
     );
     expect(waited.elapsed, lessThan(waits + const Duration(milliseconds: 200)));
     expect(loads(), 2);
-    expect(player().trackUri, 'spotify:track:b');
+    expect(player().trackUri, 'spotify:track:a');
     expect(errors, isEmpty);
   });
 

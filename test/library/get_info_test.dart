@@ -9,6 +9,7 @@ import 'package:rotor/src/history/history_store.dart';
 import 'package:rotor/src/history/listening_history.dart';
 import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_options.dart';
+import 'package:rotor/src/library/song_artist_row.dart';
 import 'package:rotor/src/library/song_links.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
@@ -569,6 +570,7 @@ void main() {
         LibraryOptions.removeTitle,
         SongLinks.albumTitle,
         SongLinks.artistTitle,
+        SongArtistRow.removeTitle,
       ]);
 
       await openRow(tester, GetInfo.title);
@@ -587,10 +589,11 @@ void main() {
         LibraryOptions.removeTitle,
         SongLinks.albumTitle,
         SongLinks.artistTitle,
+        SongArtistRow.removeTitle,
       ]);
     });
 
-    testWidgets('holding an artist opens options with only Get Info', (
+    testWidgets('an artist\'s options open Get Info', (
       WidgetTester tester,
     ) async {
       await start(tester);
@@ -598,8 +601,10 @@ void main() {
       await openRow(tester, 'Artists');
       await holdCenter(tester);
       expect(title(tester), 'The Fakes');
-      expect(titles(tester), <String>[GetInfo.title]);
-      expect(library.calls['isInLibrary'], isNull);
+      expect(titles(tester), <String>[
+        GetInfo.title,
+        LibraryOptions.removeTitle,
+      ]);
 
       await openRow(tester, GetInfo.title);
       expect(titles(tester), <String>[

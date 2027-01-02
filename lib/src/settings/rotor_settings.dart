@@ -25,6 +25,10 @@ enum BoolSetting {
   /// theme's Now Playing text. See `RotorTheme.largeText`.
   largeText(key: 'large_text', defaultValue: false),
 
+  /// Playing songs in Rotor itself instead of the Spotify app. Not every
+  /// platform can, so read it through `PlayInRotor`.
+  playInRotor(key: 'play_in_rotor', defaultValue: true),
+
   /// An experiment: pausing while skipping ahead to a song in Up Next, so the
   /// songs passed may not sound. Only Rotor Dev can turn it on, in
   /// `AboutMenu.experiments`.
