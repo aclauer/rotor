@@ -596,7 +596,11 @@ void main() {
               NowPlayingScreen.title,
             ),
             ('hold', hold, 'Midnight Drive'),
-            ('MENU', () => tester.tapAt(wheelPoint(tester, -90)), 'Menu'),
+            (
+              'MENU',
+              () => tester.tapAt(wheelPoint(tester, -90)),
+              NowPlayingScreen.title,
+            ),
           ]) {
         // The answer comes in the middle of the slide, and after it.
         for (final Duration wait in <Duration>[

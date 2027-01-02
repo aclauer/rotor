@@ -15,10 +15,12 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 ///
 /// **No row is highlighted** until the wheel turns, so the center button can
 /// go on to the next panel. Turning the wheel highlights the first row and
-/// then moves the highlight, with a tick, and none at either end. It goes
-/// [highlightDelay] after the last turn, and the list goes back to its top.
-/// With a screen reader on, it stays, since reading a row aloud takes its
-/// time, and a turn back past the first row takes it away.
+/// then moves the highlight, with a tick, and none at the end.
+///
+/// **A turn back past the first row, or MENU ([menu]), takes the highlight
+/// away**, and the list goes back to its top. So does a rest of
+/// [highlightDelay] after the last turn, except with a screen reader on, since
+/// reading a row aloud takes its time.
 ///
 /// **A press goes by what was highlighted when it began** ([pressed]), so the
 /// highlight never goes while a finger is on the wheel. If its row goes
@@ -28,7 +30,7 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// Only whole rows show ([buildRows]).
 mixin PanelRows<T extends StatefulWidget> on State<T> {
   /// How long after the last turn the highlight stays.
-  static const Duration highlightDelay = Duration(seconds: 3);
+  static const Duration highlightDelay = Duration(seconds: 5);
 
   /// How long after the highlight went a new press does nothing.
   static const Duration pressRest = Duration(milliseconds: 500);
@@ -170,26 +172,42 @@ mixin PanelRows<T extends StatefulWidget> on State<T> {
         : _first.clamp(0, math.max(0, items.length - _fits));
   }
 
-  /// Highlights the first row, or the next in [direction], and returns
-  /// whether the highlight moved. Only while [hasRows].
+  /// The user takes the highlight away.
+  void _clearHighlight() {
+    _highlightTimer?.cancel();
+    setState(() {
+      _selected = null;
+      _keepInView();
+    });
+    highlightChanged();
+  }
+
+  /// Takes the highlight away for a press of MENU, and returns whether the
+  /// press was for that: not while no row is highlighted.
+  bool menu() {
+    if (!pressed.isMine) {
+      return false;
+    }
+    if (_selected != null) {
+      _clearHighlight();
+    }
+    return true;
+  }
+
+  /// Highlights the first row, or the next in [direction], or takes the
+  /// highlight away before the first, and returns whether that changed
+  /// anything. Only while [hasRows].
   bool step(int direction) {
     final int? selected = _selected;
     final int next = selected == null ? 0 : selected + direction;
-    if (MediaQuery.accessibleNavigationOf(context) &&
-        direction < 0 &&
-        (selected ?? 0) == 0) {
-      // The only way for a screen reader to take the highlight away.
+    if (direction < 0 && (selected ?? 0) == 0) {
       if (selected != null) {
-        setState(() {
-          _selected = null;
-          _keepInView();
-        });
-        highlightChanged();
+        _clearHighlight();
       }
       return selected != null;
     }
-    restartHighlightTimer();
-    if (next == selected || next < 0 || next >= items.length) {
+    if (next >= items.length) {
+      restartHighlightTimer();
       return false;
     }
     setState(() {
@@ -197,6 +215,7 @@ mixin PanelRows<T extends StatefulWidget> on State<T> {
       _ids = rowIds;
       _keepInView();
     });
+    restartHighlightTimer();
     highlightChanged();
     return true;
   }
@@ -204,7 +223,8 @@ mixin PanelRows<T extends StatefulWidget> on State<T> {
   /// Lets the highlight go after a rest, unless it [keepsHighlight].
   void restartHighlightTimer() {
     _highlightTimer?.cancel();
-    if (keepsHighlight ||
+    if (_selected == null ||
+        keepsHighlight ||
         (_isTouched?.value ?? false) ||
         MediaQuery.accessibleNavigationOf(context)) {
       return;

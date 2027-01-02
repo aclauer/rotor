@@ -110,6 +110,9 @@ class UpNextPanelState extends State<UpNextPanel> with PanelRows<UpNextPanel> {
   @override
   List<Object> get rowIds => _source.rowIds;
 
+  /// Whether the rows are still on their way.
+  bool get isLoading => items.isEmpty && _source.value.isLoading;
+
   @override
   String get summary =>
       'Up Next, ${items.length} ${items.length == 1 ? 'song' : 'songs'}';

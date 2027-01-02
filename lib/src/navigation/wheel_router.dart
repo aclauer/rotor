@@ -83,6 +83,10 @@ class WheelRouter extends ChangeNotifier {
   /// an ordinary press.
   bool hold() => _current?.widget.onHold?.call() ?? false;
 
+  /// Sends MENU to the current screen's [WheelInput.onMenu]. Returns whether
+  /// the screen did something with it; if not, the shell goes back as usual.
+  bool menu() => _current?.widget.onMenu?.call() ?? false;
+
   /// Sends ⏮ to the current screen's [WheelInput.onPrevious]. Returns
   /// whether the screen did something with it; if not, the shell plays the
   /// previous track as usual.
@@ -180,6 +184,7 @@ class WheelInput extends StatefulWidget {
     this.onAdjust,
     this.onSelect,
     this.onHold,
+    this.onMenu,
     this.onPrevious,
     this.onNext,
     this.previousLabel,
@@ -204,6 +209,10 @@ class WheelInput extends StatefulWidget {
   /// something, such as open options for the highlighted row; if not,
   /// letting go calls [onSelect] as usual.
   final WheelHoldCallback? onHold;
+
+  /// Called when MENU is pressed. Returns whether it did something, such as
+  /// take a highlight away; if not, MENU goes back, as on every screen.
+  final bool Function()? onMenu;
 
   /// Called when ⏮ is pressed. Returns whether it did something; if not,
   /// ⏮ goes to the previous track, as on every screen.
