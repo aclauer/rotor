@@ -302,6 +302,34 @@ void main() {
       expect(spotify.following.take(2), <String>['eight', 'seven']);
     });
 
+    test(
+      'are right after another one was chosen as the first starts',
+      () async {
+        for (final (String name, List<String> after)
+            in <(String, List<String>)>[
+              ('q2', <String>['q3', 'one', 'two']),
+              ('q3', <String>['one', 'two']),
+              ('three', <String>['q2', 'q3', 'four']),
+            ]) {
+          await open(queued: <String>['q1', 'q2', 'q3']);
+          mark('q1');
+          final Future<bool> plays = jump().run();
+          while (spotify.heard.isEmpty) {
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+          mark(name);
+          expect(await plays, isTrue);
+          source.starting = null;
+          await Future<void>.delayed(const Duration(seconds: 10));
+          expect(spotify.heard, <String>['q1', name]);
+          expect(spotify.following.take(after.length), after);
+          expect(shown().take(after.length), after);
+          expect(errors, isEmpty);
+        }
+      },
+    );
+
     test('and two chosen one after the other', () async {
       await open(queued: <String>['q1', 'q2', 'q3', 'q4']);
       mark('q2');

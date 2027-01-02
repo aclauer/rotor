@@ -219,6 +219,9 @@ class UpNextJump {
     if (!_hasArrived) {
       return false;
     }
+    // The list goes on from this song now.
+    _at = -1;
+    _sentTo = -1;
     await Future<void>.delayed(settle);
     return _hasArrived;
   }
