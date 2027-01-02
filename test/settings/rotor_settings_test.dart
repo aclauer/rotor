@@ -179,6 +179,7 @@ void main() {
         'stopwatch_state',
         'serial_number',
         'engraving',
+        'now_playing_panel',
       });
     });
 
