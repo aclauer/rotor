@@ -169,6 +169,8 @@ Some lists have no Spotify URI to play them by: the Stats top tracks and Recentl
 
 ## Playing a song from Search
 
+[Similar songs](similar-songs.md) follow a song from Search. Until they're found, or without them, this does:
+
 Search results share words, not a style, so they never follow a song chosen among them. `SpotifyMenus.playInAlbum` plays the song's album from that song instead, as `PlayRequest.inContext`, with the place from Spotify's `track_number`. An album is the one context Spotify documents that starts at a chosen song, and both the Web API and App Remote can play it, so it also works before the phone's device is known.
 
 - **Always the chosen song.** The Web API starts the album at the song's URI. If Spotify refuses that, the song plays on its own, never whatever is at the position its number suggests (`PlayInContext.isIndexCertain` is false).

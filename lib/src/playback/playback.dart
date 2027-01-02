@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:rotor/src/similar/song_name.dart';
+
 /// Plays music in the Spotify app and reports what it's playing.
 ///
 /// The UI only uses this interface, never platform code. The real one is
@@ -262,6 +264,21 @@ class PlayerState {
   );
 }
 
+/// A [Playback] that can go on with other music by itself, when the user
+/// asked for nothing.
+abstract interface class GoesOn implements Playback {
+  /// Plays [list] in place of what would play on, where the music plays now,
+  /// and answers whether Spotify took it.
+  ///
+  /// Unlike [play], it isn't a selection: it connects to nothing, opens
+  /// nothing, moves the music to no other device, and tries nothing else when
+  /// it fails. A failure is no error for the user, and what plays goes on.
+  ///
+  /// It does nothing while a command waits or runs, and [isWanted] is asked
+  /// before each request. A command given meanwhile runs after it.
+  Future<bool> goOn(PlayTrackList list, {required bool Function() isWanted});
+}
+
 /// What to play.
 @immutable
 sealed class PlayRequest {
@@ -269,8 +286,12 @@ sealed class PlayRequest {
 
   /// One track or episode on its own. Spotify goes on with what it picks
   /// next. For an episode, [resumeAt] is where the user left off, if they
-  /// did: see [resumeAt].
-  const factory PlayRequest.track(String uri, {Duration? resumeAt}) = PlayTrack;
+  /// did: see [resumeAt]. See also [similarTo].
+  const factory PlayRequest.track(
+    String uri, {
+    Duration? resumeAt,
+    SongName? similarTo,
+  }) = PlayTrack;
 
   /// A playlist, album or collection ([contextUri]) from the track at
   /// [index], its place in Spotify's list. Null when the place isn't known:
@@ -293,6 +314,7 @@ sealed class PlayRequest {
     bool trackRepeats,
     List<String> queueUris,
     int queueIndex,
+    SongName? similarTo,
   }) = PlayInContext;
 
   /// The tracks [uris], in order, from the one at [index], for a list
@@ -328,10 +350,14 @@ sealed class PlayRequest {
   /// starts where Spotify starts, as for a song or an episode played to
   /// the end.
   Duration? get resumeAt => null;
+
+  /// The song to go on from with similar music, when what this plays after
+  /// it is only a stand-in, or null to leave what follows as it is.
+  SongName? get similarTo => null;
 }
 
 final class PlayTrack extends PlayRequest {
-  const PlayTrack(this.uri, {this.resumeAt});
+  const PlayTrack(this.uri, {this.resumeAt, this.similarTo});
 
   final String uri;
 
@@ -339,14 +365,20 @@ final class PlayTrack extends PlayRequest {
   final Duration? resumeAt;
 
   @override
+  final SongName? similarTo;
+
+  @override
   String get startUri => uri;
 
   @override
   bool operator ==(Object other) =>
-      other is PlayTrack && other.uri == uri && other.resumeAt == resumeAt;
+      other is PlayTrack &&
+      other.uri == uri &&
+      other.resumeAt == resumeAt &&
+      other.similarTo == similarTo;
 
   @override
-  int get hashCode => Object.hash(uri, resumeAt);
+  int get hashCode => Object.hash(uri, resumeAt, similarTo);
 
   @override
   String toString() => resumeAt == null
@@ -366,6 +398,7 @@ final class PlayInContext extends PlayRequest {
     this.trackRepeats = false,
     this.queueUris = const <String>[],
     this.queueIndex = 0,
+    this.similarTo,
   });
 
   final String contextUri;
@@ -399,6 +432,9 @@ final class PlayInContext extends PlayRequest {
   final int queueIndex;
 
   @override
+  final SongName? similarTo;
+
+  @override
   String get startUri => trackUri;
 
   @override
@@ -413,7 +449,8 @@ final class PlayInContext extends PlayRequest {
       other.resumeAt == resumeAt &&
       other.trackRepeats == trackRepeats &&
       listEquals(other.queueUris, queueUris) &&
-      other.queueIndex == queueIndex;
+      other.queueIndex == queueIndex &&
+      other.similarTo == similarTo;
 
   @override
   int get hashCode => Object.hash(
@@ -427,6 +464,7 @@ final class PlayInContext extends PlayRequest {
     trackRepeats,
     Object.hashAll(queueUris),
     queueIndex,
+    similarTo,
   );
 
   @override

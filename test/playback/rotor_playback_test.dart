@@ -115,6 +115,8 @@ void main() {
       if (request.startsWith('/play')) request.substring(6),
   ];
 
+  List<String> sentPlays() => plays();
+
   PlayerState player() => playback.state.value.player!;
 
   PlaybackConnection connection() => playback.state.value.connection;
@@ -175,6 +177,185 @@ void main() {
 
   const PlayRequest a = PlayRequest.track('spotify:track:a');
   const PlayRequest b = PlayRequest.track('spotify:track:b');
+
+  group('going on by itself', () {
+    const PlayTrackList list = PlayTrackList(<String>[
+      'spotify:track:a',
+      'spotify:track:s0',
+      'spotify:track:s1',
+    ], index: 1);
+
+    /// Plays a song, then goes on with [list], whose request hangs until the
+    /// returned gate completes.
+    Future<(Completer<void>, Future<bool>)> goOn() async {
+      await playback.play(a);
+      await pass(const Duration(seconds: 2));
+      requests.clear();
+      final Completer<void> gate = Completer<void>();
+      refuse = (http.Request request) async {
+        if (request.url.path.endsWith('/play') &&
+            request.body.contains('track:s1')) {
+          await gate.future;
+        }
+        return null;
+      };
+      final Future<bool> plays = playback.goOn(list, isWanted: () => true);
+      await pass(const Duration(milliseconds: 100));
+      expect(sentPlays(), hasLength(1));
+      page.calls.clear();
+      return (gate, plays);
+    }
+
+    test('plays the list, and tells of no takeover while it changes', () async {
+      final (Completer<void> gate, Future<bool> plays) = await goOn();
+      page.report(const WebPlayerStateChanged(null));
+      await pass(const Duration(seconds: 3));
+      expect(takeovers, 0);
+      gate.complete();
+
+      expect(await plays, isTrue);
+      await pass(const Duration(seconds: 10));
+      expect(player().trackUri, 'spotify:track:s0');
+      expect(player().isPaused, isFalse);
+      expect(takeovers, 0);
+      expect(page.calls, isEmpty);
+      expect(errors, isEmpty);
+    });
+
+    test('a pause does not wait for it, and holds when Spotify takes the '
+        'list after all', () async {
+      final (Completer<void> gate, Future<bool> plays) = await goOn();
+      unawaited(playback.togglePlayPause());
+      await pass();
+      expect(page.calls, <String>['pause']);
+      page.report(WebPlayerStateChanged(song('a', paused: true)));
+
+      await pass(const Duration(seconds: 1));
+      gate.complete();
+      await plays;
+      await pass(const Duration(seconds: 1));
+      expect(page.calls, <String>['pause', 'pause']);
+    });
+
+    test('a pause between the answer and the list holds too', () async {
+      final (Completer<void> gate, Future<bool> plays) = await goOn();
+      shows = (_) => null;
+      gate.complete();
+      expect(await plays, isTrue);
+      await playback.togglePlayPause();
+      page.report(WebPlayerStateChanged(song('s0')));
+      await pass();
+      expect(page.calls, <String>['pause', 'pause']);
+
+      // Playing on is the user's again.
+      page.report(WebPlayerStateChanged(song('s0', paused: true)));
+      await pass();
+      await playback.togglePlayPause();
+      page.report(WebPlayerStateChanged(song('s0', seconds: 1)));
+      await pass(const Duration(seconds: 10));
+      expect(page.calls, <String>['pause', 'pause', 'resume']);
+    });
+
+    test('a chosen song does not wait for it, and plays again when Spotify '
+        'takes the list after it', () async {
+      final (Completer<void> gate, Future<bool> plays) = await goOn();
+      final DateTime chosenAt = clock.now();
+      await playback.play(b);
+      expect(clock.now().difference(chosenAt).inSeconds, 0);
+      expect(player().trackUri, 'spotify:track:b');
+      expect(sentPlays(), hasLength(2));
+
+      gate.complete();
+      await plays;
+      await pass(const Duration(seconds: 10));
+      expect(sentPlays(), hasLength(3));
+      expect(sentPlays().last, contains('spotify:track:b'));
+      expect(player().trackUri, 'spotify:track:b');
+      expect(errors, isEmpty);
+    });
+
+    test('a second ⏯ after a pause means play, and the list plays', () async {
+      final (Completer<void> gate, Future<bool> plays) = await goOn();
+      await playback.togglePlayPause();
+      page.report(WebPlayerStateChanged(song('a', seconds: 2, paused: true)));
+      await pass(const Duration(seconds: 1));
+      await playback.togglePlayPause();
+      page.report(WebPlayerStateChanged(song('a', seconds: 2)));
+      await pass(const Duration(seconds: 1));
+      expect(page.calls, <String>['pause', 'resume']);
+
+      gate.complete();
+      await plays;
+      await pass(const Duration(seconds: 10));
+      expect(page.calls, <String>['pause', 'resume']);
+      expect(player().trackUri, 'spotify:track:s0');
+      expect(player().isPaused, isFalse);
+    });
+
+    test('a chosen song the user paused stays paused', () async {
+      final (Completer<void> gate, Future<bool> plays) = await goOn();
+      await playback.play(b);
+      await playback.togglePlayPause();
+      page.report(WebPlayerStateChanged(song('b', seconds: 1, paused: true)));
+      await pass(const Duration(seconds: 1));
+      final int sent = sentPlays().length;
+      gate.complete();
+      await plays;
+      await pass(const Duration(seconds: 10));
+
+      expect(sentPlays(), hasLength(sent));
+      expect(page.calls, <String>['pause', 'pause']);
+    });
+
+    test('a song reached with ⏭ since plays on, not the one chosen '
+        'first', () async {
+      final (Completer<void> gate, Future<bool> plays) = await goOn();
+      await playback.play(
+        const PlayRequest.trackList(<String>[
+          'spotify:track:b',
+          'spotify:track:c',
+        ], index: 0),
+      );
+      await playback.skipNext();
+      page.report(WebPlayerStateChanged(song('c')));
+      await pass(const Duration(seconds: 1));
+      gate.complete();
+      await plays;
+      await pass(const Duration(seconds: 10));
+
+      expect(player().trackUri, 'spotify:track:c');
+      expect(
+        sentPlays().last,
+        '{"uris":["spotify:track:b","spotify:track:c"],'
+        '"offset":{"position":1},"position_ms":1000}',
+      );
+    });
+
+    test('a song reached with ⏭ alone plays on too', () async {
+      final (Completer<void> gate, Future<bool> plays) = await goOn();
+      await playback.skipNext();
+      page.report(WebPlayerStateChanged(song('c', context: 'spotify:album:x')));
+      await pass(const Duration(seconds: 1));
+      gate.complete();
+      await plays;
+      await pass(const Duration(seconds: 10));
+
+      expect(player().trackUri, 'spotify:track:c');
+      expect(sentPlays().last, contains('spotify:album:x'));
+    });
+
+    test('once it is over, the list showing again changes nothing', () async {
+      final (Completer<void> gate, Future<bool> plays) = await goOn();
+      gate.complete();
+      await plays;
+      await playback.play(b);
+      await pass(const Duration(seconds: 10));
+      requests.clear();
+      page.report(WebPlayerStateChanged(song('s0')));
+      await pass(const Duration(seconds: 10));
+      expect(requests, isEmpty);
+    });
+  });
 
   group('a selection', () {
     test('loads the player and plays on it, once it shows', () async {

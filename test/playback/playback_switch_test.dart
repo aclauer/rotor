@@ -18,7 +18,11 @@ import 'package:rotor/src/playback/spotify_web_player.dart';
 import 'package:rotor/src/playback/web_player.dart';
 import 'package:rotor/src/settings/play_in_rotor.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/similar/similar_playback.dart';
+import 'package:rotor/src/similar/similar_songs.dart';
+import 'package:rotor/src/similar/song_name.dart';
 import 'package:rotor/src/spotify/spotify_devices.dart';
+import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_profile.dart';
 import 'package:rotor/src/spotify/spotify_web_api.dart';
 
@@ -31,6 +35,25 @@ import 'now_playing_activity_test.dart'
     show FakeBackgroundKeepalive, FakeNowPlayingActivity;
 
 const PlayRequest _song = PlayRequest.track('spotify:track:a');
+const String _album = 'spotify:album:album';
+const Duration _length = Duration(minutes: 3);
+
+/// Finds five songs at once.
+class _FakeSimilarSongs implements SimilarSongsSource {
+  @override
+  Future<List<SimilarSong>> find(
+    SongName song, {
+    required Cancellation cancelled,
+  }) async => <SimilarSong>[
+    for (int i = 0; i < 5; i++)
+      SimilarSong(
+        uri: 'spotify:track:like$i',
+        title: 'Like $i',
+        artist: 'Artist $i',
+      ),
+  ];
+}
+
 const PlayRequest _episode = PlayRequest.track('spotify:episode:e');
 
 PlayerState _playerState(String uri) => PlayerState(
@@ -316,6 +339,183 @@ void main() {
     test('without the permission', () async {
       auth.scopes = const <String>{'user-library-read'};
       await expectUntouched();
+    });
+  });
+
+  group('similar songs', () {
+    const PlayRequest chosen = PlayRequest.inContext(
+      contextUri: _album,
+      trackUri: 'spotify:track:one',
+      similarTo: SongName(title: 'one', artists: <String>['Artist']),
+    );
+    late SimilarPlayback similar;
+
+    setUpInFakeTime(() {
+      similar = SimilarPlayback(
+        playback,
+        source: _FakeSimilarSongs(),
+        playable: (List<SimilarSong> songs, _) async => songs,
+        albumSongs: (_) async => <SpotifyTrack>[
+          for (final String title in <String>['one', 'two', 'three'])
+            SpotifyTrack(
+              id: title,
+              uri: 'spotify:track:$title',
+              name: title,
+              duration: _length,
+            ),
+        ],
+        isOn: () => true,
+        changes: settings,
+      );
+    });
+
+    WebPlayerStateChanged plays(String title) => WebPlayerStateChanged(
+      WebPlayerState(
+        uri: 'spotify:track:$title',
+        contextUri: _album,
+        name: title,
+        artists: const <String>['Artist'],
+        albumName: 'Album',
+        position: Duration.zero,
+        duration: _length,
+        isPaused: false,
+      ),
+    );
+
+    /// Plays the chosen song in Rotor until its end, and forgets the
+    /// commands.
+    Future<void> playInRotor() async {
+      showsNothing = true;
+      final Future<void> played = similar.play(chosen);
+      await pass(const Duration(milliseconds: 100));
+      page.report(plays('one'));
+      await played;
+      await pass(_length);
+      expect(sent, <String>['/play rotor-device']);
+      sent.clear();
+      steps.clear();
+      page.calls.clear();
+    }
+
+    /// That neither another player nor the user noticed anything.
+    void expectNothingElse() {
+      expect(spotifyApp.commands, isEmpty);
+      expect(steps, isEmpty);
+      expect(page.calls, isEmpty);
+      expect(errors, isEmpty);
+    }
+
+    testLoggedIn('go on in Rotor', () async {
+      await playInRotor();
+      showsNothing = false;
+      page.report(plays('two'));
+      await pass(const Duration(seconds: 10));
+
+      expect(sent, <String>['/play rotor-device']);
+      expectNothingElse();
+    });
+
+    testLoggedIn('leave the album alone when Rotor\'s player fails', () async {
+      for (final void Function() fail in <void Function()>[
+        () => refusesPlay = true,
+        () => playsFail = true,
+        () => isOffline = true,
+      ]) {
+        refusesPlay = playsFail = isOffline = false;
+        await playInRotor();
+        fail();
+        page.report(plays('two'));
+        await pass(const Duration(seconds: 30));
+
+        expect(sent.length, lessThanOrEqualTo(1));
+        expect(playing(), 'spotify:track:two');
+        expectNothingElse();
+        sent.clear();
+      }
+    });
+
+    testLoggedIn('never load a player that is gone', () async {
+      await playInRotor();
+      page.report(plays('two'));
+      page.report(const WebPlayerNotReady());
+      await pass(const Duration(seconds: 2));
+
+      expect(sent, isEmpty);
+      expectNothingElse();
+    });
+
+    testLoggedIn('a pause as the next song begins wins', () async {
+      await playInRotor();
+      shuffleDelay = const Duration(milliseconds: 500);
+      page.report(plays('two'));
+      await pass(const Duration(milliseconds: 100));
+      await similar.togglePlayPause();
+      await pass(const Duration(seconds: 10));
+
+      expect(sent, isEmpty);
+      expect(page.calls, <String>['pause']);
+    });
+
+    group('on a speaker', () {
+      Map<String, Object?> onSpeaker(
+        String title, {
+        bool isPlaying = true,
+        Duration at = Duration.zero,
+      }) => <String, Object?>{
+        ...playingOn('Kitchen', isPlaying: isPlaying),
+        'progress_ms': at.inMilliseconds,
+        'context': <String, Object?>{'uri': _album},
+        'item': <String, Object?>{
+          'uri': 'spotify:track:$title',
+          'name': title,
+          'type': 'track',
+          'duration_ms': _length.inMilliseconds,
+          'artists': <Object>[
+            <String, Object?>{'name': 'Artist'},
+          ],
+        },
+      };
+
+      /// Plays the chosen song on the speaker until its end.
+      Future<void> playOnSpeaker() async {
+        elsewhere = onSpeaker('one');
+        await similar.play(chosen);
+        await pass(const Duration(seconds: 2));
+        elsewhere = onSpeaker('one', at: _length - const Duration(seconds: 4));
+        await pass(const Duration(seconds: 7));
+        expect(sent, <String>['/play other']);
+        sent.clear();
+        steps.clear();
+        page.calls.clear();
+      }
+
+      testLoggedIn('go on there', () async {
+        await playOnSpeaker();
+        elsewhere = onSpeaker('two');
+        await pass(const Duration(seconds: 10));
+
+        expect(sent, <String>['/play other']);
+        expectNothingElse();
+      });
+
+      testLoggedIn('leave a speaker alone that has just stopped', () async {
+        await playOnSpeaker();
+        elsewhere = onSpeaker('two');
+        // It's stopped once Rotor has heard of the next song.
+        late final void Function() stop;
+        stop = () {
+          if (playing() == 'spotify:track:two') {
+            playback.state.removeListener(stop);
+            elsewhere = onSpeaker('two', isPlaying: false);
+          }
+        };
+        playback.state.addListener(stop);
+        await pass(const Duration(seconds: 30));
+
+        expect(playing(), 'spotify:track:two');
+        expect(sent, isEmpty);
+        expectNothingElse();
+      });
     });
   });
 
