@@ -15,10 +15,12 @@ import 'package:rotor/src/stats/charts/chart_screen.dart';
 import 'package:rotor/src/stats/charts/chart_views.dart';
 
 import '../test/support/phones.dart';
+import 'play_in_rotor_journeys.dart';
 import 'support/fake_catalog.dart';
 import 'support/fake_spotify.dart';
 import 'support/frame_keeper.dart';
 import 'support/rotor_robot.dart';
+import 'web_player_page.dart';
 
 /// Journeys through the whole app, against a made-up Spotify.
 ///
@@ -29,6 +31,10 @@ void main() {
   // The app draws and moves on by itself, as it does for a person.
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
   FrameKeeper.start(binding);
+
+  // First, before any app that could load a page of its own.
+  group("the web player's page", webPlayerPageTests);
+  group('Play in Rotor:', playInRotorJourneys);
 
   String nameOf(Object? track) => FakeCatalog.nameOf(track! as Json);
 

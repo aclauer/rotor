@@ -17,6 +17,9 @@ class FakeWebPlayer implements WebPlayer {
   /// The device ID [load] gets ready with, or null to not get ready.
   String? readyAs = 'rotor-device';
 
+  /// Whether each new player fails to start, at once.
+  bool failsToStart = false;
+
   /// Whether commands answer as if the player were gone.
   bool answerNotReady = false;
 
@@ -82,7 +85,13 @@ class FakeWebPlayer implements WebPlayer {
     }
     this.accessToken = accessToken;
     final int load = ++_loads;
-    if (readyAs case final String id) {
+    if (failsToStart) {
+      Timer.run(() {
+        if (load == _loads) {
+          report(const WebPlayerFailed(WebPlayerError.start));
+        }
+      });
+    } else if (readyAs case final String id) {
       // The page takes a while, so its events come after this returns.
       Timer.run(() {
         if (load == _loads) {
@@ -129,4 +138,10 @@ class FakeWebPlayer implements WebPlayer {
 
   @override
   Future<bool> isSoundInUse() async => soundInUse;
+
+  /// What [isOffline] answers.
+  bool offline = false;
+
+  @override
+  Future<bool> isOffline() async => offline;
 }
