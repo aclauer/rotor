@@ -9,6 +9,7 @@ import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/shuffle_list.dart';
+import 'package:rotor/src/library/smart_playlists.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/now_playing/now_playing_screen.dart';
@@ -19,6 +20,7 @@ import 'package:rotor/src/screens/hold_hint.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
+import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 
 import '../spotify/fakes.dart';
@@ -54,13 +56,18 @@ SpotifyAlbum _album(String id, String name, {int? songs}) => SpotifyAlbum(
   totalTracks: songs,
 );
 
-SpotifyPlaylist _playlist(String id, String name, {String owner = 'me'}) =>
-    SpotifyPlaylist(
-      id: id,
-      uri: 'spotify:playlist:$id',
-      name: name,
-      ownerId: owner,
-    );
+SpotifyPlaylist _playlist(
+  String id,
+  String name, {
+  String owner = 'me',
+  int? songs,
+}) => SpotifyPlaylist(
+  totalItems: songs,
+  id: id,
+  uri: 'spotify:playlist:$id',
+  name: name,
+  ownerId: owner,
+);
 
 List<SpotifyTrack> _songs(int count) => <SpotifyTrack>[
   for (int i = 1; i <= count; i++) fakeTrack('Song $i', artist: 'The Fakes'),
@@ -82,8 +89,18 @@ FakeSpotifyLibrary _library({int pageSize = 50}) => FakeSpotifyLibrary(
   artistAlbumLists: <String, List<SpotifyAlbum>>{
     'art1': <SpotifyAlbum>[_album('unsaved', 'Unsaved', songs: 9)],
   },
-  playlistList: <SpotifyPlaylist>[_playlist('mine', 'Mine')],
-  playlistItems: <String, List<SpotifyTrack>>{'mine': _songs(3)},
+  playlistList: <SpotifyPlaylist>[
+    _playlist('mine', 'Mine'),
+    _playlist('theirs', 'Theirs', owner: 'someone'),
+    _playlist('short', 'Short', songs: 1),
+    // It has more songs than when the playlists loaded.
+    _playlist('grown', 'Grown', songs: 1),
+    _playlist('empty', 'Their Empty', owner: 'someone', songs: 0),
+  ],
+  playlistItems: <String, List<SpotifyTrack>>{
+    'mine': _songs(3),
+    'grown': _songs(3),
+  },
   showList: <SpotifyShow>[
     SpotifyShow(id: 'show', uri: 'spotify:show:show', name: 'A Show'),
   ],
@@ -217,9 +234,90 @@ void main() {
     });
   }
 
+  for (final (String name, String uri) in <(String, String)>[
+    ('Mine', 'spotify:playlist:mine'),
+    // Spotify won't share its songs.
+    ('Theirs', 'spotify:playlist:theirs'),
+  ]) {
+    testWidgets('holding the playlist $name offers only to shuffle it', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await go(tester, <String>['Music', 'Playlists']);
+      await highlight(tester, name);
+      await holdCenter(tester);
+      expect(_title(tester), name);
+      expect(_titles(tester), <String>[ShuffleList.title]);
+      // The hold itself plays nothing, and nothing of it loads.
+      expect(playback.requests, isEmpty);
+      expect(library.calls['isInLibrary'], isNull);
+      expect(library.calls['playlistTracks'], isNull);
+
+      await pressCenter(tester);
+      expect(playback.requests, <PlayRequest>[PlayRequest.shuffle(uri)]);
+      expect(_title(tester), 'Now Playing');
+
+      await finish(tester);
+      await pressMenu(tester);
+      expect(_title(tester), 'Playlists');
+      expect(_titles(tester)[_selected(tester)], name);
+    });
+  }
+
+  testWidgets('holding a playlist known to have one song opens it', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await go(tester, <String>['Music', 'Playlists']);
+    await highlight(tester, 'Short');
+    await holdCenter(tester);
+    expect(_title(tester), 'Short');
+    expect(_titles(tester), isNot(contains(ShuffleList.title)));
+  });
+
+  testWidgets('holding a playlist that is not shared and known to be empty is '
+      'a press', (WidgetTester tester) async {
+    await start(tester);
+    await go(tester, <String>['Music', 'Playlists']);
+    await highlight(tester, 'Their Empty');
+    await holdCenter(tester);
+    expect(playback.requests, <PlayRequest>[
+      const PlayRequest.context('spotify:playlist:empty'),
+    ]);
+    await finish(tester);
+  });
+
+  testWidgets('logging out with a playlist\'s options open says so', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await go(tester, <String>['Music', 'Playlists']);
+    await highlight(tester, 'Mine');
+    await holdCenter(tester);
+    await spotify.account.logOut();
+    await tester.pumpAndSettle();
+
+    expect(_title(tester), 'Mine');
+    expect(_titles(tester), isEmpty);
+    expect(find.text(const SpotifyNotLoggedIn().message), findsOneWidget);
+    await pressCenter(tester);
+    expect(playback.requests, isEmpty);
+  });
+
+  testWidgets('holding a smart playlist opens it, as a press does', (
+    WidgetTester tester,
+  ) async {
+    await start(tester);
+    await go(tester, <String>['Music', 'Playlists']);
+    await holdCenter(tester);
+    expect(_title(tester), SmartPlaylists.recentlyAddedTitle);
+    expect(_titles(tester), isEmpty);
+  });
+
   for (final (List<String> path, String uri) in <(List<String>, String)>[
     kinds['an artist']!,
     kinds['an album']!,
+    kinds['a playlist']!,
   ]) {
     testWidgets('holding Shuffle on ${path.last} opens its options, as the '
         'hint says', (WidgetTester tester) async {
@@ -232,7 +330,7 @@ void main() {
       await holdCenter(tester);
       expect(_title(tester), path.last);
       expect(_titles(tester).take(2), <String>[
-        GetInfo.title,
+        if (uri != 'spotify:playlist:mine') GetInfo.title,
         ShuffleList.title,
       ]);
       expect(playback.requests, isEmpty);
@@ -254,13 +352,13 @@ void main() {
     WidgetTester tester,
   ) async {
     await start(tester, settings: RotorSettings.inMemory());
-    await go(tester, kinds['a playlist']!.$1);
+    await go(tester, <String>['Music', 'Playlists', 'Grown']);
     await highlight(tester, ShuffleList.title);
     await tester.pump(HoldHint.rest);
     expect(find.text(HoldHint.text), findsNothing);
 
     await holdCenter(tester);
-    expect(_title(tester), 'Mine');
+    expect(_title(tester), 'Grown');
     expect(_titles(tester).first, ShuffleList.title);
     expect(playback.requests, isEmpty);
     // A press still shuffles.
@@ -704,6 +802,7 @@ void main() {
         ('playlist', kinds['a playlist']!.$1, false),
         ('album', kinds['an album']!.$1, false),
         ('album_options', kinds['an album']!.$1, true),
+        ('playlist_options', kinds['a playlist']!.$1, true),
       ]) {
     testWidgets(
       'golden Shuffle, $name',
