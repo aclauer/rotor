@@ -120,6 +120,7 @@ class ListItem {
     this._showsChevron,
     this.hidden = false,
     this.toggles,
+    this.beforeTurningOn,
     this.art,
     this.showsChoiceOf,
     this.chooses,
@@ -130,6 +131,7 @@ class ListItem {
     this.dropsDetail = false,
     this.titleFirst = false,
     this.explicit = false,
+    this.ignoresHold = false,
   }) : assert(
          !startsPlayback ||
              (opens == null && _showsChevron != true && !checked),
@@ -141,6 +143,10 @@ class ListItem {
              (opens == null && detail == null && onSelect == null),
          'A toggle row shows its setting as its detail, opens nothing and '
          'has no onSelect.',
+       ),
+       assert(
+         beforeTurningOn == null || toggles != null,
+         'Only a toggle row turns something on.',
        ),
        assert(
          showsChoiceOf == null || detail == null,
@@ -175,12 +181,14 @@ class ListItem {
     titleFirst: titleFirst,
     hidden: hidden,
     toggles: toggles,
+    beforeTurningOn: beforeTurningOn,
     art: art,
     showsChoiceOf: showsChoiceOf,
     chooses: chooses,
     checked: checked,
     startsPlayback: startsPlayback,
     explicit: explicit,
+    ignoresHold: ignoresHold,
   );
 
   /// Optional short text on the right of the row, such as a count or a
@@ -202,8 +210,14 @@ class ListItem {
 
   /// Called with the list screen's context when the center button is held
   /// on the row, such as to open options for it. Without it, holding the
-  /// button and letting go is an ordinary press.
+  /// button and letting go is an ordinary press, unless the row
+  /// [ignoresHold].
   final void Function(BuildContext context)? onHold;
+
+  /// Whether holding the center button does nothing on a row without an
+  /// [onHold], rather than being an ordinary press. For a row that starts
+  /// music, which someone looking for options doesn't ask for.
+  final bool ignoresHold;
 
   final bool? _showsChevron;
 
@@ -221,6 +235,10 @@ class ListItem {
   /// setting as its detail text, On or Off, and the center button turns it
   /// the other way, with one tick.
   final BoolSetting? toggles;
+
+  /// Called with the list screen's context before [toggles] turns on, such
+  /// as to ask for a permission. It stays off if this answers false.
+  final Future<bool> Function(BuildContext context)? beforeTurningOn;
 
   /// The row's image for the art panel, such as an album cover, or null
   /// for a menu row, which shows what's playing instead. See
@@ -346,6 +364,7 @@ class ListRows {
     this.emptyMessage,
     this.note,
     this.order = 0,
+    this.start = 0,
     this.letters,
   }) : assert(
          letters == null || letters.length == items.length,
@@ -398,9 +417,13 @@ class ListRows {
   final String? note;
 
   /// Which order the rows are in. A source that puts its rows in a new
-  /// order changes it, and the list screen then goes back to the first
-  /// row, so the highlight never lands on a different item.
+  /// order changes it, and the list screen then goes back to the [start], so
+  /// the highlight never lands on a different item.
   final int order;
+
+  /// The row the highlight starts on, when the list opens and in a new
+  /// [order]. The rows above it are in view then.
+  final int start;
 
   /// The letter each row is filed under, one per item, for a list in
   /// alphabetical order, or null for a list in any other order. While the
@@ -418,6 +441,7 @@ class ListRows {
           emptyMessage: emptyMessage,
           note: note,
           order: order,
+          start: start,
           letters: letters,
         );
 }
@@ -456,10 +480,11 @@ abstract interface class ListSource implements ValueListenable<ListRows> {
 }
 
 /// A [ListSource] of fixed rows, such as a menu. It leaves out
-/// [ListItem.hidden] rows.
+/// [ListItem.hidden] rows. It can have a [ListRows.note].
 class StaticListSource implements ListSource {
-  StaticListSource(List<ListItem> items)
+  StaticListSource(List<ListItem> items, {String? note})
     : value = ListRows(
+        note: note,
         items: List<ListItem>.unmodifiable(
           items.where((ListItem item) => !item.hidden),
         ),

@@ -14,11 +14,16 @@ import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/lyrics/lrclib.dart';
 import 'package:rotor/src/lyrics/lyrics_library.dart';
+import 'package:rotor/src/playback/connect_playback.dart';
 import 'package:rotor/src/playback/home_widget.dart';
 import 'package:rotor/src/playback/now_playing_activity.dart';
+import 'package:rotor/src/playback/playback.dart';
+import 'package:rotor/src/playback/playback_switch.dart';
+import 'package:rotor/src/playback/rotor_playback.dart';
 import 'package:rotor/src/playback/spotify_playback.dart';
 import 'package:rotor/src/playback/spotify_remote.dart';
 import 'package:rotor/src/playback/spotify_web_player.dart';
+import 'package:rotor/src/playback/web_player.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/settings/settings_store.dart';
@@ -27,6 +32,7 @@ import 'package:rotor/src/spotify/spotify_config.dart';
 import 'package:rotor/src/spotify/spotify_devices.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_profile.dart';
+import 'package:rotor/src/spotify/spotify_queue.dart';
 import 'package:rotor/src/spotify/spotify_search.dart';
 import 'package:rotor/src/spotify/spotify_stats.dart';
 import 'package:rotor/src/spotify/spotify_web_api.dart';
@@ -60,14 +66,27 @@ Future<void> main() async {
     requestTimeout: const Duration(milliseconds: 1500),
     maxRateLimitRetries: 0,
   );
+  final ArtCache art = ArtCache.http(httpClient);
   final RotorSpotify spotify = RotorSpotify(
     account: account,
     library: SpotifyWebLibrary(api),
     quickLibrary: SpotifyWebLibrary(playbackApi),
     search: SpotifyWebSearch(api),
     stats: SpotifyWebStats(api),
-    art: ArtCache.http(httpClient),
+    art: art,
     devices: SpotifyWebDevices(api),
+    queue: SpotifyWebQueue(
+      api,
+      // Its own client: it never waits after a rate limit, so a song isn't
+      // added long after it was asked for, but it leaves a weak signal time
+      // to answer, since an unanswered song may have been added or not.
+      commands: SpotifyWebApi(
+        auth: auth,
+        httpClient: httpClient,
+        requestTimeout: const Duration(seconds: 5),
+        maxRateLimitRetries: 0,
+      ),
+    ),
     historyStore: SharedPreferencesHistoryStore(),
     albumOfTheDayStore: SharedPreferencesAlbumOfTheDayStore(),
   );
@@ -76,7 +95,7 @@ Future<void> main() async {
   // Where there's no Spotify bridge (Android), every command fails
   // with "Spotify isn't available on this device."
   late final NowPlayingActivityController activityController;
-  final SpotifyPlayback playback = SpotifyPlayback(
+  final SpotifyPlayback spotifyApp = SpotifyPlayback(
     remote: MethodChannelSpotifyRemote(),
     auth: auth,
     clientId: SpotifyConfig.clientId,
@@ -89,10 +108,10 @@ Future<void> main() async {
   // Spotify plays episodes at the speed chosen in Settings, from the start
   // and whenever it changes.
   void followPodcastSpeed() =>
-      playback.podcastSpeed = settings.podcastSpeed.value;
+      spotifyApp.podcastSpeed = settings.podcastSpeed.value;
   followPodcastSpeed();
   settings.addListener(followPodcastSpeed);
-  unawaited(account.start());
+  final Future<void> loginLoaded = account.start();
   final ValueNotifier<bool> loggedIn = ValueNotifier<bool>(account.isLoggedIn);
   account.addListener(() => loggedIn.value = account.isLoggedIn);
   final LyricsLibrary lyrics = LyricsLibrary(
@@ -107,6 +126,62 @@ Future<void> main() async {
     onStateChange: (AppLifecycleState state) =>
         inForeground.value = state == AppLifecycleState.resumed,
   );
+  // Playing in Rotor itself, or on a speaker: nothing here is used while the
+  // setting is off.
+  final SpotifyWebApi deviceApi = SpotifyWebApi(
+    auth: auth,
+    httpClient: httpClient,
+    requestTimeout: const Duration(seconds: 4),
+    maxRateLimitRetries: 0,
+  );
+  final SpotifyWebPlayer devicePlayer = SpotifyWebPlayer(
+    api: deviceApi,
+    devices: phoneDevice,
+    timeout: RotorPlayback.playTimeout,
+    triesCollections: true,
+  );
+  final PlaybackSwitch playback = PlaybackSwitch(
+    spotifyApp: spotifyApp,
+    releaseSpotifyApp: spotifyApp.release,
+    showSpotifyApp: spotifyApp.showWhatPlays,
+    rotor: RotorPlayback(
+      player: WebViewWebPlayer(),
+      web: devicePlayer,
+      devices: SpotifyWebDevices(deviceApi),
+      accessToken: auth.accessToken,
+      loadImage: art.load,
+      inForeground: inForeground,
+      beforeLoad: () async {
+        // The hold first, so it's never later than what ends it.
+        final Future<void> held = activityController.hold();
+        // The page needs the app's window, and the first screen comes first.
+        await WidgetsBinding.instance.waitUntilFirstFrameRasterized;
+        await held.timeout(PlaybackSwitch.holdTimeout, onTimeout: () {});
+      },
+    ),
+    connect: ConnectPlayback(
+      api: deviceApi,
+      covers: art,
+      playOn:
+          (
+            PlayRequest request,
+            String deviceId, {
+            required bool Function() isWanted,
+          }) async {
+            await devicePlayer.playOrThrow(
+              request,
+              deviceId,
+              isWanted: isWanted,
+            );
+            return true;
+          },
+      inForeground: inForeground,
+    ),
+    playsInRotor: PlaysInRotor(settings: settings, account: account),
+    inForeground: inForeground,
+    hold: () => activityController.hold(),
+    letGo: () => activityController.release(),
+  );
   activityController = NowPlayingActivityController(
     playback: playback,
     activity: const MethodChannelNowPlayingActivity(),
@@ -114,6 +189,7 @@ Future<void> main() async {
     settings: settings,
     loggedIn: loggedIn,
     inForeground: inForeground,
+    controls: spotifyApp.hasCommands,
   );
   final MethodChannelHomeWidget homeWidget = MethodChannelHomeWidget();
   // Kept for the app's life, like the playback it follows.
@@ -121,7 +197,7 @@ Future<void> main() async {
     playback: playback,
     widget: homeWidget,
     loggedIn: loggedIn,
-    refresh: playback.refresh,
+    refresh: spotifyApp.refresh,
   );
   // Kept for the app's life, like the account they follow.
   final AppForeground foreground = AppForeground();
@@ -145,6 +221,11 @@ Future<void> main() async {
       clickSound: clickSound,
       nowPlayingRequests: homeWidget.taps,
     ),
+  );
+  // Music may play in Spotify already. Asked after the first frame, so it
+  // doesn't slow startup, and once the login tells who is in charge.
+  WidgetsBinding.instance.addPostFrameCallback(
+    (_) => unawaited(loginLoaded.then((_) => playback.showWhatPlays())),
   );
   // Loads the sound and sets up the audio session after the first frame, so
   // it doesn't slow startup. Nobody turns the wheel that soon, so the first

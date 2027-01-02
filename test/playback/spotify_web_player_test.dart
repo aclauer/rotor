@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart' hide test;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -428,6 +429,33 @@ void main() {
       );
     });
 
+    test('plays the track on its own when only a position that is not certain '
+        'is left', () async {
+      await devices.remember('phone-1', 'Phone');
+      spotify.refusesUriOffset = true;
+
+      for (final int? index in <int?>[3, null]) {
+        spotify.calls.clear();
+        await player.play(
+          PlayRequest.inContext(
+            contextUri: 'spotify:album:a',
+            trackUri: 'spotify:track:t',
+            index: index,
+            isIndexCertain: false,
+          ),
+        );
+
+        expect(
+          spotify.calls.where((String call) => call.startsWith(playUrl)),
+          <String>[
+            '$playUrl {"context_uri":"spotify:album:a",'
+                '"offset":{"uri":"spotify:track:t"}}',
+            '$playUrl {"uris":["spotify:track:t"]}',
+          ],
+        );
+      }
+    });
+
     test('a track in the list more than once starts at its position', () async {
       await devices.remember('phone-1', 'Phone');
 
@@ -467,6 +495,8 @@ void main() {
       await player.play(const PlayRequest.track('spotify:episode:e'));
 
       expect(spotify.calls, <String>[
+        // A whole context plays in order. A track leaves shuffle as it is.
+        shuffleOff,
         '$playUrl {"context_uri":"spotify:album:a"}',
         '$playUrl {"uris":["spotify:episode:e"]}',
       ]);
@@ -1095,7 +1125,11 @@ void main() {
           await player.play(shuffle(queue), deviceId: 'phone-1'),
           WebPlayPath.givenDevice,
         );
-        expect(spotify.calls, <String>[shuffleOn, playMine]);
+        expect(spotify.calls, <String>[
+          shuffleOn,
+          // Where to start is said, unlike for the phone.
+          playMine.replaceFirst('}', ',"position_ms":0}'),
+        ]);
 
         spotify.calls.clear();
         expect(await player.play(shuffle(queue), deviceId: 'gone'), isNull);
@@ -1273,6 +1307,7 @@ void main() {
     late List<PlaybackError> errors;
     late List<String> logs;
     late DebugPrintCallback originalDebugPrint;
+    late StreamController<AppLifecycleState> lifecycle;
 
     setUp(() {
       remote = FakeSpotifyRemote();
@@ -1287,8 +1322,10 @@ void main() {
     });
 
     setUpInFakeTime(() {
+      lifecycle = StreamController<AppLifecycleState>.broadcast(sync: true);
       playback = SpotifyPlayback(
         remote: remote,
+        appLifecycle: lifecycle.stream,
         auth: auth,
         clientId: 'client',
         redirectUri: Uri.parse('rotor-dev://callback'),
@@ -1320,6 +1357,307 @@ void main() {
         'Playback: played through the Web API on the saved device',
       ]);
       expect(errors, isEmpty);
+    });
+
+    group('music that plays already', () {
+      const String ask = 'GET /v1/me/player';
+
+      Map<String, Object?> music({
+        bool playing = true,
+        String type = 'Smartphone',
+      }) => <String, Object?>{
+        ..._playing('spotify:track:a', type: type),
+        'is_playing': playing,
+      };
+
+      void leave() => <AppLifecycleState>[
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ].forEach(lifecycle.add);
+
+      void comeBack() => <AppLifecycleState>[
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ].forEach(lifecycle.add);
+
+      setUp(() async {
+        await devices.remember('phone-1', 'Phone');
+        spotify.player = music();
+      });
+
+      test('shows, without a switch, a play or a command', () async {
+        await playback.showWhatPlays();
+        await pumpEventQueue();
+
+        expect(spotify.calls, <String>[ask]);
+        expect(remote.calls, <String>['isSpotifyInstalled', 'connect']);
+        expect(remote.playerStateCalls, 1);
+        expect(playback.state.value.connection, PlaybackConnection.connected);
+        // So neither the Live Activity nor the keepalive starts.
+        expect(playback.hasCommands.value, isFalse);
+
+        await playback.skipNext();
+        expect(playback.hasCommands.value, isTrue);
+      });
+
+      test('stays unknown when Spotify can\'t be reached', () async {
+        remote.running = false;
+
+        await playback.showWhatPlays();
+        await pumpEventQueue();
+
+        expect(remote.calls, <String>['isSpotifyInstalled', 'connect']);
+        expect(
+          playback.state.value.connection,
+          PlaybackConnection.disconnected,
+        );
+        expect(errors, isEmpty);
+      });
+
+      for (final (String name, Map<String, Object?>? player)
+          in <(String, Map<String, Object?>?)>[
+            ('nothing is loaded', null),
+            ('music is paused', music(playing: false)),
+            ('a speaker plays', music(type: 'Speaker')),
+          ]) {
+        test('is only asked for when $name', () async {
+          spotify.player = player;
+
+          await playback.showWhatPlays();
+          await pumpEventQueue();
+
+          expect(spotify.calls, <String>[ask]);
+          expect(remote.calls, isEmpty);
+        });
+      }
+
+      test('isn\'t taken from another phone', () async {
+        await devices.remember('phone-2', 'My Phone');
+
+        await playback.showWhatPlays();
+        await pumpEventQueue();
+
+        expect(remote.calls, isEmpty);
+      });
+
+      test('isn\'t asked for without a saved phone or a login', () async {
+        auth.loggedIn = false;
+        await playback.showWhatPlays();
+        auth.loggedIn = true;
+        await devices.forget();
+        await playback.showWhatPlays();
+        await pumpEventQueue();
+
+        expect(spotify.calls, isEmpty);
+        expect(remote.calls, isEmpty);
+      });
+
+      for (final (String name, Future<void> Function() change)
+          in <(String, Future<void> Function())>[
+            (
+              'a logout',
+              () async {
+                auth.loggedIn = false;
+                await devices.forget();
+              },
+            ),
+            ('leaving Rotor', () async => leave()),
+          ]) {
+        test('is dropped after $name meanwhile', () async {
+          final Completer<void> hang = Completer<void>();
+          spotify.hangNext = hang;
+          final Future<void> asked = playback.showWhatPlays();
+          await pumpEventQueue();
+
+          await change();
+          hang.complete();
+          await asked;
+          await pumpEventQueue();
+
+          expect(remote.calls, isEmpty);
+          expect(errors, isEmpty);
+        });
+      }
+
+      test('nothing happens without an answer', () async {
+        spotify.hangNext = Completer<void>();
+        await playback.showWhatPlays();
+        await pumpEventQueue();
+
+        expect(remote.calls, isEmpty);
+        expect(errors, isEmpty);
+      });
+
+      test('a command that comes first doesn\'t wait and isn\'t '
+          'doubled', () async {
+        final Completer<void> hang = Completer<void>();
+        spotify.hangNext = hang;
+        final Future<void> asked = playback.showWhatPlays();
+        await pumpEventQueue();
+
+        await playback.skipNext();
+        expect(remote.calls.last, 'skipNext');
+        final int calls = remote.calls.length;
+
+        hang.complete();
+        await asked;
+        await pumpEventQueue();
+        expect(remote.calls, hasLength(calls));
+      });
+
+      test('a command waits only a moment for a connection that hangs, and '
+          'opens nothing', () async {
+        remote.connectGate = Completer<void>();
+        await playback.showWhatPlays();
+        await pumpEventQueue();
+        expect(remote.calls.last, 'connect');
+
+        final Stopwatch watch = clock.stopwatch()..start();
+        remote.connectGate = null;
+        await playback.skipNext();
+
+        expect(watch.elapsed, SpotifyPlayback.showTimeout);
+        expect(remote.calls.skip(2), <String>[
+          'isSpotifyInstalled',
+          'connect',
+          'skipNext',
+        ]);
+        expect(errors, isEmpty);
+      });
+
+      test('counts as unused again after Rotor was used earlier', () async {
+        PlayerState state({required bool paused}) => PlayerState(
+          trackUri: 'spotify:track:a',
+          trackName: 'A',
+          artistName: 'Artist',
+          albumName: 'Album',
+          position: Duration.zero,
+          duration: const Duration(minutes: 3),
+          isPaused: paused,
+        );
+        Future<void> awayAndBack() async {
+          leave();
+          comeBack();
+          await Future<void>.delayed(const Duration(minutes: 1));
+        }
+
+        lifecycle.add(AppLifecycleState.resumed);
+        await playback.play(const PlayRequest.track('spotify:track:a'));
+        expect(playback.hasCommands.value, isTrue);
+
+        // A plain reconnect goes on with what Rotor started.
+        await awayAndBack();
+        expect(playback.state.value.connection, PlaybackConnection.connected);
+        expect(playback.hasCommands.value, isTrue);
+
+        // Later, nothing plays and Spotify lets go of the connection.
+        remote.report(state(paused: true));
+        await pumpEventQueue();
+        remote.dropConnection();
+        await pumpEventQueue();
+        final List<bool> whileConnected = <bool>[];
+        playback.state.addListener(() {
+          if (playback.state.value.connection == PlaybackConnection.connected) {
+            whileConnected.add(playback.hasCommands.value);
+          }
+        });
+
+        // Music that was started elsewhere shows, as if Rotor wasn't used,
+        // from the first state on.
+        await awayAndBack();
+        expect(playback.state.value.connection, PlaybackConnection.connected);
+        expect(whileConnected, isNotEmpty);
+        expect(whileConnected, everyElement(isFalse));
+
+        await playback.skipNext();
+        expect(playback.hasCommands.value, isTrue);
+      });
+
+      test('still counts as unused when the connection comes late', () async {
+        await playback.skipNext();
+        remote.dropConnection();
+        await pumpEventQueue();
+        expect(playback.hasCommands.value, isTrue);
+
+        final Completer<void> gate = remote.connectGate = Completer<void>();
+        await playback.showWhatPlays();
+        await Future<void>.delayed(SpotifyPlayback.showTimeout * 2);
+        gate.complete();
+        await pumpEventQueue();
+        remote.report(
+          const PlayerState(
+            trackUri: 'spotify:track:a',
+            trackName: 'A',
+            artistName: 'Artist',
+            albumName: 'Album',
+            position: Duration.zero,
+            duration: Duration(minutes: 3),
+            isPaused: false,
+          ),
+        );
+        await pumpEventQueue();
+
+        expect(playback.state.value.player?.trackUri, 'spotify:track:a');
+        expect(playback.hasCommands.value, isFalse);
+      });
+
+      test('a command pressed while it connects counts', () async {
+        final Completer<void> gate = remote.connectGate = Completer<void>();
+        await playback.showWhatPlays();
+        await pumpEventQueue();
+
+        final Future<void> pressed = playback.skipNext();
+        gate.complete();
+        await pressed;
+
+        expect(remote.calls.last, 'skipNext');
+        expect(playback.hasCommands.value, isTrue);
+      });
+
+      test('letting go counts as no use, and asks nothing after', () async {
+        playback.release();
+        await pumpEventQueue();
+        expect(playback.hasCommands.value, isFalse);
+
+        await playback.showWhatPlays();
+        lifecycle.add(AppLifecycleState.resumed);
+        leave();
+        comeBack();
+        await Future<void>.delayed(const Duration(minutes: 1));
+        expect(spotify.calls, isEmpty);
+        expect(remote.calls, isNot(contains('connect')));
+      });
+
+      test('letting go while it asks connects nothing', () async {
+        final Future<void> shown = playback.showWhatPlays();
+        playback.release();
+        await shown;
+        await Future<void>.delayed(const Duration(minutes: 1));
+        expect(remote.calls, isNot(contains('connect')));
+      });
+
+      test('shows on a return too, asked for once', () async {
+        lifecycle.add(AppLifecycleState.resumed);
+        leave();
+        comeBack();
+        await Future<void>.delayed(const Duration(minutes: 1));
+
+        expect(spotify.calls, <String>[ask]);
+        expect(remote.calls, <String>['isSpotifyInstalled', 'connect']);
+        expect(playback.hasCommands.value, isFalse);
+
+        // Connected when it left: it reconnects, and asks nothing.
+        leave();
+        comeBack();
+        await Future<void>.delayed(const Duration(minutes: 1));
+        expect(spotify.calls, <String>[ask]);
+        expect(
+          remote.calls.where((String call) => call == 'connect'),
+          hasLength(2),
+        );
+      });
     });
 
     test('logs a play after a device lookup', () async {
@@ -1582,6 +1920,49 @@ void main() {
           shuffleOn,
           shuffleOn,
           '$playUrl {"context_uri":"spotify:collection:tracks"}',
+        ]);
+        expect(errors, isEmpty);
+      });
+
+      test('isn\'t left on for a newer playlist that a switch to Spotify '
+          'started shuffled', () async {
+        const String uri = 'spotify:playlist:p';
+        PlayerState playing({required bool shuffling}) => PlayerState(
+          trackUri: 'spotify:track:random',
+          trackName: 'Song',
+          artistName: 'Artist',
+          albumName: 'Album',
+          position: Duration.zero,
+          duration: const Duration(minutes: 3),
+          isPaused: false,
+          contextUri: uri,
+          isShuffling: shuffling,
+        );
+        remote
+          ..running = false
+          ..player = playing(shuffling: true);
+        // Spotify reports shuffle off once it's asked for.
+        spotify.onRequest = () {
+          if (spotify.calls.last == shuffleOff) {
+            remote.player = playing(shuffling: false);
+          }
+        };
+        final Completer<void> gate = remote.connectGate = Completer<void>();
+        final Future<void> first = playback.play(shuffle);
+        while (!remote.calls.contains('connect')) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        final Future<void> second = playback.play(
+          const PlayRequest.context(uri),
+        );
+        gate.complete();
+        await Future.wait(<Future<void>>[first, second]);
+
+        expect(spotify.calls, contains(shuffleOff));
+        expect(remote.calls.skip(2), <String>[
+          'authorize $uri',
+          'setShuffle false',
+          'play $uri',
         ]);
         expect(errors, isEmpty);
       });

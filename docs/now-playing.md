@@ -9,7 +9,7 @@ The Now Playing screen lives in `lib/src/now_playing/`. It shows what Spotify pl
 - The title (up to two lines), artist and album on the right, in `nowPlayingTitleStyle`, `nowPlayingArtistStyle` and `nowPlayingAlbumStyle`. Without the art panel they're centered across the screen. An empty line isn't shown.
 - **An episode** shows the show in place of the artist (`NowPlayingScreen.labelsOf`). App Remote names the show as the episode's artist; if it doesn't, the album's name stands in. The album line shows only what isn't the show, such as a publisher if App Remote names one; the Web API no longer has a show's publisher. The cover is the episode's image from App Remote, as for a song.
 - The progress bar below, in `progressBarHeight`, `progressBarRadius`, `progressTrackColor`, `progressTrackBorderColor` and `progressFillGradient`, with the elapsed time on the left (`1:24`) and the remaining time on the right (`-1:58`) in `progressTimeTextStyle`. Past an hour, times show hours (`1:02:03`).
-- The content is centered vertically in the screen, `NowPlayingScreen.margin` (14 pt) from the sides.
+- The content is centered vertically in the screen while the panel is closed, `NowPlayingScreen.margin` (14 pt) from the sides.
 - With no track loaded, "Nothing playing".
 
 There's no "1 of N": App Remote's player state has no place in the context or count.
@@ -71,9 +71,15 @@ The Web API's `GET /tracks/{id}` could also give a cover URL, but it needs Rotor
 - **Shuffle Songs** on the main menu opens it the same way once the liked songs start; if they don't, the main menu stays. See [Menus](menus/library.md#shuffle-songs).
 - A play of one track, a whole playlist or a shuffle can end before Spotify reports it, so the screen is opened with its URIs (`NowPlayingSpec.startingUris`: for a shuffle, both collection names, the fallback track and any random songs drawn for the Web API) and shows nothing until Spotify reports one of them as the track or context, for up to `startWait` (2 s), rather than the track before. A song in a context was already checked to start.
 
-## Lyrics
+## The panel
 
-The center button shows the song's lyrics in place of the cover and the bar; see [Lyrics](lyrics.md). A press while scrubbing ends the scrub instead, as above, and the next one shows the lyrics. MENU goes from the lyrics back to Now Playing. The wheel still scrubs on Now Playing itself.
+Under the progress bar, a panel can show the song's [lyrics](lyrics.md) or [Up Next](up-next.md), the songs that play next. Now Playing stays one screen: the cover, the names, the bar and the times are always there.
+
+- **The center button** switches what the panel shows, in the order of `NowPlayingPanel`: nothing, Up Next, the lyrics, and nothing again. One without what it needs is left out, and the rest keep their order: Up Next without a login, and the lyrics without a `LyricsScope`. A press while scrubbing ends the scrub instead, as above.
+- **Dots** at the bottom (`PageDots`) show how many choices there are and which one is on, as on the phone's Home Screen, so the panel can be found. A screen reader hears it when it changes, such as "Lyrics, 3 of 3". With nothing to show, or nothing playing, there are no dots.
+- **The choice stays** for the next song, after leaving Now Playing and after a relaunch (`RotorSettings.nowPlayingPanel`, saved under `now_playing_panel`). Until it's made, the panel is closed.
+- **Making room.** With the panel open, the cover and the rest move to the top. `NowPlayingPanel.share` is how much of the screen below the title bar a choice takes, with the dots: a third for the lyrics. The cover grows into the rest, up to 62% of the width (`largeArtFraction`), so the names beside it stay readable. There, the title gets up to three lines and the artist two, and the album two if they fit the cover's height. On a tall phone that limit leaves the lyrics slightly more than a third. A song whose longest line needs more than a third gets just that much, so the panel doesn't change size from line to line. A choice without a share gets at least 4.6 list rows (`panelRows`) where it can, and the cover shrinks for it on a small screen. In both cases the cover stays at least as high as the names beside it.
+- **MENU** leaves Now Playing at once, whatever the panel shows.
 
 ## Holding the center button
 
@@ -128,7 +134,7 @@ NowPlayingActivity extension   the SwiftUI views                           ios/N
 
 | Event | Activity |
 |---|---|
-| Spotify plays, Rotor in the foreground, logged in | starts |
+| Spotify plays, Rotor in the foreground, logged in, used at least once since it opened | starts |
 | Spotify plays, Rotor in the background | waits: iOS only starts activities from the foreground. It starts on Rotor's return |
 | A new player state: a new track, a pause, a seek | updates |
 | Paused for 5 minutes (`stopAfterPause`) | ends |
@@ -137,7 +143,7 @@ NowPlayingActivity extension   the SwiftUI views                           ios/N
 | The keepalive starts or stops | updates, showing or hiding the buttons |
 | The connection to Spotify drops | stays, with the last state |
 
-Player states only come while Rotor is connected to Spotify, so the activity only follows playback that Rotor controls.
+The activity only follows playback that Rotor controls: it waits for the first command from Rotor (`SpotifyPlayback.hasCommands`). Opening Rotor while Spotify plays [shows the song](playback.md#showing-what-plays-already), but starts neither the activity nor the keepalive.
 
 ### Background keepalive
 
@@ -145,7 +151,7 @@ iOS suspends Rotor soon after it goes to the background, and a suspended Rotor h
 
 - `UIBackgroundModes: audio`, with the audio session in the `.playback` category and `.mixWithOthers`, so it never interrupts or ducks Spotify.
 - A looped one-second silent buffer on an `AVAudioEngine`. It only counts as running once the session and engine have started; if they don't, the next check tries again. It stops when an interruption (such as a phone call) begins and starts again when it ends, and restarts after route changes (headphones), engine configuration changes and media services resets.
-- It runs while Spotify plays and for 5 minutes after a pause, and only while connected and logged in. The 5 minutes let the activity follow a resume from the lock screen.
+- It runs while Spotify plays and for 5 minutes after a pause, and only while connected and logged in, once Rotor has been used to control playback. The 5 minutes let the activity follow a resume from the lock screen.
 - While it runs, `SpotifyRemoteBridge` stays connected in the background instead of disconnecting. When it stops in the background, the bridge disconnects.
 - **Settings → Background Updates** turns it off (on by default). Without it, the activity keeps the last state it was given, its times run on until the track should have ended, and it has no buttons.
 

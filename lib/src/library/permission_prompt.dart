@@ -37,6 +37,24 @@ abstract final class PermissionPrompt {
     required Set<String> scopes,
     required String title,
     required String reason,
+  }) async =>
+      await ask(
+        context,
+        account: account,
+        scopes: scopes,
+        title: title,
+        reason: reason,
+      ) ??
+      false;
+
+  /// The same as [ensure], but answers null when the user went back with
+  /// MENU, or left before the question showed, and false only for Not Now.
+  static Future<bool?> ask(
+    BuildContext context, {
+    required SpotifyAccount account,
+    required Set<String> scopes,
+    required String title,
+    required String reason,
   }) async {
     final NavigatorState navigator = Navigator.of(context);
     final ModalRoute<Object?>? route = ModalRoute.of(context);
@@ -46,7 +64,7 @@ abstract final class PermissionPrompt {
     }
     // The user may have left the screen that asked meanwhile.
     if (!navigator.mounted || !(route?.isCurrent ?? true)) {
-      return false;
+      return null;
     }
     late final ScreenRoute<bool> prompt;
     prompt = ScreenRoute<bool>(
@@ -65,7 +83,7 @@ abstract final class PermissionPrompt {
         ),
       ),
     );
-    return await navigator.push(prompt) ?? false;
+    return navigator.push(prompt);
   }
 }
 

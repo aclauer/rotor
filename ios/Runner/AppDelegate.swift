@@ -6,6 +6,7 @@ import UIKit
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var clickSound: ClickSoundBridge?
   private let nowPlayingActivity = NowPlayingActivityBridge()
+  private var webPlayer: WebPlayerBridge?
 
   override func application(
     _ application: UIApplication,
@@ -30,6 +31,9 @@ import UIKit
     }
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "RotorBackgroundKeepalive") {
       BackgroundKeepalive.shared.register(with: registrar)
+    }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "RotorWebPlayer") {
+      webPlayer = WebPlayerBridge(registrar: registrar)
     }
   }
 

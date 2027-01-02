@@ -24,6 +24,7 @@
 		B4B6D2A1596278498753A2CA /* NowPlayingAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F6D6E24A594C9C6163523EF /* NowPlayingAttributes.swift */; };
 		C4DB524722015DA01632A8B5 /* NowPlayingActivity.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 2BB1EF95FF2ED92ECF404094 /* NowPlayingActivity.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D591C58FA86ADE4E221E3A3F /* BackgroundKeepalive.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6E2E6E151C461072FAD6B72 /* BackgroundKeepalive.swift */; };
+		7A3C41E9D2F64B0895E1C6A7 /* WebPlayerBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B85D20F46E9A4C1387D3F1E2 /* WebPlayerBridge.swift */; };
 		ED6DC97B3924615B4A28BEDB /* NowPlayingActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3BD9451C9BBCF39A66B95E4 /* NowPlayingActivityWidget.swift */; };
 		A02600000000000000000002 /* WidgetTrack.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02600000000000000000001 /* WidgetTrack.swift */; };
 		A02600000000000000000003 /* WidgetTrack.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02600000000000000000001 /* WidgetTrack.swift */; };
@@ -107,6 +108,7 @@
 		A02600000000000000000010 /* SourceSans3-Bold.ttf */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = file; name = "SourceSans3-Bold.ttf"; path = "../assets/fonts/source_sans_3/SourceSans3-Bold.ttf"; sourceTree = SOURCE_ROOT; };
 		A02600000000000000000012 /* HomeWidgetBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "HomeWidgetBridge.swift"; sourceTree = "<group>"; };
 		A02600000000000000000014 /* Runner.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = "Runner.entitlements"; sourceTree = "<group>"; };
+		B85D20F46E9A4C1387D3F1E2 /* WebPlayerBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WebPlayerBridge.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -199,6 +201,7 @@
 				E6E2E6E151C461072FAD6B72 /* BackgroundKeepalive.swift */,
 				A02600000000000000000012 /* HomeWidgetBridge.swift */,
 				A02600000000000000000014 /* Runner.entitlements */,
+				B85D20F46E9A4C1387D3F1E2 /* WebPlayerBridge.swift */,
 			);
 			path = Runner;
 			sourceTree = "<group>";
@@ -375,6 +378,7 @@
 				92046B38E1EDC18DA99B5041 /* NowPlayingAttributes.swift in Sources */,
 				052C50D98EFA48BA2022532C /* NowPlayingActivityBridge.swift in Sources */,
 				D591C58FA86ADE4E221E3A3F /* BackgroundKeepalive.swift in Sources */,
+				7A3C41E9D2F64B0895E1C6A7 /* WebPlayerBridge.swift in Sources */,
 				2A03D0A050169DC0D78C944F /* NowPlayingIntents.swift in Sources */,
 				A02600000000000000000003 /* WidgetTrack.swift in Sources */,
 				A02600000000000000000006 /* HomeWidgetIntents.swift in Sources */,

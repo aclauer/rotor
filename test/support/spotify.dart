@@ -7,6 +7,7 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_devices.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_profile.dart';
+import 'package:rotor/src/spotify/spotify_queue.dart';
 import 'package:rotor/src/spotify/spotify_search.dart';
 import 'package:rotor/src/spotify/spotify_stats.dart';
 
@@ -33,6 +34,7 @@ RotorSpotify fakeSpotify({
   SpotifyStats? stats,
   ArtCache? art,
   SpotifyDevices? devices,
+  SpotifyQueue? queue,
   Future<SpotifyProfile> Function()? loadProfile,
   DateTime Function()? clock,
   HistoryStore? historyStore,
@@ -55,6 +57,7 @@ RotorSpotify fakeSpotify({
     stats: stats ?? FakeSpotifyStats(),
     art: art,
     devices: devices ?? FakeSpotifyDevices(),
+    queue: queue,
     historyStore: historyStore,
     albumOfTheDayStore: albumOfTheDayStore,
     clock: clock,

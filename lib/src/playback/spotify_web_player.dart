@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
@@ -7,6 +8,7 @@ import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/settings/settings_store.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
+import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_devices.dart';
 import 'package:rotor/src/spotify/spotify_web_api.dart';
 
@@ -109,6 +111,37 @@ enum WebPlayPath {
   givenDevice,
 }
 
+/// Why [SpotifyWebPlayer.play] didn't play.
+enum WebPlayFailure {
+  /// Spotify doesn't know the device, or didn't find the saved phone.
+  deviceNotFound,
+
+  /// The account needs Premium.
+  premium,
+
+  /// There is no login, or it lacks a permission.
+  login,
+
+  /// Spotify can't play this.
+  refused,
+
+  /// Spotify is limiting Rotor's requests.
+  rateLimited,
+
+  /// Spotify answered a server error, as it does for a device that can't be
+  /// reached.
+  serverError,
+
+  /// Spotify couldn't be reached.
+  unreachable,
+
+  /// It took too long. The play may have worked all the same.
+  timedOut,
+
+  /// The caller no longer wanted it.
+  replaced,
+}
+
 /// Starts playback on this phone's Spotify app through the Web API player
 /// endpoints, without switching apps.
 ///
@@ -160,6 +193,7 @@ class SpotifyWebPlayer {
     required this._devices,
     this.timeout = const Duration(seconds: 2),
     this.rememberDelay = const Duration(seconds: 2),
+    this.triesCollections = false,
   });
 
   final SpotifyWebApi _api;
@@ -167,6 +201,29 @@ class SpotifyWebPlayer {
 
   /// How long a whole attempt may take, all requests included.
   final Duration timeout;
+
+  /// Whether a track in a collection, such as a liked song, is first played
+  /// from the collection itself, so all of it follows. Spotify doesn't
+  /// document whether the player endpoints take a collection. After
+  /// [maxCollectionFailures] in a row, only the tracks listed around the
+  /// chosen one play ([PlayInContext.queueUris]).
+  final bool triesCollections;
+  static const int maxCollectionFailures = 2;
+  int _collectionFailures = 0;
+
+  /// Notes whether a collection Spotify took plays the track asked for.
+  void collectionPlayed(bool worked) {
+    if (worked) {
+      _collectionFailures = 0;
+      debugPrint('Playback: the whole collection plays');
+      return;
+    }
+    _collectionFailures++;
+    debugPrint(
+      "Playback: the collection didn't play what was asked for "
+      '($_collectionFailures of $maxCollectionFailures)',
+    );
+  }
 
   /// How long an attempt on the active device may take. It's shorter than
   /// [timeout]: it's made while the Spotify app is connected, which plays
@@ -206,6 +263,10 @@ class SpotifyWebPlayer {
   /// false, such as when a newer selection replaced [request], the attempt
   /// sends nothing more and answers null.
   ///
+  /// [onFailure] is told why before it answers null, and [onCollection] that
+  /// Spotify took a whole collection, which may not mean that it plays: see
+  /// [collectionPlayed]. With [listedOnly], it isn't tried.
+  ///
   /// After a [PlayShuffled] that answers null, call [undoShuffle], or
   /// [keepShuffle] once something else turned shuffle on.
   Future<WebPlayPath?> play(
@@ -213,6 +274,9 @@ class SpotifyWebPlayer {
     bool Function()? isWanted,
     bool onActiveDevice = false,
     String? deviceId,
+    void Function(WebPlayFailure failure)? onFailure,
+    void Function()? onCollection,
+    bool listedOnly = false,
   }) async {
     assert(
       !onActiveDevice || deviceId == null,
@@ -226,6 +290,7 @@ class SpotifyWebPlayer {
       limit,
       generation,
       isWanted: isStillWanted,
+      listedOnly: listedOnly,
     );
     try {
       final WebPlayPath? path =
@@ -248,17 +313,27 @@ class SpotifyWebPlayer {
         }
       }
       if (path != null) {
+        if (attempt.playedCollection) {
+          onCollection?.call();
+        }
         return _played(request, path);
       }
     } on TimeoutException {
+      attempt.failure = WebPlayFailure.timedOut;
       debugPrint('Playback: the Web API took too long');
     } on _Abandoned {
+      attempt.failure = isStillWanted()
+          ? WebPlayFailure.timedOut
+          : WebPlayFailure.replaced;
       debugPrint('Playback: the Web API attempt ended early');
     } on _ServerError {
+      attempt.failure = WebPlayFailure.serverError;
       debugPrint('Playback: the Web API answered a server error');
     } on _NothingToShuffle {
+      attempt.failure = WebPlayFailure.refused;
       debugPrint("Playback: the Web API can't shuffle this");
     } on Object catch (error) {
+      attempt.failure = failureOf(error);
       debugPrint('Playback: the Web API failed: ${error.runtimeType}');
     } finally {
       attempt.abandoned = true;
@@ -273,8 +348,60 @@ class SpotifyWebPlayer {
     if (attempt.mayHaveShuffled) {
       _shuffleToUndo = (deviceId: attempt.shuffledDevice, login: generation);
     }
+    onFailure?.call(attempt.failure);
     return null;
   }
+
+  /// Plays [request] on [deviceId], or throws why it doesn't play.
+  Future<void> playOrThrow(
+    PlayRequest request,
+    String deviceId, {
+    bool Function()? isWanted,
+  }) async {
+    WebPlayFailure? failure;
+    if (await play(
+          request,
+          deviceId: deviceId,
+          isWanted: isWanted,
+          onFailure: (WebPlayFailure value) => failure = value,
+        ) !=
+        null) {
+      return;
+    }
+    if (request is PlayShuffled) {
+      await undoShuffle();
+    }
+    throw errorOf(failure ?? WebPlayFailure.refused);
+  }
+
+  /// What the user is told about [failure].
+  static PlaybackError errorOf(WebPlayFailure failure) => switch (failure) {
+    WebPlayFailure.premium => const PremiumRequired(),
+    WebPlayFailure.login => const LoginNeeded(),
+    WebPlayFailure.rateLimited => const SpotifyBusy(),
+    WebPlayFailure.refused || WebPlayFailure.replaced => const PlayRefused(),
+    WebPlayFailure.deviceNotFound ||
+    WebPlayFailure.serverError ||
+    WebPlayFailure.unreachable ||
+    WebPlayFailure.timedOut => const ConnectionFailed(),
+  };
+
+  /// What kind of failure [error], from the Web API or the login, is.
+  static WebPlayFailure failureOf(Object error) => switch (error) {
+    SpotifyApiForbidden(isMissingScope: true) ||
+    SpotifyApiUnauthorized() ||
+    SpotifyNotLoggedIn() ||
+    SpotifySessionExpired() ||
+    SpotifyConfigMissing() => WebPlayFailure.login,
+    SpotifyPremiumRequired() => WebPlayFailure.premium,
+    final SpotifyApiForbidden error when _isAboutAccount(error) =>
+      WebPlayFailure.premium,
+    SpotifyRateLimited() ||
+    SpotifyQuotaExceeded() => WebPlayFailure.rateLimited,
+    SpotifyApiUnreachable() ||
+    SpotifyAuthFailed() => WebPlayFailure.unreachable,
+    _ => WebPlayFailure.refused,
+  };
 
   /// Notes that [request] plays, by [path]. A shuffle that plays takes over
   /// the shuffle an attempt before it left on, so nothing undoes it.
@@ -396,6 +523,32 @@ class SpotifyWebPlayer {
     <String, String>{'state': '$on', 'device_id': ?deviceId},
   );
 
+  /// Whether music plays on the saved phone now, by one `GET /me/player`.
+  /// Without a saved phone, Rotor can't tell this phone from another, so it
+  /// asks nothing and answers false. Never fails: false too when Spotify
+  /// doesn't say in time, or the login changed meanwhile.
+  Future<bool> phoneIsPlaying() async {
+    final String? phone = _devices.name;
+    final int generation = _devices.generation;
+    if (phone == null) {
+      return false;
+    }
+    try {
+      final Map<String, Object?>? player = await _api
+          .send('GET', _api.endpoint('me/player'))
+          .timeout(timeout);
+      final Object? device = player?['device'];
+      return generation == _devices.generation &&
+          player?['is_playing'] == true &&
+          device is Map<String, Object?> &&
+          device['type'] == smartphone &&
+          device['name'] == phone;
+    } on Object catch (error) {
+      debugPrint("Playback: couldn't ask what plays: ${error.runtimeType}");
+      return false;
+    }
+  }
+
   /// Reads `GET /me/player` after [rememberDelay], and saves its device if
   /// it is an active phone playing [played]. Never fails.
   Future<void> rememberActiveDevice(PlayRequest played) async {
@@ -495,9 +648,14 @@ class SpotifyWebPlayer {
     try {
       await _playOn(deviceId, request, attempt);
       return path;
-    } on _StaleDevice {
+    } on _StaleDevice catch (stale) {
+      if (!stale.aboutDevice) {
+        attempt.failure = WebPlayFailure.refused;
+      }
       debugPrint(
-        deviceId == null
+        !stale.aboutDevice
+            ? "Playback: the Web API didn't find what to play"
+            : deviceId == null
             ? 'Playback: the Web API found no active device'
             : "Playback: the Web API didn't find the given device",
       );
@@ -528,13 +686,19 @@ class SpotifyWebPlayer {
         await _put(url, <String, Object>{
           'uris': uris,
           'offset': <String, Object>{'position': index},
+          ...?_resumeBody(request),
         }, attempt);
         attempt.retryShuffleOn(deviceId, needed: !shuffleOff);
       case PlayContext(:final String uri):
+        final bool shuffleOff = await _shuffleOff(deviceId, attempt);
         await _put(url, <String, Object>{'context_uri': uri}, attempt);
+        attempt.retryShuffleOn(deviceId, needed: !shuffleOff);
       case PlayInContext():
         final bool shuffleOff = await _shuffleOff(deviceId, attempt);
-        if (isQueueOnly(request.contextUri)) {
+        final bool isCollection = isQueueOnly(request.contextUri);
+        if (isCollection && await _playCollection(url, request, attempt)) {
+          // All of it follows.
+        } else if (isCollection) {
           await _put(
             url,
             request.queueUris.isEmpty
@@ -549,6 +713,10 @@ class SpotifyWebPlayer {
                   },
             attempt,
           );
+          debugPrint(
+            'Playback: ${math.max(1, request.queueUris.length)} listed tracks '
+            'play, not the whole collection',
+          );
         } else {
           await _playInContext(url, request, attempt);
         }
@@ -556,6 +724,56 @@ class SpotifyWebPlayer {
       case PlayShuffled():
         await _playShuffled(deviceId, url, request, attempt);
     }
+  }
+
+  /// Plays the collection of [request] from its track, if
+  /// [triesCollections], and answers whether Spotify took it.
+  Future<bool> _playCollection(
+    Uri url,
+    PlayInContext request,
+    _Attempt attempt,
+  ) async {
+    if (!triesCollections ||
+        attempt.listedOnly ||
+        _collectionFailures >= maxCollectionFailures) {
+      return false;
+    }
+    for (final String contextUri in <String>[
+      request.contextUri,
+      ?request.alternativeContextUri,
+    ]) {
+      String status;
+      try {
+        await _put(
+          url,
+          <String, Object>{
+            'context_uri': contextUri,
+            'offset': <String, Object>{'uri': request.trackUri},
+            ...?_resumeBody(request),
+          },
+          attempt,
+          contextMayBeRefused: true,
+        );
+        debugPrint('Playback: Spotify took the whole collection');
+        attempt.playedCollection = true;
+        return true;
+      } on SpotifyApiForbidden catch (error) {
+        if (_isAboutAccount(error)) {
+          rethrow;
+        }
+        status = '403';
+      } on SpotifyApiFailed catch (error) {
+        if (error.statusCode != 400) {
+          rethrow;
+        }
+        status = '400';
+      } on _ContextNotFound {
+        status = '404';
+      }
+      debugPrint('Playback: Spotify refused the collection ($status)');
+    }
+    _collectionFailures++;
+    return false;
   }
 
   /// Asks for shuffle on, then plays the context. When Spotify refuses
@@ -706,7 +924,8 @@ class SpotifyWebPlayer {
   ///
   /// Albums and playlists start at the track's URI, which is exact, unless
   /// the track is in the list more than once. Other contexts start at its
-  /// position, as does an album or playlist that refuses the URI.
+  /// position, as does an album or playlist that refuses the URI. A position
+  /// that isn't certain is never sent, as it could start another track.
   Future<void> _playInContext(
     Uri url,
     PlayInContext request,
@@ -722,7 +941,8 @@ class SpotifyWebPlayer {
               contextUri.startsWith('spotify:playlist:'));
       for (final Map<String, Object> offset in <Map<String, Object>>[
         if (startsAtUri) <String, Object>{'uri': request.trackUri},
-        <String, Object>{'position': request.index},
+        if (request case PlayInContext(isIndexCertain: true, :final int index))
+          <String, Object>{'position': index},
       ]) {
         try {
           await _put(
@@ -770,7 +990,21 @@ class SpotifyWebPlayer {
     bool contextMayBeRefused = false,
   }) async {
     try {
-      await _send('PUT', url, attempt, body: body, onSend: attempt.playSent);
+      await _send(
+        'PUT',
+        url,
+        attempt,
+        body: <String, Object>{
+          ...body,
+          // Without a position, a given device may go on from where Spotify
+          // has the same track, which counts on after an app that was closed
+          // while it played.
+          if (attempt.path == WebPlayPath.givenDevice &&
+              !body.containsKey('position_ms'))
+            'position_ms': 0,
+        },
+        onSend: attempt.playSent,
+      );
       attempt.playUnanswered = false;
     } on SpotifyApiUnreachable {
       rethrow;
@@ -865,7 +1099,12 @@ class SpotifyWebPlayer {
 /// or it is [abandoned], so a late request can't replace what the fallback
 /// plays.
 class _Attempt {
-  _Attempt(this.limit, this.generation, {required this.isWanted});
+  _Attempt(
+    this.limit,
+    this.generation, {
+    required this.isWanted,
+    this.listedOnly = false,
+  });
 
   final Duration limit;
 
@@ -877,6 +1116,15 @@ class _Attempt {
   // Timed by [clock], so fake time controls it.
   final Stopwatch _watch = clock.stopwatch()..start();
   bool abandoned = false;
+
+  /// Whether a collection plays only from the tracks listed for it.
+  final bool listedOnly;
+
+  /// Whether Spotify took a whole collection.
+  bool playedCollection = false;
+
+  /// Why it didn't play, unless it did.
+  WebPlayFailure failure = WebPlayFailure.deviceNotFound;
 
   /// Whether to ask for shuffle off again once the play has succeeded, as
   /// Spotify refused it before the play.
