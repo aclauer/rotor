@@ -16,7 +16,6 @@ import 'package:rotor/src/lyrics/lyrics_panel.dart';
 import 'package:rotor/src/now_playing/album_art.dart';
 import 'package:rotor/src/now_playing/artists_and_album_panel.dart';
 import 'package:rotor/src/now_playing/now_playing_screen.dart';
-import 'package:rotor/src/now_playing/page_dots.dart';
 import 'package:rotor/src/now_playing/panel_rows.dart';
 import 'package:rotor/src/now_playing/scrolling_names.dart';
 import 'package:rotor/src/now_playing/shuffle_icon.dart';
@@ -2806,10 +2805,12 @@ void main() {
       await rotor.showPanel(NowPlayingPanel.upNext);
       await seePanel(rotor);
       await seeFollowing(rotor);
-      // Every row is on the screen as a whole, above the dots.
+      // Every row is on the screen as a whole.
       expect(
         tester.getRect(find.byType(ListRow).last).bottom,
-        lessThanOrEqualTo(tester.getRect(find.byType(PageDots)).top + 1),
+        lessThanOrEqualTo(
+          tester.getRect(find.byType(NowPlayingScreen)).bottom + 1,
+        ),
       );
       for (final String title in rotor.rowTitles) {
         expect(tester.getSize(find.text(title)).width, greaterThan(40));
