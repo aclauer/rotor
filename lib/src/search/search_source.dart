@@ -180,7 +180,7 @@ class SearchResultsSource extends ChangeNotifier implements ListSource {
     SearchQueryResults results,
     int count,
   ) => switch (kind) {
-    SearchKind.songs => results.songs.items.take(count).map(_songRow(results)),
+    SearchKind.songs => results.songs.items.take(count).map(_songRow),
     SearchKind.albums =>
       results.albums.items
           .take(count)
@@ -229,15 +229,11 @@ class SearchResultsSource extends ChangeNotifier implements ListSource {
     );
   }
 
-  /// A song result's row, here and in the full list: it plays the song
-  /// results loaded so far in order from it.
-  static ListItem Function(SpotifyTrack track) _songRow(
-    SearchQueryResults results,
-  ) =>
-      (SpotifyTrack track) => SpotifyMenus.trackRow(
-        track,
-        play: () => SpotifyMenus.playInList(track, results.songs.items),
-      );
+  /// A song result's row, here and in the full list: it plays the song and
+  /// goes on with its album. The other results never follow it, as they
+  /// only share words with it.
+  static ListItem _songRow(SpotifyTrack track) =>
+      SpotifyMenus.trackRow(track, play: () => SpotifyMenus.playInAlbum(track));
 
   /// The title of a list of results for [query]: the query in quotes, so
   /// it isn't taken for a library list of the same kind, such as Songs.
@@ -246,16 +242,13 @@ class SearchResultsSource extends ChangeNotifier implements ListSource {
   /// The full list of [kind] results, with the same rows and screens as
   /// the library: an album opens its songs, an artist its albums, a
   /// playlist its songs (one Spotify won't share plays as a whole), and a
-  /// song plays the song results in order from it.
+  /// song plays on in its album.
   static ListSource resultsSource(
     RotorSpotify spotify,
     SearchQueryResults results,
     SearchKind kind,
   ) => switch (kind) {
-    SearchKind.songs => CachedListSource<SpotifyTrack>(
-      results.songs,
-      _songRow(results),
-    ),
+    SearchKind.songs => CachedListSource<SpotifyTrack>(results.songs, _songRow),
     SearchKind.albums => CachedListSource<SpotifyAlbum>(
       results.albums,
       SpotifyMenus.albumRow(spotify),
