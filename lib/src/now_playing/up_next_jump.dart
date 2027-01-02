@@ -381,7 +381,7 @@ UpNextPlan upNextPlan({
         PlayRequest.inContext(
           contextUri: contextUri,
           trackUri: at == null ? song.uri : songs[at].uri,
-          index: at == null ? null : songs[at].position,
+          // Without a place, no player can start another song than this one.
           isIndexCertain: false,
           trackName: song.name,
           alternativeContextUri: alternativeContextUri,
