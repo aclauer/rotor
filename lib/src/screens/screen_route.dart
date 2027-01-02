@@ -5,6 +5,7 @@ import 'package:rotor/src/now_playing/now_playing_screen.dart';
 import 'package:rotor/src/screens/clock_screen.dart';
 import 'package:rotor/src/screens/empty_screen.dart';
 import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/screens/side_slide.dart';
 import 'package:rotor/src/stats/charts/chart_screen.dart';
 
 /// The screen widget that shows [spec].
@@ -46,7 +47,7 @@ class ScreenRoute<T> extends PageRouteBuilder<T> {
   T? get currentResult => result;
 
   /// How long the slide takes.
-  static const Duration duration = Duration(milliseconds: 200);
+  static const Duration duration = SideSlide.duration;
 
   /// The slide every screen opens and closes with, for routes to screens
   /// that aren't made from a [ScreenSpec].
@@ -56,19 +57,14 @@ class ScreenRoute<T> extends PageRouteBuilder<T> {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    return SlideTransition(
-      position: Tween<Offset>(
-        begin: const Offset(1, 0),
-        end: Offset.zero,
-      ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOut)),
-      child: SlideTransition(
-        position: Tween<Offset>(begin: Offset.zero, end: const Offset(-1, 0))
-            .animate(
-              CurvedAnimation(
-                parent: secondaryAnimation,
-                curve: Curves.easeOut,
-              ),
-            ),
+    return SideSlide.move(
+      animation,
+      begin: 1,
+      end: 0,
+      child: SideSlide.move(
+        secondaryAnimation,
+        begin: 0,
+        end: -1,
         child: child,
       ),
     );

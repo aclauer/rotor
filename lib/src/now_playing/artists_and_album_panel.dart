@@ -73,10 +73,6 @@ class ArtistsAndAlbumPanel extends StatefulWidget {
       !player.isEpisode &&
       LibraryOptions.canSave(player.trackUri);
 
-  /// How many rows [player]'s song has when the panel opens.
-  static int rowsAtFirst(PlayerState player, SongLookup lookup) =>
-      _linksOf(lookup.known(player)).length;
-
   static List<_Link> _linksOf(SpotifyTrack song) => <_Link>[
     for (final (int index, SpotifyArtist artist) in song.artists.indexed)
       if (artist.name.isNotEmpty) (song: song.uri, artist: index),
@@ -212,12 +208,6 @@ class ArtistsAndAlbumPanelState extends State<ArtistsAndAlbumPanel>
 
   @override
   void highlightChanged() => widget.onChanged?.call();
-
-  /// How many rows high the panel would be to show everything of [player]'s
-  /// song.
-  int rowCount(PlayerState player) => player.trackUri == _song.uri
-      ? _links.length + (_error == null ? 0 : 1)
-      : ArtistsAndAlbumPanel.rowsAtFirst(player, widget.lookup);
 
   @override
   void initState() {
