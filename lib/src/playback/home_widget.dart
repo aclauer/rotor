@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'package:rotor/src/playback/playback.dart';
+import 'package:rotor/src/playback/player_state_look.dart';
 
 /// Rotor's home screen widget.
 ///
@@ -161,10 +162,6 @@ class HomeWidgetController {
   /// How long a new track waits for its cover before it shows without it.
   static const Duration coverWait = Duration(seconds: 1);
 
-  /// How far a position may be from where the widget has it before that
-  /// counts as a seek.
-  static const Duration seekTolerance = Duration(seconds: 2);
-
   /// How often a track that plays on without a change is asked for and saved
   /// again. Only a state received since counts: the widget stops saying a
   /// track plays when it has none this recent.
@@ -244,7 +241,7 @@ class HomeWidgetController {
     }
     final PlayerState? player = _playback.state.value.player;
     if (player != null && player != _received) {
-      if (_waiting.isNotEmpty && !_looksSame(_received, player)) {
+      if (_waiting.isNotEmpty && !looksSame(_received, player)) {
         _changes++;
       }
       _received = player;
@@ -320,7 +317,7 @@ class HomeWidgetController {
       return;
     }
     final String? imageRef = player.imageRef;
-    final bool isChange = !_looksSame(_shown, player);
+    final bool isChange = !looksSame(_shown, player);
     if (!isChange &&
         (_shownCover || imageRef == null) &&
         !_isConfirmation(player)) {
@@ -423,29 +420,6 @@ class HomeWidgetController {
       _waiting.isEmpty ? coverWait : Duration.zero,
       onTimeout: () {},
     );
-  }
-
-  /// Whether the widget looks the same with [shown] and, later, [player].
-  /// While playing, the position moves on in the widget by itself.
-  static bool _looksSame(PlayerState? shown, PlayerState player) {
-    if (shown == null ||
-        shown.trackUri != player.trackUri ||
-        shown.trackName != player.trackName ||
-        shown.artistName != player.artistName ||
-        shown.albumName != player.albumName ||
-        shown.imageRef != player.imageRef ||
-        shown.duration != player.duration ||
-        shown.isPaused != player.isPaused ||
-        (!player.isPaused && shown.playbackSpeed != player.playbackSpeed)) {
-      return false;
-    }
-    Duration expected = shown.position;
-    final DateTime? from = shown.reportedAt;
-    final DateTime? to = player.reportedAt;
-    if (!shown.isPaused && from != null && to != null) {
-      expected += to.difference(from) * shown.playbackSpeed;
-    }
-    return (player.position - expected).abs() < seekTolerance;
   }
 
   /// Does what a button on the widget asks, through the same playback as

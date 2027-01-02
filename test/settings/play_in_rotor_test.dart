@@ -103,6 +103,17 @@ void main() {
       expect(PlayInRotor.isOnIn(RotorSettings(store)), isFalse);
     });
 
+    test('has a toggle for the lock screen with it', () {
+      ListItem card() => MenuTree.settings.items!.singleWhere(
+        (ListItem item) => item.toggles == BoolSetting.lockScreenCard,
+      );
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      expect(card().title, 'Lock Screen Card');
+      expect(card().hidden, isFalse);
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      expect(card().hidden, isTrue);
+    });
+
     test('is hidden and off where there is no player', () {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       expect(MenuTree.settings.items!.last.hidden, isTrue);

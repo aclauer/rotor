@@ -195,9 +195,10 @@ Future<void> main() async {
     loggedIn: loggedIn,
     inForeground: inForeground,
     controls: spotifyApp.hasCommands,
+    playsHere: playback.playsHere,
   );
-  // What every button goes through, in the app and on the widget, so a press
-  // counts the same wherever it comes from.
+  // What every button goes through, in the app, on the widget and on the lock
+  // screen card, so a press counts the same wherever it comes from.
   final Playback pressed = SimilarPlayback(
     playback,
     source: ListenBrainzSource(httpClient),

@@ -34,6 +34,10 @@ struct NowPlayingAttributes: ActivityAttributes {
     /// hidden and a tap on the activity opens Rotor instead.
     var controlsEnabled: Bool
 
+    /// Whether Rotor plays it itself. Then the lock screen shows the little
+    /// player. Nil in an activity from an older version of Rotor.
+    var playsHere: Bool?
+
     /// When the track would have started, had it played without pauses.
     /// Timers count from here, so the progress moves without updates.
     var startDate: Date { positionDate.addingTimeInterval(-position) }

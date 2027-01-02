@@ -208,6 +208,10 @@ class PlaybackSwitch implements GoesOn {
   int _selections = 0;
   Future<void> _newest = Future<void>.value();
 
+  /// Whether Rotor makes the sound itself, or would with the next song.
+  ValueListenable<bool> get playsHere => _playsHere;
+  final ValueNotifier<bool> _playsHere = ValueNotifier<bool>(false);
+
   @override
   ValueListenable<PlaybackState> get state => _state;
 
@@ -518,6 +522,7 @@ class PlaybackSwitch implements GoesOn {
 
   void _setActive(Playback player, {bool forSelection = false}) {
     _active = player;
+    _playsHere.value = identical(player, _rotor);
     _stoodIn = false;
     debugPrint(
       identical(player, _rotor)

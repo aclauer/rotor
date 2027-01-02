@@ -33,6 +33,7 @@ void main() {
     expect(BoolSetting.keepalive.key, 'background_keepalive');
     expect(BoolSetting.largeText.key, 'large_text');
     expect(BoolSetting.playInRotor.key, 'play_in_rotor');
+    expect(BoolSetting.lockScreenCard.key, 'lock_screen_card');
     expect(BoolSetting.keys, <String>{
       'haptics',
       'click_sound',
@@ -40,6 +41,7 @@ void main() {
       'background_keepalive',
       'large_text',
       'play_in_rotor',
+      'lock_screen_card',
     });
   });
 

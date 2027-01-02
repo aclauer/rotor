@@ -27,10 +27,10 @@ The setting takes effect with a login that has the `streaming` and `user-read-em
 
 ## The keepalive and the Live Activity
 
-The web player must not run beside the [background keepalive](now-playing.md#background-keepalive), whose audio session would interrupt it, and iOS shows its own lock-screen controls for it. So from before the player loads until it's gone, both are held off (`NowPlayingActivityController.hold` and `release`). For an episode, the player is removed and they work as usual; the next song loads it again.
+The web player must not run beside the [background keepalive](now-playing.md#background-keepalive), whose audio session would interrupt it, and iOS shows its own lock-screen controls for it. So from before the player loads until it's gone, the keepalive and the Live Activity for the Spotify app are held off (`NowPlayingActivityController.hold` and `release`). While Rotor is the player in charge (`PlaybackSwitch.playsHere`), the lock screen can show Rotor's [little player](now-playing.md#while-rotor-plays-itself) below iOS's controls instead. The player never waits for it. For an episode, the player is removed and they work as usual; the next song loads it again.
 
 ## Tests
 
 - `test/playback/playback_switch_test.dart`: who plays what, and the order in which the keepalive stops and the player loads, on a fake web player and a fake HTTP client, in fake time.
 - `test/settings/play_in_rotor_test.dart`: the row, the default, and the login prompts.
-- `test/playback/now_playing_activity_test.dart`: holding the keepalive and the Live Activity.
+- `test/playback/now_playing_activity_test.dart`: holding the keepalive and the Live Activity, and the little player.

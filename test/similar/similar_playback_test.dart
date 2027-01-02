@@ -458,7 +458,7 @@ void main() {
     });
   });
 
-  group('a button on the home screen widget', () {
+  group('a button on the widget or the lock screen card', () {
     late FakeHomeWidget widget;
 
     setUpInFakeTime(() {

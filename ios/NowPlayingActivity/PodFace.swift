@@ -29,9 +29,12 @@ struct PodEntry: TimelineEntry {
     }
   }
 
+  /// Whether the player takes commands now, if what plays is known.
+  var takesCommands = true
+
   /// Whether the wheel's buttons can work. Without them, a tap on the wheel
   /// opens Rotor, like the rest of the widget.
-  var hasControls: Bool { phase == .playing || phase == .paused }
+  var hasControls: Bool { takesCommands && (phase == .playing || phase == .paused) }
 }
 
 /// Gives [content] the colors for where it shows: the white player, the black

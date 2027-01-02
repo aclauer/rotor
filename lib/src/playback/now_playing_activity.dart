@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'package:rotor/src/playback/playback.dart';
+import 'package:rotor/src/playback/player_state_look.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 
 /// What Rotor's Live Activity shows, from one Spotify player state.
@@ -21,6 +22,7 @@ class NowPlayingContent {
     this.imageRef,
     this.trackUri,
     this.controlsEnabled = false,
+    this.playsHere = false,
   });
 
   /// The content for [player], which Spotify reported at [at].
@@ -28,6 +30,7 @@ class NowPlayingContent {
     PlayerState player, {
     required DateTime at,
     bool controlsEnabled = false,
+    bool playsHere = false,
   }) : this(
          title: player.trackName,
          artist: player.artistName,
@@ -39,6 +42,7 @@ class NowPlayingContent {
          imageRef: player.imageRef,
          trackUri: player.trackUri,
          controlsEnabled: controlsEnabled,
+         playsHere: playsHere,
        );
 
   final String title;
@@ -63,6 +67,11 @@ class NowPlayingContent {
   /// keepalive runs; without them a tap on the activity opens Rotor.
   final bool controlsEnabled;
 
+  /// Whether Rotor plays it itself, so the activity is the little player:
+  /// iOS shows its own player above it. Otherwise it's drawn for music in the
+  /// Spotify app.
+  final bool playsHere;
+
   /// The map the Swift bridge reads.
   Map<String, Object?> toMap() => <String, Object?>{
     'title': title,
@@ -75,6 +84,7 @@ class NowPlayingContent {
     'imageId': imageRef,
     'trackUri': trackUri,
     'controlsEnabled': controlsEnabled,
+    'playsHere': playsHere,
   };
 
   @override
@@ -89,7 +99,8 @@ class NowPlayingContent {
       other.isPaused == isPaused &&
       other.imageRef == imageRef &&
       other.trackUri == trackUri &&
-      other.controlsEnabled == controlsEnabled;
+      other.controlsEnabled == controlsEnabled &&
+      other.playsHere == playsHere;
 
   @override
   int get hashCode => Object.hash(
@@ -103,6 +114,7 @@ class NowPlayingContent {
     imageRef,
     trackUri,
     controlsEnabled,
+    playsHere,
   );
 
   @override
@@ -120,12 +132,33 @@ abstract interface class NowPlayingActivity {
   /// such as with Rotor in the background or Live Activities turned off.
   Future<bool> start(NowPlayingContent content);
 
-  /// Changes what the activity shows. Answers false when there's no
-  /// activity, such as after the user dismissed it.
-  Future<bool> update(NowPlayingContent content);
+  /// Changes what the activity shows, if it's still there. One that iOS ended
+  /// is removed from the lock screen.
+  Future<ActivityStatus> update(NowPlayingContent content);
+
+  /// Says whether the activity is still there, like [update], without
+  /// changing it.
+  Future<ActivityStatus> check();
+
+  /// Gives it the cover of the image [imageRef], as encoded bytes, for a
+  /// player the bridge can't ask for one. Answers whether it was kept: not if
+  /// the content wants another image by now.
+  Future<bool> setCover(String imageRef, Uint8List cover);
 
   /// Removes the activity.
   Future<void> end();
+}
+
+/// What became of the activity.
+enum ActivityStatus {
+  /// It shows, or as far as iOS says, it does.
+  showing,
+
+  /// There is none, or iOS ended it, as it does after 8 hours.
+  ended,
+
+  /// The user swiped it away.
+  dismissed,
 }
 
 /// Plays silence so iOS keeps Rotor running in the background, where it
@@ -154,19 +187,39 @@ class MethodChannelNowPlayingActivity implements NowPlayingActivity {
       _call('start', content.toMap());
 
   @override
-  Future<bool> update(NowPlayingContent content) =>
-      _call('update', content.toMap());
+  Future<ActivityStatus> update(NowPlayingContent content) =>
+      _status('update', content.toMap());
+
+  @override
+  Future<ActivityStatus> check() => _status('check');
+
+  @override
+  Future<bool> setCover(String imageRef, Uint8List cover) =>
+      _call('setCover', <String, Object?>{'imageId': imageRef, 'cover': cover});
 
   @override
   Future<void> end() => _call('end');
 
-  Future<bool> _call(String method, [Map<String, Object?>? arguments]) async {
+  Future<ActivityStatus> _status(
+    String method, [
+    Map<String, Object?>? arguments,
+  ]) async =>
+      ActivityStatus.values.asNameMap()[await _invoke<String>(
+        method,
+        arguments,
+      )] ??
+      ActivityStatus.ended;
+
+  Future<bool> _call(String method, [Map<String, Object?>? arguments]) async =>
+      await _invoke<bool>(method, arguments) ?? false;
+
+  Future<T?> _invoke<T>(String method, Map<String, Object?>? arguments) async {
     try {
-      return await channel.invokeMethod<bool>(method, arguments) ?? false;
+      return await channel.invokeMethod<T>(method, arguments);
     } on MissingPluginException {
-      return false;
+      return null;
     } on PlatformException {
-      return false;
+      return null;
     }
   }
 }
@@ -202,7 +255,7 @@ class MethodChannelBackgroundKeepalive implements BackgroundKeepalive {
 /// Drives the Live Activity and the background keepalive from Spotify's
 /// player states.
 ///
-/// The activity:
+/// While the Spotify app plays, the activity:
 /// - starts when Spotify plays while Rotor is in the foreground, as iOS
 ///   requires, and once Rotor has been used to control playback. Opening
 ///   Rotor while Spotify plays only shows the song.
@@ -216,6 +269,20 @@ class MethodChannelBackgroundKeepalive implements BackgroundKeepalive {
 /// setting is on, and once Rotor has been used to control playback.
 /// Otherwise Rotor can be suspended in the background, and the activity
 /// keeps the last state it was given.
+///
+/// While Rotor plays itself ([_playsHere]), the activity is the little
+/// player below iOS's own, if [BoolSetting.lockScreenCard] is on. It follows
+/// the same rules, except that:
+/// - it needs no keepalive: the music keeps Rotor running.
+/// - it only updates for a change that shows, after [updateSettle], and never
+///   twice within [updateInterval], however often the player reports.
+/// - it ends at once when another player is in charge, such as a speaker.
+/// - once the user swiped it away, it stays away until another song plays or
+///   music starts again after the activity would have ended.
+/// - its buttons only show while the player is connected.
+///
+/// The activity never holds up the music: [hold] only waits for the
+/// keepalive.
 class NowPlayingActivityController {
   NowPlayingActivityController({
     required this._playback,
@@ -225,18 +292,27 @@ class NowPlayingActivityController {
     required this._loggedIn,
     required this._inForeground,
     required this._controls,
+    this._playsHere,
   }) {
     _playback.state.addListener(_playbackChanged);
     _settings.addListener(_changed);
     _loggedIn.addListener(_changed);
-    _inForeground.addListener(_changed);
+    _inForeground.addListener(_foregroundChanged);
     _controls.addListener(_changed);
+    _playsHere?.addListener(_changed);
     _playbackChanged();
   }
 
   /// How long playback may stay paused before the activity ends and the
   /// keepalive stops.
   static const Duration stopAfterPause = Duration(minutes: 5);
+
+  /// How long the little player waits for a change to settle, as a new song
+  /// first loads and then plays.
+  static const Duration updateSettle = Duration(milliseconds: 300);
+
+  /// The least time between two updates of the little player.
+  static const Duration updateInterval = Duration(seconds: 1);
 
   final Playback _playback;
   final NowPlayingActivity _activity;
@@ -248,6 +324,9 @@ class NowPlayingActivityController {
   /// Whether Rotor has been used to control playback.
   final ValueListenable<bool> _controls;
 
+  /// Whether Rotor makes the sound itself. Without it, it never does.
+  final ValueListenable<bool>? _playsHere;
+
   PlayerState? _player;
   DateTime? _playerAt;
 
@@ -255,18 +334,38 @@ class NowPlayingActivityController {
   Timer? _pauseTimer;
   bool _wasPlaying = false;
 
-  /// The player state the activity shows, or null when there's none, and
-  /// whether it shows the buttons.
+  /// The player state the activity shows, or null when there's none, whether
+  /// it shows the buttons, and whether it's the little player.
   PlayerState? _shown;
   bool _shownControls = false;
+  bool _shownHere = false;
   bool _keepaliveRunning = false;
 
-  bool _held = false;
+  /// When the little player was last updated, the next update waiting for its
+  /// time, and whether that time has come.
+  DateTime? _updatedAt;
+  Timer? _updateTimer;
+  bool _updateIsDue = false;
 
-  /// The running [_sync], or null.
-  Future<void>? _syncing;
-  bool _dirty = false;
+  /// Whether to ask iOS if the activity is still there.
+  bool _mayBeGone = false;
+
+  /// The song that played when the user swiped the little player away.
+  String? _dismissedFor;
+
+  /// The image the little player has the cover of, and the one on its way.
+  String? _coverRef;
+  String? _loadingCover;
+
+  /// How many times the little player was given something to show, which may
+  /// drop a cover on its way.
+  int _shows = 0;
+
+  bool _held = false;
   bool _disposed = false;
+
+  late final _OneAtATime _keepaliveSync = _OneAtATime(_syncKeepalive);
+  late final _OneAtATime _activitySync = _OneAtATime(_syncActivity);
 
   /// Whether the activity is showing.
   @visibleForTesting
@@ -276,7 +375,7 @@ class NowPlayingActivityController {
   /// background.
   bool get isKeepaliveRunning => _keepaliveRunning;
 
-  /// Whether Spotify plays, or paused less than [stopAfterPause] ago.
+  /// Whether music plays, or paused less than [stopAfterPause] ago.
   bool get _recentlyPlaying =>
       _player != null && (!_player!.isPaused || _pauseTimer != null);
 
@@ -302,80 +401,187 @@ class NowPlayingActivityController {
 
   void _changed() => unawaited(_sync());
 
-  /// Ends the activity and stops the keepalive, and keeps both off until
-  /// [release]. Completes once they are off.
-  Future<void> hold() {
-    _held = true;
-    return _sync();
+  /// iOS says nothing when it or the user ends the activity, so Rotor asks
+  /// each time it comes to the front.
+  void _foregroundChanged() {
+    _mayBeGone = _inForeground.value;
+    _changed();
   }
 
-  /// Allows the activity and the keepalive again after [hold].
+  /// Stops the keepalive, and keeps it off until [release]. Completes once
+  /// it's off. The activity for the Spotify app ends too, but nothing waits
+  /// for that.
+  Future<void> hold() {
+    _held = true;
+    final Future<void> stopped = _keepaliveSync();
+    unawaited(stopped.then((_) => _activitySync()));
+    return stopped;
+  }
+
+  /// Allows the keepalive and the activity for the Spotify app again after
+  /// [hold].
   void release() {
     _held = false;
     _changed();
   }
 
-  /// Brings the activity and the keepalive in line with the rules, one
-  /// platform call at a time. A change while it runs makes it go again.
-  Future<void> _sync() {
-    if (_syncing case final Future<void> running) {
-      _dirty = true;
-      return running;
-    }
-    return _syncing = _syncAll();
-  }
-
-  Future<void> _syncAll() async {
-    try {
-      do {
-        _dirty = false;
-        // The keepalive first: whether it runs decides the buttons.
-        await _syncKeepalive();
-        await _syncActivity();
-      } while (_dirty);
-    } finally {
-      _syncing = null;
-    }
+  /// Brings the keepalive and the activity in line with the rules. The
+  /// keepalive first: whether it runs decides the buttons.
+  Future<void> _sync() async {
+    await _keepaliveSync();
+    await _activitySync();
   }
 
   Future<void> _syncActivity() async {
     final PlayerState? player = _player;
+    final bool here = _playsHere?.value ?? false;
     final bool wanted =
         !_disposed &&
-        !_held &&
-        _controls.value &&
         _loggedIn.value &&
-        _recentlyPlaying;
+        _recentlyPlaying &&
+        (here
+            ? _settings[BoolSetting.lockScreenCard] && player!.hasTrack
+            : !_held && _controls.value);
     if (!wanted || player == null) {
+      _stopWaiting();
+      _dismissedFor = null;
       if (_shown != null) {
-        _shown = null;
+        _forgetActivity();
         await _activity.end();
       }
       return;
     }
-    final bool controls = _keepaliveRunning;
-    if (player == _shown && controls == _shownControls) {
+    if (_mayBeGone) {
+      _mayBeGone = false;
+      if (_shown != null) {
+        _noteStatus(await _activity.check());
+      }
+    }
+    final bool controls = here
+        ? _playback.state.value.connection == PlaybackConnection.connected
+        : _keepaliveRunning;
+    if (_shown != null &&
+        controls == _shownControls &&
+        here == _shownHere &&
+        (here ? looksSame(_shown, player) : player == _shown)) {
+      _stopWaiting();
+      _loadCover();
       return;
     }
+    if (here && _shownHere && _shown != null && !_updateIsDue) {
+      _updateTimer ??= Timer(_untilUpdate(), () {
+        _updateTimer = null;
+        _updateIsDue = true;
+        _changed();
+      });
+      return;
+    }
+    _stopWaiting();
     final NowPlayingContent content = NowPlayingContent.of(
       player,
       at: _playerAt ?? clock.now(),
       controlsEnabled: controls,
+      playsHere: here,
     );
     if (_shown != null) {
-      if (await _activity.update(content)) {
-        _shown = player;
-        _shownControls = controls;
+      _updatedAt = clock.now();
+      if (here != _shownHere) {
+        _coverRef = null;
+      }
+      _noteStatus(await _activity.update(content));
+      if (_shown != null) {
+        _showing(player, controls: controls, here: here);
         return;
       }
-      // The user dismissed it. In the foreground it comes back at once.
-      _shown = null;
     }
-    if (!player.isPaused && _inForeground.value) {
+    // In the foreground it comes back at once, unless it's unwanted.
+    if (!player.isPaused &&
+        _inForeground.value &&
+        !(here && player.trackUri == _dismissedFor)) {
+      _dismissedFor = null;
+      _updatedAt = clock.now();
       if (await _activity.start(content)) {
-        _shown = player;
-        _shownControls = controls;
+        _showing(player, controls: controls, here: here);
       }
+    }
+  }
+
+  void _showing(
+    PlayerState player, {
+    required bool controls,
+    required bool here,
+  }) {
+    _shown = player;
+    _shownControls = controls;
+    _shownHere = here;
+    _shows++;
+    _loadCover();
+  }
+
+  /// Takes note when the activity is gone.
+  void _noteStatus(ActivityStatus status) {
+    if (status == ActivityStatus.showing) {
+      return;
+    }
+    if (status == ActivityStatus.dismissed && _shownHere) {
+      _dismissedFor = _shown?.trackUri;
+    }
+    _forgetActivity();
+  }
+
+  void _forgetActivity() {
+    _shown = null;
+    _coverRef = null;
+  }
+
+  Duration _untilUpdate() {
+    final DateTime? last = _updatedAt;
+    final Duration left = last == null
+        ? Duration.zero
+        : last.add(updateInterval).difference(clock.now());
+    return left > updateSettle ? left : updateSettle;
+  }
+
+  void _stopWaiting() {
+    _updateTimer?.cancel();
+    _updateTimer = null;
+    _updateIsDue = false;
+  }
+
+  /// Gives the little player the cover of the song it shows, from the
+  /// player in charge. The bridge can only ask the Spotify app. If it can't
+  /// load, the next player state tries again.
+  void _loadCover() {
+    final String? imageRef = _shown?.imageRef;
+    if (!_shownHere ||
+        imageRef == null ||
+        imageRef == _coverRef ||
+        imageRef == _loadingCover) {
+      return;
+    }
+    _loadingCover = imageRef;
+    unawaited(_sendCover(imageRef));
+  }
+
+  Future<void> _sendCover(String imageRef) async {
+    final int shows = _shows;
+    final Uint8List? cover = await _playback.fetchImage(imageRef);
+    final bool isKept =
+        cover != null &&
+        !_disposed &&
+        _shown?.imageRef == imageRef &&
+        await _activity.setCover(imageRef, cover);
+    if (_loadingCover == imageRef) {
+      _loadingCover = null;
+    }
+    if (_disposed || _shown?.imageRef != imageRef) {
+      return;
+    }
+    if (isKept) {
+      _coverRef = imageRef;
+    } else if (shows != _shows) {
+      // Something else showed in between, so it came at the wrong time.
+      _loadCover();
     }
   }
 
@@ -411,8 +617,38 @@ class NowPlayingActivityController {
     _playback.state.removeListener(_playbackChanged);
     _settings.removeListener(_changed);
     _loggedIn.removeListener(_changed);
-    _inForeground.removeListener(_changed);
+    _inForeground.removeListener(_foregroundChanged);
     _controls.removeListener(_changed);
+    _playsHere?.removeListener(_changed);
     await _sync();
+  }
+}
+
+/// Runs [_work] one call at a time. A call while it runs makes it go again
+/// after, and completes with it.
+class _OneAtATime {
+  _OneAtATime(this._work);
+
+  final Future<void> Function() _work;
+  Future<void>? _running;
+  bool _again = false;
+
+  Future<void> call() {
+    if (_running case final Future<void> running) {
+      _again = true;
+      return running;
+    }
+    return _running = _run();
+  }
+
+  Future<void> _run() async {
+    try {
+      do {
+        _again = false;
+        await _work();
+      } while (_again);
+    } finally {
+      _running = null;
+    }
   }
 }

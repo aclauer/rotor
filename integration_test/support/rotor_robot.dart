@@ -91,12 +91,16 @@ class RotorRobot {
   Map<Object?, Object?>? activity;
   bool keepaliveRuns = false;
 
-  /// Each time the Live Activity or the keepalive ran while the web player's
-  /// page was loaded, which must never happen.
+  /// Whether the Live Activity is the little player for music in Rotor.
+  bool get showsCard => activity?['playsHere'] == true;
+
+  /// Each time the keepalive, or the Live Activity for the Spotify app, ran
+  /// while the web player's page was loaded, which must never happen.
   final List<String> ranBesidePage = <String>[];
 
   void _checkBesidePage() {
-    if (page.isLoaded && (keepaliveRuns || activity != null)) {
+    final bool forSpotifyApp = activity != null && !showsCard;
+    if (page.isLoaded && (keepaliveRuns || forSpotifyApp)) {
       ranBesidePage.add('keepalive: $keepaliveRuns, activity: $activity');
     }
   }
@@ -112,13 +116,43 @@ class RotorRobot {
     milliseconds: int.fromEnvironment('PACE_MS'),
   );
 
+  /// Answers like `NowPlayingActivityBridge.swift`.
   Future<Object?> _activity(MethodCall call) async {
-    activity = call.method == 'end'
-        ? null
-        : call.arguments as Map<Object?, Object?>;
-    _checkBesidePage();
-    return true;
+    final Map<Object?, Object?>? arguments =
+        call.arguments as Map<Object?, Object?>?;
+    switch (call.method) {
+      case 'start':
+        activity = arguments;
+        _checkBesidePage();
+        return true;
+      case 'update' || 'check':
+        if (activity == null) {
+          return 'ended';
+        }
+        activity = arguments ?? activity;
+        _checkBesidePage();
+        return 'showing';
+      case 'setCover':
+        return activity != null &&
+            activity!['imageId'] == arguments!['imageId'];
+      case 'end':
+        activity = null;
+        return null;
+      default:
+        throw MissingPluginException();
+    }
   }
+
+  /// Presses a button of the lock screen card or the home screen widget, by
+  /// its name in `HomeWidgetCommand`.
+  Future<void> pressOutside(String button) =>
+      tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'rotor/home_widget',
+        const StandardMethodCodec().encodeMethodCall(
+          MethodCall('command', button),
+        ),
+        null,
+      );
 
   Future<void> _open() async {
     // The test binding forgets the state between tests, and the app only
