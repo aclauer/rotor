@@ -13,9 +13,10 @@ Up Next shows the songs Spotify plays after the current one, in the [panel](now-
 ## The wheel
 
 - **Nothing is highlighted** when it opens, so the center button goes on to the next choice of the panel.
-- **Turning the wheel** highlights the first row and then moves the highlight, with a tick, and none at either end. While a row is highlighted, the center button [plays that song](#playing-a-song), and holding it opens that song's [library options](menus/library-options.md) rather than those of the song playing. [The hint](menus/library-options.md#the-hint) about holding it stays away meanwhile.
-- **3 seconds after the last turn** (`highlightDelay`) the highlight goes, and the list goes back to its top, but never while a finger is on the wheel. With a screen reader on, it stays until a turn back past the first row takes it away.
-- **A press or a hold goes by what was highlighted when it began.** If that song has started by itself meanwhile, it does nothing. Neither does one that begins within half a second after the highlight went (`pressRest`), since it was meant for the row, not for switching the panel.
+- **Turning the wheel** highlights the first row and then moves the highlight, with a tick, and none at the end. While a row is highlighted, the center button [plays that song](#playing-a-song), and holding it opens that song's [library options](menus/library-options.md) rather than those of the song playing. [The hint](menus/library-options.md#the-hint) about holding it stays away meanwhile.
+- **Leaving the list.** Turning back past the first row takes the highlight away, and so does MENU, wherever the highlight is. The list goes back to its top, and the center button goes on to the next choice again. Another press of MENU then leaves Now Playing, and holding MENU always goes to the main menu. A song that is starting still starts.
+- **5 seconds after the last turn** (`highlightDelay`) the highlight also goes by itself, but never while a finger is on the wheel, nor with a screen reader on.
+- **A press or a hold goes by what was highlighted when it began.** If that song has started by itself meanwhile, it does nothing. Neither does one that begins within half a second after the highlight went by itself (`pressRest`), since it was meant for the row. The same goes for MENU.
 - With no rows, the wheel scrubs as ever.
 
 ## Staying current
@@ -53,7 +54,7 @@ Neither the Web API nor App Remote can jump to a place in the queue. How a song 
 **It can be stopped.** Right before every command, it checks that it's still wanted. These end it, but don't take back a command already sent:
 
 - any other command: ⏯, ⏮, ⏭, or playing something else. `CountedPlayback`, which `RotorApp` puts around its `Playback`, counts them, wherever they come from in the app
-- MENU, switching the panel, opening a song's options, or anything else that covers or leaves Now Playing
+- leaving Now Playing with MENU, switching the panel, opening a song's options, or anything else that covers or leaves Now Playing
 - leaving Rotor
 
 Choosing another row meanwhile starts that one instead. A ⏭ from headphones or the lock screen doesn't go through Rotor's buttons: pressed just before the chosen song starts, it may be taken for a wrong song and corrected.

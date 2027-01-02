@@ -576,6 +576,9 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     }
   }
 
+  /// MENU takes the highlight of a panel away first.
+  bool _menu() => _rows?.menu() ?? false;
+
   void _select() {
     if (_scrubbing) {
       _endScrub();
@@ -653,6 +656,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
       onAdjust: _adjust,
       onSelect: _select,
       onHold: _hold,
+      onMenu: _menu,
       onPrevious: _previous,
       onNext: _next,
       previousLabel: skips ? NowPlayingScreen.skipBackLabel : null,

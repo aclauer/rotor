@@ -32,7 +32,7 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// Spotify is asked for the rest, in one request ([RotorSpotify.fullSong]). A
 /// press before that asks at once, and its row says so meanwhile. It opens
 /// what its row said, also when another song has started since. Turning the
-/// wheel, switching the panel or going to another screen calls it off.
+/// wheel, MENU, switching the panel or going to another screen calls it off.
 ///
 /// If Spotify can't be asked, the rows stay as they are. Only a press shows
 /// why, below them, and the next one asks again. Without any row, the reason
@@ -318,8 +318,8 @@ class ArtistsAndAlbumPanelState extends State<ArtistsAndAlbumPanel>
     _opening = null;
   }
 
-  @override
-  bool step(int direction) {
+  /// Opens nothing any more, and takes an error away.
+  void _forget() {
     if (_opening != null || _error != null) {
       setState(() {
         _callOff();
@@ -327,7 +327,21 @@ class ArtistsAndAlbumPanelState extends State<ArtistsAndAlbumPanel>
       });
       widget.onChanged?.call();
     }
+  }
+
+  @override
+  bool step(int direction) {
+    _forget();
     return super.step(direction);
+  }
+
+  @override
+  bool menu() {
+    final bool isMine = super.menu();
+    if (isMine) {
+      _forget();
+    }
+    return isMine;
   }
 
   /// Opens the highlighted artist or album. Returns false when the press isn't

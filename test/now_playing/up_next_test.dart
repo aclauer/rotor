@@ -71,6 +71,7 @@ void main() {
     double devicePixelRatio = 3,
     bool largeText = false,
     String saved = 'none',
+    ScreenSpec root = const NowPlayingSpec(),
   }) async {
     usePhone(tester, phone, devicePixelRatio: devicePixelRatio);
     haptics = FakeHaptics();
@@ -88,7 +89,7 @@ void main() {
           queue: player,
         ),
         lyrics: withLyrics ? LyricsLibrary(source: lyrics) : null,
-        root: const NowPlayingSpec(),
+        root: root,
       ),
     );
     await tester.pumpAndSettle();
@@ -201,6 +202,9 @@ void main() {
       await tester.pump(UpNextPanel.highlightDelay);
       expect(highlighted(tester), isNull);
       await turnWheel(tester, -1);
+      expect(highlighted(tester), isNull);
+      expect(haptics.ticks, 4);
+      await turnWheel(tester, 1);
       expect(highlighted(tester), 'Amber');
       // Without a highlight, center goes on, and plays nothing.
       await tester.pump(UpNextPanel.highlightDelay);
@@ -278,6 +282,79 @@ void main() {
         await tester.pump(UpNextPanel.highlightDelay);
         expect(rows(tester).first, 'Song 0');
       }
+    });
+
+    testWidgets('MENU takes the highlight away first, and then leaves', (
+      WidgetTester tester,
+    ) async {
+      player.upcoming = songs(<String>[for (int i = 0; i < 20; i++) 'Song $i']);
+      await start(
+        tester,
+        withLyrics: false,
+        root: const ListSpec(
+          title: 'Menu',
+          items: <ListItem>[
+            ListItem(title: 'Now Playing', opens: NowPlayingSpec()),
+          ],
+        ),
+      );
+      await pressCenter(tester);
+      await pressCenter(tester);
+      await turnWheel(tester, 12);
+      expect(highlighted(tester), 'Song 11');
+      await pressMenu(tester);
+      expect(title(tester), NowPlayingScreen.title);
+      expect(highlighted(tester), isNull);
+      expect(rows(tester).first, 'Song 0');
+      // Center goes on at once, and plays nothing.
+      await pressCenter(tester);
+      expect(panel(tester), NowPlayingPanel.artistsAndAlbum);
+      expect(player.commands, isEmpty);
+      await turnWheel(tester, 1);
+      expect(highlighted(tester), isNotNull);
+      await pressMenu(tester);
+      expect(highlighted(tester), isNull);
+      await pressMenu(tester);
+      expect(title(tester), 'Menu');
+    });
+
+    testWidgets('MENU just as the highlight goes doesn\'t leave', (
+      WidgetTester tester,
+    ) async {
+      await start(
+        tester,
+        withLyrics: false,
+        root: const ListSpec(
+          title: 'Menu',
+          items: <ListItem>[
+            ListItem(title: 'Now Playing', opens: NowPlayingSpec()),
+          ],
+        ),
+      );
+      await pressCenter(tester);
+      await pressCenter(tester);
+      await turnWheel(tester, 1);
+      await tester.pump(UpNextPanel.highlightDelay);
+      expect(highlighted(tester), isNull);
+      await pressMenu(tester);
+      expect(title(tester), NowPlayingScreen.title);
+      await tester.pump(UpNextPanel.pressRest);
+      await pressMenu(tester);
+      expect(title(tester), 'Menu');
+    });
+
+    testWidgets('turning back past the first row takes the highlight away', (
+      WidgetTester tester,
+    ) async {
+      await open(tester);
+      await turnWheel(tester, 2);
+      await turnWheel(tester, -5);
+      expect(highlighted(tester), isNull);
+      // Two rows down, one up, and off.
+      expect(haptics.ticks, 4);
+      await pressCenter(tester);
+      expect(panel(tester), NowPlayingPanel.artistsAndAlbum);
+      expect(player.commands, isEmpty);
     });
 
     testWidgets('holding center opens the options of the highlighted row', (
