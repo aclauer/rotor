@@ -740,6 +740,27 @@ void main() {
       }
     });
 
+    test('the song plays on its own if its album is refused', () async {
+      await playback.play(a);
+      page
+        ..report(
+          WebPlayerStateChanged(
+            song('c', context: 'spotify:album:x', next: 'n'),
+          ),
+        )
+        ..report(const WebPlayerStateChanged(null));
+      await pass();
+      requests.clear();
+      refuse = (http.Request request) =>
+          request.body.contains('context_uri') ? error(400, 'No') : null;
+      await playback.skipNext();
+      expect(plays(), <String>[
+        '{"context_uri":"spotify:album:x",'
+            '"offset":{"uri":"spotify:track:n"},"position_ms":0}',
+        '{"uris":["spotify:track:n"],"position_ms":0}',
+      ]);
+    });
+
     test('does not count while a selection starts', () async {
       await playback.play(a);
       shows = (_) {
