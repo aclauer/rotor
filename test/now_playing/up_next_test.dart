@@ -702,6 +702,95 @@ void main() {
       await stop(tester);
     });
 
+    testWidgets('whose followers Spotify drops says so', (
+      WidgetTester tester,
+    ) async {
+      await openPlaying(tester, row: 1);
+      await choose(tester);
+      // What Spotify plays next after all.
+      player.upcoming = songs(<String>['Elsewhere', 'Far Off']);
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(player.current.name, 'Bridges');
+      expect(find.text(const SongsNotKept().message), findsOneWidget);
+      expect(rows(tester), <String>['Elsewhere', 'Far Off']);
+      await stop(tester);
+    });
+
+    testWidgets('that the user queued is skipped to, unless stopped', (
+      WidgetTester tester,
+    ) async {
+      for (final bool stops in <bool>[false, true]) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        player = FakeQueuePlayer(
+          fakeTrack('Midnight Drive'),
+          songs(<String>['Amber', 'Bridges']),
+        );
+        await open(tester);
+        final RotorSpotify spotify = SpotifyScope.maybeOf(
+          tester.element(find.byType(NowPlayingScreen)),
+        )!;
+        for (final String name in <String>['One', 'Two', 'Three']) {
+          await spotify.addToUpNext('spotify:track:$name');
+        }
+        await tester.pump(UpNextSource.settleDelay);
+        await tester.pump();
+        expect(rows(tester).take(4), <String>['One', 'Two', 'Three', 'Amber']);
+        await turnWheel(tester, 3);
+        player
+          ..isPaused = false
+          ..skipGate = Completer<void>()
+          ..reportCurrent(position: const Duration(minutes: 1));
+        await tester.pump();
+        await choose(tester);
+        expect(skips(), 1);
+        if (stops) {
+          await tester.tapAt(wheelPoint(tester, 90));
+          await tester.pump();
+        }
+        player.skipGate!.complete();
+        player.skipGate = null;
+        await tester.pump();
+        await settle(tester);
+        expect(skips(), stops ? 1 : 3);
+        expect(plays(), isEmpty);
+        if (!stops) {
+          expect(player.current.name, 'Three');
+          expect(rows(tester), <String>['Amber', 'Bridges']);
+        }
+        await stop(tester);
+      }
+    });
+
+    testWidgets('by another artist with the same title is another song', (
+      WidgetTester tester,
+    ) async {
+      await openPlaying(tester, row: 1);
+      player.ignoresPlays = true;
+      await choose(tester);
+      player.report(
+        const PlayerState(
+          trackUri: 'spotify:track:another',
+          trackName: 'Bridges',
+          artistName: 'Someone Else',
+          albumName: '',
+          position: Duration.zero,
+          duration: Duration(minutes: 3),
+          isPaused: false,
+        ),
+      );
+      await tester.pump();
+      expect(rows(tester), hasLength(4));
+      player.ignoresPlays = false;
+      await tester.pump(UpNextJump.startsWithin);
+      await tester.pump(UpNextJump.wrongAfter);
+      await tester.pump();
+      await settle(tester);
+      expect(player.current.name, 'Bridges');
+      expect(plays(), hasLength(2));
+      await stop(tester);
+    });
+
     testWidgets('a song further on in an album in order is one command', (
       WidgetTester tester,
     ) async {

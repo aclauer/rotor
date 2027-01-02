@@ -31,15 +31,23 @@ The list is read with `GET /me/player/queue`, for whichever device plays, with a
 
 The center button plays the highlighted song, and what follows it still does. The row says "Starting…", also to a screen reader, and leaves the list once the song plays. The panel stays open.
 
-Neither the Web API nor App Remote can jump to a place in the queue. `UpNextJump` never gets there by skipping, since each song on the way would be heard and a slow connection could leave one of them playing. Only the very next song is a skip (⏭), which changes nothing else. Any other song **starts directly**, in one command, the first of these ways that fits (`upNextRequests`):
+Neither the Web API nor App Remote can jump to a place in the queue. How a song plays depends on who put it there (`upNextPlan`):
 
-1. **The playlist, album or Liked Songs that plays, from that song on,** if the songs Rotor has loaded of it go on as shown. Without word from Spotify on shuffle, at least three songs have to. A song that isn't among the loaded ones is looked for there too if it plays in order and there may be more. The song is named by its URI, never by its place alone, so a list that changed since it was loaded can't start another song.
+- **The very next song** is a skip (⏭), which changes nothing else.
+- **A song below the ones the user queued starts directly,** in one command, so no other song is heard on the way, however slow the connection is. Spotify keeps the queued songs, and plays them right after it, each once, before the list goes on. The panel shows that as soon as the song starts.
+- **A song the user queued is skipped to.** Started directly, it would play again when Spotify comes to it in its queue, and so would those before it. Each skip goes out as soon as the one before is answered, not once its song sounds, so little or nothing is heard of the songs passed. There's no way to mute them: iOS lets no web page set its volume, and App Remote can't either.
+
+**Who queued a song,** Spotify doesn't say. Queued songs always come first, so Rotor looks for the place where the playlist or album that plays, or the list last chosen in Rotor, goes on: what stands before it was queued. Where that can't be told, such as when Spotify shuffles, the songs at the top count as queued that Rotor added since it started (`RotorSpotify.queuedByRotor`), or that aren't in the playlist or album. When Rotor can't tell at all, such as for a song of the shuffled playlist that was queued in the Spotify app, it counts as part of the list: it starts directly, and plays once more when Spotify comes to it in its queue.
+
+**Starting directly** is the first of these ways that fits:
+
+1. **The playlist, album or Liked Songs that plays, from that song on,** if the songs Rotor has loaded of it go on as shown. Without word from Spotify on shuffle, at least three songs have to, with no more than two missing in between. A song that isn't among the loaded ones is looked for there too if it plays in order and there may be more. The song is named by its URI, never by its place alone, so a list that changed since it was loaded can't start another song.
 2. **The list last chosen in Rotor,** such as search results, if it goes on as shown.
-3. **A list of its own:** the song, the ones shown after it, and then the rest of the playlist or album, up to 100 songs (`maxUpNextList`). Shuffled music plays this way: the order shown stays, and the other songs follow mixed, those heard already among them. Spotify then plays a list in order, so shuffle is off from there.
+3. **A list of its own:** the song, the ones shown after it, and then the rest of the playlist or album, up to 100 songs (`maxUpNextList`), but without the queued ones, which Spotify plays anyway. Shuffled music plays this way: the order shown stays, and the other songs follow mixed, those heard already among them. Spotify then plays a list in order, so shuffle is off from there. Such a list leaves out local files, and episodes unless it starts with one.
 
-Songs the user queued stay as shown in a list of its own. Choosing one further down leaves out the rows before it.
+**What really follows is up to Spotify.** The list is read again once the song has started, and shows what Spotify says. Spotify's docs don't promise that it keeps queued songs when something new starts. If it doesn't, they go from the list, and nothing plays twice. If nothing of what should follow is there, such as when only App Remote could play the song, "Spotify didn't keep the songs after this one." shows.
 
-**It checks what plays.** Another song may show for a moment. If one plays for 1.5 s (`wrongAfter`), nothing new shows for 6 s (`startTimeout`), or the song doesn't stay for 700 ms (`settle`), it's started once more, the next way that fits. If that fails as well, "Spotify didn't start that song." shows, and the list is read again. Before the same song again, the one playing goes on for 1.5 s (`repeatDelay`), since only the position then shows that it started over.
+**It checks what plays.** Another song may show for a moment. Once the command is answered, the song has 2.5 s to start (`startsWithin`). If another one plays for 1.5 s after that (`wrongAfter`), or nothing new shows for 6 s (`startTimeout`), or the song doesn't stay for 700 ms (`settle`), it's started once more, the next way that fits. When it was skipped to and a song on the way plays, as some skips got lost, the remaining ones follow instead. If that fails as well, "Spotify didn't start that song." shows, and the list is read again. Before the same song again, the one playing goes on for 1.5 s (`repeatDelay`), since only the position then shows that it started over.
 
 **It can be stopped.** Right before every command, it checks that it's still wanted. These end it, but don't take back a command already sent:
 
@@ -47,7 +55,9 @@ Songs the user queued stay as shown in a list of its own. Choosing one further d
 - MENU, switching the panel, opening a song's options, or anything else that covers or leaves Now Playing
 - leaving Rotor
 
-Choosing another row meanwhile starts that one instead.
+Choosing another row meanwhile starts that one instead. A ⏭ from headphones or the lock screen doesn't go through Rotor's buttons: pressed just before the chosen song starts, it may be taken for a wrong song and corrected.
+
+[Similar songs](similar-songs.md) that were about to follow don't, once a song is chosen here.
 
 **At the end,** music that was paused plays. That waits until the song stayed, because Spotify can report a pause while a song only loads.
 
@@ -61,7 +71,7 @@ Spotify puts the song after the ones the user queued before it, and has no way t
 
 - `test/spotify/spotify_queue_test.dart`: reading the answer, entries that can't be shown, a filled-up list, and nothing loaded.
 - `test/now_playing/up_next_test.dart` drives the app with `FakeQueuePlayer`: the panel and its dots, the highlight, a 320 pt phone in both text sizes, new songs, late, wrong and failed answers, choosing a song and everything that stops it, songs added, episodes, being covered or in the background, the screen reader, and golden images.
-- `test/now_playing/up_next_jump_test.dart`: which ways there are to start a song, best first.
-- `test/now_playing/up_next_start_test.dart`: what is heard on a made-up web player with realistic timings (`FakeWebSpotify`), on a slow connection, shuffled, with songs Spotify can't play, a changed playlist, queued songs, and a wrong song that starts.
+- `test/now_playing/up_next_jump_test.dart`: which songs the user queued, and which ways there are to start one, best first.
+- `test/now_playing/up_next_start_test.dart`: what is heard on a made-up web player with realistic timings (`FakeWebSpotify`), on a slow connection, shuffled, with songs Spotify can't play, a changed playlist, songs the user queued, a wrong song that starts, skips that get lost, and with similar songs about to follow.
 - `test/library/add_to_up_next_test.dart`: the row, the confirmation, pressing it several times, errors, and leaving meanwhile.
 - In the simulator, the "Up Next:" journeys ([End-to-end tests](end-to-end-tests.md)): what follows in an album, shuffled and at the end, songs ending, a late answer, a failure, adding a song, and playing one in an album and from a shuffled list.

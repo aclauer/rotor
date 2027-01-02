@@ -57,6 +57,14 @@ class CountedPlayback implements Playback {
   };
   PlayRequest? _request;
 
+  /// Forgets what [inner] would have played after a song by itself, before a
+  /// command that isn't counted and isn't a play.
+  void forgetPlan() {
+    if (inner case final PlansAhead inner) {
+      inner.forgetPlan();
+    }
+  }
+
   /// Plays [request] as part of a command that was counted already.
   Future<void> playOn(PlayRequest request) {
     _request = request;

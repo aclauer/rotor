@@ -29,18 +29,21 @@ void main() {
     bool? shuffled = false,
     String? context = album,
     String listed = '',
+    int index = 0,
+    String added = '',
   }) => <String>[
-    for (final PlayRequest request in upNextRequests(
-      song: fakeTrack(shown[0]),
-      after: songs(shown).sublist(1),
+    for (final PlayRequest request in upNextPlan(
+      entries: songs(shown),
+      index: index,
       contextUri: context,
       currentUri: 'spotify:track:a',
       songs: songs(loaded),
       hasAllSongs: all,
       isShuffling: shuffled,
       listed: uris(listed),
+      added: uris(added),
       random: math.Random(1),
-    ))
+    ).ways)
       switch (request) {
         PlayInContext() =>
           'album from ${request.trackUri.split(':').last} at ${request.index}',
@@ -58,16 +61,16 @@ void main() {
   });
 
   test('the place is never certain', () {
-    final PlayRequest request = upNextRequests(
-      song: fakeTrack('c'),
-      after: const <SpotifyTrack?>[],
+    final PlayRequest request = upNextPlan(
+      entries: songs('c'),
+      index: 0,
       contextUri: album,
       currentUri: null,
       songs: songs('abc'),
       hasAllSongs: true,
       isShuffling: false,
       listed: const <String>[],
-    ).first;
+    ).ways.first;
     expect((request as PlayInContext).isIndexCertain, isFalse);
   });
 
@@ -132,9 +135,10 @@ void main() {
   });
 
   test('episodes and entries without a song are left out of a list', () {
-    final PlayRequest request = upNextRequests(
-      song: fakeTrack('c'),
-      after: <SpotifyTrack?>[
+    final PlayRequest request = upNextPlan(
+      index: 0,
+      entries: <SpotifyTrack?>[
+        fakeTrack('c'),
         null,
         SpotifyTrack(
           id: 'e',
@@ -151,7 +155,98 @@ void main() {
       hasAllSongs: false,
       isShuffling: null,
       listed: const <String>[],
-    ).single;
+    ).ways.single;
     expect(request, PlayRequest.trackList(uris('cd'), index: 0));
+  });
+
+  test('the episodes after an episode are kept', () {
+    SpotifyTrack episode(String id) => SpotifyTrack(
+      id: id,
+      uri: 'spotify:episode:$id',
+      name: id,
+      duration: const Duration(minutes: 30),
+      isEpisode: true,
+    );
+    final PlayRequest request = upNextPlan(
+      entries: <SpotifyTrack?>[episode('a'), episode('b'), episode('c')],
+      index: 1,
+      contextUri: 'spotify:show:x',
+      currentUri: null,
+      songs: const <SpotifyTrack>[],
+      hasAllSongs: false,
+      isShuffling: false,
+      listed: const <String>[],
+    ).ways.last;
+    expect((request as PlayTrackList).uris, <String>[
+      'spotify:episode:b',
+      'spotify:episode:c',
+    ]);
+  });
+
+  group('what the user queued', () {
+    int queued(
+      String shown, {
+      String loaded = 'abcdefgh',
+      bool all = true,
+      bool? shuffled = false,
+      String current = 'a',
+      String listed = '',
+      String added = '',
+    }) => upNextPlan(
+      entries: songs(shown),
+      index: 0,
+      contextUri: album,
+      currentUri: 'spotify:track:$current',
+      songs: songs(loaded),
+      hasAllSongs: all,
+      isShuffling: shuffled,
+      listed: uris(listed),
+      added: uris(added),
+    ).queued;
+
+    test('is what comes before the album goes on', () {
+      for (final bool? shuffled in <bool?>[false, null]) {
+        expect(queued('bcdefgh', shuffled: shuffled), 0);
+        expect(queued('xybcdefgh', shuffled: shuffled), 2);
+        // Songs of the album itself, also the next and the last one.
+        expect(queued('fbcdefgh', shuffled: shuffled), 1);
+        expect(queued('bbcdefgh', shuffled: shuffled), 1);
+        expect(queued('hbcdefgh', shuffled: shuffled), 1);
+        // While one of them plays.
+        expect(queued('ybcdefgh', current: 'x', shuffled: shuffled), 1);
+      }
+      expect(queued('xbcd', loaded: 'abcd', all: false), 1);
+    });
+
+    test('is what comes before the list that was chosen goes on', () {
+      expect(
+        queued('xbcdefgh', loaded: '', shuffled: null, listed: 'abcdefgh'),
+        1,
+      );
+    });
+
+    test('in a shuffled album, is what Rotor added or isn\'t in it', () {
+      expect(queued('xycfde', shuffled: true), 2);
+      expect(queued('xycfde', all: false, shuffled: true), 0);
+      expect(queued('gbcfde', shuffled: true), 0);
+      expect(queued('gbcfde', shuffled: true, added: 'gb'), 2);
+      expect(queued('gbcfde', shuffled: true, added: 'bxg'), 2);
+      // Added once, and played since.
+      expect(queued('gbcfde', shuffled: true, added: 'c'), 0);
+    });
+
+    test('isn\'t in a list of its own, as Spotify plays it anyway', () {
+      // In the album as well, and what is shown after the chosen song.
+      final String own = ways(
+        'bgcfde',
+        shuffled: true,
+        index: 2,
+        added: 'bg',
+      ).single;
+      expect(own, startsWith('cfde'));
+      expect(own, isNot(matches('[bg]')));
+      // After one of them, the others play by themselves too.
+      expect(ways('xycdefgh', loaded: 'bcdefgh').last, 'xcdefgh from 0');
+    });
   });
 }

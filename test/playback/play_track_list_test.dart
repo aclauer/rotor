@@ -350,70 +350,56 @@ void main() {
       });
     });
 
-    group('a track whose place in its album is not known', () {
-      const PlayRequest inAlbum = PlayRequest.inContext(
-        contextUri: 'spotify:album:a',
-        trackUri: 'spotify:track:t',
-        isIndexCertain: false,
-      );
-      const String body =
-          '{"context_uri":"spotify:album:a",'
-          '"offset":{"uri":"spotify:track:t"}}';
-
-      test('plays through the Web API, also while connected', () async {
-        await connect();
-
-        await playback.play(inAlbum);
-
-        expect(spotify.calls, <String>[
-          activeShuffleOff,
-          '$activePlayUrl $body',
-        ]);
-        expect(remote.calls, isEmpty);
-        expect(errors, isEmpty);
-      });
-
-      test('plays on its own through App Remote when the Web API can\'t '
-          'play it', () async {
-        await connect();
-        spotify.playStatus = 403;
-
-        await playback.play(inAlbum);
-
-        expect(remote.calls, <String>['play spotify:track:t']);
-        expect(errors, isEmpty);
-      });
-
-      test('isn\'t played again after a switch to Spotify started '
-          'it', () async {
-        remote.failNext['connect'] = SpotifyRemoteError.connectionFailed;
-
-        await playback.play(inAlbum);
-
-        expect(remote.calls, <String>[
-          'isSpotifyInstalled',
-          'connect',
-          'authorize spotify:track:t',
-        ]);
-      });
-    });
-
-    test('while connected, a track with a likely place starts in its album '
-        'through App Remote at once', () async {
-      await connect();
-
-      await playback.play(
-        const PlayRequest.inContext(
+    for (final int? index in <int?>[null, 3]) {
+      group('a track whose place in its album is not certain: $index', () {
+        final PlayRequest inAlbum = PlayRequest.inContext(
           contextUri: 'spotify:album:a',
           trackUri: 'spotify:track:t',
-          index: 3,
+          index: index,
           isIndexCertain: false,
-        ),
-      );
+        );
+        const String body =
+            '{"context_uri":"spotify:album:a",'
+            '"offset":{"uri":"spotify:track:t"}}';
 
-      expect(spotify.calls, isEmpty);
-      expect(remote.calls, contains('playInContext spotify:album:a 3'));
-    });
+        test('plays through the Web API, also while connected', () async {
+          await connect();
+
+          await playback.play(inAlbum);
+
+          expect(spotify.calls, <String>[
+            activeShuffleOff,
+            '$activePlayUrl $body',
+          ]);
+          expect(remote.calls, isEmpty);
+          expect(errors, isEmpty);
+        });
+
+        test('plays on its own through App Remote when the Web API can\'t '
+            'play it', () async {
+          await connect();
+          spotify.playStatus = 403;
+
+          await playback.play(inAlbum);
+
+          expect(remote.calls, <String>['play spotify:track:t']);
+          expect(errors, isEmpty);
+        });
+
+        test('isn\'t played again after a switch to Spotify started '
+            'it', () async {
+          remote.failNext['connect'] = SpotifyRemoteError.connectionFailed;
+
+          await playback.play(inAlbum);
+
+          expect(remote.calls, <String>[
+            'isSpotifyInstalled',
+            'connect',
+            'authorize spotify:track:t',
+          ]);
+        });
+      });
+    }
 
     test('while connected, a refused list plays the track through App '
         'Remote', () async {

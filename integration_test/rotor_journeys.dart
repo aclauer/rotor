@@ -2562,6 +2562,45 @@ void main() {
       expect(rotor.player.contextUri, endsWith(':album3'));
     });
 
+    testWidgets('songs queued elsewhere play once, whichever is chosen', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await open(tester);
+      await seeFollowing(rotor);
+      final List<String> album = following(rotor);
+      final List<Json> others = rotor.spotify.catalog.albumSongs['album1']!;
+      for (final Json song in others.take(3)) {
+        rotor.player.add(FakeCatalog.uriOf(song));
+      }
+      final List<String> queued = names(others.take(3).toList());
+      await rotor.showPanel(NowPlayingPanel.none);
+      await rotor.showPanel(NowPlayingPanel.upNext);
+      await seeFollowing(rotor);
+      expect(rotor.rowTitles.take(3), queued);
+
+      // Below them: they come right after it.
+      await rotor.turn(5);
+      expect(rotor.highlighted, album[1]);
+      int before = starts(rotor);
+      await rotor.center();
+      await rotor.seeNowPlaying(album[1]);
+      expect(starts(rotor), before + 1);
+      expect(following(rotor), <String>[...queued, ...album.skip(2)]);
+      await seeFollowing(rotor);
+      await rotor.seeNoMore(UpNextSource.startingDetail);
+      await rotor.waitUntil('no highlight', () => rotor.highlighted == null);
+
+      // One of them: those before it are passed.
+      await rotor.turn(2);
+      expect(rotor.highlighted, queued[1]);
+      before = starts(rotor);
+      await rotor.center();
+      await rotor.seeNowPlaying(queued[1]);
+      expect(starts(rotor), before + 2);
+      expect(following(rotor), <String>[queued[2], ...album.skip(2)]);
+      await seeFollowing(rotor);
+    });
+
     /// Opens Up Next in the shuffled songs.
     Future<RotorRobot> openShuffled(WidgetTester tester) async {
       final RotorRobot rotor = await RotorRobot.install(tester);

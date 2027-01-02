@@ -279,6 +279,13 @@ abstract interface class GoesOn implements Playback {
   Future<bool> goOn(PlayTrackList list, {required bool Function() isWanted});
 }
 
+/// A [Playback] that plans to play something else after a song, which a
+/// selection through [play] ends.
+abstract interface class PlansAhead implements Playback {
+  /// Ends it for a selection that doesn't go through [play].
+  void forgetPlan();
+}
+
 /// What to play.
 @immutable
 sealed class PlayRequest {
@@ -624,6 +631,11 @@ final class PlayRefused extends PlaybackError {
 /// Spotify took the command, but didn't play the song chosen.
 final class SongNotStarted extends PlaybackError {
   const SongNotStarted() : super("Spotify didn't start that song.");
+}
+
+/// The song chosen plays, but not what should follow it.
+final class SongsNotKept extends PlaybackError {
+  const SongsNotKept() : super("Spotify didn't keep the songs after this one.");
 }
 
 /// Spotify is limiting how often Rotor may ask it for something.

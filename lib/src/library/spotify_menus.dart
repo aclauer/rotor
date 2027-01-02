@@ -102,8 +102,14 @@ class RotorSpotify {
     return _addedAt.keys.toSet();
   }
 
+  /// The URIs of the songs added to Up Next since the app started, in order.
+  /// Most may have played by now.
+  List<String> get queuedByRotor => List<String>.unmodifiable(_queuedByRotor);
+  final List<String> _queuedByRotor = <String>[];
+
   void _noteAdded(String uri) {
     _addedAt[uri] = clock();
+    _queuedByRotor.add(uri);
     _addedToUpNext.add(uri);
   }
 
