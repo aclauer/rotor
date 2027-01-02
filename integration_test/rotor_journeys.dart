@@ -2130,6 +2130,7 @@ void main() {
       }
 
       await rotor.center();
+      await rotor.panelSettles();
       expect(find.byType(LyricsPanel), findsNothing);
       await scrollsBy(tester, rotor, title);
     });
@@ -2288,6 +2289,7 @@ void main() {
         () => find.byType(LyricsPanel).evaluate().isNotEmpty,
       );
       await rotor.center();
+      await rotor.panelSettles();
       expect(find.byType(LyricsPanel), findsNothing);
     });
 
@@ -2881,6 +2883,7 @@ void main() {
       await rotor.turn(-1);
       expect(rotor.highlighted, isNull);
       await rotor.center();
+      await rotor.panelSettles();
       expect(find.byType(UpNextPanel), findsNothing);
       await rotor.turn(1);
       await rotor.menu();
@@ -2924,6 +2927,7 @@ void main() {
       expect(rotor.player.currentName, playing);
 
       await rotor.center();
+      await rotor.panelSettles();
       expect(find.byType(UpNextPanel), findsNothing);
       expect(rotor.player.currentName, playing);
     });
@@ -2996,6 +3000,7 @@ void main() {
 
       // Without a highlight, center goes on.
       await rotor.center();
+      await rotor.panelSettles();
       expect(panel, findsNothing);
       await rotor.seeScreen(NowPlayingScreen.title);
     });

@@ -230,6 +230,22 @@ void main() {
     expect(player.reads, 1);
   });
 
+  testWidgets('chosen again while it still slides out, a panel starts over', (
+    WidgetTester tester,
+  ) async {
+    await start(tester, saved: NowPlayingPanel.upNext);
+    final int reads = player.reads;
+    for (int i = 0; i < NowPlayingPanel.values.length; i++) {
+      await press(tester);
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(panel(tester), NowPlayingPanel.upNext);
+    await tester.pumpAndSettle();
+    expect(player.reads, reads + 1);
+    expect(find.byType(UpNextPanel), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('with Reduce Motion, everything is there at once', (
     WidgetTester tester,
   ) async {

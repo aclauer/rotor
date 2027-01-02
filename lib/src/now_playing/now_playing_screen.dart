@@ -225,10 +225,22 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   bool _scrubbing = false;
   NowPlayingPanel _panel = NowPlayingPanel.none;
   bool _hasReadPanel = false;
-  final GlobalKey<LyricsPanelState> _lyrics = GlobalKey<LyricsPanelState>();
-  final GlobalKey<UpNextPanelState> _upNext = GlobalKey<UpNextPanelState>();
-  final GlobalKey<ArtistsAndAlbumPanelState> _links =
+  // New ones each time the panel changes, so that one that is chosen again
+  // while it still slides out starts over, as it does later.
+  GlobalKey<LyricsPanelState> _lyrics = GlobalKey<LyricsPanelState>();
+  GlobalKey<UpNextPanelState> _upNext = GlobalKey<UpNextPanelState>();
+  GlobalKey<ArtistsAndAlbumPanelState> _links =
       GlobalKey<ArtistsAndAlbumPanelState>();
+
+  void _renewPanels() {
+    _lyrics = GlobalKey<LyricsPanelState>();
+    _upNext = GlobalKey<UpNextPanelState>();
+    _links = GlobalKey<ArtistsAndAlbumPanelState>();
+    _lyricsPanel = null;
+    _upNextPanel = null;
+    _linksPanel = null;
+  }
+
   late final PanelSlide<NowPlayingPanel> _slide = PanelSlide<NowPlayingPanel>(
     vsync: this,
     onSettled: () => setState(() {}),
@@ -670,6 +682,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     final PlayerState? player = _player;
     if (panel != _builtPanel) {
       _builtPanel = panel;
+      _renewPanels();
       // The panel before is still there during this build, and what the wheel
       // does and reads comes from the one that is there.
       WidgetsBinding.instance.addPostFrameCallback((_) {
