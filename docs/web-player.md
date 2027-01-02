@@ -1,6 +1,6 @@
 # Web player
 
-Rotor has a player that plays Spotify in the app itself, without the Spotify app. It runs Spotify's [Web Playback SDK](https://developer.spotify.com/documentation/web-playback-sdk) in a hidden `WKWebView`, which becomes a Spotify Connect device named "Rotor". Only [`RotorPlayback`](rotor-playback.md) uses it, which the app doesn't use yet, and until its first `load` there is no web view, no request and no change to the audio session. [Playback](playback.md) goes through the Spotify app.
+Rotor has a player that plays Spotify in the app itself, without the Spotify app. It runs Spotify's [Web Playback SDK](https://developer.spotify.com/documentation/web-playback-sdk) in a hidden `WKWebView`, which becomes a Spotify Connect device named "Rotor". [`RotorPlayback`](rotor-playback.md) uses it, and until its first `load` there is no web view, no request and no change to the audio session. [Playback](playback.md) goes through the Spotify app.
 
 ```
 WebPlayer (interface)      load, commands, events                lib/src/playback/web_player.dart
@@ -11,7 +11,7 @@ WebPlayerBridge            Swift, the web view and its limits    ios/Runner/WebP
 player.html                Spotify's SDK                         assets/web_player/player.html
 ```
 
-It needs iOS, a Premium account and a login with the `streaming` scope, which Rotor's login doesn't ask for. On Android there is no bridge: `load` answers false and nothing else happens.
+It needs iOS, a Premium account and a login with the `streaming` scope, which logins made before Rotor asked for it lack. On Android there is no bridge: `load` answers false and nothing else happens.
 
 ## Using it
 
@@ -21,6 +21,7 @@ Make one `WebViewWebPlayer` for the app's life. It owns the channel and the one 
 - **`unload()`** pauses, closes the connection and removes the page. The SDK doesn't say when the connection is closed, so the page stays half a second longer, and 1.5 seconds at most. A `load` doesn't wait for the page before it.
 - **`pause`, `resume`, `seek`, `next`, `previous`** answer a `WebPlayerCommandResult`: `sent`, `nothingLoaded` (such as after another device took over), `notReady` (no page, one that hasn't been ready yet, or one iOS ended; the web view isn't called) or `failed`. The SDK doesn't say whether a sent command worked: a refusal arrives as a `playback` failure. They also work offline, on what is buffered. A page that doesn't answer within 3 seconds (`answerTimeout`) counts as `failed`, and doesn't hold up `unload` either. `previous` always goes to the track before, unlike the lock screen's button, which first restarts a track that has played for 3 seconds.
 - **`isSoundInUse()`** tells whether there is a call or another app plays, for music that would start without a press. It answers true when that isn't known.
+- **`isOffline()`** tells whether the phone has no network at all, from iOS's network monitor. A network without internet, or one that is slow, doesn't count, and it answers false when it isn't known.
 - **`events`**:
 
 | Event | Meaning |
@@ -67,10 +68,11 @@ The SDK asks for a token when it connects and when it needs a new one, then wait
 
 - The bridge sets the audio session's category to `.playback` but never activates the session: the web view has its own, and activating the app's interrupts it. The [background keepalive](now-playing.md#background-keepalive) does activate it, so it must not run while the player is loaded.
 - The SDK's `enableMediaSession` gives iOS the track, the cover and the lock-screen buttons.
+- **Times on the lock screen.** The SDK gives the Media Session its times in milliseconds, but the API takes seconds, so iOS would show a five-minute song as many hours long, and scrubbing there would send a position far past the end. The SDK does this in its own frame, on another origin, so `assets/web_player/media_session.js` runs in every frame before the frame's own scripts and corrects the call. The page tells the frame the track's length: times are converted only if they match it in milliseconds, and pass unchanged if they match it in seconds. For a new track they wait for its length, and move on meanwhile. After a second without one, no times show until it arrives, rather than ones that may be wrong.
 - The web view stays in the app's window, 2 points wide and nearly transparent, since WebKit suspends a page outside one.
 
 ## Tests
 
-`test/playback/web_player_test.dart` covers `WebViewWebPlayer` on a mock channel, in fake time: the commands and when none is sent, ready and not ready, collapsing states, tokens, failures, an ended page and loading after it, and late messages of an earlier page. `test/playback/fake_web_player.dart` is a `WebPlayer` for tests of what uses it. The page and the bridge have no automated tests. The simulator can load them, but only a phone plays Spotify's protected audio.
+`test/playback/web_player_test.dart` covers `WebViewWebPlayer` on a mock channel, in fake time: the commands and when none is sent, ready and not ready, collapsing states, tokens, failures, an ended page and loading after it, and late messages of an earlier page. `test/playback/fake_web_player.dart` is a `WebPlayer` for tests of what uses it. `test/playback/media_session_test.dart` runs `media_session.js` in Node over a made-up Media Session, and is skipped where there is no Node, except in CI. The page and the bridge run in the simulator, with a made-up SDK, in the end-to-end checks (`integration_test/web_player_page.dart`, run by `tool/e2e.sh`), which CI doesn't run. Only a phone plays Spotify's protected audio.
 
 A hot restart, in debug builds only, leaves the old page running until the next `load`.
