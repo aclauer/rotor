@@ -204,8 +204,8 @@ class MethodChannelBackgroundKeepalive implements BackgroundKeepalive {
 ///
 /// The activity:
 /// - starts when Spotify plays while Rotor is in the foreground, as iOS
-///   requires. Player states only come while Rotor is connected, so this is
-///   playback Rotor controls.
+///   requires, and once Rotor has been used to control playback. Opening
+///   Rotor while Spotify plays only shows the song.
 /// - updates on every new player state: a new track, a pause, a seek.
 /// - ends once playback has been paused for [stopAfterPause], and on
 ///   logout.
@@ -213,8 +213,9 @@ class MethodChannelBackgroundKeepalive implements BackgroundKeepalive {
 /// The keepalive runs while Spotify plays and for [stopAfterPause] after it
 /// pauses, so the activity can still follow a resume from the lock screen,
 /// and only while connected, logged in and the [BoolSetting.keepalive]
-/// setting is on. Otherwise Rotor can be suspended in the background, and
-/// the activity keeps the last state it was given.
+/// setting is on, and once Rotor has been used to control playback.
+/// Otherwise Rotor can be suspended in the background, and the activity
+/// keeps the last state it was given.
 class NowPlayingActivityController {
   NowPlayingActivityController({
     required this._playback,
@@ -223,11 +224,13 @@ class NowPlayingActivityController {
     required this._settings,
     required this._loggedIn,
     required this._inForeground,
+    required this._controls,
   }) {
     _playback.state.addListener(_playbackChanged);
     _settings.addListener(_changed);
     _loggedIn.addListener(_changed);
     _inForeground.addListener(_changed);
+    _controls.addListener(_changed);
     _playbackChanged();
   }
 
@@ -242,6 +245,9 @@ class NowPlayingActivityController {
   final ValueListenable<bool> _loggedIn;
   final ValueListenable<bool> _inForeground;
 
+  /// Whether Rotor has been used to control playback.
+  final ValueListenable<bool> _controls;
+
   PlayerState? _player;
   DateTime? _playerAt;
 
@@ -255,7 +261,10 @@ class NowPlayingActivityController {
   bool _shownControls = false;
   bool _keepaliveRunning = false;
 
-  bool _syncing = false;
+  bool _held = false;
+
+  /// The running [_sync], or null.
+  Future<void>? _syncing;
   bool _dirty = false;
   bool _disposed = false;
 
@@ -293,14 +302,30 @@ class NowPlayingActivityController {
 
   void _changed() => unawaited(_sync());
 
+  /// Ends the activity and stops the keepalive, and keeps both off until
+  /// [release]. Completes once they are off.
+  Future<void> hold() {
+    _held = true;
+    return _sync();
+  }
+
+  /// Allows the activity and the keepalive again after [hold].
+  void release() {
+    _held = false;
+    _changed();
+  }
+
   /// Brings the activity and the keepalive in line with the rules, one
   /// platform call at a time. A change while it runs makes it go again.
-  Future<void> _sync() async {
-    if (_syncing) {
+  Future<void> _sync() {
+    if (_syncing case final Future<void> running) {
       _dirty = true;
-      return;
+      return running;
     }
-    _syncing = true;
+    return _syncing = _syncAll();
+  }
+
+  Future<void> _syncAll() async {
     try {
       do {
         _dirty = false;
@@ -309,13 +334,18 @@ class NowPlayingActivityController {
         await _syncActivity();
       } while (_dirty);
     } finally {
-      _syncing = false;
+      _syncing = null;
     }
   }
 
   Future<void> _syncActivity() async {
     final PlayerState? player = _player;
-    final bool wanted = !_disposed && _loggedIn.value && _recentlyPlaying;
+    final bool wanted =
+        !_disposed &&
+        !_held &&
+        _controls.value &&
+        _loggedIn.value &&
+        _recentlyPlaying;
     if (!wanted || player == null) {
       if (_shown != null) {
         _shown = null;
@@ -352,6 +382,8 @@ class NowPlayingActivityController {
   Future<void> _syncKeepalive() async {
     final bool wanted =
         !_disposed &&
+        !_held &&
+        _controls.value &&
         _settings[BoolSetting.keepalive] &&
         _loggedIn.value &&
         _playback.state.value.connection == PlaybackConnection.connected &&
@@ -380,6 +412,7 @@ class NowPlayingActivityController {
     _settings.removeListener(_changed);
     _loggedIn.removeListener(_changed);
     _inForeground.removeListener(_changed);
+    _controls.removeListener(_changed);
     await _sync();
   }
 }

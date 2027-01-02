@@ -89,6 +89,7 @@ void main() {
   late RotorSettings settings;
   late ValueNotifier<bool> loggedIn;
   late ValueNotifier<bool> inForeground;
+  late ValueNotifier<bool> controls;
   late NowPlayingActivityController controller;
 
   /// Runs [body] in fake time with a fresh controller.
@@ -100,6 +101,7 @@ void main() {
       settings = RotorSettings.inMemory();
       loggedIn = ValueNotifier<bool>(true);
       inForeground = ValueNotifier<bool>(true);
+      controls = ValueNotifier<bool>(true);
       controller = NowPlayingActivityController(
         playback: playback,
         activity: activity,
@@ -107,6 +109,7 @@ void main() {
         settings: settings,
         loggedIn: loggedIn,
         inForeground: inForeground,
+        controls: controls,
       );
       async.flushMicrotasks();
       body(async);
@@ -114,6 +117,42 @@ void main() {
       async.flushMicrotasks();
     }, initialTime: DateTime.utc(2026, 12, 1, 8));
   }
+
+  test('while held, neither runs, and both come back after', () {
+    run((FakeAsync async) {
+      playback.report(_player());
+      async.flushMicrotasks();
+      expect(keepalive.running, isTrue);
+      expect(activity.shown, isTrue);
+
+      bool isHeld = false;
+      controller.hold().then((_) => isHeld = true);
+      async.flushMicrotasks();
+      expect(isHeld, isTrue);
+      expect(keepalive.running, isFalse);
+      expect(activity.shown, isFalse);
+
+      playback.report(_player(uri: 'spotify:track:b'));
+      async.elapse(const Duration(minutes: 1));
+      expect(keepalive.running, isFalse);
+      expect(activity.shown, isFalse);
+
+      controller.release();
+      async.flushMicrotasks();
+      expect(keepalive.running, isTrue);
+      expect(activity.shown, isTrue);
+    });
+  });
+
+  test('a hold waits for a keepalive that is starting to stop', () {
+    run((FakeAsync async) {
+      playback.report(_player());
+      bool? ranWhenHeld;
+      controller.hold().then((_) => ranWhenHeld = keepalive.running);
+      async.flushMicrotasks();
+      expect(ranWhenHeld, isFalse);
+    });
+  });
 
   group('the activity', () {
     test('starts when Spotify plays with Rotor in the foreground', () {
@@ -138,6 +177,21 @@ void main() {
           ),
         );
         expect(controller.isShowing, isTrue);
+      });
+    });
+
+    test('waits, with the keepalive, until Rotor is used', () {
+      run((FakeAsync async) {
+        controls.value = false;
+        playback.report(_player());
+        async.elapse(const Duration(minutes: 1));
+        expect(activity.calls, isEmpty);
+        expect(keepalive.starts, 0);
+
+        controls.value = true;
+        async.flushMicrotasks();
+        expect(activity.calls, contains('start'));
+        expect(keepalive.running, isTrue);
       });
     });
 

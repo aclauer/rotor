@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart' show appFlavor;
 import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -9,7 +8,6 @@ import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/screens/clock_screen.dart';
-import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/settings/device_back.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 
@@ -43,24 +41,6 @@ abstract final class AboutMenu {
     'Version',
     'Serial',
   ];
-
-  /// The settings being tried out, opened by holding the center button on
-  /// Version. Only in Rotor Dev: null in Rotor.
-  static ListSpec? get experiments => appFlavor == 'dev'
-      ? const ListSpec(
-          title: 'Experiments',
-          items: <ListItem>[
-            ListItem(title: 'Pause to Skip', toggles: BoolSetting.pausesToSkip),
-          ],
-        )
-      : null;
-
-  static void _openExperiments(BuildContext context) {
-    final ListSpec? experiments = AboutMenu.experiments;
-    if (experiments != null) {
-      unawaited(Navigator.of(context).push(ScreenRoute<void>(experiments)));
-    }
-  }
 
   /// Reads the app's version. Tests replace it.
   @visibleForTesting
@@ -198,13 +178,7 @@ class AboutSource extends ChangeNotifier implements ListSource {
           detail: AboutMenu.capacity,
           spokenDetail: 'Unlimited',
         ),
-        ListItem(
-          title: 'Version',
-          detail: version,
-          onHold: AboutMenu.experiments == null
-              ? null
-              : AboutMenu._openExperiments,
-        ),
+        ListItem(title: 'Version', detail: version),
         ListItem(
           title: 'Serial',
           detail: serial,

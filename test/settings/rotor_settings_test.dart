@@ -29,14 +29,17 @@ void main() {
     // Renaming a key would lose what users saved under the old one.
     expect(BoolSetting.haptics.key, 'haptics');
     expect(BoolSetting.clickSound.key, 'click_sound');
+    expect(BoolSetting.similarSongs.key, 'similar_songs');
     expect(BoolSetting.keepalive.key, 'background_keepalive');
     expect(BoolSetting.largeText.key, 'large_text');
+    expect(BoolSetting.playInRotor.key, 'play_in_rotor');
     expect(BoolSetting.keys, <String>{
       'haptics',
       'click_sound',
+      'similar_songs',
       'background_keepalive',
       'large_text',
-      'pauses_to_skip',
+      'play_in_rotor',
     });
   });
 

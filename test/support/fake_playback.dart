@@ -9,7 +9,7 @@ import 'package:rotor/src/playback/playback.dart';
 ///
 /// Set [error] to make every command fail with it, the way the real one
 /// does: the error goes to [errors] and the command ends normally.
-class FakePlayback implements Playback {
+class FakePlayback implements GoesOn {
   final ValueNotifier<PlaybackState> _state = ValueNotifier<PlaybackState>(
     const PlaybackState(),
   );
@@ -30,6 +30,9 @@ class FakePlayback implements Playback {
 
   /// Makes every command fail with it, if set.
   PlaybackError? error;
+
+  /// Ends every [play] only when completed, if set.
+  Completer<void>? playGate;
 
   /// The bytes [fetchImage] returns for each image reference. Others give
   /// null.
@@ -75,7 +78,32 @@ class FakePlayback implements Playback {
   }
 
   @override
-  Future<void> play(PlayRequest request) => _run(request);
+  Future<void> play(PlayRequest request) async {
+    await _run(request);
+    await playGate?.future;
+  }
+
+  /// The lists of each [goOn] that was still wanted when it was sent.
+  final List<PlayTrackList> wentOn = <PlayTrackList>[];
+
+  /// Whether Spotify takes the list of a [goOn].
+  bool goesOn = true;
+
+  /// How long a [goOn] takes until its request goes out.
+  Duration goOnDelay = Duration.zero;
+
+  @override
+  Future<bool> goOn(
+    PlayTrackList list, {
+    required bool Function() isWanted,
+  }) async {
+    await Future<void>.delayed(goOnDelay);
+    if (!isWanted()) {
+      return false;
+    }
+    wentOn.add(list);
+    return goesOn;
+  }
 
   @override
   Future<void> togglePlayPause() => _run('playPause');

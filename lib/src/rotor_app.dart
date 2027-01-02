@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/battery/battery.dart';
@@ -39,6 +41,7 @@ class RotorApp extends StatefulWidget {
     this.battery,
     this.lyrics,
     this.stopwatch,
+    this.nowPlayingRequests,
     super.key,
   });
 
@@ -84,6 +87,10 @@ class RotorApp extends StatefulWidget {
   /// its logs in [settings]. Read once, like [settings].
   final RotorStopwatch? stopwatch;
 
+  /// Asks to open Now Playing from outside the app, such as a tap on the
+  /// home screen widget. Read once, like [settings].
+  final Stream<void>? nowPlayingRequests;
+
   @override
   State<RotorApp> createState() => _RotorAppState();
 }
@@ -97,6 +104,7 @@ class _RotorAppState extends State<RotorApp> {
   late final RotorStopwatch _stopwatch;
   BatteryMonitor? _battery;
   CountedPlayback? _playback;
+  StreamSubscription<void>? _nowPlayingRequests;
 
   @override
   void initState() {
@@ -107,9 +115,30 @@ class _RotorAppState extends State<RotorApp> {
     _stopwatch = widget.stopwatch ?? RotorStopwatch(settings: _settings);
     _battery = _createBatteryMonitor();
     _playback = _createPlayback();
+    // After the first frame, when there's a navigator to open it on.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _nowPlayingRequests = widget.nowPlayingRequests?.listen(
+          (_) => _openNowPlaying(),
+        );
+      }
+    });
     // Loads the clock's date formats after the first frame, so opening
     // Clock doesn't stutter and startup isn't slower.
     WidgetsBinding.instance.addPostFrameCallback((_) => warmUpClockFormats());
+  }
+
+  /// Opens Now Playing over the current screen, unless it's already there.
+  void _openNowPlaying() {
+    final Route<Object?>? top = _screens.top;
+    if (top is ScreenRoute && top.spec is NowPlayingSpec) {
+      return;
+    }
+    unawaited(
+      _navigatorKey.currentState?.push(
+        ScreenRoute<void>(const NowPlayingSpec()),
+      ),
+    );
   }
 
   WheelFeedback _createFeedback() => WheelFeedback(
@@ -146,6 +175,7 @@ class _RotorAppState extends State<RotorApp> {
 
   @override
   void dispose() {
+    unawaited(_nowPlayingRequests?.cancel());
     _battery?.dispose();
     // A stopwatch the app made itself is its own to dispose.
     if (widget.stopwatch == null) {

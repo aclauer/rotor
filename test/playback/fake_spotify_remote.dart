@@ -42,6 +42,9 @@ class FakeSpotifyRemote implements SpotifyRemote {
   /// app suspended in the background.
   bool connectHangs = false;
 
+  /// Whether a pause is never answered.
+  bool pauseHangs = false;
+
   /// While set, a connection with a token waits for it to complete.
   Completer<void>? connectGate;
 
@@ -239,7 +242,12 @@ class FakeSpotifyRemote implements SpotifyRemote {
   }
 
   @override
-  Future<void> pause() => _command('pause');
+  Future<void> pause() async {
+    if (pauseHangs) {
+      return Completer<void>().future;
+    }
+    return _command('pause');
+  }
 
   @override
   Future<void> resume() => _command('resume');

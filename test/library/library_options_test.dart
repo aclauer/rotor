@@ -9,6 +9,9 @@ import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_options.dart';
+import 'package:rotor/src/library/permission_prompt.dart';
+import 'package:rotor/src/library/shuffle_list.dart';
+import 'package:rotor/src/library/song_artist_row.dart';
 import 'package:rotor/src/library/song_links.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
@@ -18,6 +21,7 @@ import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
+import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/spotify/spotify_stats.dart';
 import 'package:rotor/src/stats/stats_menu.dart';
@@ -85,6 +89,8 @@ FakeSpotifyLibrary _library() => FakeSpotifyLibrary(
     'alb2': <SpotifyTrack>[fakeTrack('Unsaved')],
   },
   artistList: <SpotifyArtist>[_artist],
+  // Can be added again after a removal.
+  otherArtists: <SpotifyArtist>[_artist],
   artistAlbumLists: <String, List<SpotifyAlbum>>{
     'art1': <SpotifyAlbum>[_saved, _unsaved],
   },
@@ -130,8 +136,15 @@ void main() {
   const int songs = 4;
   const int likedSongs = 5;
 
+  // All Albums on an artist's screen, below Shuffle.
+  const int allAlbums = 2;
+
   /// Selects the options' add or remove row, after Get Info.
   Future<void> change(WidgetTester tester) => open(tester, 1);
+
+  /// The same for an album or an artist, whose options have Shuffle in
+  /// between.
+  Future<void> changeAfterShuffle(WidgetTester tester) => open(tester, 2);
 
   /// On the screen that asks before removing, checks that Cancel comes
   /// first and highlighted, then selects Remove from Library.
@@ -170,6 +183,7 @@ void main() {
       LibraryOptions.removeTitle,
       SongLinks.albumTitle,
       SongLinks.artistTitle,
+      SongArtistRow.addTitle,
     ]);
     // The hold didn't also play the song.
     expect(playback.requests, isEmpty);
@@ -200,8 +214,7 @@ void main() {
     await pressMenu(tester);
     await open(tester, artists);
     await open(tester, 0);
-    // All Albums.
-    await open(tester, 1);
+    await open(tester, allAlbums);
     await open(tester, 1);
     expect(_title(tester), 'Mocks');
 
@@ -211,6 +224,7 @@ void main() {
       GetInfo.title,
       LibraryOptions.addTitle,
       SongLinks.artistTitle,
+      SongArtistRow.addTitle,
     ]);
 
     await change(tester);
@@ -241,16 +255,17 @@ void main() {
     await pressMenu(tester);
     await open(tester, artists);
     await open(tester, 0);
-    // All Albums.
-    await open(tester, 1);
+    await open(tester, allAlbums);
     await open(tester, 0);
-    expect(_titles(tester), <String>['Mocked', 'apple']);
+    expect(_titles(tester), <String>[ShuffleList.title, 'Mocked', 'apple']);
 
+    await highlight(tester, 1);
     await holdCenter(tester);
     expect(_titles(tester), <String>[
       GetInfo.title,
       LibraryOptions.addTitle,
       SongLinks.artistTitle,
+      SongArtistRow.addTitle,
     ]);
     await change(tester);
     await confirm(tester);
@@ -297,24 +312,28 @@ void main() {
     await pressMenu(tester);
     await open(tester, artists);
     await open(tester, 0);
-    // All Albums.
-    await open(tester, 1);
+    await open(tester, allAlbums);
     expect(_titles(tester), <String>['Stubs', 'Mocks']);
 
     await highlight(tester, 1);
     await holdCenter(tester);
     expect(_title(tester), 'Mocks');
-    expect(_titles(tester), <String>[GetInfo.title, LibraryOptions.addTitle]);
-    await change(tester);
+    expect(_titles(tester), <String>[
+      GetInfo.title,
+      ShuffleList.title,
+      LibraryOptions.addTitle,
+    ]);
+    await changeAfterShuffle(tester);
     await confirm(tester);
 
     await highlight(tester, 0);
     await holdCenter(tester);
     expect(_titles(tester), <String>[
       GetInfo.title,
+      ShuffleList.title,
       LibraryOptions.removeTitle,
     ]);
-    await change(tester);
+    await changeAfterShuffle(tester);
     await confirmRemove(tester);
     await confirm(tester);
 
@@ -409,6 +428,7 @@ void main() {
       LibraryOptions.checkingTitle,
       SongLinks.albumTitle,
       SongLinks.artistTitle,
+      SongArtistRow.checkingTitle,
     ]);
     expect(_status(tester), isNull);
     expect(_selected(tester), 0);
@@ -429,6 +449,7 @@ void main() {
       LibraryOptions.removeTitle,
       SongLinks.albumTitle,
       SongLinks.artistTitle,
+      SongArtistRow.addTitle,
     ]);
     expect(_selected(tester), 0);
     await pressCenter(tester);
@@ -473,6 +494,7 @@ void main() {
       LibraryOptions.removeTitle,
       SongLinks.albumTitle,
       SongLinks.artistTitle,
+      SongArtistRow.addTitle,
     ]);
 
     // MENU cancels too.
@@ -508,7 +530,8 @@ void main() {
     await account.logOut();
     await account.logIn();
     await tester.pumpAndSettle();
-    expect(library.calls['isInLibrary'], checks + 1);
+    // The song and its artist.
+    expect(library.calls['isInLibrary'], checks + 2);
 
     await confirmRemove(tester);
     await tester.pumpAndSettle();
@@ -520,6 +543,7 @@ void main() {
       LibraryOptions.addTitle,
       SongLinks.albumTitle,
       SongLinks.artistTitle,
+      SongArtistRow.addTitle,
     ]);
   });
 
@@ -528,12 +552,11 @@ void main() {
     await open(tester, 0);
     await open(tester, artists);
     await open(tester, 0);
-    // All Albums.
-    await open(tester, 1);
+    await open(tester, allAlbums);
     await highlight(tester, 1);
     await holdCenter(tester);
 
-    await change(tester);
+    await changeAfterShuffle(tester);
 
     expect(_titles(tester), <String>[LibraryOptions.addedTitle]);
     expect(library.libraryChanges, <String>['+spotify:album:alb2']);
@@ -552,6 +575,7 @@ void main() {
       LibraryOptions.removeTitle,
       SongLinks.albumTitle,
       SongLinks.artistTitle,
+      SongArtistRow.addTitle,
     ]);
     await pressMenu(tester);
 
@@ -603,13 +627,15 @@ void main() {
       LibraryOptions.tryAgainTitle,
       SongLinks.albumTitle,
       SongLinks.artistTitle,
+      SongArtistRow.unknownTitle,
     ];
     expect(_titles(tester), failed);
     expect(find.text('Could not reach Spotify.'), findsOneWidget);
 
     // It fails again, then works. The highlight stays where it is.
     await open(tester, 1);
-    expect(library.calls['isInLibrary'], 2);
+    // The song and its artist, twice.
+    expect(library.calls['isInLibrary'], 4);
     expect(_titles(tester), failed);
     library.errors.remove('isInLibrary');
     await pressCenter(tester);
@@ -628,11 +654,12 @@ void main() {
     await holdCenter(tester);
     library.errors.remove('isInLibrary');
 
-    await highlight(tester, 3);
+    await highlight(tester, 4);
     await turnWheel(tester, 1);
 
     expect(_titles(tester)[1], LibraryOptions.removeTitle);
-    expect(_selected(tester), 3);
+    expect(_titles(tester).last, SongArtistRow.addTitle);
+    expect(_selected(tester), 4);
   });
 
   testWidgets('a failed change keeps the row, and selecting it retries', (
@@ -651,6 +678,7 @@ void main() {
       LibraryOptions.removeTitle,
       SongLinks.albumTitle,
       SongLinks.artistTitle,
+      SongArtistRow.addTitle,
     ]);
     expect(_status(tester), 'Spotify request failed (HTTP 500).');
 
@@ -680,13 +708,15 @@ void main() {
     final int checks = library.calls['isInLibrary']!;
     await pressCenter(tester);
     expect(auth.logInCalls, 1);
-    expect(library.calls['isInLibrary'], checks + 1);
+    // The song and its artist.
+    expect(library.calls['isInLibrary'], checks + 2);
     expect(_title(tester), 'apple');
     expect(_titles(tester), <String>[
       GetInfo.title,
       LibraryOptions.removeTitle,
       SongLinks.albumTitle,
       SongLinks.artistTitle,
+      SongArtistRow.addTitle,
     ]);
 
     await change(tester);
@@ -728,8 +758,196 @@ void main() {
       LibraryOptions.removeTitle,
       SongLinks.albumTitle,
       SongLinks.artistTitle,
+      SongArtistRow.addTitle,
     ]);
     expect(_status(tester), const SpotifyApiForbidden().message);
+  });
+
+  group('an artist', () {
+    /// Logs in with every permission and opens Music → Artists.
+    Future<void> openArtists(WidgetTester tester) async {
+      await start(tester);
+      auth.scopes = <String>{SpotifyLibrary.followModifyScope};
+      await open(tester, 0);
+      await open(tester, artists);
+      expect(_titles(tester), <String>['The Fakes']);
+    }
+
+    testWidgets('is removed after a question, and leaves Artists at once', (
+      WidgetTester tester,
+    ) async {
+      await openArtists(tester);
+      await holdCenter(tester);
+      expect(_title(tester), 'The Fakes');
+      expect(_selected(tester), 0);
+      expect(_titles(tester), <String>[
+        GetInfo.title,
+        ShuffleList.title,
+        LibraryOptions.removeTitle,
+      ]);
+
+      await changeAfterShuffle(tester);
+      expect(library.libraryChanges, isEmpty);
+      await confirmRemove(tester);
+      expect(library.libraryChanges, <String>['-spotify:artist:art1']);
+      expect(_titles(tester), <String>[LibraryOptions.removedTitle]);
+
+      await confirm(tester);
+      expect(_title(tester), 'Artists');
+      expect(_titles(tester), isEmpty);
+    });
+
+    testWidgets('pressing again while a change runs does nothing more', (
+      WidgetTester tester,
+    ) async {
+      await openArtists(tester);
+      library.artistList.clear();
+      await holdCenter(tester);
+      await highlight(tester, 2);
+      library.gate = Completer<void>();
+      await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
+      await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
+      library.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(library.libraryChanges, <String>['+spotify:artist:art1']);
+      await confirm(tester);
+      expect(_title(tester), 'Artists');
+    });
+
+    testWidgets('pressing twice on the removal row asks once', (
+      WidgetTester tester,
+    ) async {
+      await openArtists(tester);
+      await holdCenter(tester);
+      await highlight(tester, 2);
+      await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
+      await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
+      await tester.pumpAndSettle();
+      expect(library.libraryChanges, isEmpty);
+      expect(_title(tester), LibraryOptions.confirmRemoveTitle);
+      // Only one question: Cancel leads straight back to the options.
+      await pressCenter(tester);
+      expect(_title(tester), 'The Fakes');
+      expect(library.libraryChanges, isEmpty);
+    });
+
+    for (final bool largeText in <bool>[false, true]) {
+      testWidgets('narrow phone${largeText ? ' with Large Text' : ''}: the '
+          'question says what removing does, readable and whole', (
+        WidgetTester tester,
+      ) async {
+        await start(
+          tester,
+          settings: RotorSettings.inMemory()
+            ..set(BoolSetting.largeText, largeText),
+        );
+        usePhone(tester, narrowPhone);
+        auth.scopes = <String>{SpotifyLibrary.followModifyScope};
+        await open(tester, 0);
+        await open(tester, artists);
+        await holdCenter(tester);
+        await changeAfterShuffle(tester);
+
+        final String note = LibraryOptions.unfollowNote('The Fakes');
+        expect(note, "You'll stop following The Fakes in Spotify.");
+        final Finder text = find.byKey(ListScreen.noteKey);
+        expect(tester.widget<Text>(text).data, note);
+        expect(tester.takeException(), isNull);
+        final Rect drawn = tester.getRect(text);
+        final Rect screen = tester.getRect(find.byType(ListScreen).last);
+        expect(
+          drawn.top,
+          greaterThan(tester.getRect(find.byType(ListRow).last).bottom),
+        );
+        expect(drawn.bottom, lessThanOrEqualTo(screen.bottom));
+        // Drawn at its own size, not made smaller to fit.
+        expect(drawn.width, closeTo(tester.getSize(text).width, 0.01));
+      });
+    }
+
+    testWidgets('removing a song has no such note', (
+      WidgetTester tester,
+    ) async {
+      await start(tester);
+      await open(tester, 0);
+      await open(tester, songs);
+      await holdCenter(tester);
+      await change(tester);
+      expect(_title(tester), LibraryOptions.confirmRemoveTitle);
+      expect(find.byKey(ListScreen.noteKey), findsNothing);
+    });
+
+    testWidgets('is added from their own menu, and Followed says so', (
+      WidgetTester tester,
+    ) async {
+      await openArtists(tester);
+      await open(tester, 0);
+      // Removed elsewhere meanwhile.
+      library.artistList.clear();
+      // Every row leads there, the Shuffle row too.
+      await highlight(tester, 0);
+      await holdCenter(tester);
+      expect(_title(tester), 'The Fakes');
+      expect(_titles(tester), <String>[
+        GetInfo.title,
+        ShuffleList.title,
+        LibraryOptions.addTitle,
+      ]);
+
+      await changeAfterShuffle(tester);
+      expect(library.libraryChanges, <String>['+spotify:artist:art1']);
+      expect(_titles(tester), <String>[LibraryOptions.addedTitle]);
+      await confirm(tester);
+      expect(_titles(tester), contains(SpotifyMenus.allAlbumsTitle));
+
+      await holdCenter(tester);
+      await pressCenter(tester);
+      expect(
+        tester
+            .widgetList<ListRow>(find.byType(ListRow))
+            .singleWhere(
+              (ListRow row) => row.item.title == GetInfo.followedLabel,
+            )
+            .item
+            .detail,
+        'Yes',
+      );
+    });
+
+    testWidgets('a login without the permission is asked for a new one, and '
+        'nothing changes by itself', (WidgetTester tester) async {
+      await openArtists(tester);
+      auth
+        ..scopes = <String>{'user-library-modify'}
+        ..newScopes = <String>{SpotifyLibrary.followModifyScope};
+      await holdCenter(tester);
+
+      await changeAfterShuffle(tester);
+      expect(_title(tester), LibraryOptions.artistPermissionTitle);
+      expect(_titles(tester), <String>[
+        PermissionPrompt.logInAgainTitle,
+        PermissionPrompt.notNowTitle,
+      ]);
+      expect(find.text(LibraryOptions.artistPermissionReason), findsOneWidget);
+
+      // Not Now changes nothing.
+      await open(tester, 1);
+      expect(_title(tester), 'The Fakes');
+      expect(auth.logInCalls, 0);
+
+      // The new login checks the artist again, and the user chooses.
+      final int checks = library.calls['isInLibrary']!;
+      await changeAfterShuffle(tester);
+      await pressCenter(tester);
+      expect(auth.logInCalls, 1);
+      expect(_title(tester), 'The Fakes');
+      expect(library.calls['isInLibrary'], checks + 1);
+      expect(library.libraryChanges, isEmpty);
+
+      await changeAfterShuffle(tester);
+      await confirmRemove(tester);
+      expect(library.libraryChanges, <String>['-spotify:artist:art1']);
+    });
   });
 
   test('an episode has no options, so holding it is a press', () {
@@ -751,6 +969,8 @@ void main() {
     expect(LibraryOptions.canSave(local.uri), isFalse);
     expect(LibraryOptions.canSave('spotify:track:t'), isTrue);
     expect(LibraryOptions.canSave('spotify:album:a'), isTrue);
+    expect(LibraryOptions.canSave('spotify:artist:a'), isTrue);
+    expect(LibraryOptions.canSave('spotify:playlist:p'), isFalse);
   });
 
   test('every song, album and artist row has the options', () {
@@ -769,8 +989,10 @@ void main() {
       ).onHold,
       isNotNull,
     );
-    // An artist's options have only Get Info.
     expect(SpotifyMenus.artistRow(spotify)(_artist).onHold, isNotNull);
+    for (final ListItem row in SpotifyMenus.artistMenu(spotify, _artist)) {
+      expect(row.onHold, isNotNull, reason: row.title);
+    }
     expect(
       StatsMenu.artistRow(spotify)(SpotifyRanked<SpotifyArtist>(1, _artist))
           .onHold,
@@ -803,8 +1025,15 @@ void main() {
         openedFrom: openedFrom,
       );
       addTearDown(source.dispose);
+      // Get Info, the library row, and the artist's own row last.
       return source.value.items
           .skip(2)
+          .where(
+            (ListItem item) => !const <String>[
+              SongArtistRow.checkingTitle,
+              SongArtistRow.artistsTitle,
+            ].contains(item.title),
+          )
           .map((ListItem item) => '${item.title}: ${item.detail}')
           .toList();
     }
@@ -915,7 +1144,13 @@ void main() {
           );
         }
         // The long name is what gives way, but a screen reader hears it.
-        expect(find.textContaining('An Orchestra'), findsNothing);
+        expect(
+          find.descendant(
+            of: find.widgetWithText(ListRow, SongLinks.artistTitle),
+            matching: find.textContaining('An Orchestra'),
+          ),
+          findsNothing,
+        );
         expect(
           find.bySemanticsLabel(
             'Go to Artist, An Orchestra With a Very Long Name Indeed',

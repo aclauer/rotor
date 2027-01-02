@@ -25,5 +25,15 @@
 		<key>NSExtensionPointIdentifier</key>
 		<string>com.apple.widgetkit-extension</string>
 	</dict>
+	<key>RotorSharedKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)$(SHARED_KEYCHAIN_GROUP)</string>
+	<key>RotorURLScheme</key>
+	<string>$(APP_URL_SCHEME)</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>SourceSans3-Regular.ttf</string>
+		<string>SourceSans3-Semibold.ttf</string>
+		<string>SourceSans3-Bold.ttf</string>
+	</array>
 </dict>
 </plist>
