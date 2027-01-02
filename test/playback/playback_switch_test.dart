@@ -551,18 +551,43 @@ void main() {
       expect(sent, isEmpty);
     });
 
-    testLoggedIn('a speaker, also in the background', () async {
-      elsewhere = playingOn('Kitchen');
+    testLoggedIn('Rotor, which says nothing while it is offline', () async {
       await playback.play(_song);
-      inForeground.value = false;
-      await pass(const Duration(minutes: 5));
-      final DateTime before = clock.now();
+      page.report(const WebPlayerNotReady());
+      await pass(const Duration(seconds: 1));
+      final PlayerState before = playback.state.value.player!;
+      await pass(const Duration(minutes: 1));
       await playback.refresh();
-      expect(playing(), 'spotify:track:there');
-      expect(
-        playback.state.value.player!.reportedAt!.isBefore(before),
-        isFalse,
-      );
+      expect(playback.state.value.player, same(before));
+    });
+
+    testLoggedIn('a speaker, also in the background', () async {
+      Map<String, Object?> at(Duration position) => <String, Object?>{
+        ...playingOn('Kitchen'),
+        'progress_ms': position.inMilliseconds,
+        'item': <String, Object?>{
+          'uri': 'spotify:track:there',
+          'name': 'There',
+          'type': 'track',
+          'duration_ms': const Duration(hours: 1).inMilliseconds,
+        },
+      };
+      elsewhere = at(Duration.zero);
+      await playback.play(_song);
+      await pass(const Duration(seconds: 30));
+      final PlayerState started = playback.state.value.player!;
+      inForeground.value = false;
+      // The song only plays on, which isn't news.
+      await pass(const Duration(minutes: 10));
+      final DateTime before = clock.now();
+      final Duration position = before.difference(started.reportedAt!);
+      elsewhere = at(position);
+      await playback.refresh();
+      final PlayerState player = playback.state.value.player!;
+      expect(player.trackUri, 'spotify:track:there');
+      expect(player.position, position);
+      expect(player.reportedAt!.isBefore(before), isFalse);
+      expect(sent.where((String call) => call.contains('/play')), hasLength(1));
     });
   });
 
