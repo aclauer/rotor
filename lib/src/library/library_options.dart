@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_sources.dart';
+import 'package:rotor/src/library/permission_prompt.dart';
 import 'package:rotor/src/library/song_links.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
@@ -12,16 +13,17 @@ import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
+import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 
 /// The options screen for a song, an album or an artist, opened by holding
-/// the center button on its row: for a song or an album, a row that adds
-/// it to the library or removes it, then [GetInfo]; for a song, also rows
-/// that lead to its album and artists ([SongLinks]); for an artist, only
-/// [GetInfo]. The art panel shows the item's art, as on its row.
+/// the center button on its row: [GetInfo], and a row that adds it to the
+/// library or removes it. An artist in the library is one the user
+/// follows. A song also has rows that lead to its album and artists
+/// ([SongLinks]). The art panel shows the item's art, as on its row.
 ///
-/// For a song or an album, the rows show at once: [GetInfo.title] first,
-/// where the highlight starts, then [checkingTitle], which does nothing,
+/// The rows show at once: [GetInfo.title] first, where the highlight
+/// starts, then [checkingTitle], which does nothing,
 /// while Spotify is asked whether the item is saved, and then [addTitle] or
 /// [removeTitle]. The safe row comes first, so a press right after the hold
 /// never changes the library. Adding happens at once; removing first asks
@@ -33,7 +35,9 @@ import 'package:rotor/src/spotify/spotify_models.dart';
 /// A login without permission to change the library, such as one made
 /// before Rotor asked for it, shows [logInAgainTitle] with the reason below
 /// it; logging in again asks for every permission, and the screen checks
-/// the item again with the new login.
+/// the item again with the new login. Changing an artist needs a permission
+/// of its own ([SpotifyLibrary.followModifyScope]), so a login known to lack
+/// it is asked for a new one ([PermissionPrompt]) before anything changes.
 abstract final class LibraryOptions {
   static const String addTitle = 'Add to Library';
   static const String removeTitle = 'Remove from Library';
@@ -54,28 +58,49 @@ abstract final class LibraryOptions {
   /// Asks before removing an item from the library, as Log Out asks
   /// ([SpotifyMenus.confirmLogOut]): Cancel first, so a stray press of the
   /// center button changes nothing, then [removeTitle], which goes back to
-  /// the options and runs [remove]. MENU cancels.
-  static ListSpec confirmRemove(VoidCallback remove) => ListSpec(
-    title: confirmRemoveTitle,
-    items: <ListItem>[
-      ListItem(
-        title: SpotifyMenus.cancelTitle,
-        onSelect: (BuildContext context) => Navigator.of(context).pop(),
-      ),
-      ListItem(
-        title: removeTitle,
-        onSelect: (BuildContext context) {
-          Navigator.of(context).pop();
-          remove();
-        },
-      ),
-    ],
-  );
+  /// the options and runs [remove]. MENU cancels. A [note] below the rows
+  /// says what removing the item does, when that isn't plain from the title.
+  static ListSpec confirmRemove(VoidCallback remove, {String? note}) =>
+      ListSpec.source(
+        title: confirmRemoveTitle,
+        source: (_) => StaticListSource(<ListItem>[
+          ListItem(
+            title: SpotifyMenus.cancelTitle,
+            onSelect: (BuildContext context) => Navigator.of(context).pop(),
+          ),
+          ListItem(
+            title: removeTitle,
+            onSelect: (BuildContext context) {
+              Navigator.of(context).pop();
+              remove();
+            },
+          ),
+        ], note: note),
+      );
+
+  /// What removing the artist named [name] does in Spotify, for the
+  /// question that asks first.
+  static String unfollowNote(String name) =>
+      "You'll stop following ${name.isEmpty ? 'this artist' : name} "
+      'in Spotify.';
 
   /// Whether the item with Spotify URI [uri] can be saved to the library:
-  /// a Spotify song or album, not a local file or an episode.
+  /// a Spotify song, album or artist, not a local file or an episode.
   static bool canSave(String uri) =>
-      uri.startsWith('spotify:track:') || uri.startsWith('spotify:album:');
+      uri.startsWith('spotify:track:') ||
+      uri.startsWith('spotify:album:') ||
+      isArtist(uri);
+
+  /// Whether [uri] is an artist's Spotify URI.
+  static bool isArtist(String uri) => uri.startsWith('spotify:artist:');
+
+  /// The title of the [PermissionPrompt] for changing an artist.
+  static const String artistPermissionTitle = 'Artists';
+
+  /// Why changing an artist needs a new login, on the [PermissionPrompt].
+  static const String artistPermissionReason =
+      'Adding and removing artists needs a new Spotify permission. '
+      'Log in again to allow it.';
 
   /// How long the confirmation shows before the screen goes back.
   static const Duration confirmationDuration = Duration(seconds: 1);
@@ -158,7 +183,7 @@ enum _Stage { checking, ready, changing, done, failed, infoOnly }
 /// The rows of the [LibraryOptions] screen for the item with Spotify URI
 /// [uri].
 ///
-/// An item that can't be saved, such as an artist, has only the
+/// An item that can't be saved ([LibraryOptions.canSave]) has only the
 /// [GetInfo] row, and Spotify isn't asked about it.
 class LibraryOptionsSource extends ChangeNotifier implements ListSource {
   LibraryOptionsSource(
@@ -243,13 +268,33 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
       _stage == _Stage.ready || (_stage == _Stage.failed && !_checkFailed);
 
   /// What selecting the add or remove row does: adds at once, or asks
-  /// before removing.
-  void _select(BuildContext context) {
+  /// before removing. For an artist, it first makes sure the login may
+  /// change artists.
+  Future<void> _select(BuildContext context) async {
     if (!_canChange) {
       return;
     }
     final NavigatorState navigator = Navigator.of(context);
     final ModalRoute<Object?>? route = ModalRoute.of(context);
+    if (LibraryOptions.isArtist(uri)) {
+      final int session = _session;
+      final bool allowed = await PermissionPrompt.ensure(
+        context,
+        account: spotify.account,
+        scopes: <String>{SpotifyLibrary.followModifyScope},
+        title: LibraryOptions.artistPermissionTitle,
+        reason: LibraryOptions.artistPermissionReason,
+      );
+      // After a new login the item is checked again, as it may be another
+      // account: the user chooses again from what that shows.
+      if (!allowed ||
+          _disposed ||
+          session != _session ||
+          !_canChange ||
+          !(route?.isCurrent ?? true)) {
+        return;
+      }
+    }
     if (!_saved) {
       unawaited(_change(navigator, route, save: true));
       return;
@@ -259,6 +304,9 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
         ScreenRoute<void>(
           LibraryOptions.confirmRemove(
             () => unawaited(_change(navigator, route, save: false)),
+            note: LibraryOptions.isArtist(uri)
+                ? LibraryOptions.unfollowNote(info?.name ?? '')
+                : null,
           ),
         ),
       ),
@@ -280,7 +328,7 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     final int session = _session;
     _set(_Stage.changing);
     try {
-      await spotify.setInLibrary(uri, saved: save);
+      await spotify.setInLibrary(uri, saved: save, item: info);
     } on Exception catch (error) {
       if (session == _session) {
         _checkFailed = false;
@@ -333,7 +381,7 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
 
   ListItem get _action => ListItem(
     title: _saved ? LibraryOptions.removeTitle : LibraryOptions.addTitle,
-    onSelect: _select,
+    onSelect: (BuildContext context) => unawaited(_select(context)),
   );
 
   static const ListItem _checking = ListItem(

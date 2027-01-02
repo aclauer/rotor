@@ -451,7 +451,10 @@ class FakeSpotify {
       case ('GET', ['albums', final String id, 'tracks']):
         return page(catalog.albumSongs[id]!);
       case ('GET', ['me', 'following']):
-        return page(catalog.artists.values.toList(), 'artists');
+        return page(<Json>[
+          for (final Json artist in catalog.artists.values)
+            if (!unfollowed.contains(FakeCatalog.uriOf(artist))) artist,
+        ], 'artists');
       case ('GET', ['artists', final String id, 'albums']):
         return page(<Json>[
           for (final Json album in catalog.albums.values)
@@ -671,9 +674,16 @@ class FakeSpotify {
         },
   ];
 
-  /// Whether the song or album at [uri] is in the library.
-  bool isSaved(String uri) =>
-      _savedList(uri).any((Json saved) => _savedUri(saved) == uri);
+  /// The artists the user doesn't follow, by URI. At first they follow
+  /// every one.
+  final Set<String> unfollowed = <String>{};
+
+  static bool _isArtist(String uri) => uri.startsWith('spotify:artist:');
+
+  /// Whether the song, album or artist at [uri] is in the library.
+  bool isSaved(String uri) => _isArtist(uri)
+      ? !unfollowed.contains(uri)
+      : _savedList(uri).any((Json saved) => _savedUri(saved) == uri);
 
   /// How often Rotor asked whether something is in the library.
   int get libraryChecks =>
@@ -693,6 +703,10 @@ class FakeSpotify {
     if (isSaved(uri)) {
       return;
     }
+    if (_isArtist(uri)) {
+      unfollowed.remove(uri);
+      return;
+    }
     final bool isAlbum = uri.startsWith('spotify:album:');
     _savedList(uri).insert(0, <String, Object?>{
       'added_at': DateTime.now().toUtc().toIso8601String(),
@@ -703,8 +717,13 @@ class FakeSpotify {
     });
   }
 
-  void _unsave(String uri) =>
-      _savedList(uri).removeWhere((Json saved) => _savedUri(saved) == uri);
+  void _unsave(String uri) {
+    if (_isArtist(uri)) {
+      unfollowed.add(uri);
+      return;
+    }
+    _savedList(uri).removeWhere((Json saved) => _savedUri(saved) == uri);
+  }
 
   static Json _page(Uri url, List<Object?> all) {
     final int limit = int.parse(url.queryParameters['limit'] ?? '20');

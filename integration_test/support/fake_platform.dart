@@ -130,13 +130,20 @@ class FakeSpotifyHost {
   }
 
   /// Stores a login, as left by an earlier launch, with the permissions
-  /// [scope], or all of them.
-  static Future<void> saveLogin({String? scope}) => SecureTokenStore().write(
+  /// [scope], or all of them but [without].
+  static Future<void> saveLogin({
+    String? scope,
+    Set<String> without = const <String>{},
+  }) => SecureTokenStore().write(
     SpotifyTokens(
       accessToken: FakeSpotify.accessToken,
       refreshToken: 'made-up-refresh-token',
       expiresAt: DateTime.now().add(const Duration(hours: 1)),
-      scope: scope ?? SpotifyScopes.all.join(' '),
+      scope:
+          scope ??
+          SpotifyScopes.all
+              .where((String scope) => !without.contains(scope))
+              .join(' '),
     ),
   );
 
