@@ -1,19 +1,22 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-
 import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/status_icons.dart';
 import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/permission_prompt.dart';
+import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/lyrics/lrclib.dart';
 import 'package:rotor/src/lyrics/lyrics_library.dart';
 import 'package:rotor/src/lyrics/lyrics_panel.dart';
 import 'package:rotor/src/now_playing/album_art.dart';
 import 'package:rotor/src/now_playing/artists_and_album_panel.dart';
 import 'package:rotor/src/now_playing/now_playing_screen.dart';
+import 'package:rotor/src/now_playing/page_dots.dart';
 import 'package:rotor/src/now_playing/panel_rows.dart';
 import 'package:rotor/src/now_playing/scrolling_names.dart';
 import 'package:rotor/src/now_playing/shuffle_icon.dart';
@@ -1861,6 +1864,102 @@ void main() {
     });
   });
 
+  group('a feature that needs a new permission', () {
+    const String reason =
+        'This feature needs a permission that your Spotify login lacks. '
+        'Log in again to allow it.';
+
+    /// Opens the app with a login that lacks a permission, and asks for it
+    /// as a feature would, from the screen that shows.
+    Future<(RotorRobot, List<bool>)> ask(
+      WidgetTester tester, {
+      bool largeText = false,
+    }) async {
+      final RotorRobot rotor = await RotorRobot.install(
+        tester,
+        without: <String>{'streaming'},
+      );
+      await rotor.choose('Settings');
+      if (largeText) {
+        await rotor.choose('Large Text');
+      }
+      final BuildContext screen = tester.element(find.byType(ListScreen));
+      final List<bool> answers = <bool>[];
+      unawaited(
+        PermissionPrompt.ensure(
+          screen,
+          account: SpotifyScope.maybeOf(screen)!.account,
+          scopes: const <String>{'streaming'},
+          title: 'Permission',
+          reason: reason,
+        ).then(answers.add),
+      );
+      await rotor.seeScreen('Permission');
+      expect(rotor.rowTitles, <String>[
+        PermissionPrompt.logInAgainTitle,
+        PermissionPrompt.notNowTitle,
+      ]);
+      return (rotor, answers);
+    }
+
+    /// The text below the rows, which must be on the screen as a whole.
+    String note(WidgetTester tester) {
+      final Finder text = find.byKey(ListScreen.noteKey);
+      expect(
+        tester.getRect(text).bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(ListScreen)).bottom + 1),
+      );
+      return tester.widget<Text>(text).data!;
+    }
+
+    testWidgets('goes on after a new login', (WidgetTester tester) async {
+      final (RotorRobot rotor, List<bool> answers) = await ask(tester);
+      expect(note(tester), reason);
+
+      await rotor.center();
+
+      await rotor.seeScreen('Settings');
+      expect(answers, <bool>[true]);
+    });
+
+    testWidgets('keeps the old login when the new one is cancelled', (
+      WidgetTester tester,
+    ) async {
+      final (RotorRobot rotor, List<bool> answers) = await ask(tester);
+      rotor.host.loginFailure = 'CANCELED';
+      await rotor.center();
+      await rotor.waitUntil(
+        'the message',
+        () => note(tester).startsWith('Login was cancelled.'),
+      );
+      expect(answers, isEmpty);
+
+      await rotor.choose(PermissionPrompt.notNowTitle);
+      await rotor.seeScreen('Settings');
+      expect(answers, <bool>[false]);
+      await rotor.home();
+      await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio']);
+    });
+
+    for (final bool largeText in <bool>[false, true]) {
+      testWidgets(
+        'shows a long error whole${largeText ? ' with Large Text' : ''}',
+        (WidgetTester tester) async {
+          final (RotorRobot rotor, _) = await ask(tester, largeText: largeText);
+          rotor.host.loginFailure =
+              'The page could not be opened because the network connection '
+              'was lost while it loaded, and trying again did not help';
+          await rotor.center();
+          await rotor.waitUntil(
+            'the message',
+            () => note(tester).startsWith('Could not open the Spotify login'),
+          );
+          expect(note(tester), endsWith(reason));
+        },
+      );
+    }
+  });
+
   group('a song\'s options', () {
     testWidgets('show whole on a small screen with Large Text', (
       WidgetTester tester,
@@ -2690,6 +2789,47 @@ void main() {
       await rotor.holdCenter();
       await rotor.choose(LibraryOptions.upNextTitle);
       await rotor.see(const SpotifyNothingPlaying().message);
+    });
+
+    testWidgets('fits a small screen with Large Text and long names', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      await rotor.go(<String>['Settings', 'Large Text']);
+      await rotor.home();
+      await useSmallScreen(tester);
+      final Json song = rotor.spotify.catalog.albumSongs['album9']!.first;
+      await rotor.go(<String>['Music', 'Albums', nameOf(song['album'])]);
+      await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 1);
+      await rotor.center();
+      await rotor.seeNowPlaying(nameOf(song));
+      await rotor.showPanel(NowPlayingPanel.upNext);
+      await seePanel(rotor);
+      await seeFollowing(rotor);
+      // Every row is on the screen as a whole, above the dots.
+      expect(
+        tester.getRect(find.byType(ListRow).last).bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(PageDots)).top + 1),
+      );
+      for (final String title in rotor.rowTitles) {
+        expect(tester.getSize(find.text(title)).width, greaterThan(40));
+      }
+
+      // The first row's options.
+      await rotor.turn(1);
+      await rotor.holdCenter();
+      await rotor.see('Remove from Library');
+      for (final String row in <String>[
+        'Get Info',
+        'Remove from Library',
+        LibraryOptions.upNextTitle,
+        'Go to Album',
+        'Go to Artist',
+      ]) {
+        expectWhole(tester, row);
+      }
+      await rotor.menu();
+      await seePanel(rotor);
     });
 
     testWidgets('the row fits a small screen with Large Text', (

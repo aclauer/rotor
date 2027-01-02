@@ -167,10 +167,18 @@ class FakeSpotifyHost {
     return handler(call);
   };
 
+  /// How the login page ends without a login, or null for a user who agrees.
+  /// The code `CANCELED` is the user closing it.
+  String? loginFailure;
+
   /// Spotify's login page, where the user always agrees.
   Future<Object?> _logIn(MethodCall call) async {
     if (call.method != 'authenticate') {
       return null;
+    }
+    final String? failure = loginFailure;
+    if (failure != null) {
+      throw PlatformException(code: failure);
     }
     final Map<Object?, Object?> arguments =
         call.arguments as Map<Object?, Object?>;
