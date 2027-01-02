@@ -7,6 +7,7 @@ import WidgetKit
 struct NowPlayingActivityBundle: WidgetBundle {
   var body: some Widget {
     NowPlayingActivityWidget()
+    HomeWidget()
   }
 }
 

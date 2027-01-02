@@ -101,6 +101,7 @@ void main() {
           'contextTitle': 'Mix',
           'playbackSpeed': 1.5,
           'canSeek': false,
+          'isShuffling': true,
         },
         _ => null,
       },
@@ -131,6 +132,7 @@ void main() {
         contextTitle: 'Mix',
         playbackSpeed: 1.5,
         canSeek: false,
+        isShuffling: true,
       ),
     );
   });
@@ -302,6 +304,7 @@ void main() {
       })!;
 
       expect(state.canSeek, isTrue);
+      expect(state.isShuffling, isNull);
       expect(state.playbackSpeed, 1);
       expect(state.reportedAt, isNull);
       expect(state.hasTrack, isTrue);

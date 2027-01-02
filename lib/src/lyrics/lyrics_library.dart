@@ -65,8 +65,9 @@ typedef _Kept = ({LyricsText lyrics, DateTime until, bool saved});
 /// The most recently shown are kept, up to [maxSongs] songs and
 /// [maxCharacters] characters in all. Lyrics are kept for [keepFor], so
 /// corrections arrive. A song without any, and [LyricsText.isProvisional]
-/// ones, are kept only for [keepUnsureFor], since better may be found soon. A failed lookup isn't kept, and neither is
-/// one song larger than [maxSongCharacters], which would push out many.
+/// ones, are kept only for [keepUnsureFor], since better may be found soon.
+/// A failed lookup isn't kept, and neither is one song larger than
+/// [maxSongCharacters], which would push out many.
 ///
 /// The lyrics kept tell what the user listened to, so logging out, when
 /// [loggedIn] turns false, forgets them all, and lyrics opened while logged

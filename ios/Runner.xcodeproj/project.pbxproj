@@ -26,6 +26,16 @@
 		D591C58FA86ADE4E221E3A3F /* BackgroundKeepalive.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6E2E6E151C461072FAD6B72 /* BackgroundKeepalive.swift */; };
 		7A3C41E9D2F64B0895E1C6A7 /* WebPlayerBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B85D20F46E9A4C1387D3F1E2 /* WebPlayerBridge.swift */; };
 		ED6DC97B3924615B4A28BEDB /* NowPlayingActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3BD9451C9BBCF39A66B95E4 /* NowPlayingActivityWidget.swift */; };
+		A02600000000000000000002 /* WidgetTrack.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02600000000000000000001 /* WidgetTrack.swift */; };
+		A02600000000000000000003 /* WidgetTrack.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02600000000000000000001 /* WidgetTrack.swift */; };
+		A02600000000000000000005 /* HomeWidgetIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02600000000000000000004 /* HomeWidgetIntents.swift */; };
+		A02600000000000000000006 /* HomeWidgetIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02600000000000000000004 /* HomeWidgetIntents.swift */; };
+		A02600000000000000000008 /* HomeWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02600000000000000000007 /* HomeWidget.swift */; };
+		A0260000000000000000000A /* PodFace.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02600000000000000000009 /* PodFace.swift */; };
+		A0260000000000000000000D /* SourceSans3-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A0260000000000000000000C /* SourceSans3-Regular.ttf */; };
+		A0260000000000000000000F /* SourceSans3-Semibold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A0260000000000000000000E /* SourceSans3-Semibold.ttf */; };
+		A02600000000000000000011 /* SourceSans3-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A02600000000000000000010 /* SourceSans3-Bold.ttf */; };
+		A02600000000000000000013 /* HomeWidgetBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02600000000000000000012 /* HomeWidgetBridge.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -88,6 +98,16 @@
 		C9CE847EE0458DD3DC25BB66 /* NowPlayingActivityBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NowPlayingActivityBridge.swift; sourceTree = "<group>"; };
 		DF24F022BABB815383DD03C5 /* Dev.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Dev.xcconfig; path = Flutter/Dev.xcconfig; sourceTree = "<group>"; };
 		E6E2E6E151C461072FAD6B72 /* BackgroundKeepalive.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BackgroundKeepalive.swift; sourceTree = "<group>"; };
+		A02600000000000000000001 /* WidgetTrack.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "WidgetTrack.swift"; sourceTree = "<group>"; };
+		A02600000000000000000004 /* HomeWidgetIntents.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "HomeWidgetIntents.swift"; sourceTree = "<group>"; };
+		A02600000000000000000007 /* HomeWidget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "HomeWidget.swift"; sourceTree = "<group>"; };
+		A02600000000000000000009 /* PodFace.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "PodFace.swift"; sourceTree = "<group>"; };
+		A0260000000000000000000B /* NowPlayingActivity.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = "NowPlayingActivity.entitlements"; sourceTree = "<group>"; };
+		A0260000000000000000000C /* SourceSans3-Regular.ttf */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = file; name = "SourceSans3-Regular.ttf"; path = "../assets/fonts/source_sans_3/SourceSans3-Regular.ttf"; sourceTree = SOURCE_ROOT; };
+		A0260000000000000000000E /* SourceSans3-Semibold.ttf */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = file; name = "SourceSans3-Semibold.ttf"; path = "../assets/fonts/source_sans_3/SourceSans3-Semibold.ttf"; sourceTree = SOURCE_ROOT; };
+		A02600000000000000000010 /* SourceSans3-Bold.ttf */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = file; name = "SourceSans3-Bold.ttf"; path = "../assets/fonts/source_sans_3/SourceSans3-Bold.ttf"; sourceTree = SOURCE_ROOT; };
+		A02600000000000000000012 /* HomeWidgetBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "HomeWidgetBridge.swift"; sourceTree = "<group>"; };
+		A02600000000000000000014 /* Runner.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = "Runner.entitlements"; sourceTree = "<group>"; };
 		B85D20F46E9A4C1387D3F1E2 /* WebPlayerBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WebPlayerBridge.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -118,6 +138,14 @@
 				8F6D6E24A594C9C6163523EF /* NowPlayingAttributes.swift */,
 				073EB5966C921D226B46C1DA /* Info.plist */,
 				799FDA3EA05C2E782747B269 /* NowPlayingIntents.swift */,
+				A02600000000000000000001 /* WidgetTrack.swift */,
+				A02600000000000000000004 /* HomeWidgetIntents.swift */,
+				A02600000000000000000007 /* HomeWidget.swift */,
+				A02600000000000000000009 /* PodFace.swift */,
+				A0260000000000000000000B /* NowPlayingActivity.entitlements */,
+				A0260000000000000000000C /* SourceSans3-Regular.ttf */,
+				A0260000000000000000000E /* SourceSans3-Semibold.ttf */,
+				A02600000000000000000010 /* SourceSans3-Bold.ttf */,
 			);
 			name = NowPlayingActivity;
 			path = NowPlayingActivity;
@@ -171,6 +199,8 @@
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 				C9CE847EE0458DD3DC25BB66 /* NowPlayingActivityBridge.swift */,
 				E6E2E6E151C461072FAD6B72 /* BackgroundKeepalive.swift */,
+				A02600000000000000000012 /* HomeWidgetBridge.swift */,
+				A02600000000000000000014 /* Runner.entitlements */,
 				B85D20F46E9A4C1387D3F1E2 /* WebPlayerBridge.swift */,
 			);
 			path = Runner;
@@ -269,6 +299,9 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A0260000000000000000000D /* SourceSans3-Regular.ttf in Resources */,
+				A0260000000000000000000F /* SourceSans3-Semibold.ttf in Resources */,
+				A02600000000000000000011 /* SourceSans3-Bold.ttf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -327,6 +360,10 @@
 				ED6DC97B3924615B4A28BEDB /* NowPlayingActivityWidget.swift in Sources */,
 				B4B6D2A1596278498753A2CA /* NowPlayingAttributes.swift in Sources */,
 				9C7E49402AB2E4B797856D6C /* NowPlayingIntents.swift in Sources */,
+				A02600000000000000000002 /* WidgetTrack.swift in Sources */,
+				A02600000000000000000005 /* HomeWidgetIntents.swift in Sources */,
+				A02600000000000000000008 /* HomeWidget.swift in Sources */,
+				A0260000000000000000000A /* PodFace.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -343,6 +380,9 @@
 				D591C58FA86ADE4E221E3A3F /* BackgroundKeepalive.swift in Sources */,
 				7A3C41E9D2F64B0895E1C6A7 /* WebPlayerBridge.swift in Sources */,
 				2A03D0A050169DC0D78C944F /* NowPlayingIntents.swift in Sources */,
+				A02600000000000000000003 /* WidgetTrack.swift in Sources */,
+				A02600000000000000000006 /* HomeWidgetIntents.swift in Sources */,
+				A02600000000000000000013 /* HomeWidgetBridge.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -380,6 +420,7 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = NowPlayingActivity/NowPlayingActivity.entitlements;
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				GENERATE_INFOPLIST_FILE = NO;
@@ -462,6 +503,7 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 9740EEB21CF90195004384FC /* Debug.xcconfig */;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
@@ -483,6 +525,7 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
@@ -557,6 +600,7 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
@@ -633,6 +677,7 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 9740EEB21CF90195004384FC /* Debug.xcconfig */;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = NowPlayingActivity/NowPlayingActivity.entitlements;
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				GENERATE_INFOPLIST_FILE = NO;
@@ -658,6 +703,7 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
@@ -678,6 +724,7 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = NowPlayingActivity/NowPlayingActivity.entitlements;
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				GENERATE_INFOPLIST_FILE = NO;
@@ -816,6 +863,7 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 9740EEB21CF90195004384FC /* Debug.xcconfig */;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
@@ -837,6 +885,7 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
@@ -857,6 +906,7 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = NowPlayingActivity/NowPlayingActivity.entitlements;
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				GENERATE_INFOPLIST_FILE = NO;
@@ -880,6 +930,7 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 9740EEB21CF90195004384FC /* Debug.xcconfig */;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = NowPlayingActivity/NowPlayingActivity.entitlements;
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				GENERATE_INFOPLIST_FILE = NO;
@@ -905,6 +956,7 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = NowPlayingActivity/NowPlayingActivity.entitlements;
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				GENERATE_INFOPLIST_FILE = NO;

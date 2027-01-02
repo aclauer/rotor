@@ -136,7 +136,12 @@ void main() {
     expect(calls.single.arguments, <String, Object?>{
       'page': 1,
       'asset': WebViewWebPlayer.asset,
+      'frameScript': WebViewWebPlayer.frameScript,
     });
+    expect(
+      await rootBundle.loadString(WebViewWebPlayer.frameScript),
+      contains('setPositionState'),
+    );
     expect(
       await rootBundle.loadString(WebViewWebPlayer.asset),
       contains('https://sdk.scdn.co/spotify-player.js'),

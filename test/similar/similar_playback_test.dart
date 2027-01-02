@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart' hide test;
 
+import 'package:rotor/src/playback/home_widget.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/similar/similar_playback.dart';
 import 'package:rotor/src/similar/similar_songs.dart';
 import 'package:rotor/src/similar/song_name.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 
+import '../playback/home_widget_test.dart' show FakeHomeWidget;
 import '../support/fake_playback.dart';
 import '../support/fake_time.dart';
 
@@ -453,6 +455,61 @@ void main() {
       report('two', at: const Duration(milliseconds: 500));
       await wait(seconds(10));
       expectAlbumPlaysOn();
+    });
+  });
+
+  group('a button on the home screen widget', () {
+    late FakeHomeWidget widget;
+
+    setUpInFakeTime(() {
+      widget = FakeHomeWidget();
+      final HomeWidgetController controller = HomeWidgetController(
+        playback: playback,
+        widget: widget,
+        loggedIn: ValueNotifier<bool>(true),
+      );
+      addTearDown(controller.dispose);
+    });
+
+    test('pauses for good, just before the next song begins', () async {
+      await playback.play(chosen('one'));
+      report('one');
+      await wait(length - seconds(1));
+      unawaited(widget.press(HomeWidgetCommand.playPause));
+      await wait(seconds(1));
+      report('two');
+      await wait(seconds(10));
+      expect(inner.commands, contains('playPause'));
+      expectAlbumPlaysOn();
+    });
+
+    test('skips to the similar songs', () async {
+      await playback.play(chosen('one'));
+      report('one');
+      await wait(seconds(10));
+      unawaited(widget.press(HomeWidgetCommand.next));
+      report('two');
+      await wait(seconds(1));
+      expect(inner.commands, contains('next'));
+      expect(inner.wentOn, <PlayRequest>[similarTo('one')]);
+    });
+
+    test('goes back a song and keeps the plan', () async {
+      source.delay = seconds(30);
+      await playback.play(chosen('one'));
+      report('one');
+      await wait(seconds(10));
+      unawaited(widget.press(HomeWidgetCommand.next));
+      report('two');
+      await wait(seconds(5));
+      unawaited(widget.press(HomeWidgetCommand.previous));
+      report('one');
+      await wait(length);
+      expect(inner.commands, containsAll(<String>['next', 'previous']));
+      expect(inner.wentOn, isEmpty);
+      report('two');
+      await wait(seconds(1));
+      expect(inner.wentOn, <PlayRequest>[similarTo('one')]);
     });
   });
 

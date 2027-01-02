@@ -5,6 +5,9 @@ import 'package:flutter/widgets.dart';
 class ScreenStack extends NavigatorObserver {
   final List<Route<Object?>> _routes = <Route<Object?>>[];
 
+  /// The screen on top, or null before the first one is open.
+  Route<Object?>? get top => _routes.lastOrNull;
+
   /// Whether a screen is open above the first one.
   bool get isDeep => _routes.length > 1;
 
