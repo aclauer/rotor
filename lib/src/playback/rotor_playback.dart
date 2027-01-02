@@ -344,10 +344,15 @@ class RotorPlayback implements GoesOn {
   }
 
   /// Reports anew that music plays, where it is by now. The player says when
-  /// it stops, so without news it goes on, unless Spotify has lost it.
+  /// it stops, so without news it goes on, unless it's offline or Spotify has
+  /// lost it.
   void refresh() {
     final PlayerState? player = _state.value.player;
-    if (_hasItem && !_isLost && player != null && !player.isPaused) {
+    if (_hasItem &&
+        !_isLost &&
+        !_isOffline &&
+        player != null &&
+        !player.isPaused) {
       _state.value = _state.value.copyWith(
         player: player
             .at(_positionOf(player), isPaused: false)
