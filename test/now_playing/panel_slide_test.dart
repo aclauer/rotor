@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -244,6 +246,54 @@ void main() {
     expect(player.reads, reads + 1);
     expect(find.byType(UpNextPanel), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the names never vanish at once, whenever center is pressed', (
+    WidgetTester tester,
+  ) async {
+    // Breaks into other lines beside the larger cover.
+    player.current = fakeTrack('Midnight Drive (Reprise)');
+    double shown() {
+      double most = 0;
+      for (final Element text in find.text(player.current.name).evaluate()) {
+        double opacity = 1;
+        text.visitAncestorElements((Element ancestor) {
+          if (ancestor.widget case final Opacity widget) {
+            opacity *= widget.opacity;
+          }
+          return true;
+        });
+        most = math.max(most, opacity);
+      }
+      return most;
+    }
+
+    for (final int delay in <int>[20, 40, 60, 100, 160]) {
+      for (final NowPlayingPanel from in <NowPlayingPanel>[
+        NowPlayingPanel.none,
+        NowPlayingPanel.lyrics,
+      ]) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await start(tester, saved: from);
+        double last = shown();
+        expect(last, 1);
+        for (int press = 0; press < 5; press++) {
+          await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
+          for (int at = 0; at <= delay; at += 10) {
+            await tester.pump(Duration(milliseconds: at == 0 ? 0 : 10));
+            final double now = shown();
+            expect(
+              (now - last).abs(),
+              lessThan(0.45),
+              reason: 'from $from, press $press every $delay ms, at $at',
+            );
+            last = now;
+          }
+        }
+        await tester.pumpAndSettle();
+        expect(shown(), 1);
+      }
+    }
   });
 
   testWidgets('with Reduce Motion, everything is there at once', (

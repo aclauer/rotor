@@ -1149,36 +1149,51 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   List<(int, _Names)> _names = const <(int, _Names)>[];
   String? _namesOf;
 
+  // How far the fade is: from -1, with only the ones before, over 0, with
+  // none, to 1. Each slide goes on from where the last one left it.
+  double _namesAt = 1;
+  double _namesFrom = 1;
+  Object? _namesSlide;
+  int _namesId = 0;
+
   void _layNames(PlayerState player, _Names names, {required bool fades}) {
     final (int, _Names)? last = _names.lastOrNull;
     final bool isSameSong = _namesOf == player.trackUri;
     _namesOf = player.trackUri;
-    final bool breaksAnew =
-        last != null && isSameSong && last.$2.height != names.height;
-    _names = <(int, _Names)>[
-      if (breaksAnew && fades)
-        last
-      else if (_names.length > 1 && fades && isSameSong)
-        _names.first,
-      (
-        last == null
-            ? 0
-            : breaksAnew && fades
-            ? last.$1 + 1
-            : last.$1,
-        names,
-      ),
-    ];
+    final bool isNewSlide = _namesSlide != _slide.animation;
+    _namesSlide = _slide.animation;
+    if (last == null || !isSameSong || !fades) {
+      _names = <(int, _Names)>[(last?.$1 ?? _namesId, names)];
+      _namesAt = _namesFrom = 1;
+      return;
+    }
+    if (isNewSlide) {
+      _namesFrom = _namesAt;
+    }
+    final (int, _Names) first = _names.first;
+    if (last.$2.height == names.height) {
+      _names = <(int, _Names)>[if (_names.length > 1) first, (last.$1, names)];
+      return;
+    }
+    if (_names.length > 1 && first.$2.height == names.height) {
+      // Back to the ones before.
+      _names = <(int, _Names)>[last, (first.$1, names)];
+      _namesFrom = -_namesAt;
+    } else if (_namesAt > 0) {
+      _names = <(int, _Names)>[last, (++_namesId, names)];
+      _namesFrom = -_namesAt;
+    } else {
+      // The last ones never showed.
+      _names = <(int, _Names)>[first, (++_namesId, names)];
+      _namesFrom = _namesAt;
+    }
+    _namesAt = _namesFrom;
   }
 
   Widget _namesLayer(int id, _Names names) {
     final bool isCurrent = id == _names.last.$1;
-    final double shown = _names.length == 1
-        ? 1
-        : (isCurrent ? _slide.progress * 2 - 1 : 1 - _slide.progress * 2).clamp(
-            0,
-            1,
-          );
+    _namesAt = _namesFrom + (1 - _namesFrom) * _slide.progress;
+    final double shown = (isCurrent ? _namesAt : -_namesAt).clamp(0, 1);
     return TickerMode(
       key: ValueKey<int>(id),
       enabled: isCurrent,
