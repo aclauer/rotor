@@ -428,6 +428,7 @@ class ConnectPlayback implements Playback {
     contextTitle: player.contextTitle,
     playbackSpeed: player.playbackSpeed,
     canSeek: player.canSeek,
+    isShuffling: player.isShuffling,
     reportedAt: at ?? clock.now(),
   );
 

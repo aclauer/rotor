@@ -335,6 +335,7 @@ class FakeSpotify {
       'contextUri': player.contextUri,
       'playbackSpeed': player.isEpisode ? player.podcastSpeed : 1.0,
       'canSeek': true,
+      'isShuffling': player.shuffle,
     };
   }
 
