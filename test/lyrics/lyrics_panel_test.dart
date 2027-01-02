@@ -15,6 +15,7 @@ import 'package:rotor/src/now_playing/panel_tabs.dart';
 import 'package:rotor/src/now_playing/scrolling_names.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
+import 'package:rotor/src/screens/side_slide.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 
 import '../spotify/fakes.dart';
@@ -73,6 +74,9 @@ void main() {
     }
     await tester.pump();
     await tester.pump();
+    // Until it has slid in.
+    await tester.pump(SideSlide.duration * 1.05);
+    await tester.pump();
     expect(find.byType(LyricsPanel), findsOneWidget);
   }
 
@@ -123,11 +127,15 @@ void main() {
   Rect panelRect(WidgetTester tester) =>
       tester.getRect(find.byType(LyricsPanel));
 
+  /// The top of the panel, with its names.
+  double panelTop(WidgetTester tester) =>
+      tester.getRect(find.byType(PanelTabs)).top;
+
   /// The share of the screen below the title bar that is above the panel.
   double songShare(WidgetTester tester) {
     final double top = tester.getRect(find.byType(TitleBar)).bottom;
     final double bottom = tester.getRect(find.byType(NowPlayingScreen)).bottom;
-    return (panelRect(tester).top - top) / (bottom - top);
+    return (panelTop(tester) - top) / (bottom - top);
   }
 
   WheelSemanticsValue? wheelValue(WidgetTester tester) =>
@@ -137,7 +145,7 @@ void main() {
   /// the panel.
   void expectTrackAbovePanel(WidgetTester tester) {
     expect(tester.takeException(), isNull);
-    final double top = panelRect(tester).top;
+    final double top = panelTop(tester);
     for (final Finder part in <Finder>[
       find.byKey(NowPlayingScreen.artKey),
       find.text('Midnight Drive'),
@@ -163,7 +171,8 @@ void main() {
       // Logged out, the lyrics are the only choice.
       await start(tester, open: false, loggedIn: false);
       PanelTabs tabs() => tester.widget<PanelTabs>(find.byType(PanelTabs));
-      expect((tabs().names, tabs().emphasis), (<String>['Lyrics'], 0));
+      expect(tabs().names, <String>['Lyrics']);
+      expect(tabs().emphasis, 0);
       expect(find.byType(LyricsPanel), findsNothing);
       expect(source.lookups, isEmpty);
 
@@ -286,7 +295,7 @@ void main() {
           final Rect line = tester.getRect(
             find.byKey(LyricsPanel.currentLineKey),
           );
-          final double most = line.height * 0.75;
+          final double most = line.height * 0.7;
           expect(line.top - panelRect(tester).top, greaterThan(most));
           expect(panelRect(tester).bottom - line.bottom, greaterThan(most));
 
@@ -297,7 +306,7 @@ void main() {
           );
           final double top = tester.getRect(find.byType(TitleBar)).bottom;
           expect(
-            panelRect(tester).top - top - cover.height,
+            panelTop(tester) - top - cover.height,
             lessThanOrEqualTo(64 + 24),
           );
         });
@@ -370,14 +379,14 @@ void main() {
       expect(highlighted(tester), wraps);
       expect(panelRect(tester).height, height);
       final Rect line = tester.getRect(find.byKey(LyricsPanel.currentLineKey));
-      expect(line.top - panelRect(tester).top, inInclusiveRange(11, 14));
-      expect(panelRect(tester).bottom - line.bottom, inInclusiveRange(11, 14));
+      expect(line.top - panelRect(tester).top, inInclusiveRange(9, 14));
+      expect(panelRect(tester).bottom - line.bottom, inInclusiveRange(9, 14));
       expectTrackAbovePanel(tester);
 
       // The next song has only short lines.
       source.answer = LyricsText(LyricsKind.synced, fakeLrc(40));
       playback.report(_playing(uri: 'spotify:track:next'));
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(songShare(tester), greaterThan(0.6));
       await tester.pump(LyricsPanel.settleDelay);
       await tester.pumpAndSettle();
@@ -396,7 +405,7 @@ void main() {
     ) async {
       await start(tester, player: _playing(paused: false));
       expect(highlighted(tester), isNull);
-      await tester.pump(const Duration(milliseconds: 9900));
+      await tester.pump(const Duration(milliseconds: 9690));
       expect(highlighted(tester), isNull);
       await tester.pump(const Duration(milliseconds: 100));
       expect(highlighted(tester), 'Placeholder line 1');

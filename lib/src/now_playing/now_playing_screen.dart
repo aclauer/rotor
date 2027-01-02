@@ -29,6 +29,7 @@ import 'package:rotor/src/now_playing/up_next_panel.dart';
 import 'package:rotor/src/playback/counted_playback.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/screens/hold_hint.dart';
+import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/screens/screen_page.dart';
 import 'package:rotor/src/settings/hold_hint_place.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';

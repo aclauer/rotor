@@ -122,7 +122,7 @@ void main() {
     },
   );
 
-  testWidgets('opening slides up as the cover shrinks, closing goes back', (
+  testWidgets('opening slides up as the cover resizes, closing goes back', (
     WidgetTester tester,
   ) async {
     await start(tester);
@@ -133,6 +133,8 @@ void main() {
     );
     final (double, double, double) closed = look();
 
+    // The cover gets larger on some phones, and smaller on others.
+    late int coverGrows;
     Future<void> go({required int direction}) async {
       (double, double, double) last = look();
       await press(tester);
@@ -142,12 +144,19 @@ void main() {
       expect(look().$3, moreOrLessEquals(last.$3));
       await eachFrame(tester, () {
         final (double, double, double) now = look();
-        expect((now.$1 - last.$1) * direction, lessThan(0));
+        expect((now.$1 - last.$1) * direction * coverGrows, greaterThan(0));
         expect((now.$2 - last.$2) * direction, lessThan(0));
         last = now;
       });
     }
 
+    await pressCenter(tester);
+    coverGrows = look().$1 > closed.$1 ? 1 : -1;
+    expect(look().$1, isNot(closed.$1));
+    for (int i = 1; i < NowPlayingPanel.values.length; i++) {
+      await pressCenter(tester);
+    }
+    expect(look(), closed);
     await go(direction: 1);
     expect(panel(tester), NowPlayingPanel.upNext);
     await pressCenter(tester);
