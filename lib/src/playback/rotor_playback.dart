@@ -1234,6 +1234,7 @@ class RotorPlayback implements GoesOn {
         isPaused: state.isPaused || state.isLoading,
         isEpisode: state.type == WebPlayerItemType.episode,
         contextUri: state.contextUri,
+        isShuffling: state.isShuffling,
         canSeek: state.canSeek,
       ),
     );

@@ -294,6 +294,23 @@ void main() {
       expect(state.canSeek, isTrue);
       expect(state.canSkipNext, isTrue);
       expect(state.canSkipPrevious, isTrue);
+      expect(state.isShuffling, isNull);
+    });
+
+    test('tells when only shuffle changed', () async {
+      for (final Object? shuffling in <Object?>[false, true, 'odd']) {
+        await send('state', <String, Object?>{
+          'state': <String, Object?>{
+            'uri': 'spotify:track:a',
+            'paused': true,
+            'shuffling': shuffling,
+          },
+        });
+      }
+      expect(
+        states().map((WebPlayerState? state) => state!.isShuffling),
+        <bool?>[false, true, null],
+      );
     });
 
     test('reads what Spotify disallows, and an ad', () {
