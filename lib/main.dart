@@ -110,7 +110,7 @@ Future<void> main() async {
       spotifyApp.podcastSpeed = settings.podcastSpeed.value;
   followPodcastSpeed();
   settings.addListener(followPodcastSpeed);
-  unawaited(account.start());
+  final Future<void> loginLoaded = account.start();
   final ValueNotifier<bool> loggedIn = ValueNotifier<bool>(account.isLoggedIn);
   account.addListener(() => loggedIn.value = account.isLoggedIn);
   final LyricsLibrary lyrics = LyricsLibrary(
@@ -142,6 +142,7 @@ Future<void> main() async {
   final PlaybackSwitch playback = PlaybackSwitch(
     spotifyApp: spotifyApp,
     releaseSpotifyApp: spotifyApp.release,
+    showSpotifyApp: spotifyApp.showWhatPlays,
     rotor: RotorPlayback(
       player: WebViewWebPlayer(),
       web: devicePlayer,
@@ -187,6 +188,7 @@ Future<void> main() async {
     settings: settings,
     loggedIn: loggedIn,
     inForeground: inForeground,
+    controls: spotifyApp.hasCommands,
   );
   // Kept for the app's life, like the account they follow.
   final AppForeground foreground = AppForeground();
@@ -209,6 +211,11 @@ Future<void> main() async {
       settings: settings,
       clickSound: clickSound,
     ),
+  );
+  // Music may play in Spotify already. Asked after the first frame, so it
+  // doesn't slow startup, and once the login tells who is in charge.
+  WidgetsBinding.instance.addPostFrameCallback(
+    (_) => unawaited(loginLoaded.then((_) => playback.showWhatPlays())),
   );
   // Loads the sound and sets up the audio session after the first frame, so
   // it doesn't slow startup. Nobody turns the wheel that soon, so the first
