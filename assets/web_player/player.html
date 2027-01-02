@@ -70,6 +70,14 @@
       };
     }
 
+    // Tells the SDK's frame how long the track is, for media_session.js.
+    function tellLength(state) {
+      if (!state || !(state.duration > 0)) return;
+      document.querySelectorAll('iframe').forEach(function (frame) {
+        frame.contentWindow.postMessage({ type: 'rotor_length', milliseconds: state.duration }, '*');
+      });
+    }
+
     window.rotor = {
       // Answers one of the SDK's token requests.
       provideToken: function (id, token) {
@@ -120,6 +128,7 @@
       });
       player.addListener('player_state_changed', function (state) {
         post('state', { state: summary(state) });
+        tellLength(state);
       });
       [
         'initialization_error',
