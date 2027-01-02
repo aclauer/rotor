@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/library/get_info.dart';
+import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/permission_prompt.dart';
 import 'package:rotor/src/library/song_artist_row.dart';
@@ -63,6 +64,9 @@ List<ListItem> _items(WidgetTester tester) => tester
 
 List<String> _titles(WidgetTester tester) =>
     _items(tester).map((ListItem item) => item.title).toList();
+
+/// For rows whose action doesn't use the screen.
+class _NoContext extends Fake implements BuildContext {}
 
 void main() {
   late FakeSpotifyLibrary library;
@@ -239,6 +243,99 @@ void main() {
     expect(_titles(tester)[1], LibraryOptions.removeTitle);
     expect(_titles(tester).last, SongArtistRow.addTitle);
     expect(library.libraryChanges, isEmpty);
+  });
+
+  for (final (String name, SpotifyApiException error, Duration wait)
+      in <(String, SpotifyApiException, Duration)>[
+        (
+          'a busy Spotify',
+          const SpotifyRateLimited(retryAfter: Duration(seconds: 30)),
+          const Duration(seconds: 30),
+        ),
+        (
+          'a used-up quota',
+          const SpotifyQuotaExceeded(),
+          CachedList.defaultQuotaRetryGap,
+        ),
+      ]) {
+    test(
+      'after $name, Try Again sends nothing until the wait is over',
+      () async {
+        DateTime now = DateTime.utc(2026, 12, 9, 12);
+        library = FakeSpotifyLibrary();
+        library.errors['isInLibrary'] = error;
+        final LibraryOptionsSource source = LibraryOptionsSource(
+          fakeSpotify(library: library, clock: () => now),
+          'spotify:track:s',
+          info: SongInfo(_song(<SpotifyArtist>[_ann])),
+        );
+        addTearDown(source.dispose);
+        await pumpEventQueue();
+        expect(library.calls['isInLibrary'], 2);
+        expect(source.value.items[1].title, LibraryOptions.tryAgainTitle);
+        library.errors.clear();
+
+        now = now.add(wait - const Duration(seconds: 1));
+        // The press shows that it was heard. Neither it, more presses nor a
+        // turn past the end ask Spotify.
+        for (int i = 0; i < 3; i++) {
+          source.value.items[1].onSelect!(_NoContext());
+        }
+        source.request(100);
+        await pumpEventQueue();
+        expect(source.value.isLoading, isTrue);
+        expect(library.calls['isInLibrary'], 2);
+        await Future<void>.delayed(
+          RetryOffer.briefly + const Duration(milliseconds: 50),
+        );
+        expect(source.value.isLoading, isFalse);
+        expect(source.value.error, error);
+        source.request(100);
+        await pumpEventQueue();
+        expect(library.calls['isInLibrary'], 2);
+
+        now = now.add(const Duration(seconds: 1));
+        source.value.items[1].onSelect!(_NoContext());
+        await pumpEventQueue();
+        expect(library.calls['isInLibrary'], 4);
+        expect(source.value.items[1].title, LibraryOptions.addTitle);
+        expect(source.value.items.last.title, SongArtistRow.addTitle);
+      },
+    );
+  }
+
+  test("the artist's own Try Again waits too, when only the lookup was "
+      'refused', () async {
+    const Duration wait = Duration(seconds: 30);
+    DateTime now = DateTime.utc(2026, 12, 9, 12);
+    library = FakeSpotifyLibrary()
+      ..tracks['s'] = _song(<SpotifyArtist>[_ann])
+      ..errors['track'] = const SpotifyRateLimited(retryAfter: wait);
+    final LibraryOptionsSource source = LibraryOptionsSource(
+      fakeSpotify(library: library, clock: () => now),
+      'spotify:track:s',
+      info: SongInfo(GetInfo.songOf(_playing)),
+    );
+    addTearDown(source.dispose);
+    await pumpEventQueue();
+    // The song's own check worked.
+    expect(source.value.items[1].title, LibraryOptions.addTitle);
+    expect(source.value.items.last.title, LibraryOptions.tryAgainTitle);
+    expect(library.calls['track'], 1);
+    library.errors.clear();
+
+    now = now.add(wait - const Duration(seconds: 1));
+    source.value.items.last.onSelect!(_NoContext());
+    source.value.items.last.onSelect!(_NoContext());
+    await pumpEventQueue();
+    expect(source.value.isLoading, isTrue);
+    expect(library.calls['track'], 1);
+
+    now = now.add(const Duration(seconds: 1));
+    source.value.items.last.onSelect!(_NoContext());
+    await pumpEventQueue();
+    expect(library.calls['track'], 2);
+    expect(source.value.items.last.title, SongArtistRow.addTitle);
   });
 
   test('no title is longer than the longest of the song\'s own row', () {
