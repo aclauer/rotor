@@ -20,15 +20,18 @@ PlayerState _state(
   String? name,
   bool paused = false,
   String? context,
+  Duration position = Duration.zero,
+  bool? shuffling,
 }) => PlayerState(
   trackUri: uri,
   trackName: name ?? uri,
   artistName: 'Artist',
   albumName: 'Album',
-  position: Duration.zero,
+  position: position,
   duration: const Duration(minutes: 3),
   isPaused: paused,
   contextUri: context,
+  isShuffling: shuffling,
 );
 
 const PlayRequest _inPlaylist = PlayRequest.inContext(
@@ -132,6 +135,9 @@ void main() {
       expect(remote.calls, <String>[
         'isSpotifyInstalled',
         'authorize spotify:playlist:p',
+        // Shuffle may have been on when Spotify started it.
+        'setShuffle false',
+        'play spotify:playlist:p',
       ]);
     });
 
@@ -1463,11 +1469,22 @@ void main() {
       expect(errors, isEmpty);
     });
 
-    test('a track or a whole playlist leaves shuffle as it is', () async {
+    test('a whole playlist plays in order after a shuffle', () async {
+      remote.shuffling = true;
+
+      await playback.play(const PlayRequest.context('spotify:playlist:p'));
+
+      expect(remote.calls.skip(2), <String>[
+        'setShuffle false',
+        'play spotify:playlist:p',
+      ]);
+      expect(remote.shuffling, isFalse);
+    });
+
+    test('a track leaves shuffle as it is', () async {
       remote.shuffling = true;
 
       await playback.play(const PlayRequest.track('spotify:track:a'));
-      await playback.play(const PlayRequest.context('spotify:playlist:p'));
 
       expect(remote.calls, isNot(contains(startsWith('setShuffle'))));
       expect(remote.shuffling, isTrue);
@@ -1577,6 +1594,181 @@ void main() {
         'setShuffle true',
         'play spotify:user:me:collection',
       ]);
+    });
+
+    group('what plays already', () {
+      const String album = 'spotify:album:a';
+      const Duration minute = Duration(minutes: 1);
+
+      /// A state of the same song, unless [track] is another.
+      PlayerState at(
+        Duration position, {
+        String track = 'spotify:track:old',
+        String context = album,
+        bool paused = false,
+        bool? shuffling = true,
+      }) => _state(
+        track,
+        context: context,
+        position: position,
+        paused: paused,
+        shuffling: shuffling,
+      );
+
+      /// Shuffles [uri] while [before] plays, after which Spotify reports
+      /// [after], and answers whether that counts as started.
+      Future<bool> starts(
+        PlayerState before,
+        PlayerState after, {
+        String uri = album,
+      }) async {
+        remote.player = before;
+        remote.stateAfterPlay = (_) => after;
+        errors.clear();
+        await playback.play(PlayRequest.shuffle(uri));
+        return errors.isEmpty;
+      }
+
+      test('plays on with shuffle on or unknown', () async {
+        expect(await starts(at(minute), at(minute)), isTrue);
+        expect(await starts(at(minute), at(minute, shuffling: null)), isTrue);
+      });
+
+      test('fails when it plays on with shuffle off', () async {
+        expect(await starts(at(minute), at(minute, shuffling: false)), isFalse);
+      });
+
+      test('starts at once with another song or from its start', () async {
+        expect(
+          await starts(
+            at(minute),
+            at(Duration.zero, track: 'spotify:track:new', shuffling: false),
+          ),
+          isTrue,
+        );
+        expect(
+          await starts(at(minute), at(Duration.zero, shuffling: false)),
+          isTrue,
+        );
+      });
+
+      test('starts at once when it was paused and plays on', () async {
+        expect(
+          await starts(at(minute, paused: true), at(minute, shuffling: false)),
+          isTrue,
+        );
+      });
+
+      test('fails when it stays paused', () async {
+        expect(
+          await starts(at(minute, paused: true), at(minute, paused: true)),
+          isFalse,
+        );
+      });
+
+      test('fails when another album plays on', () async {
+        const String other = 'spotify:album:other';
+        expect(
+          await starts(at(minute, context: other), at(minute, context: other)),
+          isFalse,
+        );
+      });
+
+      test('Shuffle Songs lets a liked song play on', () async {
+        // By whichever name Spotify gives the liked songs.
+        final PlayerState liked = at(
+          minute,
+          context: 'spotify:collection:tracks',
+        );
+        remote.player = liked;
+        remote.stateAfterPlay = (_) => liked;
+
+        await playback.play(likedSongs);
+
+        expect(remote.calls.skip(2), <String>[
+          'setShuffle true',
+          'play spotify:user:me:collection',
+        ]);
+        expect(errors, isEmpty);
+      });
+
+      test('a switch to Spotify counts like any other start', () async {
+        remote.running = false;
+        // The album plays on, from before the switch until after it.
+        remote.player = at(minute);
+        remote.stateAfterPlay = (_) => at(minute);
+        await playback.play(const PlayRequest.shuffle(album));
+
+        expect(remote.calls, <String>[
+          'isSpotifyInstalled',
+          'connect',
+          'authorize $album',
+          'setShuffle true',
+          'play $album',
+        ]);
+        expect(errors, isEmpty);
+      });
+
+      test('a switch to Spotify doesn\'t hide that shuffle is off', () async {
+        remote.running = false;
+        remote.player = at(minute, shuffling: false);
+        remote.stateAfterPlay = (_) => at(minute, shuffling: false);
+        await playback.play(const PlayRequest.shuffle(album));
+
+        expect(errors, <PlaybackError>[const PlayRefused()]);
+      });
+    });
+
+    group('a whole playlist after a switch to Spotify', () {
+      const String uri = 'spotify:playlist:p';
+
+      Future<List<String>> callsAfter(PlayerState? player) async {
+        remote.running = false;
+        remote.player = player;
+        await playback.play(const PlayRequest.context(uri));
+        expect(errors, isEmpty);
+        return remote.calls.skip(3).toList();
+      }
+
+      const List<String> again = <String>['setShuffle false', 'play $uri'];
+
+      test('plays on when shuffle was off', () async {
+        expect(
+          await callsAfter(
+            _state('spotify:track:a', context: uri, shuffling: false),
+          ),
+          isEmpty,
+        );
+      });
+
+      test('starts again when shuffle was on', () async {
+        expect(
+          await callsAfter(
+            _state('spotify:track:a', context: uri, shuffling: true),
+          ),
+          again,
+        );
+      });
+
+      test('starts again when Spotify does not say', () async {
+        expect(
+          await callsAfter(_state('spotify:track:a', context: uri)),
+          again,
+        );
+      });
+
+      test('starts when Spotify plays something else', () async {
+        expect(
+          await callsAfter(
+            _state(
+              'spotify:track:a',
+              context: 'spotify:album:b',
+              shuffling: false,
+            ),
+          ),
+          again,
+        );
+      });
     });
 
     test('fails when nothing starts and there is no fallback', () async {
