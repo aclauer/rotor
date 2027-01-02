@@ -45,8 +45,7 @@ void main() {
       random: math.Random(1),
     ).ways)
       switch (request) {
-        PlayInContext() =>
-          'album from ${request.trackUri.split(':').last} at ${request.index}',
+        PlayInContext() => 'album from ${request.trackUri.split(':').last}',
         PlayTrackList(:final List<String> uris, :final int index) =>
           '${uris.map((String uri) => uri.split(':').last).join()} from $index',
         _ => '$request',
@@ -54,13 +53,13 @@ void main() {
   ];
 
   test('the album, when it goes on as shown, and then the songs alone', () {
-    expect(ways('cdefgh'), <String>['album from c at 2', 'cdefgh from 0']);
+    expect(ways('cdefgh'), <String>['album from c', 'cdefgh from 0']);
     // The list shown ends before the album does.
-    expect(ways('cd'), <String>['album from c at 2', 'cdefgh from 0']);
-    expect(ways('h'), <String>['album from h at 7', 'h from 0']);
+    expect(ways('cd'), <String>['album from c', 'cdefgh from 0']);
+    expect(ways('h'), <String>['album from h', 'h from 0']);
   });
 
-  test('the place is never certain', () {
+  test('the place is never given', () {
     final PlayRequest request = upNextPlan(
       entries: songs('c'),
       index: 0,
@@ -71,11 +70,12 @@ void main() {
       isShuffling: false,
       listed: const <String>[],
     ).ways.first;
-    expect((request as PlayInContext).isIndexCertain, isFalse);
+    request as PlayInContext;
+    expect((request.index, request.isIndexCertain), (null, false));
   });
 
   test('songs missing in between are ones Spotify passes over', () {
-    expect(ways('ceh'), <String>['album from c at 2', 'cehdfg from 0']);
+    expect(ways('ceh'), <String>['album from c', 'cehdfg from 0']);
   });
 
   test('not the album when it goes on another way', () {
@@ -93,15 +93,15 @@ void main() {
   });
 
   test('without word about shuffle, three songs have to follow as shown', () {
-    expect(ways('cdef', shuffled: null).first, 'album from c at 2');
+    expect(ways('cdef', shuffled: null).first, 'album from c');
     expect(ways('cde', shuffled: null).first, isNot(contains('album')));
     // The last one, and others after it.
     expect(ways('hcab', shuffled: null).first, startsWith('hcab'));
-    expect(ways('h', shuffled: null).first, 'album from h at 7');
+    expect(ways('h', shuffled: null).first, 'album from h');
   });
 
   test('a song that may come later in the album is looked for there', () {
-    expect(ways('xyz', all: false).first, 'album from x at null');
+    expect(ways('xyz', all: false).first, 'album from x');
     expect(ways('xyz').first, 'xyz from 0');
     expect(ways('xyz', all: false, shuffled: null).first, startsWith('xyz'));
   });
