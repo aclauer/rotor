@@ -74,7 +74,18 @@ Future<void> main() async {
     stats: SpotifyWebStats(api),
     art: art,
     devices: SpotifyWebDevices(api),
-    queue: SpotifyWebQueue(api),
+    queue: SpotifyWebQueue(
+      api,
+      // Its own client: it never waits after a rate limit, so a song isn't
+      // added long after it was asked for, but it leaves a weak signal time
+      // to answer, since an unanswered song may have been added or not.
+      commands: SpotifyWebApi(
+        auth: auth,
+        httpClient: httpClient,
+        requestTimeout: const Duration(seconds: 5),
+        maxRateLimitRetries: 0,
+      ),
+    ),
     historyStore: SharedPreferencesHistoryStore(),
     albumOfTheDayStore: SharedPreferencesAlbumOfTheDayStore(),
   );

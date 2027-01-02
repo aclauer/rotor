@@ -65,6 +65,12 @@ class FakePlayer {
     return now > duration ? duration : now;
   }
 
+  // How many of the songs after the current one the user added.
+  int _added = 0;
+
+  /// Plays [uri] after the songs added before it, ahead of the others.
+  void add(String uri) => _queue.insert(_index + 1 + _added++, uri);
+
   /// Plays [queue] from [index].
   void start(
     List<String> queue, {
@@ -77,6 +83,7 @@ class FakePlayer {
     contextUri = context;
     _queue = List<String>.of(queue);
     _index = index;
+    _added = 0;
     if (shuffle) {
       // The same order every time, so a test can tell what comes next.
       final Random random = Random(3);
@@ -116,6 +123,7 @@ class FakePlayer {
     _leave();
     if (_index + 1 < _queue.length) {
       _index++;
+      _added = max(0, _added - 1);
     } else {
       // The end of the list: back to its start, paused.
       _index = 0;

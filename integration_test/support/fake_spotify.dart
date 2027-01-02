@@ -527,6 +527,15 @@ class FakeSpotify {
                     ? null
                     : <String, Object?>{'uri': player.contextUri},
               });
+      case ('POST', ['me', 'player', 'queue']):
+        if (player.current == null) {
+          return _refuse(404, reason: 'NO_ACTIVE_DEVICE');
+        }
+        if (!premium) {
+          return _refuse(403, reason: 'PREMIUM_REQUIRED');
+        }
+        player.add(query['uri']!);
+        return http.Response('', 204);
       case ('GET', ['me', 'player', 'queue']):
         // Spotify always sends this many, and repeats a shorter queue, or
         // the song playing when nothing follows it.

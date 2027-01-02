@@ -26,8 +26,15 @@ The list is read with `GET /me/player/queue`, for whichever device plays, with a
 - **Late answers.** The Web API can be behind the player. An answer counts only if the song it says is playing is the one Rotor knows of, by its URI or its name, since Spotify can play a song under another URI. Otherwise Rotor asks again after 1 and after 2 more seconds, and then says "Spotify's list doesn't match this song yet." rather than showing a wrong list. An answer that arrives after another song started is dropped.
 - **Errors** show Spotify's message, or if the rows are still right, below them in the last row's place. The list is read once more by itself, 20 seconds later (`retryDelay`), and otherwise when the panel is opened again, but never sooner than Spotify asked. The center button doesn't try again, unlike on list screens: it goes on to the next choice of the panel, so an error never stands in the way.
 
+## Adding a song
+
+[Add to Up Next](menus/library-options.md#add-to-up-next) in a song's options adds it to Spotify's queue. An open Up Next panel reads the list again after 700 ms, and if the song isn't in it yet, after 1 and 2 more seconds. A panel opened within 10 seconds of adding one waits for it the same way. The highlight stays on its song (`UpNextSource.rowIds`).
+
+Spotify puts the song after the ones the user queued before it, and has no way to put it first, to take a song off, or to move one. So Rotor offers no Play Next, which would be untrue while other songs are queued. That a queued song plays before the rest of the playlist or album is how the Spotify app works; the Web API's docs don't say it.
+
 ## Tests
 
 - `test/spotify/spotify_queue_test.dart`: reading the answer, entries that can't be shown, a filled-up list, and nothing loaded.
-- `test/now_playing/up_next_test.dart` drives the app with `FakeQueuePlayer`: the panel and its dots, the highlight, a 320 pt phone in both text sizes, new songs, late, wrong and failed answers, episodes, being covered or in the background, the screen reader, and golden images.
-- In the simulator, the "Up Next:" journeys ([End-to-end tests](end-to-end-tests.md)): what follows in an album, shuffled and at the end, songs ending, a late answer and a failure.
+- `test/now_playing/up_next_test.dart` drives the app with `FakeQueuePlayer`: the panel and its dots, the highlight, a 320 pt phone in both text sizes, new songs, late, wrong and failed answers, songs added, episodes, being covered or in the background, the screen reader, and golden images.
+- `test/library/add_to_up_next_test.dart`: the row, the confirmation, pressing it several times, errors, and leaving meanwhile.
+- In the simulator, the "Up Next:" journeys ([End-to-end tests](end-to-end-tests.md)): what follows in an album, shuffled and at the end, songs ending, a late answer, a failure, and adding a song.

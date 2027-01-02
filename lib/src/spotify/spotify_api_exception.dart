@@ -12,7 +12,28 @@ sealed class SpotifyApiException implements Exception {
 
 /// The network failed or Spotify took too long to answer.
 final class SpotifyApiUnreachable extends SpotifyApiException {
-  const SpotifyApiUnreachable(super.message);
+  const SpotifyApiUnreachable(super.message, {this.mayHaveArrived = true});
+
+  /// Whether the request may have reached Spotify, which may then have done
+  /// what it asked for. False only when no connection was ever made.
+  final bool mayHaveArrived;
+}
+
+/// Spotify may or may not have done what a request asked for, and asking
+/// again could do it twice.
+final class SpotifyOutcomeUnknown extends SpotifyApiException {
+  const SpotifyOutcomeUnknown(super.message);
+}
+
+/// Nothing is playing on any device, for a request that needs something to.
+final class SpotifyNothingPlaying extends SpotifyApiException {
+  const SpotifyNothingPlaying()
+    : super('Nothing is playing. Play something first.');
+}
+
+/// The device that plays doesn't take the request.
+final class SpotifyDeviceRefused extends SpotifyApiException {
+  const SpotifyDeviceRefused(super.message);
 }
 
 /// Spotify is rate limiting Rotor and asked it to wait longer than it will.

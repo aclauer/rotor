@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/title_bar.dart';
+import 'package:rotor/src/library/library_options.dart';
+import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/lyrics/lrclib.dart';
 import 'package:rotor/src/lyrics/lyrics_library.dart';
 import 'package:rotor/src/menu/list_item.dart';
@@ -414,6 +416,86 @@ void main() {
       player.reportCurrent(position: const Duration(minutes: 2));
       await tester.pump(const Duration(seconds: 5));
       expect(player.reads, 1);
+    });
+  });
+
+  group('a song added', () {
+    /// Adds the highlighted song from its options.
+    Future<void> add(WidgetTester tester) async {
+      await holdCenter(tester);
+      await turnWheel(tester, 2);
+      await pressCenter(tester);
+      expect(find.text(LibraryOptions.addedToUpNextTitle), findsOneWidget);
+      await tester.pump(LibraryOptions.confirmationDuration);
+      await tester.pumpAndSettle();
+      expect(panel(tester), NowPlayingPanel.upNext);
+    }
+
+    testWidgets('shows in the open panel, and the highlight stays', (
+      WidgetTester tester,
+    ) async {
+      await open(tester);
+      await turnWheel(tester, 3);
+      await add(tester);
+      await tester.pump(UpNextSource.settleDelay);
+      await tester.pump();
+      expect(player.added, <String>['spotify:track:Copper']);
+      expect(rows(tester), <String>[
+        'Copper',
+        'Amber',
+        'Bridges',
+        'Copper',
+        'Dial Tone',
+      ]);
+      // On the row that was highlighted, not on the new one.
+      final List<ListRow> shown = tester
+          .widgetList<ListRow>(find.byType(ListRow))
+          .toList();
+      expect(shown.indexWhere((ListRow row) => row.selected), 3);
+      expect(player.reads, 2);
+    });
+
+    testWidgets('that Spotify lists late is waited for', (
+      WidgetTester tester,
+    ) async {
+      await open(tester);
+      player.hidesAdded = true;
+      await add(tester);
+      expect(rows(tester), hasLength(4));
+      player.hidesAdded = false;
+      await tester.pump(UpNextSource.retryDelays.first);
+      await tester.pump();
+      expect(rows(tester), hasLength(5));
+    });
+
+    testWidgets('just before the page opens is waited for too', (
+      WidgetTester tester,
+    ) async {
+      await start(tester, withLyrics: false);
+      final RotorSpotify spotify = SpotifyScope.maybeOf(
+        tester.element(find.byType(NowPlayingScreen)),
+      )!;
+      await spotify.addToUpNext('spotify:track:Evening');
+      player.hidesAdded = true;
+      await pressCenter(tester);
+      expect(rows(tester), isEmpty);
+      player.hidesAdded = false;
+      await tester.pump(UpNextSource.retryDelays.first);
+      await tester.pump();
+      expect(rows(tester).first, 'Evening');
+    });
+
+    testWidgets('that never shows stops being asked for', (
+      WidgetTester tester,
+    ) async {
+      await open(tester);
+      player.hidesAdded = true;
+      await add(tester);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(minutes: 1));
+      expect(player.reads, 4);
+      expect(rows(tester), hasLength(4));
     });
   });
 

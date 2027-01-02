@@ -640,6 +640,10 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
             key: _upNext,
             queue: queue,
             playback: _playback!,
+            added: SpotifyScope.maybeOf(context)?.addedToUpNext,
+            recentlyAdded: () =>
+                SpotifyScope.maybeOf(context)?.recentlyAddedToUpNext ??
+                const <String>{},
             onError: SpotifyScope.maybeOf(context)?.loadFailed,
             onChanged: _panelChanged,
           );

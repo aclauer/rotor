@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
@@ -25,10 +26,21 @@ import 'package:rotor/src/spotify/spotify_queue.dart';
 /// again after each of [retryDelays], and then [outOfDateMessage] shows
 /// rather than a wrong list. When the new song is the first row, that row
 /// goes at once, and the others stay while the answer is on its way.
+///
+/// A song added through Rotor (`added`) reads it again too, up to as many
+/// times, until the song is there. So does one added just before the page
+/// opened (`recentlyAdded`).
 class UpNextSource extends ChangeNotifier implements ListSource {
-  UpNextSource({required this.queue, required this.playback, this.onError})
-    : _player = playback.state.value.player {
+  UpNextSource({
+    required this.queue,
+    required this.playback,
+    Stream<String>? added,
+    Set<String> recentlyAdded = const <String>{},
+    this.onError,
+  }) : _player = playback.state.value.player {
     playback.state.addListener(_stateChanged);
+    _added = added?.listen(_songAdded);
+    _awaited.addAll(recentlyAdded);
     _value = _rows();
   }
 
@@ -53,6 +65,15 @@ class UpNextSource extends ChangeNotifier implements ListSource {
 
   PlayerState? _player;
   List<SpotifyTrack?> _entries = const <SpotifyTrack?>[];
+
+  // An ID per entry, which it keeps as the others change.
+  List<int> _ids = const <int>[];
+  int _nextId = 0;
+
+  StreamSubscription<String>? _added;
+
+  // The songs added that no answer had yet.
+  final Set<String> _awaited = <String>{};
   Object? _error;
   bool _asked = false;
   bool _isLoading = true;
@@ -66,9 +87,12 @@ class UpNextSource extends ChangeNotifier implements ListSource {
   int get order => _order;
   int _order = 0;
 
-  /// How many rows have left the top so far, as their songs started.
-  int get removed => _removed;
-  int _removed = 0;
+  /// An ID per row, which it keeps as the others come and go, so the
+  /// highlight can stay on its song.
+  List<int> get rowIds => <int>[
+    for (int i = 0; i < _entries.length; i++)
+      if (_entries[i] != null) _ids[i],
+  ];
 
   /// Whether the list can be seen. While it can't, the queue isn't read:
   /// that waits until it can.
@@ -124,11 +148,12 @@ class UpNextSource extends ChangeNotifier implements ListSource {
       return;
     }
     _cancel();
+    _awaited.clear();
     _error = null;
     final SpotifyTrack? next = _entries.firstOrNull;
     if (next != null && _isPlaying(player, next.uri, next.name)) {
       _entries = _entries.sublist(1);
-      _removed++;
+      _ids = _ids.sublist(1);
     } else {
       _replace();
     }
@@ -161,9 +186,65 @@ class UpNextSource extends ChangeNotifier implements ListSource {
     _timer?.cancel();
   }
 
+  /// Shows [entries]. Those already shown keep their IDs; when there are
+  /// none, it's another list, and the highlight starts over.
   void _replace([List<SpotifyTrack?> entries = const <SpotifyTrack?>[]]) {
+    final List<int?> kept = _keptIds(entries);
+    if (kept.every((int? id) => id == null)) {
+      _order++;
+    }
     _entries = entries;
-    _order++;
+    _ids = <int>[for (final int? id in kept) id ?? _nextId++];
+  }
+
+  /// The ID of each of [entries] that is already shown, in the longest run
+  /// of them that is in the same order as before, else null.
+  List<int?> _keptIds(List<SpotifyTrack?> entries) {
+    bool same(int before, int now) =>
+        _entries[before]?.uri == entries[now]?.uri;
+    // The most entries that can be kept from each pair of places on.
+    final List<List<int>> most = List<List<int>>.generate(
+      _entries.length + 1,
+      (_) => List<int>.filled(entries.length + 1, 0),
+    );
+    for (int before = _entries.length - 1; before >= 0; before--) {
+      for (int now = entries.length - 1; now >= 0; now--) {
+        most[before][now] = same(before, now)
+            ? most[before + 1][now + 1] + 1
+            : math.max(most[before + 1][now], most[before][now + 1]);
+      }
+    }
+    final List<int?> kept = List<int?>.filled(entries.length, null);
+    int before = 0;
+    int now = 0;
+    while (before < _entries.length && now < entries.length) {
+      if (same(before, now)) {
+        kept[now++] = _ids[before++];
+      } else if (most[before + 1][now] >= most[before][now + 1]) {
+        before++;
+      } else {
+        now++;
+      }
+    }
+    return kept;
+  }
+
+  void _songAdded(String uri) {
+    _awaited.add(uri);
+    if (_asked) {
+      _cancel();
+      _timer = Timer(settleDelay, _read);
+    }
+  }
+
+  /// Whether [entries] has a song in [_awaited] no more often than the rows
+  /// shown.
+  bool _lacksAwaited(List<SpotifyTrack?> entries) {
+    int count(List<SpotifyTrack?> entries, String uri) =>
+        entries.where((SpotifyTrack? track) => track?.uri == uri).length;
+    return _awaited.any(
+      (String uri) => count(entries, uri) <= count(_entries, uri),
+    );
   }
 
   void _read() => unawaited(_ask(0));
@@ -194,14 +275,14 @@ class UpNextSource extends ChangeNotifier implements ListSource {
       // Nothing is loaded on any device, unless Spotify is only late.
       null => isLastTry && answer.entries.isEmpty,
     };
-    if (counts) {
-      // The same list, further along, keeps the highlight where it is.
-      if (_continues(answer.entries)) {
-        _entries = answer.entries;
-      } else {
-        _replace(answer.entries);
-      }
+    if (counts && !isLastTry && _lacksAwaited(answer.entries)) {
+      // Not there yet: what shows stays.
+      _timer = Timer(retryDelays[attempt], () => unawaited(_ask(attempt + 1)));
+    } else if (counts) {
+      _awaited.clear();
+      _replace(answer.entries);
       _isLoading = false;
+      _error = null;
       _update();
     } else if (!isLastTry) {
       _timer = Timer(retryDelays[attempt], () => unawaited(_ask(attempt + 1)));
@@ -209,19 +290,6 @@ class UpNextSource extends ChangeNotifier implements ListSource {
       _replace();
       _fail(const UpNextOutOfDate());
     }
-  }
-
-  /// Whether the rows shown are the start of [entries].
-  bool _continues(List<SpotifyTrack?> entries) {
-    if (_entries.isEmpty || entries.length < _entries.length) {
-      return false;
-    }
-    for (int i = 0; i < _entries.length; i++) {
-      if (_entries[i]?.uri != entries[i]?.uri) {
-        return false;
-      }
-    }
-    return true;
   }
 
   void _fail(Object error) {
@@ -276,6 +344,7 @@ class UpNextSource extends ChangeNotifier implements ListSource {
   @override
   void dispose() {
     _cancel();
+    unawaited(_added?.cancel());
     playback.state.removeListener(_stateChanged);
     super.dispose();
   }

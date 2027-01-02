@@ -31,6 +31,8 @@ class UpNextPanel extends StatefulWidget {
   const UpNextPanel({
     required this.queue,
     required this.playback,
+    this.added,
+    this.recentlyAdded,
     this.onError,
     this.onChanged,
     super.key,
@@ -38,6 +40,12 @@ class UpNextPanel extends StatefulWidget {
 
   final SpotifyQueue queue;
   final Playback playback;
+
+  /// The URI of each song added to the queue through Rotor, as it's added.
+  final Stream<String>? added;
+
+  /// Answers the URIs of those added just before the panel opened.
+  final Set<String> Function()? recentlyAdded;
 
   /// Hears about each failed request.
   final void Function(Object error)? onError;
@@ -61,6 +69,8 @@ class UpNextPanelState extends State<UpNextPanel> {
   late final UpNextSource _source = UpNextSource(
     queue: widget.queue,
     playback: widget.playback,
+    added: widget.added,
+    recentlyAdded: widget.recentlyAdded?.call() ?? const <String>{},
     onError: widget.onError,
   );
   late final AppLifecycleListener _lifecycle;
@@ -73,8 +83,8 @@ class UpNextPanelState extends State<UpNextPanel> {
   int _first = 0;
   int _fits = 1;
 
-  // What the source had taken off its top, and the order it was in.
-  int _removed = 0;
+  // The IDs of the rows shown, and the order they are in.
+  List<int> _ids = const <int>[];
   int _order = 0;
 
   Timer? _retryTimer;
@@ -139,11 +149,13 @@ class UpNextPanelState extends State<UpNextPanel> {
         _first = 0;
       } else if (selected != null) {
         // The highlight stays on its song, and goes when that starts.
-        final int moved = selected - (_source.removed - _removed);
-        _selected = moved < 0 || moved >= _items.length ? null : moved;
+        final int moved = selected < _ids.length
+            ? _source.rowIds.indexOf(_ids[selected])
+            : -1;
+        _selected = moved < 0 ? null : moved;
       }
       _order = _source.order;
-      _removed = _source.removed;
+      _ids = _source.rowIds;
       _keepInView();
     });
     _retryTimer?.cancel();
