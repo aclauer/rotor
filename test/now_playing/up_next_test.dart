@@ -12,7 +12,7 @@ import 'package:rotor/src/lyrics/lrclib.dart';
 import 'package:rotor/src/lyrics/lyrics_library.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/now_playing/now_playing_screen.dart';
-import 'package:rotor/src/now_playing/page_dots.dart';
+import 'package:rotor/src/now_playing/panel_tabs.dart';
 import 'package:rotor/src/now_playing/up_next.dart';
 import 'package:rotor/src/now_playing/up_next_jump.dart';
 import 'package:rotor/src/now_playing/up_next_panel.dart';
@@ -137,13 +137,15 @@ void main() {
       WidgetTester tester,
     ) async {
       await start(tester);
-      PageDots dots() => tester.widget<PageDots>(find.byType(PageDots));
-      expect((dots().count, dots().index), (4, 0));
+      PanelTabs tabs() => tester.widget<PanelTabs>(find.byType(PanelTabs));
+      // Closed, the names tell that there is something to open.
+      expect(tabs().names, <String>['Up Next', 'Album', 'Lyrics']);
+      expect(tabs().emphasis, 0);
       expect(player.reads, 0);
 
       await pressCenter(tester);
       expect(panel(tester), NowPlayingPanel.upNext);
-      expect(dots().index, 1);
+      expect((tabs().position, tabs().emphasis), (0, 1));
       expect(rows(tester), <String>['Amber', 'Bridges', 'Copper', 'Dial Tone']);
       expect(player.reads, 1);
       // The song stays in view above it.
@@ -155,7 +157,7 @@ void main() {
       expect(panel(tester), NowPlayingPanel.artistsAndAlbum);
       await pressCenter(tester);
       expect(panel(tester), NowPlayingPanel.lyrics);
-      expect(dots().index, 3);
+      expect((tabs().position, tabs().emphasis), (2, 1));
       await pressCenter(tester);
       expect(panel(tester), NowPlayingPanel.none);
     });
@@ -178,10 +180,12 @@ void main() {
 
     testWidgets('leaves out what isn\'t there', (WidgetTester tester) async {
       await start(tester, loggedIn: false);
-      expect(tester.widget<PageDots>(find.byType(PageDots)).count, 2);
+      expect(tester.widget<PanelTabs>(find.byType(PanelTabs)).names, <String>[
+        'Lyrics',
+      ]);
       await tester.pumpWidget(const SizedBox.shrink());
       await start(tester, loggedIn: false, withLyrics: false);
-      expect(find.byType(PageDots), findsNothing);
+      expect(find.byType(PanelTabs), findsNothing);
     });
 
     testWidgets('nothing is highlighted until the wheel turns, for a while', (
@@ -273,7 +277,9 @@ void main() {
         final double bottom = tester.getRect(find.byType(ListRow).last).bottom;
         expect(
           bottom,
-          lessThanOrEqualTo(tester.getRect(find.byType(PageDots)).top + 0.5),
+          lessThanOrEqualTo(
+            tester.getRect(find.byType(NowPlayingScreen)).bottom + 0.5,
+          ),
         );
         await turnWheel(tester, 10);
         expect(highlighted(tester), 'Song 9');
@@ -1578,7 +1584,9 @@ void main() {
       );
       expect(
         message.bottom,
-        lessThanOrEqualTo(tester.getRect(find.byType(PageDots)).top + 0.5),
+        lessThanOrEqualTo(
+          tester.getRect(find.byType(NowPlayingScreen)).bottom + 0.5,
+        ),
       );
 
       // Every song can still be reached.

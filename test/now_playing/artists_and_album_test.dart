@@ -13,8 +13,8 @@ import 'package:rotor/src/lyrics/lyrics_panel.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/now_playing/artists_and_album_panel.dart';
 import 'package:rotor/src/now_playing/now_playing_screen.dart';
-import 'package:rotor/src/now_playing/page_dots.dart';
 import 'package:rotor/src/now_playing/panel_rows.dart';
+import 'package:rotor/src/now_playing/panel_tabs.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/hold_hint.dart';
@@ -206,7 +206,7 @@ void main() {
       WidgetTester tester,
     ) async {
       await start(tester);
-      PageDots dots() => tester.widget<PageDots>(find.byType(PageDots));
+      PanelTabs tabs() => tester.widget<PanelTabs>(find.byType(PanelTabs));
       final List<NowPlayingPanel> order = <NowPlayingPanel>[
         NowPlayingPanel.none,
         NowPlayingPanel.upNext,
@@ -216,11 +216,19 @@ void main() {
       for (int i = 0; i <= order.length; i++) {
         final int index = i % order.length;
         expect(panel(tester), order[index]);
-        expect((dots().count, dots().index), (4, index));
-        expect(dots().label, order[index].label);
-        await press(tester);
+        expect(tabs().names, hasLength(3));
+        expect(tabs().emphasis, index == 0 ? 0 : 1);
+        if (index > 0) {
+          expect(tabs().position, index - 1);
+        }
+        expect(
+          tabs().label,
+          index == 0
+              ? order[index].label
+              : '${order[index].label}, $index of 3',
+        );
+        await pressCenter(tester);
       }
-      await tester.pumpAndSettle();
       // Going past asks nothing.
       expect(lookups(), 0);
     });
@@ -245,22 +253,23 @@ void main() {
       WidgetTester tester,
     ) async {
       settings.setNowPlayingPanel(NowPlayingPanel.artistsAndAlbum.value);
-      int dots() => tester.widget<PageDots>(find.byType(PageDots)).count;
+      int tabs() =>
+          tester.widget<PanelTabs>(find.byType(PanelTabs)).names.length;
       await start(tester, playing: _playing(isEpisode: true));
-      expect((panel(tester), dots()), (NowPlayingPanel.none, 3));
+      expect((panel(tester), tabs()), (NowPlayingPanel.none, 2));
 
       player.report(_playing(uri: 'spotify:local:a:b:c:180'));
       await tester.pumpAndSettle();
-      expect((panel(tester), dots()), (NowPlayingPanel.none, 3));
+      expect((panel(tester), tabs()), (NowPlayingPanel.none, 2));
 
       // It's back with the next song.
       player.report(_playing());
       await tester.pumpAndSettle();
-      expect((panel(tester), dots()), (NowPlayingPanel.artistsAndAlbum, 4));
+      expect((panel(tester), tabs()), (NowPlayingPanel.artistsAndAlbum, 3));
 
       await tester.pumpWidget(const SizedBox.shrink());
       await start(tester, loggedIn: false);
-      expect((panel(tester), dots()), (NowPlayingPanel.none, 2));
+      expect((panel(tester), tabs()), (NowPlayingPanel.none, 1));
     });
   });
 
@@ -806,7 +815,7 @@ void main() {
   group('the room', () {
     for (final Phone phone in <Phone>[narrowPhone, smallPhone, largePhone]) {
       for (final bool largeText in <bool>[false, true]) {
-        testWidgets('is a third at most, and no more than the rows need, on a '
+        testWidgets('is about a third, as for the others, on a '
             '${phone.name}, large text: $largeText', (
           WidgetTester tester,
         ) async {
@@ -819,8 +828,12 @@ void main() {
           final Rect panel = tester.getRect(find.byType(ArtistsAndAlbumPanel));
           final double row = tester.getSize(find.byType(ListRow).first).height;
           final double third = (screen.bottom - top) / 3;
-          expect(panel.height, rows(tester).length * row);
-          expect(screen.bottom - panel.top, lessThanOrEqualTo(third));
+          expect(panel.height, greaterThanOrEqualTo(2 * row));
+          // Up to a part of a row more, to show whole ones.
+          expect(
+            screen.bottom - panel.top,
+            lessThanOrEqualTo(third + row * 0.4),
+          );
           expect(
             tester.getRect(find.byKey(NowPlayingScreen.elapsedKey)).bottom,
             lessThan(panel.top),

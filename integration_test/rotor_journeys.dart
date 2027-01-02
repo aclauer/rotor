@@ -16,7 +16,6 @@ import 'package:rotor/src/lyrics/lyrics_panel.dart';
 import 'package:rotor/src/now_playing/album_art.dart';
 import 'package:rotor/src/now_playing/artists_and_album_panel.dart';
 import 'package:rotor/src/now_playing/now_playing_screen.dart';
-import 'package:rotor/src/now_playing/page_dots.dart';
 import 'package:rotor/src/now_playing/panel_rows.dart';
 import 'package:rotor/src/now_playing/scrolling_names.dart';
 import 'package:rotor/src/now_playing/shuffle_icon.dart';
@@ -2229,6 +2228,7 @@ void main() {
       }
 
       await rotor.center();
+      await rotor.panelSettles();
       expect(find.byType(LyricsPanel), findsNothing);
       await scrollsBy(tester, rotor, title);
     });
@@ -2387,6 +2387,7 @@ void main() {
         () => find.byType(LyricsPanel).evaluate().isNotEmpty,
       );
       await rotor.center();
+      await rotor.panelSettles();
       expect(find.byType(LyricsPanel), findsNothing);
     });
 
@@ -2804,10 +2805,12 @@ void main() {
       await rotor.showPanel(NowPlayingPanel.upNext);
       await seePanel(rotor);
       await seeFollowing(rotor);
-      // Every row is on the screen as a whole, above the dots.
+      // Every row is on the screen as a whole.
       expect(
         tester.getRect(find.byType(ListRow).last).bottom,
-        lessThanOrEqualTo(tester.getRect(find.byType(PageDots)).top + 1),
+        lessThanOrEqualTo(
+          tester.getRect(find.byType(NowPlayingScreen)).bottom + 1,
+        ),
       );
       for (final String title in rotor.rowTitles) {
         expect(tester.getSize(find.text(title)).width, greaterThan(40));
@@ -3021,6 +3024,7 @@ void main() {
       await rotor.turn(-1);
       expect(rotor.highlighted, isNull);
       await rotor.center();
+      await rotor.panelSettles();
       expect(find.byType(UpNextPanel), findsNothing);
       await rotor.turn(1);
       await rotor.menu();
@@ -3064,6 +3068,7 @@ void main() {
       expect(rotor.player.currentName, playing);
 
       await rotor.center();
+      await rotor.panelSettles();
       expect(find.byType(UpNextPanel), findsNothing);
       expect(rotor.player.currentName, playing);
     });
@@ -3136,6 +3141,7 @@ void main() {
 
       // Without a highlight, center goes on.
       await rotor.center();
+      await rotor.panelSettles();
       expect(panel, findsNothing);
       await rotor.seeScreen(NowPlayingScreen.title);
     });
