@@ -11,6 +11,7 @@ import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/now_playing/album_art.dart';
 import 'package:rotor/src/now_playing/now_playing_menu.dart';
 import 'package:rotor/src/now_playing/now_playing_screen.dart';
+import 'package:rotor/src/now_playing/shuffle_icon.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/playback/playback_message.dart';
 import 'package:rotor/src/rotor_app.dart';
@@ -42,6 +43,7 @@ PlayerState _songWith({
   Duration position = const Duration(minutes: 1, seconds: 24),
   bool paused = true,
   bool canSeek = true,
+  bool? isShuffling,
 }) => PlayerState(
   trackUri: trackUri,
   trackName: trackName,
@@ -52,6 +54,7 @@ PlayerState _songWith({
   duration: _song.duration,
   isPaused: paused,
   canSeek: canSeek,
+  isShuffling: isShuffling,
 );
 
 /// A podcast episode, as App Remote reports one: the show as the artist.
@@ -225,6 +228,48 @@ void main() {
       expect(_elapsed(tester), '1:24');
       expect(_remaining(tester), '-1:58');
     });
+
+    testWidgets('shows while shuffle is on, whoever changes it', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle semantics = tester.ensureSemantics();
+      await start(tester);
+      await open(tester, _songWith(isShuffling: true));
+      final Finder icon = find.byType(ShuffleIcon);
+      // Only the playback state changes, as when it's changed elsewhere.
+      for (final bool? isShuffling in <bool?>[true, false, true, null]) {
+        playback.report(_songWith(isShuffling: isShuffling));
+        await tester.pump();
+        final bool isOn = isShuffling ?? false;
+        expect(icon, isOn ? findsOneWidget : findsNothing);
+        expect(
+          find.bySemanticsLabel(ShuffleIcon.label),
+          isOn ? findsOneWidget : findsNothing,
+        );
+      }
+      semantics.dispose();
+    });
+
+    for (final Phone phone in <Phone>[narrowPhone, iPhone17Pro]) {
+      testWidgets('keeps the shuffle icon between the times, and moves '
+          'nothing for it, on a ${phone.name}', (WidgetTester tester) async {
+        await start(tester, phone: phone);
+        await open(tester, _songWith(isShuffling: false));
+        final Finder art = find.byKey(NowPlayingScreen.artKey);
+        final Finder bar = find.byKey(NowPlayingScreen.progressKey);
+        final (Rect, Rect) before = (tester.getRect(art), tester.getRect(bar));
+        playback.report(_songWith(isShuffling: true));
+        await tester.pump();
+        expect((tester.getRect(art), tester.getRect(bar)), before);
+        final Rect icon = tester.getRect(find.byType(ShuffleIcon));
+        final Rect times = tester.getRect(
+          find.byKey(NowPlayingScreen.elapsedKey),
+        );
+        expect(icon.center.dx, moreOrLessEquals(before.$2.center.dx));
+        expect(icon.top, greaterThanOrEqualTo(times.top));
+        expect(icon.bottom, lessThanOrEqualTo(times.bottom));
+      });
+    }
 
     testWidgets('moves on between player states while playing', (
       WidgetTester tester,
@@ -1085,6 +1130,26 @@ void main() {
         await expectLater(
           find.byType(RotorApp),
           matchesGoldenFile('goldens/now_playing_iphone_17_pro_402x874.png'),
+        );
+      },
+    );
+
+    testWidgets(
+      'Classic Now Playing with shuffle on, on an iPhone 17 Pro',
+      skip: !kGoldensSupported,
+      tags: kGoldenTag,
+      (WidgetTester tester) async {
+        await start(tester, devicePixelRatio: 2);
+        final Uint8List art = await _fakeArt(tester);
+        playback.images[_song.imageRef!] = art;
+        await open(tester, _songWith(isShuffling: true));
+        await showArt(tester);
+
+        await expectLater(
+          find.byType(RotorApp),
+          matchesGoldenFile(
+            'goldens/now_playing_shuffle_iphone_17_pro_402x874.png',
+          ),
         );
       },
     );

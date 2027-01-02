@@ -80,6 +80,10 @@ class ConnectSnapshot {
           : null,
       canSeek:
           disallows is! Map<String, Object?> || disallows['seeking'] != true,
+      isShuffling: switch (json['shuffle_state']) {
+        final bool on => on,
+        _ => null,
+      },
     );
   }
 

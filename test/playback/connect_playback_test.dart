@@ -39,6 +39,7 @@ const Map<String, Object?> _song = <String, Object?>{
 class _Speaker {
   String? id = 'speaker-1';
   bool playing = true;
+  Object? shuffle;
   int progress = 10000;
   Map<String, Object?>? item = _song;
 
@@ -94,6 +95,7 @@ class _Speaker {
           'is_active': true,
         },
         'is_playing': playing,
+        'shuffle_state': ?shuffle,
         'progress_ms': progress,
         'context': <String, Object?>{'uri': 'spotify:album:x'},
         'item': item,
@@ -233,6 +235,16 @@ void main() {
     speaker.item = <String, Object?>{..._song, 'uri': 'spotify:track:b'};
     await wait(5000);
     expect(states.last.trackUri, 'spotify:track:b');
+  });
+
+  test('tells when shuffle changes elsewhere', () async {
+    await follow();
+    for (final Object? shuffle in <Object?>[true, false, 'odd', true]) {
+      speaker.shuffle = shuffle;
+      await wait(5000);
+      expect(states.last.isShuffling, shuffle is bool ? shuffle : null);
+    }
+    expect(states, hasLength(4));
   });
 
   test('reads less often while paused, and sooner at the end', () async {

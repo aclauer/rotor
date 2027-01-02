@@ -19,6 +19,7 @@ import 'package:rotor/src/now_playing/artists_and_album_panel.dart';
 import 'package:rotor/src/now_playing/page_dots.dart';
 import 'package:rotor/src/now_playing/panel_rows.dart';
 import 'package:rotor/src/now_playing/progress_bar.dart';
+import 'package:rotor/src/now_playing/shuffle_icon.dart';
 import 'package:rotor/src/now_playing/track_progress.dart';
 import 'package:rotor/src/now_playing/up_next_jump.dart';
 import 'package:rotor/src/now_playing/up_next_panel.dart';
@@ -66,6 +67,9 @@ enum NowPlayingPanel {
 /// **Progress.** Spotify reports a player state only when something
 /// changes, so between states the bar moves on from the last one every
 /// frame while playing ([TrackProgress.positionAt]).
+///
+/// **Shuffle.** Between the times, a [ShuffleIcon] shows while Spotify says
+/// that shuffle is on, whoever turned it on.
 ///
 /// **The wheel scrubs** while connected. Each step moves
 /// [TrackProgress.scrubStep] through the track, with a tick, and none at
@@ -963,18 +967,28 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
               const SizedBox(height: 2),
               Row(
                 children: <Widget>[
-                  Text(
-                    TrackProgress.elapsedText(_position),
-                    key: NowPlayingScreen.elapsedKey,
-                    textScaler: TextScaler.noScaling,
-                    style: theme.progressTimeTextStyle,
+                  Expanded(
+                    child: Text(
+                      TrackProgress.elapsedText(_position),
+                      key: NowPlayingScreen.elapsedKey,
+                      textScaler: TextScaler.noScaling,
+                      style: theme.progressTimeTextStyle,
+                    ),
                   ),
-                  const Spacer(),
-                  Text(
-                    TrackProgress.remainingText(_position, player.duration),
-                    key: NowPlayingScreen.remainingKey,
-                    textScaler: TextScaler.noScaling,
-                    style: theme.progressTimeTextStyle,
+                  if (player.isShuffling ?? false)
+                    ShuffleIcon(
+                      color: theme.progressTimeTextStyle.color!,
+                      // As high as the digits beside it.
+                      height: theme.progressTimeTextStyle.fontSize! * 0.7,
+                    ),
+                  Expanded(
+                    child: Text(
+                      TrackProgress.remainingText(_position, player.duration),
+                      key: NowPlayingScreen.remainingKey,
+                      textAlign: TextAlign.end,
+                      textScaler: TextScaler.noScaling,
+                      style: theme.progressTimeTextStyle,
+                    ),
                   ),
                 ],
               ),

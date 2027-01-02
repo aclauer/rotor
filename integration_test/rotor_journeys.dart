@@ -15,6 +15,7 @@ import 'package:rotor/src/now_playing/album_art.dart';
 import 'package:rotor/src/now_playing/artists_and_album_panel.dart';
 import 'package:rotor/src/now_playing/now_playing_screen.dart';
 import 'package:rotor/src/now_playing/panel_rows.dart';
+import 'package:rotor/src/now_playing/shuffle_icon.dart';
 import 'package:rotor/src/now_playing/up_next.dart';
 import 'package:rotor/src/now_playing/up_next_panel.dart';
 import 'package:rotor/src/rotor_app.dart';
@@ -437,6 +438,30 @@ void main() {
       await rotor.seeNowPlaying(first);
       await rotor.next();
       await rotor.seeNowPlaying(second);
+    });
+
+    testWidgets('Now Playing shows it, also when it changes in Spotify', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      Future<void> seeIcon({required bool shown}) => rotor.waitUntil(
+        shown ? 'the shuffle icon' : 'no shuffle icon',
+        () => find.byType(ShuffleIcon).evaluate().isNotEmpty == shown,
+      );
+      await rotor.choose('Shuffle Songs');
+      await rotor.seeScreen('Now Playing');
+      await seeIcon(shown: true);
+      for (final bool on in <bool>[false, true]) {
+        rotor.player.setShuffle(on);
+        await seeIcon(shown: on);
+      }
+      await rotor.home();
+      final List<String> songs = names(
+        rotor.spotify.catalog.albumSongs['album3']!,
+      );
+      await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio', songs[2]]);
+      await rotor.seeNowPlaying(songs[2]);
+      await seeIcon(shown: false);
     });
 
     testWidgets('a song picked after it plays its list in order', (

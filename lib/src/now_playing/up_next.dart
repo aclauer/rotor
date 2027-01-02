@@ -21,6 +21,10 @@ import 'package:rotor/src/spotify/spotify_queue.dart';
 /// song, when it has played for [settleDelay], so skipping through songs
 /// doesn't read it for each. It's never polled.
 ///
+/// Turning shuffle on or off changes what comes next, so the queue is read
+/// once more [settleDelay] later, or once the wait Spotify asked for is over.
+/// The rows stay until then.
+///
 /// The Web API can be behind the player. An answer counts only if the song
 /// it says plays is the one [playback] reports; otherwise it's asked for
 /// again after each of [retryDelays], and then [outOfDateMessage] shows
@@ -235,6 +239,11 @@ class UpNextSource extends ChangeNotifier implements ListSource {
         // The rows stay until the answer tells.
         _cancel();
         _timer = Timer(settleDelay, _read);
+      } else if (_shuffleChanged(old, player)) {
+        final Duration wait =
+            _retryFrom?.difference(clock.now()) ?? Duration.zero;
+        _cancel();
+        _timer = Timer(wait > settleDelay ? wait : settleDelay, _read);
       }
       return;
     }
@@ -273,6 +282,13 @@ class UpNextSource extends ChangeNotifier implements ListSource {
     _update();
     _timer = Timer(settleDelay, _read);
   }
+
+  /// Whether shuffle was turned on or off. Not when Spotify only starts or
+  /// stops telling.
+  static bool _shuffleChanged(PlayerState old, PlayerState player) =>
+      old.isShuffling != null &&
+      player.isShuffling != null &&
+      old.isShuffling != player.isShuffling;
 
   /// Whether [player] may be the first row's song, played after itself: the
   /// song starts over, and is also the one that follows it. Without that, a
