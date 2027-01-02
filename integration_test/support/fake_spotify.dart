@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:rotor/src/playback/spotify_remote.dart';
 
 import 'fake_catalog.dart';
+import 'fake_lrclib.dart';
 import 'fake_player.dart';
 
 /// A made-up Spotify: the Web API ([client]) and the Spotify app behind
@@ -18,7 +19,8 @@ import 'fake_player.dart';
 class FakeSpotify {
   FakeSpotify({required this.sendEvent, DateTime? now})
     : catalog = FakeCatalog(now ?? DateTime.now()) {
-    player.onChange = _report;
+    player.onChange = _changed;
+    onChange.add(_report);
     _seedHistory();
   }
 
@@ -27,6 +29,15 @@ class FakeSpotify {
 
   final FakeCatalog catalog;
   late final FakePlayer player = FakePlayer(catalog);
+
+  /// Called after every change of what plays, or where.
+  final List<void Function()> onChange = <void Function()>[];
+
+  void _changed() {
+    for (final void Function() listener in onChange) {
+      listener();
+    }
+  }
 
   // The Spotify app.
 
@@ -47,6 +58,9 @@ class FakeSpotify {
   /// Every command sent to the Spotify app, such as `play spotify:track:x`.
   final List<String> remoteCalls = <String>[];
 
+  /// The lyrics service, behind the same network.
+  final FakeLrclib lrclib = FakeLrclib();
+
   // The Web API.
 
   /// Whether requests reach Spotify at all.
@@ -66,6 +80,15 @@ class FakeSpotify {
 
   /// The Spotify Connect device that plays.
   String activeDevice = phoneId;
+
+  /// The device ID of Rotor's own web player, while it's connected.
+  String? webPlayerId;
+
+  /// Moves the music to [device], as from another app.
+  void moveTo(String device) {
+    activeDevice = device;
+    _changed();
+  }
 
   /// The device each play through the Web API asked for, null for the
   /// active one.
@@ -326,6 +349,7 @@ class FakeSpotify {
       'contextUri': player.contextUri,
       'playbackSpeed': player.isEpisode ? player.podcastSpeed : 1.0,
       'canSeek': true,
+      'isShuffling': player.shuffle,
     };
   }
 
@@ -344,6 +368,9 @@ class FakeSpotify {
         fakeCover(seed, size: int.parse(file.split('.').first)),
         200,
       );
+    }
+    if (url.host == 'lrclib.net') {
+      return lrclib.answer(request);
     }
     if (url.host == 'accounts.spotify.com') {
       return _json(<String, Object?>{
@@ -438,7 +465,10 @@ class FakeSpotify {
       case ('GET', ['albums', final String id, 'tracks']):
         return page(catalog.albumSongs[id]!);
       case ('GET', ['me', 'following']):
-        return page(catalog.artists.values.toList(), 'artists');
+        return page(<Json>[
+          for (final Json artist in catalog.artists.values)
+            if (!unfollowed.contains(FakeCatalog.uriOf(artist))) artist,
+        ], 'artists');
       case ('GET', ['artists', final String id, 'albums']):
         return page(<Json>[
           for (final Json album in catalog.albums.values)
@@ -511,6 +541,30 @@ class FakeSpotify {
                     ? null
                     : <String, Object?>{'uri': player.contextUri},
               });
+      case ('POST', ['me', 'player', 'queue']):
+        if (player.current == null) {
+          return _refuse(404, reason: 'NO_ACTIVE_DEVICE');
+        }
+        if (!premium) {
+          return _refuse(403, reason: 'PREMIUM_REQUIRED');
+        }
+        player.add(query['uri']!);
+        return http.Response('', 204);
+      case ('GET', ['me', 'player', 'queue']):
+        // Spotify always sends this many, and repeats a shorter queue, or
+        // the song playing when nothing follows it.
+        const int length = 20;
+        final Json? current = player.current;
+        final List<String> next = player.upcoming.skip(1).toList();
+        final List<Object?> queue = <Object?>[
+          if (current != null)
+            for (int i = 0; i < length; i++)
+              next.isEmpty ? current : catalog.tracks[next[i % next.length]],
+        ];
+        return _json(<String, Object?>{
+          'currently_playing': current,
+          'queue': queue,
+        });
       case ('GET', ['me', 'player', 'devices']):
         return _json(<String, Object?>{'devices': _devices()});
       case ('PUT', ['me', 'player']):
@@ -519,11 +573,25 @@ class FakeSpotify {
         )) {
           return _deviceNotFound();
         }
-        activeDevice = (body['device_ids']! as List<Object?>).single! as String;
+        moveTo((body['device_ids']! as List<Object?>).single! as String);
         if (body['play'] == true) {
           player.resume();
         }
         return http.Response('', 204);
+      case ('PUT', ['me', 'player', 'play']) when body.isEmpty:
+        return _button(player.resume);
+      case ('PUT', ['me', 'player', 'pause']):
+        return _button(player.pause);
+      case ('POST', ['me', 'player', 'next']):
+        return _button(player.next);
+      case ('POST', ['me', 'player', 'previous']):
+        return _button(() => player.previous(restarts: false));
+      case ('PUT', ['me', 'player', 'seek']):
+        return _button(
+          () => player.seek(
+            Duration(milliseconds: int.parse(query['position_ms']!)),
+          ),
+        );
       case ('PUT', ['me', 'player', 'shuffle']):
         if (!_isReachable(query['device_id'] ?? activeDevice)) {
           return _deviceNotFound();
@@ -536,6 +604,15 @@ class FakeSpotify {
         return _search(url, query);
     }
     return _refuse(404);
+  }
+
+  /// Does [command] on the active device.
+  http.Response _button(void Function() command) {
+    if (!_isReachable(activeDevice)) {
+      return _deviceNotFound();
+    }
+    command();
+    return http.Response('', 204);
   }
 
   http.Response _webPlay(Json body, String? device) {
@@ -607,18 +684,23 @@ class FakeSpotify {
         (Object? artist) => (artist! as Json)['id'] == artistId,
       );
 
-  /// The phone is there only while its Spotify app runs.
-  bool _isReachable(String device) =>
-      device == phoneId ? running : device == speakerId;
+  /// The phone is there only while its Spotify app runs, and Rotor's web
+  /// player only while its page is connected.
+  bool _isReachable(String device) => switch (device) {
+    phoneId => running,
+    speakerId => true,
+    _ => device == webPlayerId,
+  };
 
   static http.Response _deviceNotFound() =>
       _refuse(404, reason: 'NO_ACTIVE_DEVICE', message: 'Device not found');
 
   List<Json> _devices() => <Json>[
     for (final (String id, String name, String type)
-        in const <(String, String, String)>[
+        in <(String, String, String)>[
           (phoneId, 'Test Phone', 'Smartphone'),
           (speakerId, 'Kitchen Speaker', 'Speaker'),
+          if (webPlayerId case final String id) (id, 'Rotor', 'Computer'),
         ])
       if (_isReachable(id))
         <String, Object?>{
@@ -630,9 +712,16 @@ class FakeSpotify {
         },
   ];
 
-  /// Whether the song or album at [uri] is in the library.
-  bool isSaved(String uri) =>
-      _savedList(uri).any((Json saved) => _savedUri(saved) == uri);
+  /// The artists the user doesn't follow, by URI. At first they follow
+  /// every one.
+  final Set<String> unfollowed = <String>{};
+
+  static bool _isArtist(String uri) => uri.startsWith('spotify:artist:');
+
+  /// Whether the song, album or artist at [uri] is in the library.
+  bool isSaved(String uri) => _isArtist(uri)
+      ? !unfollowed.contains(uri)
+      : _savedList(uri).any((Json saved) => _savedUri(saved) == uri);
 
   /// How often Rotor asked whether something is in the library.
   int get libraryChecks =>
@@ -652,6 +741,10 @@ class FakeSpotify {
     if (isSaved(uri)) {
       return;
     }
+    if (_isArtist(uri)) {
+      unfollowed.remove(uri);
+      return;
+    }
     final bool isAlbum = uri.startsWith('spotify:album:');
     _savedList(uri).insert(0, <String, Object?>{
       'added_at': DateTime.now().toUtc().toIso8601String(),
@@ -662,8 +755,13 @@ class FakeSpotify {
     });
   }
 
-  void _unsave(String uri) =>
-      _savedList(uri).removeWhere((Json saved) => _savedUri(saved) == uri);
+  void _unsave(String uri) {
+    if (_isArtist(uri)) {
+      unfollowed.add(uri);
+      return;
+    }
+    _savedList(uri).removeWhere((Json saved) => _savedUri(saved) == uri);
+  }
 
   static Json _page(Uri url, List<Object?> all) {
     final int limit = int.parse(url.queryParameters['limit'] ?? '20');

@@ -84,10 +84,38 @@ final SpotifyPlaylist _followed = SpotifyPlaylist(
   ownerId: 'spotify',
 );
 
-FakeSpotifySearch _catalog() => FakeSpotifySearch(
-  tracks: <SpotifyTrack>[
-    for (int i = 1; i <= 25; i++) fakeTrack('Mock Song $i', artist: 'Singer'),
+/// The album the songs of [_catalog] are from.
+final SpotifyAlbum _songsAlbum = SpotifyAlbum(
+  id: 'alb9',
+  uri: 'spotify:album:alb9',
+  name: 'Collected Songs',
+);
+
+/// The [i]th song of [_songsAlbum].
+SpotifyTrack _songOfAlbum(int i) => SpotifyTrack(
+  id: 'Mock Song $i',
+  uri: 'spotify:track:Mock Song $i',
+  name: 'Mock Song $i',
+  duration: const Duration(minutes: 3),
+  artists: <SpotifyArtist>[
+    SpotifyArtist(id: 'Singer', uri: 'spotify:artist:Singer', name: 'Singer'),
   ],
+  album: _songsAlbum,
+  discNumber: 1,
+  trackNumber: i,
+);
+
+/// What playing the [i]th song of [_songsAlbum] asks for.
+PlayRequest _playsInAlbum(int i) => PlayRequest.inContext(
+  contextUri: 'spotify:album:alb9',
+  trackUri: 'spotify:track:Mock Song $i',
+  index: i - 1,
+  isIndexCertain: false,
+  trackName: 'Mock Song $i',
+);
+
+FakeSpotifySearch _catalog() => FakeSpotifySearch(
+  tracks: <SpotifyTrack>[for (int i = 1; i <= 25; i++) _songOfAlbum(i)],
   albums: <SpotifyAlbum>[_album],
   artists: <SpotifyArtist>[_mockers],
   playlists: <SpotifyPlaylist>[_own, _followed],
@@ -688,7 +716,7 @@ void main() {
       expect(_rows(tester)[1].selected, isTrue);
     });
 
-    testWidgets('a song plays the song results in order from it', (
+    testWidgets('a song plays on in its album, not with the other results', (
       WidgetTester tester,
     ) async {
       await openSearch(tester);
@@ -696,12 +724,7 @@ void main() {
       await turnWheel(tester, 1);
       await pressCenter(tester);
       expect(_title(tester), 'Now Playing');
-      final PlayTrackList request = playback.requests.single as PlayTrackList;
-      expect(request.trackUri, 'spotify:track:Mock Song 2');
-      // Past the songs shown here, as from the full list.
-      expect(request.uris, <String>[
-        for (int i = 1; i <= 10; i++) 'spotify:track:Mock Song $i',
-      ]);
+      expect(playback.requests, <PlayRequest>[_playsInAlbum(2)]);
     });
 
     testWidgets('holding the center button opens a result\'s options', (
@@ -749,10 +772,7 @@ void main() {
       await tester.pump(SearchScreen.replacedPause);
       await pressCenter(tester);
       expect(_title(tester), 'Now Playing');
-      expect(
-        (playback.requests.single as PlayTrackList).trackUri,
-        'spotify:track:Mock Song 2',
-      );
+      expect(playback.requests, <PlayRequest>[_playsInAlbum(2)]);
     });
 
     testWidgets('results from the cache replace the rows the same way', (
@@ -981,19 +1001,12 @@ void main() {
       // No new search.
       expect(search.queries, <String>['mock']);
 
-      // Selecting a song plays the song results in order from it, and
-      // opens Now Playing.
+      // Selecting a song plays it as from the search screen, and opens Now
+      // Playing.
       await pressCenter(tester);
       await pressCenter(tester);
       expect(_title(tester), 'Now Playing');
-      expect(playback.requests, hasLength(1));
-      final PlayTrackList request = playback.requests.single as PlayTrackList;
-      expect(request.index, 0);
-      expect(request.trackUri, 'spotify:track:Mock Song 1');
-      // Every song result loaded, in order.
-      expect(request.uris, <String>[
-        for (int i = 1; i <= 25; i++) 'spotify:track:Mock Song $i',
-      ]);
+      expect(playback.requests, <PlayRequest>[_playsInAlbum(1)]);
     });
 
     testWidgets('an album opens its songs', (WidgetTester tester) async {

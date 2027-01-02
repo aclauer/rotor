@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -5,19 +6,32 @@ import 'package:integration_test/integration_test.dart';
 
 import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/status_icons.dart';
+import 'package:rotor/src/library/library_options.dart';
+import 'package:rotor/src/library/permission_prompt.dart';
+import 'package:rotor/src/lyrics/lrclib.dart';
+import 'package:rotor/src/lyrics/lyrics_library.dart';
+import 'package:rotor/src/lyrics/lyrics_panel.dart';
 import 'package:rotor/src/now_playing/album_art.dart';
+import 'package:rotor/src/now_playing/now_playing_screen.dart';
+import 'package:rotor/src/now_playing/up_next.dart';
+import 'package:rotor/src/now_playing/up_next_panel.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/hold_hint.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/search/search_screen.dart';
+import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/stats/charts/chart_screen.dart';
 import 'package:rotor/src/stats/charts/chart_views.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test/support/phones.dart';
+import 'play_in_rotor_journeys.dart';
 import 'support/fake_catalog.dart';
+import 'support/fake_lrclib.dart';
 import 'support/fake_spotify.dart';
 import 'support/frame_keeper.dart';
 import 'support/rotor_robot.dart';
+import 'web_player_page.dart';
 
 /// Journeys through the whole app, against a made-up Spotify.
 ///
@@ -28,6 +42,10 @@ void main() {
   // The app draws and moves on by itself, as it does for a person.
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
   FrameKeeper.start(binding);
+
+  // First, before any app that could load a page of its own.
+  group("the web player's page", webPlayerPageTests);
+  group('Play in Rotor:', playInRotorJourneys);
 
   String nameOf(Object? track) => FakeCatalog.nameOf(track! as Json);
 
@@ -40,7 +58,7 @@ void main() {
 
   /// Plays an album and goes back to the main menu, which leaves Rotor
   /// connected to Spotify. Only then does a list without a Spotify URI, such
-  /// as search results, play on after its first song on a fresh install.
+  /// as Top 25, play on after its first song on a fresh install.
   Future<void> connect(RotorRobot rotor) async {
     await rotor.go(<String>['Music', 'Albums', 'Rain Check']);
     await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 1);
@@ -355,27 +373,21 @@ void main() {
   });
 
   group('a list without a Spotify URI, picked before Rotor connects,', () {
-    /// Plays the second song found in Search, and answers the third.
-    Future<String> playFromSearch(RotorRobot rotor) async {
-      await rotor.go(<String>['Music', 'Search']);
-      await rotor.seeScreen('Search');
-      await rotor.tester.enterText(find.byType(EditableText), 'marlow');
-      await rotor.see('All Songs');
-      // Right after new results show, a press does nothing.
-      await rotor.tester.pump(SearchScreen.replacedPause);
-      await rotor.choose('All Songs');
+    /// Plays the second song of Top 25, and answers the third.
+    Future<String> playFromTop25(RotorRobot rotor) async {
+      await rotor.go(<String>['Music', 'Playlists', 'Top 25']);
       await rotor.waitUntil(
         'the songs',
-        () => rotor.title != 'Search' && rotor.rowTitles.length > 2,
+        () => rotor.rowTitles.firstOrNull?.startsWith('1. ') ?? false,
       );
       final List<String> rows = rotor.rowTitles;
       await rotor.choose(rows[1]);
-      await rotor.seeNowPlaying(rows[1]);
-      return rows[2];
+      await rotor.seeNowPlaying(rows[1].substring(3));
+      return rows[2].substring(3);
     }
 
     testWidgets('starts the chosen song', (WidgetTester tester) async {
-      await playFromSearch(await RotorRobot.install(tester));
+      await playFromTop25(await RotorRobot.install(tester));
     });
 
     // Known gap: Rotor learns the phone's Spotify device only after a first
@@ -386,7 +398,7 @@ void main() {
       WidgetTester tester,
     ) async {
       final RotorRobot rotor = await RotorRobot.install(tester);
-      await followsWith(rotor, await playFromSearch(rotor));
+      await followsWith(rotor, await playFromTop25(rotor));
     });
 
     // Known gap: with Spotify closed, the Web API doesn't find the phone,
@@ -398,7 +410,7 @@ void main() {
         tester,
         prepare: (FakeSpotify spotify) => spotify.running = false,
       );
-      await followsWith(rotor, await playFromSearch(rotor));
+      await followsWith(rotor, await playFromTop25(rotor));
     });
   });
 
@@ -602,36 +614,71 @@ void main() {
     });
   });
 
-  testWidgets('search finds songs, plays them in order and keeps the query', (
-    WidgetTester tester,
-  ) async {
-    final RotorRobot rotor = await RotorRobot.install(tester);
-    await connect(rotor);
-    await rotor.go(<String>['Music', 'Search']);
-    await rotor.seeScreen('Search');
-    await tester.enterText(find.byType(EditableText), 'marlow');
-    await rotor.see('All Songs');
-    await rotor.see('Artist');
-    // Right after new results show, a press does nothing.
-    await rotor.tester.pump(SearchScreen.replacedPause);
-    await rotor.choose('All Songs');
-    await rotor.waitUntil(
-      'the songs',
-      () => rotor.title != 'Search' && rotor.rowTitles.length > 2,
-    );
-    final List<String> rows = rotor.rowTitles;
-    await rotor.choose(rows[1]);
-    await rotor.seeNowPlaying(rows[1]);
-    await followsWith(rotor, rows[2]);
-    await rotor.home();
-    await rotor.go(<String>['Music', 'Search']);
-    await rotor.see('All Songs');
-    expect(
-      tester.widget<EditableText>(find.byType(EditableText)).controller.text,
-      'marlow',
-    );
-    expect(find.byKey(SearchScreen.fieldKey), findsOneWidget);
-  });
+  group(
+    'a song from Search plays on in its album, not with the other results,',
+    () {
+      const String query = 'lantern';
+
+      /// Searches for an artist with two albums, plays the last song but one
+      /// of the first album from all the songs found, and lets it end. Only
+      /// the last song of that album follows, though more were found.
+      Future<void> playsInAlbum(RotorRobot rotor) async {
+        final List<Json> songs = rotor.spotify.catalog.albumSongs['album1']!;
+        final String chosen = nameOf(songs[songs.length - 2]);
+        await rotor.go(<String>['Music', 'Search']);
+        await rotor.seeScreen('Search');
+        await rotor.tester.enterText(find.byType(EditableText), query);
+        await rotor.see('All Songs');
+        await rotor.see('Artist');
+        // Right after new results show, a press does nothing.
+        await rotor.tester.pump(SearchScreen.replacedPause);
+        await rotor.choose('All Songs');
+        await rotor.waitUntil(
+          'the songs',
+          () => rotor.title != 'Search' && rotor.rowTitles.length > 2,
+        );
+        await rotor.choose(chosen);
+        await rotor.seeNowPlaying(chosen);
+        expect(rotor.player.contextUri, 'spotify:album:album1');
+        expect(rotor.player.upcoming, <String>[
+          FakeCatalog.uriOf(songs[songs.length - 2]),
+          FakeCatalog.uriOf(songs.last),
+        ]);
+        await followsWith(rotor, nameOf(songs.last));
+      }
+
+      testWidgets('and Search keeps the query', (WidgetTester tester) async {
+        final RotorRobot rotor = await RotorRobot.install(tester);
+        await connect(rotor);
+        await playsInAlbum(rotor);
+        await rotor.home();
+        await rotor.go(<String>['Music', 'Search']);
+        await rotor.see('All Songs');
+        expect(
+          tester
+              .widget<EditableText>(find.byType(EditableText))
+              .controller
+              .text,
+          query,
+        );
+        expect(find.byKey(SearchScreen.fieldKey), findsOneWidget);
+      });
+
+      testWidgets('also as the first song after installing', (
+        WidgetTester tester,
+      ) async {
+        await playsInAlbum(await RotorRobot.install(tester));
+      });
+
+      testWidgets('also with Spotify closed', (WidgetTester tester) async {
+        final RotorRobot rotor = await RotorRobot.install(
+          tester,
+          prepare: (FakeSpotify spotify) => spotify.running = false,
+        );
+        await playsInAlbum(rotor);
+      });
+    },
+  );
 
   testWidgets('typing on and pressing quickly in Search never plays a song of '
       'the last search', (WidgetTester tester) async {
@@ -779,6 +826,39 @@ void main() {
         ),
         isEmpty,
       );
+    });
+
+    testWidgets('Try Again asks nothing while Spotify wants Rotor to wait', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      await rotor.go(<String>['Music', 'Liked Songs']);
+      await rotor.waitUntil('the songs', () => rotor.highlighted != null);
+      // For the song, and for its artist if that has to be asked too. Rotor
+      // waits at least a minute after a used-up quota.
+      rotor.spotify.failNext(
+        'GET me/library/contains',
+        429,
+        times: 2,
+        reason: 'QUOTA_EXCEEDED',
+      );
+      await rotor.holdCenter();
+      await rotor.see('Try Again');
+      final String message = const SpotifyQuotaExceeded().message;
+      await rotor.see(message);
+      final List<String> rows = rotor.rowTitles;
+      final int checks = rotor.spotify.libraryChecks;
+
+      await rotor.highlight('Try Again');
+      for (int i = 0; i < 3; i++) {
+        await rotor.center();
+      }
+      // The press shows "Loading…" for a moment, then the message is back.
+      await tester.pump(const Duration(seconds: 1));
+      await rotor.see(message);
+      expect(rotor.spotify.libraryChecks, checks);
+      expect(rotor.rowTitles, rows);
+      expect(rotor.highlighted, 'Try Again');
     });
 
     testWidgets('a change Spotify refuses can be tried again', (
@@ -1266,6 +1346,271 @@ void main() {
     });
   }
 
+  group("The artist's row in a song's options", () {
+    /// The artist the first song of [album] credits.
+    Json artistOf(RotorRobot rotor, String album) =>
+        (rotor.spotify.catalog.albumSongs[album]!.first['artists']!
+                    as List<Object?>)
+                .single!
+            as Json;
+
+    /// Removes the artist called [name] and adds them back, from the options
+    /// of what [screen] has highlighted or plays.
+    Future<void> changeArtist(
+      RotorRobot rotor,
+      Json artist, {
+      required String song,
+      required String screen,
+    }) async {
+      final String name = nameOf(artist);
+      final String uri = FakeCatalog.uriOf(artist);
+      await rotor.holdCenter();
+      await rotor.see('Remove Artist');
+      expect(rotor.highlighted, 'Get Info');
+      expect(rotor.rowTitles.last, 'Remove Artist');
+      await rotor.choose('Remove Artist');
+      await rotor.seeScreen('Remove Artist?');
+      expect(rotor.highlighted, 'Cancel');
+      await rotor.see("You'll stop following $name in Spotify.");
+      await rotor.center();
+      await rotor.seeScreen(song);
+      expect(rotor.spotify.isSaved(uri), isTrue);
+
+      await rotor.choose('Remove Artist');
+      await rotor.seeScreen('Remove Artist?');
+      await rotor.choose('Remove Artist');
+      await rotor.see('Artist Removed');
+      await rotor.seeScreen(screen);
+      expect(rotor.spotify.isSaved(uri), isFalse);
+
+      // Adding asks nothing, and the song itself never changes.
+      await rotor.holdCenter();
+      await rotor.choose('Add Artist');
+      await rotor.see('Artist Added');
+      await rotor.seeScreen(screen);
+      expect(rotor.spotify.isSaved(uri), isTrue);
+      for (final String method in <String>['PUT', 'DELETE']) {
+        expect(
+          rotor.spotify.requests.where(
+            (String line) => line == '$method me/library',
+          ),
+          hasLength(1),
+          reason: method,
+        );
+      }
+    }
+
+    testWidgets('on a song row removes the artist, if sure, and adds them '
+        'back', (WidgetTester tester) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      final Json song = rotor.spotify.catalog.albumSongs['album3']!.first;
+      final String album = nameOf(song['album']);
+      await rotor.go(<String>['Music', 'Albums', album]);
+      await rotor.highlight(nameOf(song));
+      await changeArtist(
+        rotor,
+        artistOf(rotor, 'album3'),
+        song: nameOf(song),
+        screen: album,
+      );
+    });
+
+    testWidgets('on Now Playing does the same for the song playing', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      final Json song = rotor.spotify.catalog.albumSongs['album3']!.first;
+      await rotor.go(<String>[
+        'Music',
+        'Albums',
+        nameOf(song['album']),
+        nameOf(song),
+      ]);
+      await rotor.seeNowPlaying(nameOf(song));
+      await changeArtist(
+        rotor,
+        artistOf(rotor, 'album3'),
+        song: nameOf(song),
+        screen: 'Now Playing',
+      );
+      await rotor.seeNowPlaying(nameOf(song));
+    });
+
+    testWidgets('lets one of several artists be picked, and only then checks '
+        'them', (WidgetTester tester) async {
+      const List<String> credited = <String>[
+        'The Paper Lanterns',
+        'Vector Gardens',
+      ];
+      final RotorRobot rotor = await RotorRobot.install(
+        tester,
+        prepare: (FakeSpotify spotify) {
+          spotify.catalog.albumSongs['album1']!.first['artists'] = <Json>[
+            for (final Json artist in spotify.catalog.artists.values)
+              if (credited.contains(nameOf(artist))) artist,
+          ];
+        },
+      );
+      final Json song = rotor.spotify.catalog.albumSongs['album1']!.first;
+      final String picked = FakeCatalog.uriOf(
+        rotor.spotify.catalog.artists.values.firstWhere(
+          (Json artist) => nameOf(artist) == credited.last,
+        ),
+      );
+      await rotor.go(<String>['Music', 'Albums', nameOf(song['album'])]);
+      await rotor.highlight(nameOf(song));
+
+      await rotor.holdCenter();
+      await rotor.see('Remove from Library');
+      final int checks = rotor.spotify.libraryChecks;
+      await rotor.choose('Artists in Library');
+      await rotor.seeScreen('Add or Remove');
+      expect(rotor.rowTitles, credited);
+      expect(rotor.spotify.libraryChecks, checks);
+
+      await rotor.choose(credited.last);
+      await rotor.seeScreen(credited.last);
+      await rotor.choose('Remove from Library');
+      await rotor.seeScreen('Remove from Library?');
+      await rotor.choose('Remove from Library');
+      await rotor.see('Removed from Library');
+      await rotor.seeScreen('Add or Remove');
+      expect(rotor.spotify.isSaved(picked), isFalse);
+
+      await rotor.menu();
+      await rotor.seeScreen(nameOf(song['album']));
+    });
+
+    testWidgets('offline on Now Playing, one Try Again finds out about the '
+        'song and the artist', (WidgetTester tester) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      final Json song = rotor.spotify.catalog.albumSongs['album3']!.first;
+      await rotor.go(<String>[
+        'Music',
+        'Albums',
+        nameOf(song['album']),
+        nameOf(song),
+      ]);
+      await rotor.seeNowPlaying(nameOf(song));
+      // The player only names the artist, and the song isn't among the first
+      // liked songs, which load ahead, so Rotor has to look it up.
+      rotor.spotify.online = false;
+      await rotor.holdCenter();
+      await rotor.see('Try Again');
+      await rotor.waitUntil(
+        "the artist's row to give up",
+        () => rotor.rowTitles.last == 'Artist',
+      );
+      final List<String> rows = rotor.rowTitles;
+      expect(rows.where((String row) => row == 'Try Again'), hasLength(1));
+      expect(rows.indexOf('Try Again'), 1);
+
+      await rotor.highlight('Try Again');
+      rotor.spotify.online = true;
+      await rotor.center();
+      await rotor.see('Remove from Library');
+      await rotor.see('Remove Artist');
+      expect(rotor.rowTitles, hasLength(rows.length));
+      expect(rotor.highlighted, 'Remove from Library');
+    });
+  });
+
+  group("An artist's options", () {
+    const String name = 'The Paper Lanterns';
+
+    String uriOf(RotorRobot rotor) => FakeCatalog.uriOf(
+      rotor.spotify.catalog.artists.values.firstWhere(
+        (Json artist) => FakeCatalog.nameOf(artist) == name,
+      ),
+    );
+
+    testWidgets('in Artists remove them, if sure, and they leave the list', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      final String uri = uriOf(rotor);
+      await rotor.go(<String>['Music', 'Artists']);
+      await rotor.highlight(name);
+
+      await rotor.holdCenter();
+      await rotor.seeScreen(name);
+      await rotor.see('Remove from Library');
+      expect(rotor.highlighted, 'Get Info');
+      await rotor.choose('Remove from Library');
+      await rotor.seeScreen('Remove from Library?');
+      expect(rotor.highlighted, 'Cancel');
+      await rotor.see("You'll stop following $name in Spotify.");
+      await rotor.center();
+      await rotor.seeScreen(name);
+      expect(rotor.spotify.isSaved(uri), isTrue);
+
+      await rotor.choose('Remove from Library');
+      await rotor.choose('Remove from Library');
+      await rotor.see('Removed from Library');
+      await rotor.seeScreen('Artists');
+      expect(rotor.spotify.isSaved(uri), isFalse);
+      expect(rotor.rowTitles, isNot(contains(name)));
+    });
+
+    testWidgets('open from their own menu, and add them back', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      final String uri = uriOf(rotor);
+      await rotor.go(<String>['Music', 'Artists', name]);
+      await rotor.highlight('All Albums');
+      rotor.spotify.removeElsewhere(uri);
+
+      await rotor.holdCenter();
+      // Adding asks nothing.
+      await rotor.choose('Add to Library');
+      await rotor.see('Added to Library');
+      await rotor.waitUntil(
+        "the artist's menu",
+        () => rotor.rowTitles.contains('All Albums'),
+      );
+      expect(rotor.spotify.isSaved(uri), isTrue);
+
+      await rotor.holdCenter();
+      await rotor.choose('Get Info');
+      await rotor.see('Followed');
+      await rotor.see('Yes');
+    });
+
+    testWidgets('ask for the permission a login lacks, and change nothing '
+        'by themselves', (WidgetTester tester) async {
+      final RotorRobot rotor = await RotorRobot.install(
+        tester,
+        without: <String>{'user-follow-modify'},
+      );
+      final String uri = uriOf(rotor);
+      await rotor.go(<String>['Music', 'Artists']);
+      await rotor.highlight(name);
+      await rotor.holdCenter();
+
+      await rotor.choose('Remove from Library');
+      await rotor.seeScreen('Artists');
+      expect(rotor.rowTitles, <String>[
+        PermissionPrompt.logInAgainTitle,
+        PermissionPrompt.notNowTitle,
+      ]);
+      await rotor.choose(PermissionPrompt.notNowTitle);
+      await rotor.seeScreen(name);
+
+      await rotor.choose('Remove from Library');
+      await rotor.choose(PermissionPrompt.logInAgainTitle);
+      await rotor.seeScreen(name);
+      await rotor.see('Remove from Library');
+      expect(rotor.spotify.isSaved(uri), isTrue);
+
+      await rotor.choose('Remove from Library');
+      await rotor.seeScreen('Remove from Library?');
+      await rotor.choose('Remove from Library');
+      await rotor.see('Removed from Library');
+      expect(rotor.spotify.isSaved(uri), isFalse);
+    });
+  });
+
   group('a song\'s options', () {
     testWidgets('show whole on a small screen with Large Text', (
       WidgetTester tester,
@@ -1295,11 +1640,14 @@ void main() {
       await rotor.highlight(nameOf(song));
       await rotor.holdCenter();
       await rotor.see('Remove from Library');
+      await rotor.see('Remove Artist');
       for (final String row in <String>[
         'Get Info',
         'Remove from Library',
+        LibraryOptions.upNextTitle,
         'Go to Album',
         'Go to Artist',
+        'Remove Artist',
       ]) {
         expectWhole(tester, row);
       }
@@ -1372,13 +1720,20 @@ void main() {
       rotor.spotify.online = false;
       await rotor.holdCenter();
       await rotor.see('Try Again');
+      await rotor.waitUntil(
+        "the artist's row to settle",
+        () => rotor.rowTitles.last != 'Checking Artist…',
+      );
       final List<String> rows = rotor.rowTitles;
-      expect(rows, <String>[
+      expect(rows.take(5), <String>[
         'Get Info',
         'Try Again',
+        LibraryOptions.upNextTitle,
         'Go to Album',
         'Go to Artist',
       ]);
+      // Known already if the followed artists loaded before.
+      expect(rows.last, anyOf('Remove Artist', 'Artist'));
 
       await rotor.highlight('Try Again');
       rotor.spotify.online = true;
@@ -1386,6 +1741,561 @@ void main() {
       await rotor.see('Remove from Library');
       expect(rotor.rowTitles.indexOf('Remove from Library'), 1);
       expect(rotor.highlighted, 'Remove from Library');
+    });
+  });
+
+  group('lyrics:', () {
+    /// The songs of the album the journeys play.
+    List<Json> album(FakeSpotify spotify) =>
+        spotify.catalog.albumSongs['album3']!;
+
+    /// Installs the app and plays song [index] of the album. [prepare] gives
+    /// its songs lyrics; by default, all have some with times.
+    Future<RotorRobot> play(
+      WidgetTester tester, {
+      int index = 0,
+      void Function(FakeSpotify spotify)? prepare,
+    }) async {
+      final RotorRobot rotor = await RotorRobot.install(
+        tester,
+        prepare:
+            prepare ??
+            (FakeSpotify spotify) => album(spotify).forEach(spotify.lrclib.add),
+      );
+      final String song = FakeCatalog.nameOf(album(rotor.spotify)[index]);
+      await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio', song]);
+      await rotor.seeNowPlaying(song);
+      return rotor;
+    }
+
+    /// The line highlighted, or null.
+    String? highlighted(WidgetTester tester) {
+      final Finder line = find.descendant(
+        of: find.byKey(LyricsPanel.currentLineKey),
+        matching: find.byType(Text),
+      );
+      return line.evaluate().isEmpty ? null : tester.widget<Text>(line).data;
+    }
+
+    String lineNow(RotorRobot rotor) => FakeLrclib.line(
+      rotor.player.currentName!,
+      FakeLrclib.numberAt(rotor.player.position),
+    );
+
+    /// Waits until the line Spotify is at is highlighted, and in view.
+    Future<void> seeInTime(RotorRobot rotor) => rotor.waitUntil(
+      'the line being sung',
+      () => highlighted(rotor.tester) == lineNow(rotor),
+      patience: const Duration(seconds: 6),
+    );
+
+    Future<String?> saved() =>
+        SharedPreferencesAsync().getString(SharedPreferencesLyricsStore.key);
+
+    testWidgets('the lines follow the song', (WidgetTester tester) async {
+      final RotorRobot rotor = await play(tester);
+      await rotor.showPanel(NowPlayingPanel.lyrics);
+      await seeInTime(rotor);
+
+      // How far each line is from when the player gets to it.
+      int off = 0;
+      for (int i = 0; i < 3; i++) {
+        final String? before = highlighted(tester);
+        await rotor.waitUntil(
+          'the next line',
+          () => highlighted(tester) != before,
+        );
+        final Duration position = rotor.player.position;
+        final int number = FakeLrclib.numberAt(
+          position + const Duration(seconds: 1),
+        );
+        expect(
+          highlighted(tester),
+          FakeLrclib.line(rotor.player.currentName!, number),
+        );
+        final int apart =
+            (position - FakeLrclib.startOf(number)).inMilliseconds;
+        off = apart.abs() > off ? apart.abs() : off;
+      }
+      debugPrint('Lines changed within $off ms of the made-up player.');
+      expect(off, lessThan(500));
+
+      // A pause holds the line, and a resume moves on from it.
+      await rotor.playPause();
+      await rotor.seePlayIndicator(PlayIndicator.paused);
+      final String? held = highlighted(tester);
+      await tester.pump(FakeLrclib.lineLength + const Duration(seconds: 1));
+      expect(highlighted(tester), held);
+      await rotor.playPause();
+      await rotor.seePlayIndicator(PlayIndicator.playing);
+      await seeInTime(rotor);
+
+      // Seeks made elsewhere, ahead and back.
+      for (final int seconds in <int>[120, 20]) {
+        rotor.player.seek(Duration(seconds: seconds));
+        await seeInTime(rotor);
+      }
+    });
+
+    testWidgets('the wheel scrubs, and the lines follow', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await play(tester);
+      await rotor.showPanel(NowPlayingPanel.lyrics);
+      await seeInTime(rotor);
+      await rotor.turn(12);
+      await rotor.center();
+      await rotor.waitUntil(
+        'the seek',
+        () => rotor.player.position >= const Duration(seconds: 55),
+      );
+      await seeInTime(rotor);
+      expect(find.byType(LyricsPanel), findsOneWidget);
+    });
+
+    testWidgets('center switches them, and they stay on until it does', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await play(tester);
+      expect(find.byType(LyricsPanel), findsNothing);
+      await rotor.showPanel(NowPlayingPanel.lyrics);
+      await seeInTime(rotor);
+      expect(rotor.title, NowPlayingScreen.title);
+      await rotor.see('Kitchen Radio');
+
+      // MENU leaves at once, and they're on again on return.
+      await rotor.menu();
+      await rotor.seeScreen('Kitchen Radio');
+      await rotor.home();
+      await rotor.go(<String>[NowPlayingScreen.title]);
+      await seeInTime(rotor);
+      await rotor.relaunch();
+      await rotor.go(<String>[NowPlayingScreen.title]);
+      await rotor.waitUntil(
+        'the lyrics',
+        () => find.byType(LyricsPanel).evaluate().isNotEmpty,
+      );
+      await rotor.center();
+      expect(find.byType(LyricsPanel), findsNothing);
+    });
+
+    testWidgets('holding center opens the library options and comes back', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await play(tester);
+      await rotor.showPanel(NowPlayingPanel.lyrics);
+      await seeInTime(rotor);
+      await rotor.holdCenter();
+      await rotor.see('Get Info');
+      await rotor.menu();
+      await seeInTime(rotor);
+    });
+
+    testWidgets('each song shows its own lyrics, looked up once', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await play(tester);
+      final FakeLrclib lrclib = rotor.spotify.lrclib;
+      expect(lrclib.requests, isEmpty);
+      await rotor.showPanel(NowPlayingPanel.lyrics);
+      await seeInTime(rotor);
+
+      // The end of a song.
+      rotor.player.skipToEnd();
+      await rotor.seeNowPlaying(FakeCatalog.nameOf(album(rotor.spotify)[1]));
+      await seeInTime(rotor);
+      expect(lrclib.requests, hasLength(2));
+
+      // Skipping past songs looks up only the one it stops at.
+      for (int i = 0; i < 3; i++) {
+        await rotor.next();
+      }
+      await rotor.seeNowPlaying(FakeCatalog.nameOf(album(rotor.spotify)[4]));
+      await seeInTime(rotor);
+      expect(lrclib.requests, hasLength(3));
+
+      // What was sent, whole.
+      for (final request in lrclib.requests) {
+        expect(request.url.queryParameters.keys.toSet(), <String>{
+          'track_name',
+          'artist_name',
+          'album_name',
+          'duration',
+        });
+        expect(request.headers, <String, String>{
+          'User-Agent': LrclibSource.userAgent,
+        });
+      }
+    });
+
+    testWidgets('a song without lines says why', (WidgetTester tester) async {
+      final RotorRobot rotor = await play(
+        tester,
+        prepare: (FakeSpotify spotify) {
+          final List<Json> songs = album(spotify);
+          spotify.lrclib
+            ..add(songs[1], instrumental: true)
+            ..add(songs[2], synced: false)
+            ..add(songs[3], album: 'Another Pressing');
+        },
+      );
+      await rotor.showPanel(NowPlayingPanel.lyrics);
+      await rotor.see(LyricsPanel.noLyricsMessage);
+
+      await rotor.next();
+      await rotor.see(LyricsPanel.instrumentalMessage);
+
+      await rotor.next();
+      await rotor.see(FakeLrclib.line(rotor.player.currentName!, 1));
+      await rotor.see(LyricsPanel.unsyncedLabel);
+      await rotor.turn(8);
+      final LyricsPanelState view = tester.state(find.byType(LyricsPanel));
+      expect(view.offset, greaterThan(0));
+      expect(highlighted(tester), isNull);
+
+      // Found without the album.
+      await rotor.next();
+      await seeInTime(rotor);
+    });
+
+    testWidgets('an episode has no lyrics, and still skips within itself', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      const String episode = 'Episode 3: The Turnstile';
+      await rotor.go(<String>['Podcasts', 'The Lost Umbrella', episode]);
+      await rotor.seeNowPlaying(episode);
+      await rotor.showPanel(NowPlayingPanel.lyrics);
+      await rotor.see(LyricsPanel.episodeMessage);
+      expect(rotor.spotify.lrclib.requests, isEmpty);
+
+      await rotor.next();
+      await rotor.waitUntil(
+        'the skip',
+        () => rotor.player.position >= const Duration(seconds: 30),
+      );
+      expect(rotor.player.currentName, episode);
+    });
+
+    /// Switches the panel through Up Next and off, and back to the lyrics.
+    Future<void> allRound(RotorRobot rotor) async {
+      for (int i = 0; i < NowPlayingPanel.values.length; i++) {
+        await rotor.center();
+      }
+    }
+
+    testWidgets('a failure says why, and switching them on tries again', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await play(tester);
+      final FakeLrclib lrclib = rotor.spotify.lrclib;
+      await rotor.showPanel(NowPlayingPanel.upNext);
+      rotor.spotify.online = false;
+      await rotor.center();
+      await rotor.see(LyricsFailure.unreachable.message);
+      rotor.spotify.online = true;
+      lrclib.failWith = 500;
+      await allRound(rotor);
+      await rotor.see(LyricsFailure.failed.message);
+      lrclib.failWith = null;
+      await allRound(rotor);
+      await seeInTime(rotor);
+    });
+
+    testWidgets('the lines catch up after leaving the app', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await play(tester);
+      await rotor.showPanel(NowPlayingPanel.lyrics);
+      await seeInTime(rotor);
+      await rotor.leave();
+      await Future<void>.delayed(const Duration(seconds: 9));
+      await rotor.comeBack();
+      await seeInTime(rotor);
+
+      // Another song started meanwhile.
+      await rotor.leave();
+      rotor.player.next();
+      await Future<void>.delayed(const Duration(seconds: 3));
+      await rotor.comeBack();
+      await rotor.seeNowPlaying(FakeCatalog.nameOf(album(rotor.spotify)[1]));
+      await seeInTime(rotor);
+    });
+
+    testWidgets('lyrics are kept across launches until logout', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await play(tester);
+      await rotor.showPanel(NowPlayingPanel.lyrics);
+      await seeInTime(rotor);
+      expect(await saved(), isNotNull);
+
+      await rotor.relaunch();
+      // The app connects again with the next command.
+      final String song = FakeCatalog.nameOf(album(rotor.spotify).first);
+      await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio', song]);
+      await rotor.seeNowPlaying(song);
+      // The panel is as it was left.
+      await seeInTime(rotor);
+      expect(rotor.spotify.lrclib.requests, hasLength(1));
+
+      await rotor.logInAgain();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(await saved(), isNull);
+    });
+
+    testWidgets('Large Text', (WidgetTester tester) async {
+      final RotorRobot rotor = await RotorRobot.install(
+        tester,
+        prepare: (FakeSpotify spotify) =>
+            album(spotify).forEach(spotify.lrclib.add),
+      );
+      await rotor.go(<String>['Settings', 'Large Text']);
+      await rotor.home();
+      final String song = FakeCatalog.nameOf(album(rotor.spotify).first);
+      await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio', song]);
+      await rotor.seeNowPlaying(song);
+      await rotor.showPanel(NowPlayingPanel.lyrics);
+      rotor.player.seek(const Duration(seconds: 60));
+      await seeInTime(rotor);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('Up Next:', () {
+    const String read = 'GET me/player/queue';
+
+    int reads(RotorRobot rotor) => rotor.spotify.requests
+        .where((String request) => request == read)
+        .length;
+
+    /// What the made-up player plays after the current song.
+    List<String> following(RotorRobot rotor) => <String>[
+      for (final String uri in rotor.player.upcoming.skip(1))
+        nameOf(rotor.spotify.catalog.tracks[uri]),
+    ];
+
+    /// Waits until the rows are the songs that follow: every one, or as many
+    /// as fit in the panel.
+    Future<void> seeFollowing(RotorRobot rotor) =>
+        rotor.waitUntil('the songs that follow', () {
+          final Finder panel = find.byType(UpNextPanel);
+          final List<String> rows = rotor.rowTitles;
+          if (panel.evaluate().isEmpty || rows.isEmpty) {
+            return false;
+          }
+          final int fit =
+              rotor.tester.getSize(panel).height ~/
+              rotor.tester.getSize(find.byType(ListRow).first).height;
+          final List<String> songs = following(rotor);
+          return listEquals(rows, songs.take(fit).toList());
+        });
+
+    Future<void> seePanel(RotorRobot rotor) => rotor.waitUntil(
+      'Up Next',
+      () => find.byType(UpNextPanel).evaluate().isNotEmpty,
+    );
+
+    /// Installs the app, plays song [index] of an album and opens Up Next.
+    Future<RotorRobot> open(WidgetTester tester, {int index = 1}) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      final List<String> songs = names(
+        rotor.spotify.catalog.albumSongs['album3']!,
+      );
+      await rotor.go(<String>[
+        'Music',
+        'Albums',
+        'Kitchen Radio',
+        songs[index],
+      ]);
+      await rotor.seeNowPlaying(songs[index]);
+      expect(reads(rotor), 0);
+      await rotor.showPanel(NowPlayingPanel.upNext);
+      await seePanel(rotor);
+      return rotor;
+    }
+
+    testWidgets('lists what follows, and keeps up as songs end', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await open(tester);
+      await seeFollowing(rotor);
+      expect(reads(rotor), 1);
+
+      expect(rotor.highlighted, isNull);
+      await rotor.turn(4);
+      final String? song = rotor.highlighted;
+      expect(song, following(rotor)[3]);
+      final String ended = rotor.player.currentName!;
+      rotor.player.next();
+      await rotor.waitUntil(
+        'the next song',
+        () => rotor.player.currentName != ended && rotor.highlighted == song,
+      );
+      await seeFollowing(rotor);
+
+      // Starting the song over changes nothing.
+      rotor.player.seek(const Duration(seconds: 40));
+      await rotor.previous();
+      await tester.pump(const Duration(seconds: 2));
+      await seeFollowing(rotor);
+      expect(reads(rotor), 2);
+
+      await rotor.center();
+      await rotor.seeScreen(NowPlayingScreen.title);
+    });
+
+    testWidgets('shows the shuffled order, and another list played elsewhere', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      await rotor.go(<String>['Shuffle Songs']);
+      await rotor.seeScreen(NowPlayingScreen.title);
+      await rotor.waitUntil('a song', () => !rotor.player.paused);
+      await rotor.see(rotor.player.currentName!);
+      await rotor.showPanel(NowPlayingPanel.upNext);
+      await seeFollowing(rotor);
+
+      rotor.player.start(<String>[
+        for (final Json song in rotor.spotify.catalog.albumSongs['album1']!)
+          FakeCatalog.uriOf(song),
+      ]);
+      await seeFollowing(rotor);
+    });
+
+    testWidgets('the last song has nothing after it', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await open(tester, index: 10);
+      await rotor.see(UpNextSource.emptyMessage);
+      await rotor.center();
+      await rotor.seeScreen(NowPlayingScreen.title);
+    });
+
+    testWidgets('an answer that comes after the song ended isn\'t shown', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      rotor.spotify.answerLate(read, const Duration(seconds: 2));
+      await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio']);
+      await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 1);
+      await rotor.center();
+      await rotor.seeScreen(NowPlayingScreen.title);
+      await rotor.showPanel(NowPlayingPanel.upNext);
+      await seePanel(rotor);
+      rotor.player.next();
+      await seeFollowing(rotor);
+      await tester.pump(const Duration(seconds: 3));
+      await seeFollowing(rotor);
+    });
+
+    testWidgets(
+      'a failure shows, center goes on, and opening it again tries again',
+      (WidgetTester tester) async {
+        final RotorRobot rotor = await RotorRobot.install(tester);
+        await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio']);
+        await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 1);
+        await rotor.center();
+        await rotor.seeScreen(NowPlayingScreen.title);
+        // The first is tried again by itself.
+        rotor.spotify.failNext(read, 500, times: 2);
+        await rotor.showPanel(NowPlayingPanel.upNext);
+        await rotor.waitUntil(
+          'the message',
+          () => rotor.screenText().contains('HTTP 500'),
+        );
+        await rotor.showPanel(NowPlayingPanel.lyrics);
+        await rotor.showPanel(NowPlayingPanel.upNext);
+        await seeFollowing(rotor);
+      },
+    );
+
+    testWidgets('quick presses go through every panel while it loads', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio']);
+      await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 1);
+      await rotor.center();
+      await rotor.seeScreen(NowPlayingScreen.title);
+      final String song = rotor.player.currentName!;
+
+      // As many presses as there are choices close the panel again.
+      rotor.spotify.answerLate(read, const Duration(seconds: 2));
+      await rotor.centerQuickly(NowPlayingPanel.values.length);
+      await rotor.seeScreen(NowPlayingScreen.title);
+      await rotor.see(song);
+      // The answer comes after the panel has closed, and changes nothing.
+      await tester.pump(const Duration(seconds: 3));
+      expect(rotor.title, NowPlayingScreen.title);
+      expect(rotor.player.currentName, song);
+      expect(rotor.player.paused, isFalse);
+
+      // Once round and on to Up Next, with both answers late.
+      rotor.spotify
+        ..answerLate(read, const Duration(seconds: 2))
+        ..answerLate(read, const Duration(seconds: 2));
+      await rotor.centerQuickly(NowPlayingPanel.values.length + 1);
+      await seePanel(rotor);
+      await seeFollowing(rotor);
+      await tester.pump(const Duration(seconds: 3));
+      await seeFollowing(rotor);
+      expect(reads(rotor), 3);
+      expect(rotor.player.currentName, song);
+    });
+
+    testWidgets('a song added from its options plays next', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await open(tester);
+      await seeFollowing(rotor);
+      await rotor.turn(4);
+      final String song = rotor.highlighted!;
+      expect(following(rotor)[3], song);
+      await rotor.holdCenter();
+      await rotor.choose(LibraryOptions.upNextTitle);
+      await rotor.see(LibraryOptions.addedToUpNextTitle);
+      await rotor.seeScreen(NowPlayingScreen.title);
+      await rotor.waitUntil(
+        'the song',
+        () => rotor.rowTitles.isNotEmpty && following(rotor).first == song,
+      );
+      await seeFollowing(rotor);
+
+      rotor.player.skipToEnd();
+      await rotor.seeNowPlaying(song);
+      await seeFollowing(rotor);
+    });
+
+    testWidgets('with nothing playing, adding a song says so', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio']);
+      await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 1);
+      await rotor.holdCenter();
+      await rotor.choose(LibraryOptions.upNextTitle);
+      await rotor.see(const SpotifyNothingPlaying().message);
+    });
+
+    testWidgets('the row fits a small screen with Large Text', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      await rotor.go(<String>['Settings', 'Large Text']);
+      await rotor.home();
+      usePhone(tester, narrowPhone);
+      await tester.pump();
+      final String song = nameOf(
+        rotor.spotify.catalog.albumSongs['album3']!.first,
+      );
+      await rotor.go(<String>['Music', 'Albums', 'Kitchen Radio', song]);
+      await rotor.seeNowPlaying(song);
+      await rotor.holdCenter();
+      await rotor.choose(LibraryOptions.upNextTitle);
+      await rotor.see(LibraryOptions.addedToUpNextTitle);
+      await rotor.seeScreen(NowPlayingScreen.title);
+      expect(tester.takeException(), isNull);
     });
   });
 }

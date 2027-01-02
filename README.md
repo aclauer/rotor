@@ -157,7 +157,7 @@ The app shows them under Main → Stats, with charts under Stats → Charts; see
 
 ## Spotify playback
 
-Rotor controls the Spotify app through Spotify's App Remote SDK; Spotify plays the audio. Selecting a song plays it in its playlist or album (liked songs in Liked Songs), selecting a followed playlist plays it as a whole, and the wheel's ⏯ ⏮ ⏭ pause and resume, go back and skip. Once something starts, the Now Playing screen shows the track, its cover and its progress, and the wheel scrubs through it (see [Now Playing](docs/now-playing.md)). It needs the Spotify app and a Premium account, so it can only be tried on a phone; in the simulator it shows "Spotify isn't installed."
+Songs play in Rotor itself, through Spotify's Web Playback SDK in a hidden web view, unless Settings → Play in Rotor is off ([Play in Rotor](docs/play-in-rotor.md)). Then, for podcast episodes, and when Rotor can't play, such as offline, it controls the Spotify app through Spotify's App Remote SDK, and Spotify plays the audio. Selecting a song plays it in its playlist or album (liked songs in Liked Songs), selecting a followed playlist plays it as a whole, and the wheel's ⏯ ⏮ ⏭ pause and resume, go back and skip. Once something starts, the Now Playing screen shows the track, its cover and its progress, and the wheel scrubs through it (see [Now Playing](docs/now-playing.md)). It needs a Premium account, and the simulator plays no sound: only a phone can play Spotify's protected audio.
 
 - The UI uses the `Playback` interface (`lib/src/playback/playback.dart`), whose `SpotifyPlayback` connects with the login's own token, or by switching to the Spotify app, which returns to the flavor's callback URI.
 - On iOS, a small Swift bridge (`ios/Runner/SpotifyRemoteBridge.swift`) talks to Spotify's official SDK, `SpotifyiOS` 5.0.1, which comes in as a Swift package from `github.com/spotify/ios-sdk`. Nothing from the SDK is committed.
@@ -175,6 +175,10 @@ Rotor bundles [Source Sans 3](https://github.com/adobe-fonts/source-sans) by Ado
 - [Device layout](docs/device-layout.md): how the body, screen and wheel are drawn and scaled to the window
 - [Menus and navigation](docs/menus/index.md): the menu tree, the list screen, and how wheel input reaches the screen on top
 - [Playback](docs/playback.md): connecting to the Spotify app, playing selections, the wheel's playback buttons and playback errors
+- [Web player](docs/web-player.md): Spotify's Web Playback SDK in a hidden web view
+- [Playing in Rotor](docs/rotor-playback.md): selections and buttons through the web player
+- [The Play in Rotor setting](docs/play-in-rotor.md): which player plays what
 - [Feedback and settings](docs/feedback-and-settings.md): the click sound, its audio session, the Settings toggles, Sorting and Speakers
 - [Now Playing](docs/now-playing.md): the Now Playing screen, its progress, scrubbing with the wheel, cover art and the Live Activity
-- [Lyrics](docs/lyrics.md): the lyrics on Now Playing, where they come from, how they're matched and kept, and their timing
+- [Lyrics](docs/lyrics.md): the lyrics in Now Playing's panel, where they come from, how they're matched and kept, and their timing
+- [Up Next](docs/up-next.md): the songs that play next, in Now Playing's panel, and how they stay current

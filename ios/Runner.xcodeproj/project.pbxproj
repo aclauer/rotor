@@ -24,6 +24,7 @@
 		B4B6D2A1596278498753A2CA /* NowPlayingAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F6D6E24A594C9C6163523EF /* NowPlayingAttributes.swift */; };
 		C4DB524722015DA01632A8B5 /* NowPlayingActivity.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 2BB1EF95FF2ED92ECF404094 /* NowPlayingActivity.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D591C58FA86ADE4E221E3A3F /* BackgroundKeepalive.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6E2E6E151C461072FAD6B72 /* BackgroundKeepalive.swift */; };
+		7A3C41E9D2F64B0895E1C6A7 /* WebPlayerBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B85D20F46E9A4C1387D3F1E2 /* WebPlayerBridge.swift */; };
 		ED6DC97B3924615B4A28BEDB /* NowPlayingActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3BD9451C9BBCF39A66B95E4 /* NowPlayingActivityWidget.swift */; };
 /* End PBXBuildFile section */
 
@@ -87,6 +88,7 @@
 		C9CE847EE0458DD3DC25BB66 /* NowPlayingActivityBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NowPlayingActivityBridge.swift; sourceTree = "<group>"; };
 		DF24F022BABB815383DD03C5 /* Dev.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Dev.xcconfig; path = Flutter/Dev.xcconfig; sourceTree = "<group>"; };
 		E6E2E6E151C461072FAD6B72 /* BackgroundKeepalive.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BackgroundKeepalive.swift; sourceTree = "<group>"; };
+		B85D20F46E9A4C1387D3F1E2 /* WebPlayerBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WebPlayerBridge.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -169,6 +171,7 @@
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 				C9CE847EE0458DD3DC25BB66 /* NowPlayingActivityBridge.swift */,
 				E6E2E6E151C461072FAD6B72 /* BackgroundKeepalive.swift */,
+				B85D20F46E9A4C1387D3F1E2 /* WebPlayerBridge.swift */,
 			);
 			path = Runner;
 			sourceTree = "<group>";
@@ -338,6 +341,7 @@
 				92046B38E1EDC18DA99B5041 /* NowPlayingAttributes.swift in Sources */,
 				052C50D98EFA48BA2022532C /* NowPlayingActivityBridge.swift in Sources */,
 				D591C58FA86ADE4E221E3A3F /* BackgroundKeepalive.swift in Sources */,
+				7A3C41E9D2F64B0895E1C6A7 /* WebPlayerBridge.swift in Sources */,
 				2A03D0A050169DC0D78C944F /* NowPlayingIntents.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

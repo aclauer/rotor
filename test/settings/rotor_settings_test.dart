@@ -31,11 +31,13 @@ void main() {
     expect(BoolSetting.clickSound.key, 'click_sound');
     expect(BoolSetting.keepalive.key, 'background_keepalive');
     expect(BoolSetting.largeText.key, 'large_text');
+    expect(BoolSetting.playInRotor.key, 'play_in_rotor');
     expect(BoolSetting.keys, <String>{
       'haptics',
       'click_sound',
       'background_keepalive',
       'large_text',
+      'play_in_rotor',
     });
   });
 
@@ -177,6 +179,7 @@ void main() {
         'stopwatch_state',
         'serial_number',
         'engraving',
+        'now_playing_panel',
       });
     });
 

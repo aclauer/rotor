@@ -14,6 +14,7 @@ import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/library_sort.dart';
 import 'package:rotor/src/library/library_sources.dart';
+import 'package:rotor/src/library/random_liked_songs.dart';
 import 'package:rotor/src/library/shuffle_list.dart';
 import 'package:rotor/src/library/smart_playlists.dart';
 import 'package:rotor/src/library/song_links.dart';
@@ -29,6 +30,7 @@ import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_devices.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
+import 'package:rotor/src/spotify/spotify_queue.dart';
 import 'package:rotor/src/spotify/spotify_search.dart';
 import 'package:rotor/src/spotify/spotify_stats.dart';
 
@@ -41,13 +43,16 @@ class RotorSpotify {
     required this.account,
     required this.library,
     required this.stats,
+    SpotifyLibrary? quickLibrary,
     this.devices,
     this.search,
     this.art,
+    this.queue,
     HistoryStore? historyStore,
     AlbumOfTheDayStore? albumOfTheDayStore,
     DateTime Function()? clock,
-  }) : clock = clock ?? DateTime.now,
+  }) : quickLibrary = quickLibrary ?? library,
+       clock = clock ?? DateTime.now,
        cache = LibraryCache(clock: clock),
        _historyStore = historyStore ?? MemoryHistoryStore(),
        _albumOfTheDayStore = albumOfTheDayStore ?? MemoryAlbumOfTheDayStore(),
@@ -58,12 +63,68 @@ class RotorSpotify {
   final SpotifyAccount account;
   final SpotifyLibrary library;
 
+  /// The same library for requests that are worth little when late: they
+  /// fail fast instead of waiting and retrying. Defaults to [library].
+  final SpotifyLibrary quickLibrary;
+
   /// The listening stats behind Main → Stats.
   final SpotifyStats stats;
 
   /// The Spotify Connect devices behind Settings → Speakers, or null where
   /// they aren't set up.
   final SpotifyDevices? devices;
+
+  /// What plays next, behind Up Next on Now Playing, or null where it isn't
+  /// set up.
+  final SpotifyQueue? queue;
+
+  final StreamController<String> _addedToUpNext =
+      StreamController<String>.broadcast();
+  final Map<String, Future<void>> _addingToUpNext = <String, Future<void>>{};
+
+  /// The URI of each song added to Up Next, as it's added.
+  Stream<String> get addedToUpNext => _addedToUpNext.stream;
+
+  // When each song was last added, for [recentlyAddedToUpNext].
+  final Map<String, DateTime> _addedAt = <String, DateTime>{};
+
+  /// How long Spotify may take to list a song added to Up Next.
+  static const Duration recently = Duration(seconds: 10);
+
+  /// The URIs of the songs added in the last moments ([recently]), which
+  /// Spotify may not list yet.
+  Set<String> get recentlyAddedToUpNext {
+    final DateTime now = clock();
+    _addedAt.removeWhere(
+      (_, DateTime at) => now.difference(at).abs() > recently,
+    );
+    return _addedAt.keys.toSet();
+  }
+
+  void _noteAdded(String uri) {
+    _addedAt[uri] = clock();
+    _addedToUpNext.add(uri);
+  }
+
+  /// Adds the song [uri] to what plays next. While it's being added, another
+  /// call for it waits for that one, so a song chosen twice is added once.
+  Future<void> addToUpNext(String uri) =>
+      _addingToUpNext[uri] ??= _addToUpNext(uri)
+          .whenComplete(() => unawaited(_addingToUpNext.remove(uri)));
+
+  Future<void> _addToUpNext(String uri) async {
+    try {
+      await queue!.add(uri);
+    } on Object catch (error) {
+      loadFailed(error);
+      if (error is SpotifyOutcomeUnknown) {
+        // It may be there: let an open list look.
+        _noteAdded(uri);
+      }
+      rethrow;
+    }
+    _noteAdded(uri);
+  }
 
   /// The current time, for Recently Played times.
   final DateTime Function() clock;
@@ -155,8 +216,11 @@ class RotorSpotify {
     history.userChanged();
   }
 
-  CachedList<T> _list<T>(String key, Future<SpotifyPage<T>> Function() load) =>
-      cache.list<T>(key, load, onError: loadFailed);
+  CachedList<T> _list<T>(
+    String key,
+    Future<SpotifyPage<T>> Function() load, {
+    Object Function(T item)? idOf,
+  }) => cache.list<T>(key, load, onError: loadFailed, idOf: idOf);
 
   /// Handles a failed Spotify request: a login that ended shows the menus
   /// as logged out.
@@ -177,11 +241,17 @@ class RotorSpotify {
   );
 
   /// Liked songs, shared by Liked Songs and Songs.
-  CachedList<SpotifyTrack> get savedTracks =>
-      _list('savedTracks', library.savedTracks);
+  CachedList<SpotifyTrack> get savedTracks => _list(
+    'savedTracks',
+    library.savedTracks,
+    idOf: (SpotifyTrack track) => track.uri,
+  );
 
-  CachedList<SpotifyAlbum> get savedAlbums =>
-      _list('savedAlbums', library.savedAlbums);
+  CachedList<SpotifyAlbum> get savedAlbums => _list(
+    'savedAlbums',
+    library.savedAlbums,
+    idOf: (SpotifyAlbum album) => album.uri,
+  );
 
   /// The songs of [album]. A saved album starts with the songs Spotify
   /// sent with it, so only later pages are requested.
@@ -192,8 +262,11 @@ class RotorSpotify {
     first: album is SpotifySavedAlbum ? album.firstTracks : null,
   );
 
-  CachedList<SpotifyArtist> get followedArtists =>
-      _list('followedArtists', library.followedArtists);
+  CachedList<SpotifyArtist> get followedArtists => _list(
+    'followedArtists',
+    library.followedArtists,
+    idOf: (SpotifyArtist artist) => artist.uri,
+  );
 
   /// The releases of [artist] in [group], in Spotify's order.
   CachedList<SpotifyAlbum> artistAlbums(
@@ -245,26 +318,49 @@ class RotorSpotify {
     return _reportingErrors(() => library.track(track.uri.split(':').last));
   }
 
-  /// Whether the song or album with Spotify URI [uri] is in the library.
-  Future<bool> isInLibrary(String uri) =>
-      _reportingErrors(() => library.isInLibrary(uri));
+  /// Whether the song, album or artist with Spotify URI [uri] is in the
+  /// library. A change Spotify confirmed counts until its own list shows
+  /// it ([CachedList.confirm]), as it may answer with what was true before
+  /// for a while.
+  Future<bool> isInLibrary(String uri) async =>
+      _libraryList(uri)?.confirmed(uri) ??
+      await _reportingErrors(() => library.isInLibrary(uri));
 
-  /// Adds the song or album with Spotify URI [uri] to the library, or
-  /// removes it, unless [saved] is true. Then Songs and Liked Songs, or
-  /// Albums, load again, so they show the change.
-  Future<void> setInLibrary(String uri, {required bool saved}) async {
+  /// The library list that has the item with Spotify URI [uri], which is
+  /// `spotify:<type>:<id>`, or null for another kind of item.
+  CachedList<Object?>? _libraryList(String uri) => switch (uri.split(':')) {
+    [_, 'track', _] => savedTracks,
+    [_, 'album', _] => savedAlbums,
+    [_, 'artist', _] => followedArtists,
+    _ => null,
+  };
+
+  /// Adds the song, album or artist with Spotify URI [uri] to the library
+  /// if [saved] is true, else removes it. Then Songs and Liked Songs,
+  /// Albums, or Artists show the change at once and load again
+  /// ([CachedList.confirm]). [item] is the item, so an added one can show
+  /// before Spotify's own list has it.
+  Future<void> setInLibrary(
+    String uri, {
+    required bool saved,
+    InfoSubject? item,
+  }) async {
+    // The list of the login that asks: a new login has lists of its own,
+    // which this change must not reach.
+    final CachedList<Object?>? list = _libraryList(uri);
     await _reportingErrors(
       () => saved ? library.addToLibrary(uri) : library.removeFromLibrary(uri),
     );
-    // Spotify URIs are `spotify:<type>:<id>`.
-    final String? key = switch (uri.split(':')) {
-      [_, 'track', _] => 'savedTracks',
-      [_, 'album', _] => 'savedAlbums',
-      _ => null,
-    };
-    if (key != null) {
-      cache.refresh(key);
-    }
+    list?.confirm(
+      uri,
+      present: saved,
+      item: switch (item) {
+        SongInfo(:final SpotifyTrack track) => track.savedAt(clock().toUtc()),
+        AlbumInfo(:final SpotifyAlbum album) => album,
+        ArtistInfo(:final SpotifyArtist artist) => artist,
+        null => null,
+      },
+    );
   }
 
   /// Runs [request], passing a failure to [loadFailed] too, so a login
@@ -511,6 +607,9 @@ abstract final class SpotifyMenus {
   /// [likedSongsAlternativeUri], as when a liked song is selected. Without
   /// the profile, only [likedSongsAlternativeUri]. If Spotify refuses both,
   /// a random liked song plays, picked from those loaded so far, if any.
+  ///
+  /// The request can also draw [RandomLikedSongs], for a player that can't
+  /// shuffle the collection itself.
   static PlayRequest shuffleLikedSongs(RotorSpotify spotify) {
     final String? userId = spotify.account.profile?.id;
     final List<SpotifyTrack> loaded = spotify.savedTracks.items
@@ -519,15 +618,18 @@ abstract final class SpotifyMenus {
     final String? fallback = loaded.isEmpty
         ? null
         : loaded[random.nextInt(loaded.length)].uri;
+    final ShuffleQueue queue = RandomLikedSongs(spotify, random);
     return userId == null
         ? PlayRequest.shuffle(
             likedSongsAlternativeUri,
             fallbackTrackUri: fallback,
+            queue: queue,
           )
         : PlayRequest.shuffle(
             likedSongsUri(userId),
             alternativeContextUri: likedSongsAlternativeUri,
             fallbackTrackUri: fallback,
+            queue: queue,
           );
   }
 
@@ -746,6 +848,31 @@ abstract final class SpotifyMenus {
     }
     final (List<String> uris, int index) = _window(all, at);
     return PlayRequest.trackList(uris, index: index);
+  }
+
+  /// Plays [track] and goes on with the rest of its album, for a song found
+  /// outside any list worth playing on, such as in search results.
+  ///
+  /// The track starts by its URI. Its number tells its likely place on the
+  /// first disc only, as Spotify numbers the tracks of each disc from 1. A
+  /// track without an album plays on its own.
+  static PlayRequest playInAlbum(SpotifyTrack track) {
+    final SpotifyAlbum? album = track.album;
+    final int number = track.trackNumber ?? 0;
+    final bool isPlaceKnown = number > 0 && (track.discNumber ?? 1) == 1;
+    if (album == null || !track.uri.startsWith('spotify:track:')) {
+      return PlayRequest.track(
+        track.uri,
+        resumeAt: track.resumePoint?.resumeAt,
+      );
+    }
+    return PlayRequest.inContext(
+      contextUri: album.uri,
+      trackUri: track.uri,
+      index: isPlaceKnown ? number - 1 : null,
+      isIndexCertain: false,
+      trackName: track.name,
+    );
   }
 
   /// The most songs [playFrom] lists for a queue.
@@ -1047,9 +1174,8 @@ abstract final class SpotifyMenus {
         ),
       );
 
-  /// What holding the center button on [artist]'s row, or on Shuffle on their
-  /// screen, does: opens its options, without a row to save it, as an artist
-  /// can't be saved.
+  /// What holding the center button on [artist]'s row, or on any row of
+  /// their own menu, does: opens the artist's [LibraryOptions].
   static void Function(BuildContext context) artistOptions(
     SpotifyArtist artist,
   ) => LibraryOptions.onHold(
@@ -1086,6 +1212,7 @@ abstract final class SpotifyMenus {
     ListItem row(String title, ListSource Function() source) => ListItem(
       title: title,
       art: SpotifyArt(artist.images),
+      onHold: artistOptions(artist),
       opens: ListSpec.source(
         title: title,
         longTitle: artistListTitle(artist, title),
