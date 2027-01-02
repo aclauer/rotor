@@ -31,6 +31,7 @@ import 'package:rotor/src/spotify/spotify_config.dart';
 import 'package:rotor/src/spotify/spotify_devices.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_profile.dart';
+import 'package:rotor/src/spotify/spotify_queue.dart';
 import 'package:rotor/src/spotify/spotify_search.dart';
 import 'package:rotor/src/spotify/spotify_stats.dart';
 import 'package:rotor/src/spotify/spotify_web_api.dart';
@@ -73,6 +74,7 @@ Future<void> main() async {
     stats: SpotifyWebStats(api),
     art: art,
     devices: SpotifyWebDevices(api),
+    queue: SpotifyWebQueue(api),
     historyStore: SharedPreferencesHistoryStore(),
     albumOfTheDayStore: SharedPreferencesAlbumOfTheDayStore(),
   );

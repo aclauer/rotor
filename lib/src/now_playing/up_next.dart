@@ -1,0 +1,287 @@
+import 'dart:async';
+
+import 'package:clock/clock.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+
+import 'package:rotor/src/library/library_cache.dart';
+import 'package:rotor/src/library/library_sources.dart';
+import 'package:rotor/src/library/spotify_menus.dart';
+import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/now_playing/track_progress.dart';
+import 'package:rotor/src/playback/playback.dart';
+import 'package:rotor/src/spotify/spotify_api_exception.dart';
+import 'package:rotor/src/spotify/spotify_models.dart';
+import 'package:rotor/src/spotify/spotify_queue.dart';
+
+/// What plays after the current song, for the Up Next panel of Now Playing.
+///
+/// Spotify's queue is read once when the panel opens, and once after each new
+/// song, when it has played for [settleDelay], so skipping through songs
+/// doesn't read it for each. It's never polled.
+///
+/// The Web API can be behind the player. An answer counts only if the song
+/// it says plays is the one [playback] reports; otherwise it's asked for
+/// again after each of [retryDelays], and then [outOfDateMessage] shows
+/// rather than a wrong list. When the new song is the first row, that row
+/// goes at once, and the others stay while the answer is on its way.
+class UpNextSource extends ChangeNotifier implements ListSource {
+  UpNextSource({required this.queue, required this.playback, this.onError})
+    : _player = playback.state.value.player {
+    playback.state.addListener(_stateChanged);
+    _value = _rows();
+  }
+
+  final SpotifyQueue queue;
+  final Playback playback;
+
+  /// Hears about each failed request.
+  final void Function(Object error)? onError;
+
+  /// How long a new song plays before the queue is read again.
+  static const Duration settleDelay = Duration(milliseconds: 700);
+
+  /// The waits before asking again after an answer about another song.
+  static const List<Duration> retryDelays = <Duration>[
+    Duration(seconds: 1),
+    Duration(seconds: 2),
+  ];
+
+  static const String emptyMessage = 'Nothing up next';
+  static const String outOfDateMessage =
+      "Spotify's list doesn't match this song yet.";
+
+  PlayerState? _player;
+  List<SpotifyTrack?> _entries = const <SpotifyTrack?>[];
+  Object? _error;
+  bool _asked = false;
+  bool _isLoading = true;
+
+  // Counts requests, so the answer to an old one is ignored.
+  int _request = 0;
+  Timer? _timer;
+  DateTime? _retryFrom;
+
+  /// Changes when the rows become those of another list.
+  int get order => _order;
+  int _order = 0;
+
+  /// How many rows have left the top so far, as their songs started.
+  int get removed => _removed;
+  int _removed = 0;
+
+  /// Whether the list can be seen. While it can't, the queue isn't read:
+  /// that waits until it can.
+  bool get isInFront => _isInFront;
+  bool _isInFront = true;
+  bool _isWaiting = false;
+  set isInFront(bool value) {
+    _isInFront = value;
+    if (value && _isWaiting) {
+      _read();
+    }
+  }
+
+  late ListRows _value;
+
+  @override
+  ListRows get value => _value;
+
+  @override
+  void request(int count) {
+    if (!_asked) {
+      _asked = true;
+      _read();
+    } else if (_error != null) {
+      if (_retryFrom?.isAfter(clock.now()) ?? false) {
+        // Too soon: the same rows as a new value let a later turn try again.
+        _update();
+      } else {
+        _error = null;
+        _isLoading = true;
+        _update();
+        _read();
+      }
+    }
+  }
+
+  void _stateChanged() {
+    final PlayerState? old = _player;
+    final PlayerState? player = playback.state.value.player;
+    if (player == old) {
+      return;
+    }
+    _player = player;
+    if (!_asked) {
+      return;
+    }
+    if (old != null && player != null && old.trackUri == player.trackUri) {
+      if (_mayRepeat(old, player)) {
+        // The rows stay until the answer tells.
+        _cancel();
+        _timer = Timer(settleDelay, _read);
+      }
+      return;
+    }
+    _cancel();
+    _error = null;
+    final SpotifyTrack? next = _entries.firstOrNull;
+    if (next != null && _isPlaying(player, next.uri, next.name)) {
+      _entries = _entries.sublist(1);
+      _removed++;
+    } else {
+      _replace();
+    }
+    _isLoading = _entries.isEmpty;
+    _update();
+    _timer = Timer(settleDelay, _read);
+  }
+
+  /// Whether [player] may be the first row's song, played after itself: the
+  /// song starts over, and is also the one that follows it. Without that, a
+  /// song that starts over is still the same one, such as after ⏮.
+  bool _mayRepeat(PlayerState old, PlayerState player) {
+    final SpotifyTrack? next = _entries.firstOrNull;
+    return next != null &&
+        _isPlaying(player, next.uri, next.name) &&
+        player.position <
+            TrackProgress.positionAt(old, player.reportedAt ?? clock.now());
+  }
+
+  /// Whether [player] plays the song or episode [uri], called [name].
+  /// Spotify can play a song under another URI than the one listed, so the
+  /// same name counts too.
+  static bool _isPlaying(PlayerState? player, String uri, String name) =>
+      player != null &&
+      player.hasTrack &&
+      (player.trackUri == uri || (name.isNotEmpty && player.trackName == name));
+
+  void _cancel() {
+    _request++;
+    _timer?.cancel();
+  }
+
+  void _replace([List<SpotifyTrack?> entries = const <SpotifyTrack?>[]]) {
+    _entries = entries;
+    _order++;
+  }
+
+  void _read() => unawaited(_ask(0));
+
+  Future<void> _ask(int attempt) async {
+    _cancel();
+    _isWaiting = !_isInFront;
+    if (_isWaiting) {
+      return;
+    }
+    final int request = _request;
+    final SpotifyUpNext answer;
+    try {
+      answer = await queue.upNext();
+    } on Object catch (error) {
+      if (request == _request) {
+        onError?.call(error);
+        _fail(error);
+      }
+      return;
+    }
+    if (request != _request) {
+      return;
+    }
+    final bool isLastTry = attempt == retryDelays.length;
+    final bool counts = switch (answer.current) {
+      (:final String uri, :final String name) => _isPlaying(_player, uri, name),
+      // Nothing is loaded on any device, unless Spotify is only late.
+      null => isLastTry && answer.entries.isEmpty,
+    };
+    if (counts) {
+      // The same list, further along, keeps the highlight where it is.
+      if (_continues(answer.entries)) {
+        _entries = answer.entries;
+      } else {
+        _replace(answer.entries);
+      }
+      _isLoading = false;
+      _update();
+    } else if (!isLastTry) {
+      _timer = Timer(retryDelays[attempt], () => unawaited(_ask(attempt + 1)));
+    } else {
+      _replace();
+      _fail(const UpNextOutOfDate());
+    }
+  }
+
+  /// Whether the rows shown are the start of [entries].
+  bool _continues(List<SpotifyTrack?> entries) {
+    if (_entries.isEmpty || entries.length < _entries.length) {
+      return false;
+    }
+    for (int i = 0; i < _entries.length; i++) {
+      if (_entries[i]?.uri != entries[i]?.uri) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  void _fail(Object error) {
+    _error = error;
+    _isLoading = false;
+    _retryFrom = clock.now().add(
+      switch (error) {
+            SpotifyRateLimited(:final Duration? retryAfter) ||
+            SpotifyQuotaExceeded(:final Duration? retryAfter) => retryAfter,
+            _ => null,
+          } ??
+          CachedList.defaultRetryGap,
+    );
+    _update();
+  }
+
+  void _update() {
+    _value = _rows();
+    notifyListeners();
+  }
+
+  ListRows _rows() {
+    final Object? error = _error;
+    return ListRows(
+      items: List<ListItem>.unmodifiable(<ListItem>[
+        for (int i = 0; i < _entries.length; i++)
+          if (_entries[i] case final SpotifyTrack track) _row(track),
+      ]),
+      isLoading: _isLoading,
+      error: error,
+      errorMessage: switch (error) {
+        null => null,
+        UpNextOutOfDate() => outOfDateMessage,
+        _ => libraryErrorMessage(error),
+      },
+      emptyMessage: emptyMessage,
+      order: _order,
+    );
+  }
+
+  ListItem _row(SpotifyTrack track) {
+    final String artists = track.artistNames;
+    return ListItem(
+      title: track.name,
+      detail: artists.isEmpty ? null : artists,
+      art: SpotifyArt(track.images),
+      explicit: track.explicit && !track.isEpisode,
+      onHold: SpotifyMenus.libraryOptions(track),
+    );
+  }
+
+  @override
+  void dispose() {
+    _cancel();
+    playback.state.removeListener(_stateChanged);
+    super.dispose();
+  }
+}
+
+/// Spotify's queue is still about another song than the one playing.
+class UpNextOutOfDate implements Exception {
+  const UpNextOutOfDate();
+}

@@ -527,6 +527,21 @@ class FakeSpotify {
                     ? null
                     : <String, Object?>{'uri': player.contextUri},
               });
+      case ('GET', ['me', 'player', 'queue']):
+        // Spotify always sends this many, and repeats a shorter queue, or
+        // the song playing when nothing follows it.
+        const int length = 20;
+        final Json? current = player.current;
+        final List<String> next = player.upcoming.skip(1).toList();
+        final List<Object?> queue = <Object?>[
+          if (current != null)
+            for (int i = 0; i < length; i++)
+              next.isEmpty ? current : catalog.tracks[next[i % next.length]],
+        ];
+        return _json(<String, Object?>{
+          'currently_playing': current,
+          'queue': queue,
+        });
       case ('GET', ['me', 'player', 'devices']):
         return _json(<String, Object?>{'devices': _devices()});
       case ('PUT', ['me', 'player']):
