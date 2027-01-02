@@ -239,6 +239,7 @@ void main() {
       releaseSpotifyApp: ({required bool pauses}) =>
           steps.add('${pauses ? 'pause and ' : ''}release Spotify'),
       showSpotifyApp: () async => steps.add('show Spotify'),
+      refreshSpotifyApp: () async => steps.add('refresh Spotify'),
       rotor: RotorPlayback(
         player: page,
         web: web,
@@ -516,6 +517,77 @@ void main() {
         expect(sent, isEmpty);
         expectNothingElse();
       });
+    });
+  });
+
+  group('refresh asks the player in charge', () {
+    test('the Spotify app', () async {
+      settings.set(BoolSetting.playInRotor, false);
+      await pass();
+      await playback.refresh();
+      expect(steps, <String>['refresh Spotify']);
+    });
+
+    testLoggedIn('Rotor, which starts and loads nothing for it', () async {
+      await playback.play(_song);
+      final PlayerState before = playback.state.value.player!;
+      page.calls.clear();
+      sent.clear();
+      await pass(const Duration(minutes: 1));
+      await playback.refresh();
+      final PlayerState after = playback.state.value.player!;
+      expect(
+        after.reportedAt!.difference(before.reportedAt!),
+        greaterThanOrEqualTo(const Duration(minutes: 1)),
+      );
+      expect(after.position - before.position, const Duration(minutes: 1));
+      expect(
+        after
+            .at(before.position, isPaused: false)
+            .receivedAt(before.reportedAt!),
+        before,
+      );
+      expect(page.calls, isEmpty);
+      expect(sent, isEmpty);
+    });
+
+    testLoggedIn('Rotor, which says nothing while it is offline', () async {
+      await playback.play(_song);
+      page.report(const WebPlayerNotReady());
+      await pass(const Duration(seconds: 1));
+      final PlayerState before = playback.state.value.player!;
+      await pass(const Duration(minutes: 1));
+      await playback.refresh();
+      expect(playback.state.value.player, same(before));
+    });
+
+    testLoggedIn('a speaker, also in the background', () async {
+      Map<String, Object?> at(Duration position) => <String, Object?>{
+        ...playingOn('Kitchen'),
+        'progress_ms': position.inMilliseconds,
+        'item': <String, Object?>{
+          'uri': 'spotify:track:there',
+          'name': 'There',
+          'type': 'track',
+          'duration_ms': const Duration(hours: 1).inMilliseconds,
+        },
+      };
+      elsewhere = at(Duration.zero);
+      await playback.play(_song);
+      await pass(const Duration(seconds: 30));
+      final PlayerState started = playback.state.value.player!;
+      inForeground.value = false;
+      // The song only plays on, which isn't news.
+      await pass(const Duration(minutes: 10));
+      final DateTime before = clock.now();
+      final Duration position = before.difference(started.reportedAt!);
+      elsewhere = at(position);
+      await playback.refresh();
+      final PlayerState player = playback.state.value.player!;
+      expect(player.trackUri, 'spotify:track:there');
+      expect(player.position, position);
+      expect(player.reportedAt!.isBefore(before), isFalse);
+      expect(sent.where((String call) => call.contains('/play')), hasLength(1));
     });
   });
 
@@ -853,6 +925,51 @@ void main() {
       }
     });
   });
+
+  testLoggedIn(
+    'asked again what plays, the player in charge answers',
+    () async {
+      await playback.play(_song);
+      final PlayerState before = playback.state.value.player!;
+      steps.clear();
+      await pass(const Duration(seconds: 40));
+      await playback.refresh();
+      final PlayerState after = playback.state.value.player!;
+      expect(after.trackUri, before.trackUri);
+      expect(after.isPaused, isFalse);
+      expect(after.position - before.position, const Duration(seconds: 40));
+      expect(
+        after.reportedAt!.difference(before.reportedAt!),
+        const Duration(seconds: 40),
+      );
+      expect(steps, isEmpty);
+
+      // Paused, there's nothing to confirm.
+      page.report(
+        const WebPlayerStateChanged(
+          WebPlayerState(
+            uri: 'spotify:track:a',
+            name: 'Song',
+            artists: <String>['Artist'],
+            albumName: 'Album',
+            position: Duration(seconds: 50),
+            duration: Duration(minutes: 3),
+            isPaused: true,
+          ),
+        ),
+      );
+      await pass();
+      final PlayerState paused = playback.state.value.player!;
+      await pass(const Duration(seconds: 40));
+      await playback.refresh();
+      expect(playback.state.value.player, same(paused));
+
+      await playback.play(_episode);
+      steps.clear();
+      await playback.refresh();
+      expect(steps, <String>['refresh Spotify']);
+    },
+  );
 
   group('in Rotor', () {
     testLoggedIn('a shuffle of the list that plays is sent, although its next '

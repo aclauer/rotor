@@ -111,7 +111,9 @@ class PlaybackSwitch implements GoesOn {
     required this._hold,
     required this._letGo,
     Future<void> Function()? showSpotifyApp,
+    Future<void> Function()? refreshSpotifyApp,
   }) : _showSpotifyApp = showSpotifyApp ?? (() async {}),
+       _refreshSpotifyApp = refreshSpotifyApp ?? (() async {}),
        _active = _spotifyApp,
        _state = ValueNotifier<PlaybackState>(_spotifyApp.state.value) {
     for (final Playback player in <Playback>[_spotifyApp, _rotor, _connect]) {
@@ -165,6 +167,7 @@ class PlaybackSwitch implements GoesOn {
   final Playback _spotifyApp;
   final void Function({required bool pauses}) _releaseSpotifyApp;
   final Future<void> Function() _showSpotifyApp;
+  final Future<void> Function() _refreshSpotifyApp;
   final RotorPlayback _rotor;
   final ConnectPlayback _connect;
   final PlaysInRotor _playsInRotor;
@@ -223,6 +226,17 @@ class PlaybackSwitch implements GoesOn {
         _changing == 0 &&
         identical(_active, _spotifyApp)) {
       await _showSpotifyApp();
+    }
+  }
+
+  /// Reports anew what plays, if the player in charge knows it now.
+  Future<void> refresh() async {
+    if (identical(_active, _spotifyApp)) {
+      await _refreshSpotifyApp();
+    } else if (identical(_active, _rotor)) {
+      _rotor.refresh();
+    } else {
+      await _connect.refresh();
     }
   }
 

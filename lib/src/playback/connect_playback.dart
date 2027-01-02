@@ -220,6 +220,10 @@ class ConnectPlayback implements GoesOn {
   bool Function(ConnectSnapshot snapshot)? _isStale;
   int _rechecks = 0;
 
+  // Whether the next answer is reported even if it only says that the track
+  // played on: see [refresh].
+  bool _confirms = false;
+
   Timer? _timer;
   int _failures = 0;
   DateTime? _notBefore;
@@ -261,6 +265,7 @@ class ConnectPlayback implements GoesOn {
     _failures = 0;
     _isPlaying = false;
     _isStale = null;
+    _confirms = false;
     _state.value = _state.value.copyWith(
       connection: PlaybackConnection.connected,
     );
@@ -294,6 +299,17 @@ class ConnectPlayback implements GoesOn {
     unawaited(_errors.close());
     _state.dispose();
     _device.dispose();
+  }
+
+  /// Reads the device once more, also in the background, and reports what
+  /// plays even if it only played on, unless Spotify asked to wait. Does
+  /// nothing while no device is followed.
+  Future<void> refresh() async {
+    final DateTime? notBefore = _notBefore;
+    if (_following && (notBefore == null || !clock.now().isBefore(notBefore))) {
+      _confirms = true;
+      await _poll();
+    }
   }
 
   void _foregroundChanged() {
@@ -332,7 +348,9 @@ class ConnectPlayback implements GoesOn {
         return;
       }
       _isStale = null;
-      _show(snapshot);
+      final bool confirms = _confirms;
+      _confirms = false;
+      _show(snapshot, confirms: confirms);
     } on Object catch (error) {
       _noteRateLimit(error);
       if (change != _changes) {
@@ -379,7 +397,7 @@ class ConnectPlayback implements GoesOn {
   static Duration _positionOf(PlayerState player) =>
       TrackProgress.positionAt(player, clock.now());
 
-  void _show(ConnectSnapshot? snapshot) {
+  void _show(ConnectSnapshot? snapshot, {bool confirms = false}) {
     _device.value = snapshot?.device;
     _isPlaying = snapshot?.isPlaying ?? false;
     final PlayerState? old = _state.value.player;
@@ -395,6 +413,8 @@ class ConnectPlayback implements GoesOn {
       _state.value = PlaybackState(connection: _state.value.connection);
     } else if (old == null || _isNews(old, player)) {
       _publish(player);
+    } else if (confirms && !player.isPaused) {
+      _state.value = _state.value.copyWith(player: player);
     }
   }
 
