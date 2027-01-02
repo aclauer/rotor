@@ -339,14 +339,14 @@ class LrclibSource implements LyricsSource {
         .abs()
         .toDouble();
     return apart <= tolerance.inMilliseconds &&
-        _key(plainTitle(title)) == _key(plainTitle(song.title)) &&
-        _key(artist) == _key(song.artist);
+        nameKey(plainTitle(title)) == nameKey(plainTitle(song.title)) &&
+        nameKey(artist) == nameKey(song.artist);
   }
 
   static final RegExp _notWord = RegExp(r'[^\p{L}\p{M}\p{N}]+', unicode: true);
 
   /// [name] as it's compared. A name of only symbols keeps them.
-  static String _key(String name) {
+  static String nameKey(String name) {
     final String key = LibrarySorting.sortKey(name.replaceAll('&', ' and '));
     final String words = key.replaceAll(_notWord, '');
     return words.isEmpty ? key : words;
@@ -374,7 +374,6 @@ class LrclibSource implements LyricsSource {
   /// [title] without the additions that name the same recording: a guest
   /// and a remaster. Others stay, such as a live take or a remix, since
   /// their words or times differ.
-  @visibleForTesting
   static String plainTitle(String title) {
     String plain = title;
     for (final RegExp addition in _additions) {

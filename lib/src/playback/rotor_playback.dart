@@ -34,7 +34,10 @@ import 'package:rotor/src/spotify/spotify_devices.dart';
 ///
 /// When another device takes over, the last track stays, paused, and
 /// [takeovers] tells.
-class RotorPlayback implements Playback {
+///
+/// Only [playChosen] tells that nothing can play here. What Rotor starts by
+/// itself, and the buttons, never lead to another player.
+class RotorPlayback implements GoesOn {
   RotorPlayback({
     required this._player,
     required this._web,
@@ -197,14 +200,29 @@ class RotorPlayback implements Playback {
 
   // The selection to start, with null for what the account last played, the
   // run that starts it, and what it waits to see.
-  ({PlayRequest? request})? _next;
+  ({PlayRequest? request, int? presses})? _next;
   int _selection = 0;
   Future<void>? _starting;
+
+  /// A [goOn] whose list hasn't shown yet.
+  _GoingOn? _goingOn;
   _Watch? _watch;
 
   /// The selections sent in this run that a newer one replaced, whose tracks
   /// may still show.
   final List<PlayRequest> _replaced = <PlayRequest>[];
+
+  /// The last selection of [playChosen] that couldn't play here, and why.
+  ({int selection, CannotPlay reason})? _gaveUp;
+
+  /// How often the load that runs has failed, and whether the player didn't
+  /// get ready the last time even after another try: a second one at once, or
+  /// after a slow one, the next load.
+  int _failedLoads = 0;
+  bool _doesNotLoad = false;
+
+  /// How many loads in a row took too long, and none got ready between.
+  int _slowLoads = 0;
 
   /// Counts what the user pressed.
   int _presses = 0;
@@ -229,6 +247,9 @@ class RotorPlayback implements Playback {
 
   /// Whether the player has something loaded, playing or paused.
   bool get hasItem => _hasItem;
+
+  /// Whether a selection is starting.
+  bool get isStarting => _starting != null;
 
   /// The device ID Spotify knows the player by now, if any.
   String? get deviceId => _isLost || _isLoading ? null : _player.deviceId;
@@ -260,6 +281,7 @@ class RotorPlayback implements Playback {
     _last = null;
     _request = null;
     _pausing = null;
+    _endGoingOn();
     _state.value = const PlaybackState();
     _changed();
     await _player.unload();
@@ -307,15 +329,138 @@ class RotorPlayback implements Playback {
     return _start(request);
   }
 
+  /// Like [play], for what the user chose, but when nothing can play here it
+  /// reports no error and answers why, so another player can take it. Null if
+  /// it plays, was replaced, or failed in another way. A button pressed since,
+  /// such as a pause, makes it a failure like any other.
+  Future<CannotPlay?> playChosen(PlayRequest request) async {
+    _presses++;
+    _request = request;
+    final Future<void> started = _start(request, presses: _presses);
+    final int selection = _selection;
+    await started;
+    final ({int selection, CannotPlay reason})? gaveUp = _gaveUp;
+    return gaveUp?.selection == selection ? gaveUp!.reason : null;
+  }
+
+  /// One try, on the player as it is: it's neither loaded nor loaded again,
+  /// and nothing is reported.
+  ///
+  /// Nothing waits for it. When Spotify takes the list after all once the user
+  /// has pressed something, it's undone: see [_settleGoingOn].
+  @override
+  Future<bool> goOn(
+    PlayTrackList list, {
+    required bool Function() isWanted,
+  }) async {
+    final String? device = deviceId;
+    final int life = _life;
+    final int selection = _selection;
+    final int presses = _presses;
+    bool isStill() =>
+        !_disposed &&
+        life == _life &&
+        selection == _selection &&
+        presses == _presses &&
+        deviceId == device &&
+        isWanted();
+    if (device == null ||
+        !_hasItem ||
+        _starting != null ||
+        _checking != null ||
+        _goingOn != null ||
+        !isStill()) {
+      return false;
+    }
+    final _GoingOn goingOn = _goingOn = _GoingOn(list, _state.value.player);
+    WebPlayFailure? failure;
+    final bool plays =
+        await _web.play(
+          list,
+          deviceId: device,
+          isWanted: isStill,
+          onFailure: (WebPlayFailure value) => failure = value,
+        ) !=
+        null;
+    if (plays && life == _life && !goingOn.isReplaced) {
+      // What the buttons and a new load go by.
+      _request = list;
+    }
+    if (identical(_goingOn, goingOn)) {
+      // It may still show, also when Spotify didn't answer.
+      final Duration? left = plays
+          ? startTimeout
+          : switch (failure) {
+              WebPlayFailure.timedOut ||
+              WebPlayFailure.unreachable ||
+              WebPlayFailure.serverError => unansweredTimeout,
+              _ => null,
+            };
+      if (left == null) {
+        _endGoingOn();
+      } else {
+        goingOn.end = Timer(left, _endGoingOn);
+      }
+    }
+    return plays;
+  }
+
+  void _endGoingOn() {
+    _goingOn?.end?.cancel();
+    _goingOn = null;
+  }
+
+  /// Ends a [goOn] once its list shows. What the user pressed since decides:
+  /// after a pause, the music pauses again, and after anything else, what
+  /// played before the list plays on.
+  void _settleGoingOn() {
+    final _GoingOn? goingOn = _goingOn;
+    final WebPlayerState? state = _last;
+    if (goingOn == null || state == null || !_hasItem) {
+      return;
+    }
+    final String uri = goingOn.list.trackUri;
+    if (state.uri != uri && state.originalUri != uri) {
+      if (_starting == null || (_watch?.shows ?? false)) {
+        goingOn.before = _state.value.player;
+      }
+      return;
+    }
+    if (state.isPaused || _starting != null) {
+      return;
+    }
+    if (goingOn.isPaused) {
+      if (!state.isLoading) {
+        _endGoingOn();
+      }
+      unawaited(_send(_player.pause));
+    } else if (goingOn.isReplaced) {
+      _endGoingOn();
+      final PlayerState? before = goingOn.before;
+      unawaited(
+        _start(
+          before == null ? _request : _requestFrom(before, _positionOf(before)),
+        ),
+      );
+    } else if (!state.isLoading) {
+      _endGoingOn();
+    }
+  }
+
+  /// Whether the phone has no network at all.
+  Future<bool> isOffline() => _player.isOffline();
+
   @override
   Future<void> togglePlayPause() {
     // Decided when it's pressed, from what was pressed last and what the user
     // sees. A selection that is starting counts as playing.
     final bool isPaused =
         _pausing ??
+        _goingOn?.isPaused ??
         (_starting == null && (_state.value.player?.isPaused ?? true));
     final bool pauses = !isPaused;
     _pausing = pauses;
+    _goingOn?.isPaused = pauses;
     return _press(() async {
       if (pauses) {
         // With nothing loaded any more, it's silent already.
@@ -324,7 +469,7 @@ class RotorPlayback implements Playback {
         await _playOn();
         _pausing = null;
       }
-    });
+    }, moves: false);
   }
 
   @override
@@ -365,9 +510,16 @@ class RotorPlayback implements Playback {
   Future<Uint8List?> fetchImage(String imageRef) => _loadImage(imageRef);
 
   /// Runs [command] after a selection that is still starting, unless the
-  /// player was unloaded meanwhile.
-  Future<void> _press(Future<void> Function() command) async {
+  /// player was unloaded meanwhile. With [moves], a list that [goOn] sent
+  /// isn't wanted any more.
+  Future<void> _press(
+    Future<void> Function() command, {
+    bool moves = true,
+  }) async {
     _presses++;
+    if (moves) {
+      _goingOn?.isReplaced = true;
+    }
     final int life = _life;
     await _checking;
     await _starting;
@@ -475,36 +627,53 @@ class RotorPlayback implements Playback {
 
   /// Starts [request], or without one, what the account last played. A newer
   /// selection replaces one that is still starting, and both end once the
-  /// newest has started.
-  Future<void> _start(PlayRequest? request) {
-    _next = (request: request);
+  /// newest has started. [presses] is [_presses] when the user chose it, and
+  /// null for anything else.
+  Future<void> _start(PlayRequest? request, {int? presses}) {
+    _next = (request: request, presses: presses);
     _selection++;
+    if (request?.startUri == _goingOn?.list.trackUri) {
+      _endGoingOn();
+    } else {
+      _goingOn
+        ?..isReplaced = true
+        ..isPaused = false
+        ..before = null;
+    }
     _wanted = true;
     _changed();
     return _starting ??= _startNewest();
   }
 
   Future<void> _startNewest() async {
-    // Shared by all selections of this run, so a newer one doesn't make a
-    // device that isn't found take longer.
-    final _Tries tries = _Tries();
+    _Tries tries = _Tries();
+    PlayRequest? before;
     try {
       while (_next != null) {
-        final PlayRequest? request = _next!.request;
+        final (:PlayRequest? request, :int? presses) = _next!;
+        // Pressing the same again goes on with its tries, so that doesn't make
+        // a device that isn't found take longer.
+        if (request != before) {
+          tries = _Tries();
+        }
+        before = request;
         final int selection = _selection;
         _pressedAt = clock.now();
-        final PlaybackError? error = await _tryStart(
+        final _Failure? failure = await _tryStart(
           request,
           () => _selection == selection,
           tries,
         );
-        if (request is PlayShuffled && error != null) {
+        if (request is PlayShuffled && failure != null) {
           await _web.undoShuffle();
         }
         if (_selection == selection) {
           _next = null;
-          if (error != null) {
-            _report(error);
+          final CannotPlay? reason = failure?.reason;
+          if (reason != null && presses == _presses) {
+            _gaveUp = (selection: selection, reason: reason);
+          } else if (failure != null) {
+            _report(failure.error);
           }
         } else if (request != null) {
           _replaced.add(request);
@@ -514,12 +683,13 @@ class RotorPlayback implements Playback {
       _replaced.clear();
       _watch = null;
       _starting = null;
+      _settleGoingOn();
     }
   }
 
   /// Starts [request], and answers why it couldn't, or null when it did or
   /// was replaced.
-  Future<PlaybackError?> _tryStart(
+  Future<_Failure?> _tryStart(
     PlayRequest? request,
     bool Function() isWanted,
     _Tries tries,
@@ -530,13 +700,14 @@ class RotorPlayback implements Playback {
       replaced: List<PlayRequest>.of(_replaced),
       onLater: _changed,
     );
+    bool wasSent = false;
     while (true) {
       final String? device = await _readyDevice(isWanted);
       if (!isWanted()) {
         return null;
       }
       if (device == null) {
-        return _loadError;
+        return _failure(_loadError, isBroken: _doesNotLoad);
       }
       final int ends = _ends;
       bool hasNews() => !isWanted() || _ends != ends || watch.shows;
@@ -544,9 +715,13 @@ class RotorPlayback implements Playback {
       final WebPlayFailure? failure = await _sendSelection(
         request,
         device,
-        isWanted,
+        // An earlier try may start it while this one is on its way, which
+        // would put it back to its beginning. Before the first, a track of the
+        // same list only says that the music from before goes on.
+        () => isWanted() && !(wasSent && watch.shows),
         watch,
       );
+      wasSent = true;
       final bool isDropped =
           failure == WebPlayFailure.deviceNotFound &&
           _wasKnown &&
@@ -580,8 +755,9 @@ class RotorPlayback implements Playback {
         return null;
       }
       if (_ends != ends) {
-        if (!_takeSpare()) {
-          return const ConnectionFailed();
+        tries.ends++;
+        if (!_takeSpare() && tries.ends > 1) {
+          return _failure(const ConnectionFailed(), isBroken: true);
         }
         tries.waitEnds = null;
         continue;
@@ -607,11 +783,35 @@ class RotorPlayback implements Playback {
             ..count = 0
             ..waitEnds = null;
           _isLost = true;
+        case WebPlayFailure.unreachable || WebPlayFailure.timedOut
+            when !tries.sentAgain && !await _player.isOffline():
+          tries.sentAgain = true;
         case _:
-          return SpotifyWebPlayer.errorOf(failure);
+          return _failure(
+            SpotifyWebPlayer.errorOf(failure),
+            // A new player that Spotify never knows.
+            isBroken: failure == WebPlayFailure.deviceNotFound,
+          );
       }
     }
   }
+
+  /// The failure for [error]. It means that nothing can play here only when
+  /// the phone is offline or the player [isBroken], not when Spotify refuses,
+  /// or the network is slow.
+  Future<_Failure> _failure(
+    PlaybackError error, {
+    required bool isBroken,
+  }) async => _Failure(
+    error,
+    error is! ConnectionFailed && error is! PlaybackUnavailable
+        ? null
+        : await _player.isOffline()
+        ? CannotPlay.offline
+        : isBroken
+        ? CannotPlay.broken
+        : null,
+  );
 
   /// Sends [request] to Spotify, and answers why Spotify didn't take it, or
   /// null if it did.
@@ -717,6 +917,7 @@ class RotorPlayback implements Playback {
   void _startLoad() {
     if (_wanted && deviceId == null && !_isLoading && !_isOffline) {
       _isLoading = true;
+      _failedLoads = 0;
       unawaited(_loadPage());
     }
   }
@@ -744,12 +945,19 @@ class RotorPlayback implements Playback {
     if (!_isLoading) {
       return;
     }
-    if (canRetry &&
-        clock.now().difference(_loadedAt!) < slowLoad &&
-        _takeSpare()) {
+    _failedLoads++;
+    final bool wasQuick =
+        canRetry && clock.now().difference(_loadedAt!) < slowLoad;
+    // A selection gets its second try even without a spare.
+    if (wasQuick &&
+        (_takeSpare() || (_starting != null && _failedLoads == 1))) {
       _reloadTimer = Timer(reloadDelay, () => unawaited(_loadPage()));
       return;
     }
+    if (!wasQuick && error is ConnectionFailed) {
+      _slowLoads++;
+    }
+    _doesNotLoad = wasQuick ? _failedLoads > 1 : _slowLoads > 1;
     _reloadTimer?.cancel();
     _loadError = error;
     _isLoading = false;
@@ -954,6 +1162,8 @@ class RotorPlayback implements Playback {
     }
     _refreshedLogin = false;
     _isLoading = false;
+    _doesNotLoad = false;
+    _slowLoads = 0;
     _setConnection(PlaybackConnection.connected);
     if (_isOffline) {
       _isOffline = false;
@@ -1028,6 +1238,7 @@ class RotorPlayback implements Playback {
       ),
     );
     _watch?.see(state);
+    _settleGoingOn();
     if (state.isPaused || state.isLoading) {
       _provenTimer?.cancel();
       _provenTimer = null;
@@ -1039,10 +1250,10 @@ class RotorPlayback implements Playback {
     }
   }
 
-  /// Tells of a takeover, but not while a selection starts, as it may be what
-  /// comes next.
+  /// Tells of a takeover, but not while a selection or a [goOn] starts, as it
+  /// may be what comes next.
   void _tellTakeover() {
-    if (_starting != null) {
+    if (_starting != null || _goingOn != null) {
       _takeoverTimer = Timer(takeoverDelay, _tellTakeover);
     } else {
       _takeovers.add(null);
@@ -1124,7 +1335,26 @@ class RotorPlayback implements Playback {
   }
 }
 
-/// How often a device wasn't found while selections start.
+/// Why nothing can play in Rotor now.
+enum CannotPlay {
+  /// The phone has no network.
+  offline,
+
+  /// The player doesn't work, even after it was loaded again.
+  broken,
+}
+
+/// Why a selection didn't start, and whether anything can.
+class _Failure {
+  const _Failure(this.error, this.reason);
+
+  final PlaybackError error;
+
+  /// Null when another selection, or the same one later, may play.
+  final CannotPlay? reason;
+}
+
+/// What was tried to start a selection.
 class _Tries {
   /// How many of [RotorPlayback.deviceRetries] were waited for.
   int count = 0;
@@ -1134,6 +1364,12 @@ class _Tries {
 
   /// Whether the player was loaded again for it.
   bool loadedAgain = false;
+
+  /// How often the system ended the page meanwhile.
+  int ends = 0;
+
+  /// Whether it was sent once more, as Spotify didn't answer.
+  bool sentAgain = false;
 
   /// What is left of a wait of [time] that starts now, unless it had started.
   Duration wait(Duration time) {
@@ -1243,4 +1479,25 @@ class _Watch {
             (request.queue?.uris ?? const <String>[]).any(isTrack),
     };
   }
+}
+
+/// A [RotorPlayback.goOn], from its start until its list shows.
+class _GoingOn {
+  _GoingOn(this.list, this.before);
+
+  final PlayTrackList list;
+
+  /// What the user's last ⏯ since asked for. Without one, it counts as
+  /// playing.
+  bool isPaused = false;
+
+  /// Whether the user has chosen something else or moved since.
+  bool isReplaced = false;
+
+  /// What played last before the list, or null until the song chosen since
+  /// shows.
+  PlayerState? before;
+
+  /// Ends the wait for the list.
+  Timer? end;
 }

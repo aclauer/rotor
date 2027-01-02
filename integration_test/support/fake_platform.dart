@@ -6,11 +6,13 @@ import 'package:http/http.dart' as http;
 
 import 'package:rotor/main.dart' as app;
 import 'package:rotor/src/playback/spotify_remote.dart';
+import 'package:rotor/src/playback/web_player.dart';
 import 'package:rotor/src/spotify/spotify_config.dart';
 import 'package:rotor/src/spotify/spotify_tokens.dart';
 import 'package:rotor/src/spotify/token_store.dart';
 
 import 'fake_spotify.dart';
+import 'fake_web_page.dart';
 
 /// Answers calls on a method channel.
 typedef ChannelHandler = Future<Object?> Function(MethodCall call);
@@ -24,7 +26,7 @@ typedef Intercept = void Function(
 /// Runs the real app, `lib/main.dart` unchanged, against a [FakeSpotify].
 ///
 /// Only the network and the platform channels to other apps are replaced:
-/// the Spotify bridge and the login page. The settings, the listening
+/// the Spotify bridge, the web player's page and the login page. The settings, the listening
 /// history and the login are stored on the device as usual, so they can be
 /// checked across launches.
 class FakeSpotifyHost {
@@ -36,6 +38,10 @@ class FakeSpotifyHost {
     // An event channel asks for its events through method calls.
     intercept(const MethodChannel(_events), (MethodCall call) async => null);
     intercept(const MethodChannel('flutter_web_auth_2'), _logIn);
+    intercept(
+      const MethodChannel(WebViewWebPlayer.channelName),
+      _fromThisLaunch((MethodCall call) => page.handle(call)),
+    );
   }
 
   final Intercept intercept;
@@ -47,6 +53,9 @@ class FakeSpotifyHost {
 
   /// The made-up Spotify. A new one can take its place before a launch.
   FakeSpotify spotify = FakeSpotify(sendEvent: sendEvent);
+
+  /// The page of Rotor's own web player.
+  late final FakeWebPage page = FakeWebPage(spotify);
 
   FakeSpotifyClient? _client;
   // Counted over every host, since apps of earlier tests still run.
@@ -104,8 +113,10 @@ class FakeSpotifyHost {
   /// with it, so that it doesn't answer to the system any more, such as on
   /// the way to the background. It stays in memory, and its timers still
   /// run: an app that ended while paused ends its Live Activity minutes
-  /// later.
+  /// later. Its web player is left paused, as one that waits for its song to
+  /// end would load again then, and take the page of the app launched last.
   Future<void> settle() async {
+    page.settle();
     spotify.dropConnection();
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
@@ -114,16 +125,25 @@ class FakeSpotifyHost {
   void close() {
     _launch++;
     _client?.close();
+    page.dispose();
     spotify.dispose();
   }
 
-  /// Stores a login, as left by an earlier launch.
-  static Future<void> saveLogin() => SecureTokenStore().write(
+  /// Stores a login, as left by an earlier launch, with the permissions
+  /// [scope], or all of them but [without].
+  static Future<void> saveLogin({
+    String? scope,
+    Set<String> without = const <String>{},
+  }) => SecureTokenStore().write(
     SpotifyTokens(
       accessToken: FakeSpotify.accessToken,
       refreshToken: 'made-up-refresh-token',
       expiresAt: DateTime.now().add(const Duration(hours: 1)),
-      scope: SpotifyScopes.all.join(' '),
+      scope:
+          scope ??
+          SpotifyScopes.all
+              .where((String scope) => !without.contains(scope))
+              .join(' '),
     ),
   );
 

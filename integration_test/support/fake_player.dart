@@ -46,6 +46,9 @@ class FakePlayer {
   /// What the queue holds from the current song on.
   List<String> get upcoming => _queue.skip(_index).toList();
 
+  /// The song before the current one in the queue, if any.
+  String? get previousUri => _index > 0 ? _queue[_index - 1] : null;
+
   Json? get current => _queue.isEmpty ? null : catalog.tracks[_queue[_index]];
 
   String? get currentName => current?['name'] as String?;
@@ -68,7 +71,8 @@ class FakePlayer {
   /// Plays [uri] after the songs added before it, ahead of the others.
   void add(String uri) => _queue.insert(_index + 1 + _added++, uri);
 
-  /// Plays [queue] from [index].
+  /// Plays [queue] from [index], and after its first song those that were
+  /// added and haven't played.
   void start(
     List<String> queue, {
     int index = 0,
@@ -77,10 +81,11 @@ class FakePlayer {
     bool startsAnywhere = false,
   }) {
     _leave();
+    final List<String> added = _queue.skip(_index + 1).take(_added).toList();
     contextUri = context;
     _queue = List<String>.of(queue);
     _index = index;
-    _added = 0;
+    _added = added.length;
     if (shuffle) {
       // The same order every time, so a test can tell what comes next.
       final Random random = Random(3);
@@ -91,6 +96,7 @@ class FakePlayer {
       }
       _index = 0;
     }
+    _queue.insertAll(_index + 1, added);
     paused = false;
     _moveTo(at ?? _startOf(current));
   }
@@ -129,11 +135,13 @@ class FakePlayer {
     _moveTo(_startOf(current));
   }
 
-  void previous() {
+  /// Goes back a song. With [restarts], one that has played for a while
+  /// starts over instead.
+  void previous({bool restarts = true}) {
     if (_queue.isEmpty) {
       return;
     }
-    if (position < restartsAfter && _index > 0) {
+    if ((!restarts || position < restartsAfter) && _index > 0) {
       _leave();
       _index--;
     }

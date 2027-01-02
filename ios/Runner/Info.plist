@@ -47,6 +47,8 @@
 	<true/>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>RotorSharedKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)$(SHARED_KEYCHAIN_GROUP)</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

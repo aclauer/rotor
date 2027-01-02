@@ -9,6 +9,7 @@ import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/search/search_screen.dart';
 import 'package:rotor/src/settings/about_menu.dart';
 import 'package:rotor/src/settings/engraving_screen.dart';
+import 'package:rotor/src/settings/play_in_rotor.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/settings/speakers_menu.dart';
 import 'package:rotor/src/stats/stats_menu.dart';
@@ -100,44 +101,53 @@ abstract final class MenuTree {
   /// Settings: About, the toggles, which show On or Off and change with the
   /// center button, Backlight, Sorting, Podcasts, Engraving, Speakers, then
   /// the Spotify account.
-  static const ListSpec settings = ListSpec(
+  static ListSpec get settings => ListSpec(
     title: 'Settings',
     items: <ListItem>[
       // First, as on the iPod.
-      ListItem(
+      const ListItem(
         title: AboutMenu.title,
         opens: ListSpec.source(title: AboutMenu.title, source: AboutMenu.about),
       ),
-      ListItem(title: 'Haptics', toggles: BoolSetting.haptics),
-      ListItem(title: 'Click Sound', toggles: BoolSetting.clickSound),
-      ListItem(title: 'Large Text', toggles: BoolSetting.largeText),
-      ListItem(
+      const ListItem(title: 'Haptics', toggles: BoolSetting.haptics),
+      const ListItem(title: 'Click Sound', toggles: BoolSetting.clickSound),
+      const ListItem(title: 'Large Text', toggles: BoolSetting.largeText),
+      const ListItem(
         title: 'Backlight',
         showsChoiceOf: BacklightTimer.setting,
         opens: ListSpec(title: 'Backlight', items: backlightOptions),
       ),
       // Keeps the Live Activity current while locked. Its buttons only show
       // while this is on, since they need Rotor running in the background.
-      ListItem(title: 'Background Updates', toggles: BoolSetting.keepalive),
-      ListItem(title: 'Sorting', opens: sorting),
-      ListItem(title: 'Podcasts', opens: podcastSettings),
+      const ListItem(
+        title: 'Background Updates',
+        toggles: BoolSetting.keepalive,
+      ),
+      const ListItem(title: 'Sorting', opens: sorting),
+      const ListItem(title: 'Podcasts', opens: podcastSettings),
+      const ListItem(
+        title: 'Similar Songs',
+        showsChoiceOf: SwitchState.similarSongs,
+        opens: similarSongs,
+      ),
       // The engraving screen has text fields, so it isn't a list spec.
-      ListItem(
+      const ListItem(
         title: EngravingScreen.title,
         onSelect: EngravingScreen.open,
         showsChevron: true,
       ),
-      ListItem(
+      const ListItem(
         title: SpeakersMenu.title,
         opens: ListSpec.source(
           title: SpeakersMenu.title,
           source: SpeakersMenu.speakers,
         ),
       ),
-      ListItem(
+      const ListItem(
         title: 'Spotify',
         opens: ListSpec.source(title: 'Spotify', source: SpotifyMenus.account),
       ),
+      PlayInRotor.row,
     ],
   );
 
@@ -179,6 +189,21 @@ abstract final class MenuTree {
     ],
   );
 
+  /// Settings → Similar Songs: whether similar music follows a song from
+  /// Search, and what is sent to find it.
+  static const ListSpec similarSongs = ListSpec.source(
+    title: 'Similar Songs',
+    source: _similarSongs,
+  );
+
+  /// What [similarSongs] says is sent.
+  static const String similarSongsNote =
+      'After a song from Search, similar music plays. To find it, Rotor sends '
+      "only the song's title and artist to ListenBrainz.";
+
+  static ListSource _similarSongs(BuildContext context) =>
+      const _SimilarSongsSource();
+
   /// The rows that choose the podcast speed.
   static List<ListItem> speedOptions() => <ListItem>[
     for (final PodcastSpeed speed in PodcastSpeed.values)
@@ -216,22 +241,48 @@ abstract final class MenuTree {
   static const ListSpec main = ListSpec.source(title: 'Rotor', source: _main);
 
   /// The rows of [main]. Now Playing shows only while a track is loaded.
-  static const List<ListItem> mainItems = <ListItem>[
-    ListItem(title: 'Music', opens: music),
-    ListItem(title: 'Podcasts', opens: podcasts),
-    ListItem(title: 'Stats', opens: StatsMenu.stats),
-    ListItem(title: 'Extras', opens: extras),
+  static List<ListItem> get mainItems => <ListItem>[
+    const ListItem(title: 'Music', opens: music),
+    const ListItem(title: 'Podcasts', opens: podcasts),
+    const ListItem(title: 'Stats', opens: StatsMenu.stats),
+    const ListItem(title: 'Extras', opens: extras),
     ListItem(title: 'Settings', opens: settings),
     // Starts playback, so a play marker rather than a chevron.
-    ListItem(
+    const ListItem(
       title: SpotifyMenus.shuffleSongsTitle,
       onSelect: SpotifyMenus.shuffleSongs,
       startsPlayback: true,
     ),
     // Shown only while a track is loaded.
-    ListItem(title: 'Now Playing', opens: NowPlayingSpec()),
+    const ListItem(title: 'Now Playing', opens: NowPlayingSpec()),
   ];
 
   static ListSource _main(BuildContext context) =>
       NowPlayingGateSource(mainItems, PlaybackScope.maybeOf(context));
+}
+
+/// The switch of [MenuTree.similarSongs], with the note below it. It never
+/// changes: the list screen follows the setting itself.
+class _SimilarSongsSource implements ListSource {
+  const _SimilarSongsSource();
+
+  @override
+  ListRows get value => const ListRows(
+    items: <ListItem>[
+      ListItem(title: 'After Search', toggles: BoolSetting.similarSongs),
+    ],
+    note: MenuTree.similarSongsNote,
+  );
+
+  @override
+  void request(int count) {}
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
+
+  @override
+  void dispose() {}
 }
