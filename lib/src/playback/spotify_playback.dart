@@ -596,31 +596,61 @@ class SpotifyPlayback implements Playback {
   }
 
   @override
-  Future<void> togglePlayPause() => _enqueue(
-    // An empty URI: Spotify resumes what it last played.
-    () => _withConnection(() => '', (String? started) async {
-      if (started != null) {
-        // Spotify resumed when it opened.
-        return;
-      }
-      final PlayerState? player = _state.value.player;
-      if (player == null || player.isPaused) {
-        await _remote.resume();
-      } else {
-        await _remote.pause();
-      }
-    }),
-  );
+  Future<void> togglePlayPause() => _press((String? started) async {
+    if (started != null) {
+      // Spotify resumed when it opened.
+      return;
+    }
+    final PlayerState? player = _state.value.player;
+    if (player == null || player.isPaused) {
+      await _remote.resume();
+    } else {
+      await _remote.pause();
+    }
+  });
 
   @override
-  Future<void> skipNext() => _enqueue(
-    () => _withConnection(() => '', (String? _) => _remote.skipNext()),
-  );
+  Future<void> skipNext() => _press((String? _) => _remote.skipNext());
 
   @override
-  Future<void> skipPrevious() => _enqueue(
-    () => _withConnection(() => '', (String? _) => _remote.skipPrevious()),
-  );
+  Future<void> skipPrevious() => _press((String? _) => _remote.skipPrevious());
+
+  /// Runs a button's [command]. One pressed while Rotor is in the background,
+  /// such as on a home screen widget, only runs on the connection there is:
+  /// connecting could switch to the Spotify app. If it fails, no error is
+  /// reported, as Rotor would show it later, out of place.
+  Future<void> _press(Future<void> Function(String? started) command) {
+    final bool mayConnect = switch (_lifecycle) {
+      AppLifecycleState.resumed || AppLifecycleState.inactive => true,
+      _ => false,
+    };
+    return _enqueue(
+      // An empty URI: Spotify resumes what it last played.
+      () => _withConnection(() => '', command, mayConnect: mayConnect),
+      isQuiet: !mayConnect,
+    );
+  }
+
+  /// Asks Spotify what plays now, and reports it like any player state. Only
+  /// while connected: it never connects, and reports no error.
+  Future<void> refresh() async {
+    if (_disposed || _state.value.connection != PlaybackConnection.connected) {
+      return;
+    }
+    try {
+      final PlayerState? player = await _remote.playerState();
+      if (player != null &&
+          !_disposed &&
+          _state.value.connection == PlaybackConnection.connected) {
+        _setPlayer(player);
+      }
+    } on SpotifyRemoteException catch (error) {
+      if (error.error == SpotifyRemoteError.notConnected ||
+          error.error == SpotifyRemoteError.connectionLost) {
+        _setConnection(PlaybackConnection.disconnected);
+      }
+    }
+  }
 
   @override
   Future<void> seek(Duration position) => _enqueue(
@@ -770,10 +800,14 @@ class SpotifyPlayback implements Playback {
 
   /// Runs [command] after the ones before it. Never fails: a
   /// [PlaybackError] goes to [errors], and anything else shows as
-  /// [PlayRefused]. A command queued before a connection failed is dropped.
-  /// With [isUse] false, it doesn't count as Rotor controlling the Spotify
-  /// app.
-  Future<void> _enqueue(Future<void> Function() command, {bool isUse = true}) {
+  /// [PlayRefused], unless it [isQuiet]. A command queued before a connection
+  /// failed is dropped. With [isUse] false, it doesn't count as Rotor
+  /// controlling the Spotify app.
+  Future<void> _enqueue(
+    Future<void> Function() command, {
+    bool isUse = true,
+    bool isQuiet = false,
+  }) {
     final int failedConnections = _failedConnections;
     _queuedCommands++;
     if (isUse) {
@@ -795,12 +829,16 @@ class SpotifyPlayback implements Playback {
       } on _LetGo {
         // Something else plays.
       } on PlaybackError catch (error) {
-        if (releases == _releases) {
+        if (releases == _releases && isQuiet) {
+          debugPrint(
+            'Playback: a button in the background failed: ${error.runtimeType}',
+          );
+        } else if (releases == _releases) {
           _report(error);
         }
       } on Object catch (error, stack) {
         debugPrint('Playback command failed: $error\n$stack');
-        if (releases == _releases) {
+        if (releases == _releases && !isQuiet) {
           _report(const PlayRefused());
         }
       }
@@ -818,14 +856,23 @@ class SpotifyPlayback implements Playback {
 
   /// Connects if needed, then runs [command] with what Spotify started if
   /// connecting switched to the Spotify app, or null. If the connection
-  /// turns out to be gone, connects again and runs it once more. [startUri] is what Spotify
-  /// should start if Rotor switches to it.
+  /// turns out to be gone, connects again and runs it once more. [startUri]
+  /// is what Spotify should start if Rotor switches to it. Without
+  /// [mayConnect], it fails instead of connecting.
   Future<void> _withConnection(
     String Function() startUri,
-    Future<void> Function(String? started) command,
-  ) async {
+    Future<void> Function(String? started) command, {
+    bool mayConnect = true,
+  }) async {
     final int releases = _releases;
     for (int attempt = 0; ; attempt++) {
+      if (releases != _releases) {
+        throw const _LetGo();
+      }
+      if (!mayConnect &&
+          _state.value.connection != PlaybackConnection.connected) {
+        throw const ConnectionLost();
+      }
       final String? started = await _ensureConnected(startUri, releases);
       if (releases != _releases) {
         throw const _LetGo();

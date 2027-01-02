@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/device_frame.dart';
 import 'package:rotor/src/device/device_layout.dart';
+import 'package:rotor/src/now_playing/now_playing_screen.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
@@ -90,5 +93,21 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('Music'), findsOneWidget);
     expect(tester.getSize(find.byType(ListScreen)).height, greaterThan(400));
+  });
+
+  testWidgets('RotorApp opens Now Playing once when asked from outside', (
+    WidgetTester tester,
+  ) async {
+    final StreamController<void> requests = StreamController<void>()
+      // Before the app is up, like the tap that launches it.
+      ..add(null);
+    addTearDown(requests.close);
+    await tester.pumpWidget(RotorApp(nowPlayingRequests: requests.stream));
+    await tester.pumpAndSettle();
+    expect(find.byType(NowPlayingScreen), findsOneWidget);
+
+    requests.add(null);
+    await tester.pumpAndSettle();
+    expect(find.byType(NowPlayingScreen, skipOffstage: false), findsOneWidget);
   });
 }

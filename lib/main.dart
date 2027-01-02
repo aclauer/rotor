@@ -15,6 +15,7 @@ import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/lyrics/lrclib.dart';
 import 'package:rotor/src/lyrics/lyrics_library.dart';
 import 'package:rotor/src/playback/connect_playback.dart';
+import 'package:rotor/src/playback/home_widget.dart';
 import 'package:rotor/src/playback/now_playing_activity.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/playback/playback_switch.dart';
@@ -190,6 +191,14 @@ Future<void> main() async {
     inForeground: inForeground,
     controls: spotifyApp.hasCommands,
   );
+  final MethodChannelHomeWidget homeWidget = MethodChannelHomeWidget();
+  // Kept for the app's life, like the playback it follows.
+  HomeWidgetController(
+    playback: playback,
+    widget: homeWidget,
+    loggedIn: loggedIn,
+    refresh: spotifyApp.refresh,
+  );
   // Kept for the app's life, like the account they follow.
   final AppForeground foreground = AppForeground();
   LibraryWarmer(spotify: spotify, foreground: foreground).start();
@@ -210,6 +219,7 @@ Future<void> main() async {
       battery: PluginBatterySource(),
       settings: settings,
       clickSound: clickSound,
+      nowPlayingRequests: homeWidget.taps,
     ),
   );
   // Music may play in Spotify already. Asked after the first frame, so it

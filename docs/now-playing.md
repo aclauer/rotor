@@ -164,7 +164,7 @@ The trade-offs:
 
 The Live Activity is a widget extension, `NowPlayingActivity`, with its own bundle ID per flavor: `com.andrewlauer.rotor.dev.liveactivity` and `com.andrewlauer.rotor.liveactivity` (`$(inherited).liveactivity` from `Dev.xcconfig` and `Prod.xcconfig`). That's one more App ID per flavor. A free Personal Team allows 10 new App IDs per 7 days.
 
-- Live Activities need no entitlement, only `NSSupportsLiveActivities` in Rotor's `Info.plist`.
+- Live Activities need no entitlement, only `NSSupportsLiveActivities` in Rotor's `Info.plist`. The extension's keychain group is for the [home screen widget](home-screen-widget.md#signing), which it also holds.
 - A free Personal Team signs the extension with automatic signing from the command line.
 - It can't use push notifications, so every update is local, from Rotor.
 - App Groups didn't work from the command line with the free team: the App ID gets the capability, but the profile lists no group, and the build fails with "Provisioning profile … doesn't match the entitlements file's value for the com.apple.security.application-groups entitlement." Adding the group once in Xcode's Signing & Capabilities may register it, but Rotor doesn't need it.
