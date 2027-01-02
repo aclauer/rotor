@@ -552,6 +552,29 @@ void main() {
       await stop(tester);
     });
 
+    testWidgets('no press is lost once its highlight has gone', (
+      WidgetTester tester,
+    ) async {
+      await openPlaying(tester, row: 1);
+      await choose(tester);
+      await settle(tester);
+      expect(highlighted(tester), isNull);
+      // When the highlight would have gone by itself.
+      const Duration step = Duration(milliseconds: 100);
+      for (
+        Duration waited = Duration.zero;
+        waited < UpNextPanel.highlightDelay * 1.2;
+        waited += step
+      ) {
+        await tester.pump(step);
+        final UpNextPanelState state = tester.state(find.byType(UpNextPanel));
+        expect(state.pressed.isMine, isFalse, reason: 'after $waited');
+      }
+      await choose(tester);
+      expect(panel(tester), NowPlayingPanel.artistsAndAlbum);
+      await stop(tester);
+    });
+
     testWidgets('the row says so until it plays, and the list stays', (
       WidgetTester tester,
     ) async {

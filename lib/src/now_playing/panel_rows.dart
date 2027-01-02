@@ -206,8 +206,8 @@ mixin PanelRows<T extends StatefulWidget> on State<T> {
       }
       return selected != null;
     }
-    restartHighlightTimer();
     if (next >= items.length) {
+      restartHighlightTimer();
       return false;
     }
     setState(() {
@@ -215,6 +215,7 @@ mixin PanelRows<T extends StatefulWidget> on State<T> {
       _ids = rowIds;
       _keepInView();
     });
+    restartHighlightTimer();
     highlightChanged();
     return true;
   }
@@ -222,7 +223,8 @@ mixin PanelRows<T extends StatefulWidget> on State<T> {
   /// Lets the highlight go after a rest, unless it [keepsHighlight].
   void restartHighlightTimer() {
     _highlightTimer?.cancel();
-    if (keepsHighlight ||
+    if (_selected == null ||
+        keepsHighlight ||
         (_isTouched?.value ?? false) ||
         MediaQuery.accessibleNavigationOf(context)) {
       return;
