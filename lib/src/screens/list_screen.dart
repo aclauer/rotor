@@ -477,7 +477,14 @@ class ListScreenState extends State<ListScreen> with RetryOffer<ListScreen> {
     final ListItem item = _items[_selected];
     final BoolSetting? setting = item.toggles;
     if (setting != null) {
-      _toggle(setting);
+      final Future<bool> Function(BuildContext context)? before =
+          item.beforeTurningOn;
+      if (before != null &&
+          !(RotorSettings.maybeRead(context)?[setting] ?? true)) {
+        unawaited(_turnOn(setting, before));
+      } else {
+        _toggle(setting);
+      }
       return;
     }
     final SettingChoice? choice = item.chooses;
@@ -523,6 +530,18 @@ class ListScreenState extends State<ListScreen> with RetryOffer<ListScreen> {
     HoldHint.end(context, HoldHintPlace.lists);
     onHold(context);
     return true;
+  }
+
+  /// Turns [setting] on if [before] allows it and nothing else did.
+  Future<void> _turnOn(
+    BoolSetting setting,
+    Future<bool> Function(BuildContext context) before,
+  ) async {
+    if (await before(context) &&
+        mounted &&
+        !(RotorSettings.maybeRead(context)?[setting] ?? true)) {
+      _toggle(setting);
+    }
   }
 
   /// Turns [setting] the other way, then plays one tick, which follows the

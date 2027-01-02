@@ -120,6 +120,7 @@ class ListItem {
     this._showsChevron,
     this.hidden = false,
     this.toggles,
+    this.beforeTurningOn,
     this.art,
     this.showsChoiceOf,
     this.chooses,
@@ -141,6 +142,10 @@ class ListItem {
              (opens == null && detail == null && onSelect == null),
          'A toggle row shows its setting as its detail, opens nothing and '
          'has no onSelect.',
+       ),
+       assert(
+         beforeTurningOn == null || toggles != null,
+         'Only a toggle row turns something on.',
        ),
        assert(
          showsChoiceOf == null || detail == null,
@@ -175,6 +180,7 @@ class ListItem {
     titleFirst: titleFirst,
     hidden: hidden,
     toggles: toggles,
+    beforeTurningOn: beforeTurningOn,
     art: art,
     showsChoiceOf: showsChoiceOf,
     chooses: chooses,
@@ -221,6 +227,10 @@ class ListItem {
   /// setting as its detail text, On or Off, and the center button turns it
   /// the other way, with one tick.
   final BoolSetting? toggles;
+
+  /// Called with the list screen's context before [toggles] turns on, such
+  /// as to ask for a permission. It stays off if this answers false.
+  final Future<bool> Function(BuildContext context)? beforeTurningOn;
 
   /// The row's image for the art panel, such as an album cover, or null
   /// for a menu row, which shows what's playing instead. See

@@ -14,10 +14,12 @@ import 'package:rotor/src/stats/charts/chart_screen.dart';
 import 'package:rotor/src/stats/charts/chart_views.dart';
 
 import '../test/support/phones.dart';
+import 'play_in_rotor_journeys.dart';
 import 'support/fake_catalog.dart';
 import 'support/fake_spotify.dart';
 import 'support/frame_keeper.dart';
 import 'support/rotor_robot.dart';
+import 'web_player_page.dart';
 
 /// Journeys through the whole app, against a made-up Spotify.
 ///
@@ -28,6 +30,10 @@ void main() {
   // The app draws and moves on by itself, as it does for a person.
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
   FrameKeeper.start(binding);
+
+  // First, before any app that could load a page of its own.
+  group("the web player's page", webPlayerPageTests);
+  group('Play in Rotor:', playInRotorJourneys);
 
   String nameOf(Object? track) => FakeCatalog.nameOf(track! as Json);
 
@@ -40,7 +46,7 @@ void main() {
 
   /// Plays an album and goes back to the main menu, which leaves Rotor
   /// connected to Spotify. Only then does a list without a Spotify URI, such
-  /// as search results, play on after its first song on a fresh install.
+  /// as Top 25, play on after its first song on a fresh install.
   Future<void> connect(RotorRobot rotor) async {
     await rotor.go(<String>['Music', 'Albums', 'Rain Check']);
     await rotor.waitUntil('the songs', () => rotor.rowTitles.length > 1);
@@ -354,27 +360,21 @@ void main() {
   });
 
   group('a list without a Spotify URI, picked before Rotor connects,', () {
-    /// Plays the second song found in Search, and answers the third.
-    Future<String> playFromSearch(RotorRobot rotor) async {
-      await rotor.go(<String>['Music', 'Search']);
-      await rotor.seeScreen('Search');
-      await rotor.tester.enterText(find.byType(EditableText), 'marlow');
-      await rotor.see('All Songs');
-      // Right after new results show, a press does nothing.
-      await rotor.tester.pump(SearchScreen.replacedPause);
-      await rotor.choose('All Songs');
+    /// Plays the second song of Top 25, and answers the third.
+    Future<String> playFromTop25(RotorRobot rotor) async {
+      await rotor.go(<String>['Music', 'Playlists', 'Top 25']);
       await rotor.waitUntil(
         'the songs',
-        () => rotor.title != 'Search' && rotor.rowTitles.length > 2,
+        () => rotor.rowTitles.firstOrNull?.startsWith('1. ') ?? false,
       );
       final List<String> rows = rotor.rowTitles;
       await rotor.choose(rows[1]);
-      await rotor.seeNowPlaying(rows[1]);
-      return rows[2];
+      await rotor.seeNowPlaying(rows[1].substring(3));
+      return rows[2].substring(3);
     }
 
     testWidgets('starts the chosen song', (WidgetTester tester) async {
-      await playFromSearch(await RotorRobot.install(tester));
+      await playFromTop25(await RotorRobot.install(tester));
     });
 
     // Known gap: Rotor learns the phone's Spotify device only after a first
@@ -385,7 +385,7 @@ void main() {
       WidgetTester tester,
     ) async {
       final RotorRobot rotor = await RotorRobot.install(tester);
-      await followsWith(rotor, await playFromSearch(rotor));
+      await followsWith(rotor, await playFromTop25(rotor));
     });
 
     // Known gap: with Spotify closed, the Web API doesn't find the phone,
@@ -397,7 +397,7 @@ void main() {
         tester,
         prepare: (FakeSpotify spotify) => spotify.running = false,
       );
-      await followsWith(rotor, await playFromSearch(rotor));
+      await followsWith(rotor, await playFromTop25(rotor));
     });
   });
 
@@ -525,36 +525,71 @@ void main() {
     });
   });
 
-  testWidgets('search finds songs, plays them in order and keeps the query', (
-    WidgetTester tester,
-  ) async {
-    final RotorRobot rotor = await RotorRobot.install(tester);
-    await connect(rotor);
-    await rotor.go(<String>['Music', 'Search']);
-    await rotor.seeScreen('Search');
-    await tester.enterText(find.byType(EditableText), 'marlow');
-    await rotor.see('All Songs');
-    await rotor.see('Artist');
-    // Right after new results show, a press does nothing.
-    await rotor.tester.pump(SearchScreen.replacedPause);
-    await rotor.choose('All Songs');
-    await rotor.waitUntil(
-      'the songs',
-      () => rotor.title != 'Search' && rotor.rowTitles.length > 2,
-    );
-    final List<String> rows = rotor.rowTitles;
-    await rotor.choose(rows[1]);
-    await rotor.seeNowPlaying(rows[1]);
-    await followsWith(rotor, rows[2]);
-    await rotor.home();
-    await rotor.go(<String>['Music', 'Search']);
-    await rotor.see('All Songs');
-    expect(
-      tester.widget<EditableText>(find.byType(EditableText)).controller.text,
-      'marlow',
-    );
-    expect(find.byKey(SearchScreen.fieldKey), findsOneWidget);
-  });
+  group(
+    'a song from Search plays on in its album, not with the other results,',
+    () {
+      const String query = 'lantern';
+
+      /// Searches for an artist with two albums, plays the last song but one
+      /// of the first album from all the songs found, and lets it end. Only
+      /// the last song of that album follows, though more were found.
+      Future<void> playsInAlbum(RotorRobot rotor) async {
+        final List<Json> songs = rotor.spotify.catalog.albumSongs['album1']!;
+        final String chosen = nameOf(songs[songs.length - 2]);
+        await rotor.go(<String>['Music', 'Search']);
+        await rotor.seeScreen('Search');
+        await rotor.tester.enterText(find.byType(EditableText), query);
+        await rotor.see('All Songs');
+        await rotor.see('Artist');
+        // Right after new results show, a press does nothing.
+        await rotor.tester.pump(SearchScreen.replacedPause);
+        await rotor.choose('All Songs');
+        await rotor.waitUntil(
+          'the songs',
+          () => rotor.title != 'Search' && rotor.rowTitles.length > 2,
+        );
+        await rotor.choose(chosen);
+        await rotor.seeNowPlaying(chosen);
+        expect(rotor.player.contextUri, 'spotify:album:album1');
+        expect(rotor.player.upcoming, <String>[
+          FakeCatalog.uriOf(songs[songs.length - 2]),
+          FakeCatalog.uriOf(songs.last),
+        ]);
+        await followsWith(rotor, nameOf(songs.last));
+      }
+
+      testWidgets('and Search keeps the query', (WidgetTester tester) async {
+        final RotorRobot rotor = await RotorRobot.install(tester);
+        await connect(rotor);
+        await playsInAlbum(rotor);
+        await rotor.home();
+        await rotor.go(<String>['Music', 'Search']);
+        await rotor.see('All Songs');
+        expect(
+          tester
+              .widget<EditableText>(find.byType(EditableText))
+              .controller
+              .text,
+          query,
+        );
+        expect(find.byKey(SearchScreen.fieldKey), findsOneWidget);
+      });
+
+      testWidgets('also as the first song after installing', (
+        WidgetTester tester,
+      ) async {
+        await playsInAlbum(await RotorRobot.install(tester));
+      });
+
+      testWidgets('also with Spotify closed', (WidgetTester tester) async {
+        final RotorRobot rotor = await RotorRobot.install(
+          tester,
+          prepare: (FakeSpotify spotify) => spotify.running = false,
+        );
+        await playsInAlbum(rotor);
+      });
+    },
+  );
 
   testWidgets('typing on and pressing quickly in Search never plays a song of '
       'the last search', (WidgetTester tester) async {

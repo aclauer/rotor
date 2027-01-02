@@ -1041,6 +1041,185 @@ void main() {
     });
   });
 
+  group('letting go of the Spotify app', () {
+    const PlayRequest song = PlayRequest.track('spotify:track:a');
+
+    test('disconnects, and a return does not connect again', () async {
+      await playback.play(song);
+      playback.release();
+      await Future<void>.delayed(Duration.zero);
+      expect(remote.connected, isFalse);
+      expect(playback.state.value.connection, PlaybackConnection.disconnected);
+      expect(playback.state.value.player!.isPaused, isTrue);
+
+      remote.calls.clear();
+      for (final AppLifecycleState state in const <AppLifecycleState>[
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.resumed,
+      ]) {
+        lifecycle.add(state);
+        await Future<void>.delayed(Duration.zero);
+      }
+      await Future<void>.delayed(_settle * 5);
+      expect(remote.calls, isEmpty);
+
+      await playback.play(song);
+      expect(remote.connected, isTrue);
+      expect(errors, isEmpty);
+    });
+
+    test('drops a selection that is connecting, without opening it', () async {
+      remote.connectGate = Completer<void>();
+      final Future<void> played = playback.play(song);
+      final Future<void> skipped = playback.skipNext();
+      await Future<void>.delayed(Duration.zero);
+      playback.release();
+      // The token connect fails, which otherwise opens Spotify.
+      remote
+        ..running = false
+        ..connectGate!.complete();
+      await played;
+      await skipped;
+      expect(remote.calls, isNot(contains(startsWith('authorize'))));
+      expect(remote.calls, isNot(contains(startsWith('play'))));
+      expect(errors, isEmpty);
+    });
+
+    test('pauses the music first, when asked to', () async {
+      await playback.play(song);
+      remote.report(_state('spotify:track:a'));
+      await Future<void>.delayed(Duration.zero);
+      remote.calls.clear();
+      playback.release(pauses: true);
+      await Future<void>.delayed(Duration.zero);
+      expect(remote.calls, <String>['pause', 'disconnect']);
+    });
+
+    test('pauses nothing without a connection, or when it is paused', () async {
+      playback.release(pauses: true);
+      await Future<void>.delayed(Duration.zero);
+      expect(remote.calls, isEmpty);
+      await playback.play(song);
+      remote.report(_state('spotify:track:a', paused: true));
+      await Future<void>.delayed(Duration.zero);
+      remote.calls.clear();
+      playback.release(pauses: true);
+      await Future<void>.delayed(Duration.zero);
+      expect(remote.calls, <String>['disconnect']);
+    });
+
+    test('does not wait long for a pause that is not answered', () async {
+      await playback.play(song);
+      remote.report(_state('spotify:track:a'));
+      await Future<void>.delayed(Duration.zero);
+      remote.pauseHangs = true;
+      playback.release(pauses: true);
+      await Future<void>.delayed(SpotifyPlayback.releaseTimeout * 2);
+      expect(remote.connected, isFalse);
+      expect(errors, isEmpty);
+    });
+
+    test('drops a selection whose connection comes after all', () async {
+      remote.connectGate = Completer<void>();
+      final Future<void> played = playback.play(song);
+      await Future<void>.delayed(Duration.zero);
+      playback.release();
+      remote.connectGate!.complete();
+      await played;
+      await Future<void>.delayed(Duration.zero);
+      expect(remote.calls, isNot(contains(startsWith('play'))));
+      expect(remote.connected, isFalse);
+      expect(errors, isEmpty);
+    });
+
+    test('keeps a selection made after it, while one before ends', () async {
+      const PlayRequest later = PlayRequest.track('spotify:episode:later');
+      remote.connectGate = Completer<void>();
+      final Future<void> before = playback.play(song);
+      await Future<void>.delayed(Duration.zero);
+      playback.release();
+      final Future<void> after = playback.play(later);
+      final Completer<void> gate = remote.connectGate!;
+      remote
+        ..connectGate = null
+        ..failNext['connect'] = SpotifyRemoteError.connectionFailed;
+      gate.completeError(
+        const SpotifyRemoteException(SpotifyRemoteError.connectionFailed),
+      );
+      await before;
+      await after;
+      expect(
+        remote.calls.where((String call) => call.contains('later')),
+        isNotEmpty,
+      );
+      expect(remote.calls, isNot(contains(contains('spotify:track:a'))));
+      expect(errors, isEmpty);
+    });
+
+    test('drops a selection that would connect again', () async {
+      await playback.play(song);
+      remote
+        ..calls.clear()
+        ..running = false
+        ..failNext['play'] = SpotifyRemoteError.connectionLost;
+      // Let go of once the play finds the connection gone.
+      bool released = false;
+      playback.state.addListener(() {
+        if (!released &&
+            playback.state.value.connection ==
+                PlaybackConnection.disconnected) {
+          released = true;
+          playback.release();
+        }
+      });
+      await playback.play(const PlayRequest.track('spotify:track:b'));
+      expect(released, isTrue);
+      expect(remote.calls, contains('play spotify:track:b'));
+      expect(remote.calls, isNot(contains(startsWith('authorize'))));
+      expect(errors, isEmpty);
+    });
+
+    test('is not undone by a quiet connection that ends after it', () async {
+      await playback.play(song);
+      lifecycle
+        ..add(AppLifecycleState.inactive)
+        ..add(AppLifecycleState.paused);
+      await Future<void>.delayed(Duration.zero);
+      remote
+        ..dropConnection()
+        ..connectGate = Completer<void>();
+      lifecycle.add(AppLifecycleState.resumed);
+      await Future<void>.delayed(_settle * 2);
+      playback.release();
+      remote.connectGate!.complete();
+      await Future<void>.delayed(_settle);
+      expect(playback.state.value.connection, PlaybackConnection.disconnected);
+      expect(playback.state.value.player!.isPaused, isTrue);
+      expect(remote.connected, isFalse);
+    });
+
+    test('gives up waiting for Spotify to return', () async {
+      remote
+        ..running = false
+        ..authorizes = false;
+      final Future<void> played = playback.play(song);
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+      expect(remote.isAuthorizing, isTrue);
+      playback.release();
+      await played;
+      expect(remote.isAuthorizing, isFalse);
+      expect(errors, isEmpty);
+    });
+
+    test('does nothing when it was never connected', () async {
+      playback.release();
+      await Future<void>.delayed(Duration.zero);
+      expect(remote.calls, isEmpty);
+    });
+  });
+
   group('a lost connection', () {
     test('a disconnect is shown, and the next command reconnects', () async {
       await playback.play(const PlayRequest.track('spotify:track:a'));

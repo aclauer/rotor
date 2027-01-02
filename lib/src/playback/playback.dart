@@ -273,7 +273,10 @@ sealed class PlayRequest {
   const factory PlayRequest.track(String uri, {Duration? resumeAt}) = PlayTrack;
 
   /// A playlist, album or collection ([contextUri]) from the track at
-  /// [index], its place in Spotify's list. If Spotify refuses the context,
+  /// [index], its place in Spotify's list. Null when the place isn't known:
+  /// a player that needs it plays the track on its own. With
+  /// [isIndexCertain] false, only a player that checks what it started may
+  /// go by [index]. If Spotify refuses the context,
   /// [alternativeContextUri] is tried, if given, and then the track plays on
   /// its own. [trackName] helps recognize the track when Spotify plays it
   /// under another URI (a relinked track). [queueUris] lists the track
@@ -282,7 +285,8 @@ sealed class PlayRequest {
   const factory PlayRequest.inContext({
     required String contextUri,
     required String trackUri,
-    required int index,
+    int? index,
+    bool isIndexCertain,
     String? trackName,
     String? alternativeContextUri,
     Duration? resumeAt,
@@ -354,7 +358,8 @@ final class PlayInContext extends PlayRequest {
   const PlayInContext({
     required this.contextUri,
     required this.trackUri,
-    required this.index,
+    this.index,
+    this.isIndexCertain = true,
     this.trackName,
     this.alternativeContextUri,
     this.resumeAt,
@@ -365,7 +370,14 @@ final class PlayInContext extends PlayRequest {
 
   final String contextUri;
   final String trackUri;
-  final int index;
+
+  /// The track's place in the context, or null when it isn't known.
+  final int? index;
+
+  /// Whether [index] comes from the context's own list, rather than from
+  /// what the track says about itself.
+  final bool isIndexCertain;
+
   final String? trackName;
 
   @override
@@ -395,6 +407,7 @@ final class PlayInContext extends PlayRequest {
       other.contextUri == contextUri &&
       other.trackUri == trackUri &&
       other.index == index &&
+      other.isIndexCertain == isIndexCertain &&
       other.trackName == trackName &&
       other.alternativeContextUri == alternativeContextUri &&
       other.resumeAt == resumeAt &&
@@ -407,6 +420,7 @@ final class PlayInContext extends PlayRequest {
     contextUri,
     trackUri,
     index,
+    isIndexCertain,
     trackName,
     alternativeContextUri,
     resumeAt,
