@@ -255,7 +255,10 @@ class NowPlayingActivityController {
   bool _shownControls = false;
   bool _keepaliveRunning = false;
 
-  bool _syncing = false;
+  bool _held = false;
+
+  /// The running [_sync], or null.
+  Future<void>? _syncing;
   bool _dirty = false;
   bool _disposed = false;
 
@@ -293,14 +296,30 @@ class NowPlayingActivityController {
 
   void _changed() => unawaited(_sync());
 
+  /// Ends the activity and stops the keepalive, and keeps both off until
+  /// [release]. Completes once they are off.
+  Future<void> hold() {
+    _held = true;
+    return _sync();
+  }
+
+  /// Allows the activity and the keepalive again after [hold].
+  void release() {
+    _held = false;
+    _changed();
+  }
+
   /// Brings the activity and the keepalive in line with the rules, one
   /// platform call at a time. A change while it runs makes it go again.
-  Future<void> _sync() async {
-    if (_syncing) {
+  Future<void> _sync() {
+    if (_syncing case final Future<void> running) {
       _dirty = true;
-      return;
+      return running;
     }
-    _syncing = true;
+    return _syncing = _syncAll();
+  }
+
+  Future<void> _syncAll() async {
     try {
       do {
         _dirty = false;
@@ -309,13 +328,14 @@ class NowPlayingActivityController {
         await _syncActivity();
       } while (_dirty);
     } finally {
-      _syncing = false;
+      _syncing = null;
     }
   }
 
   Future<void> _syncActivity() async {
     final PlayerState? player = _player;
-    final bool wanted = !_disposed && _loggedIn.value && _recentlyPlaying;
+    final bool wanted =
+        !_disposed && !_held && _loggedIn.value && _recentlyPlaying;
     if (!wanted || player == null) {
       if (_shown != null) {
         _shown = null;
@@ -352,6 +372,7 @@ class NowPlayingActivityController {
   Future<void> _syncKeepalive() async {
     final bool wanted =
         !_disposed &&
+        !_held &&
         _settings[BoolSetting.keepalive] &&
         _loggedIn.value &&
         _playback.state.value.connection == PlaybackConnection.connected &&
