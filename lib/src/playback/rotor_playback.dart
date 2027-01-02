@@ -626,10 +626,8 @@ class RotorPlayback implements GoesOn {
       return PlayRequest.inContext(
         contextUri: context,
         trackUri: track,
-        // Where the track is in the context isn't known. A place that can't
-        // be makes Spotify play the track on its own if it refuses the URI,
-        // rather than another track.
-        index: -1,
+        // Where the track is in the context isn't known, so it plays on its
+        // own if Spotify refuses the URI.
         trackName: name,
         resumeAt: resumeAt,
         queueUris: index < 0 ? const <String>[] : listed,
