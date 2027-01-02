@@ -9,6 +9,7 @@ import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/now_playing/now_playing_screen.dart';
 import 'package:rotor/src/screens/list_screen.dart';
+import 'package:rotor/src/screens/side_slide.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -327,6 +328,14 @@ class RotorRobot {
       await center();
     }
     expect(shown(), panel);
+    await panelSettles();
+  }
+
+  /// Waits until the panels of Now Playing have slid to their places.
+  Future<void> panelSettles() async {
+    await tester.pump();
+    await tester.pump(SideSlide.duration * 1.5);
+    await tester.pump();
   }
 
   /// Presses the center button [times] in a row, without waiting for what it

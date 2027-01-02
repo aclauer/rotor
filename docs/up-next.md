@@ -72,7 +72,7 @@ Spotify puts the song after the ones the user queued before it, and has no way t
 ## Tests
 
 - `test/spotify/spotify_queue_test.dart`: reading the answer, entries that can't be shown, a filled-up list, and nothing loaded.
-- `test/now_playing/up_next_test.dart` drives the app with `FakeQueuePlayer`: the panel and its dots, the highlight, a 320 pt phone in both text sizes, new songs, late, wrong and failed answers, choosing a song and everything that stops it, songs added, episodes, being covered or in the background, the screen reader, and golden images.
+- `test/now_playing/up_next_test.dart` drives the app with `FakeQueuePlayer`: the panel and its name, the highlight, a 320 pt phone in both text sizes, new songs, late, wrong and failed answers, choosing a song and everything that stops it, songs added, episodes, being covered or in the background, the screen reader, and golden images.
 - `test/now_playing/up_next_jump_test.dart`: which songs the user queued, and which ways there are to start one, best first.
 - `test/now_playing/up_next_start_test.dart`: what is heard on a made-up web player with realistic timings (`FakeWebSpotify`), on a slow connection, shuffled, with songs Spotify can't play, a changed playlist, songs the user queued, a wrong song that starts, skips that get lost, and with similar songs about to follow.
 - `test/library/add_to_up_next_test.dart`: the row, the confirmation, pressing it several times, errors, and leaving meanwhile.

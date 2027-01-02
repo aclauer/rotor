@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
@@ -16,8 +17,9 @@ import 'package:rotor/src/lyrics/lyrics_panel.dart';
 import 'package:rotor/src/navigation/wheel_router.dart';
 import 'package:rotor/src/now_playing/album_art.dart';
 import 'package:rotor/src/now_playing/artists_and_album_panel.dart';
-import 'package:rotor/src/now_playing/page_dots.dart';
 import 'package:rotor/src/now_playing/panel_rows.dart';
+import 'package:rotor/src/now_playing/panel_slide.dart';
+import 'package:rotor/src/now_playing/panel_tabs.dart';
 import 'package:rotor/src/now_playing/progress_bar.dart';
 import 'package:rotor/src/now_playing/scrolling_names.dart';
 import 'package:rotor/src/now_playing/shuffle_icon.dart';
@@ -38,16 +40,20 @@ import 'package:rotor/src/theme/rotor_theme.dart';
 /// What the panel under the progress bar shows, in the order the center
 /// button goes through them.
 enum NowPlayingPanel {
-  none(value: 'none', label: 'Panel closed'),
-  upNext(value: 'up_next', label: 'Up Next', share: 1 / 3),
+  none(value: 'none', label: 'Panel closed', tab: null),
+  upNext(value: 'up_next', label: 'Up Next', tab: 'Up Next'),
   artistsAndAlbum(
     value: 'artists_and_album',
     label: 'Artists and Album',
-    share: 1 / 3,
+    tab: 'Album',
   ),
-  lyrics(value: 'lyrics', label: 'Lyrics', share: 1 / 3);
+  lyrics(value: 'lyrics', label: 'Lyrics', tab: 'Lyrics');
 
-  const NowPlayingPanel({required this.value, required this.label, this.share});
+  const NowPlayingPanel({
+    required this.value,
+    required this.label,
+    required this.tab,
+  });
 
   /// The text it's saved as.
   final String value;
@@ -55,11 +61,14 @@ enum NowPlayingPanel {
   /// What a screen reader calls it.
   final String label;
 
-  /// The share of the screen's height below the title bar it takes, with the
-  /// dots, while the cover grows into the rest. It's rounded up to whole rows
-  /// where that costs the cover next to nothing. [artistsAndAlbum] takes less
-  /// when its rows need less. Null when nothing shows.
-  final double? share;
+  /// Its name in the row of tabs, or null for none.
+  final String? tab;
+
+  /// The share of the screen's height below the title bar an open panel takes,
+  /// with its tabs, while the cover grows into the rest. It's rounded up to
+  /// whole rows where that costs the cover next to nothing. It's the same for
+  /// all, so the song stays where it is as one changes to another.
+  static const double share = 1 / 3;
 }
 
 /// The Now Playing screen: the cover, title, artist and album of what
@@ -199,7 +208,7 @@ class NowPlayingScreen extends StatefulWidget {
 /// The state of a [NowPlayingScreen]. Public so tests can read what it
 /// shows.
 class NowPlayingScreenState extends State<NowPlayingScreen>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   Playback? _playback;
   PlayerState? _player;
   late final Ticker _ticker = createTicker((_) => _tick());
@@ -216,10 +225,26 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   bool _scrubbing = false;
   NowPlayingPanel _panel = NowPlayingPanel.none;
   bool _hasReadPanel = false;
-  final GlobalKey<LyricsPanelState> _lyrics = GlobalKey<LyricsPanelState>();
-  final GlobalKey<UpNextPanelState> _upNext = GlobalKey<UpNextPanelState>();
-  final GlobalKey<ArtistsAndAlbumPanelState> _links =
+  // New ones each time the panel changes, so that one that is chosen again
+  // while it still slides out starts over, as it does later.
+  GlobalKey<LyricsPanelState> _lyrics = GlobalKey<LyricsPanelState>();
+  GlobalKey<UpNextPanelState> _upNext = GlobalKey<UpNextPanelState>();
+  GlobalKey<ArtistsAndAlbumPanelState> _links =
       GlobalKey<ArtistsAndAlbumPanelState>();
+
+  void _renewPanels() {
+    _lyrics = GlobalKey<LyricsPanelState>();
+    _upNext = GlobalKey<UpNextPanelState>();
+    _links = GlobalKey<ArtistsAndAlbumPanelState>();
+    _lyricsPanel = null;
+    _upNextPanel = null;
+    _linksPanel = null;
+  }
+
+  late final PanelSlide<NowPlayingPanel> _slide = PanelSlide<NowPlayingPanel>(
+    vsync: this,
+    onSettled: () => setState(() {}),
+  );
   Timer? _seekTimer;
   Timer? _idleTimer;
   Timer? _settleTimer;
@@ -259,10 +284,18 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   /// Spotify's queue, or null while logged out or without one.
   SpotifyQueue? get _queue => _spotify?.queue;
 
+  // Only the panel chosen takes the wheel and the center button. One that is
+  // still sliding out doesn't.
+  UpNextPanelState? get _liveUpNext =>
+      panel == NowPlayingPanel.upNext ? _upNext.currentState : null;
+  ArtistsAndAlbumPanelState? get _liveLinks =>
+      panel == NowPlayingPanel.artistsAndAlbum ? _links.currentState : null;
+  LyricsPanelState? get _liveLyrics =>
+      panel == NowPlayingPanel.lyrics ? _lyrics.currentState : null;
+
   /// The panel whose rows the wheel moves through, while it has any.
   PanelRows<StatefulWidget>? get _rows {
-    final PanelRows<StatefulWidget>? rows =
-        _upNext.currentState ?? _links.currentState;
+    final PanelRows<StatefulWidget>? rows = _liveUpNext ?? _liveLinks;
     return (rows?.hasRows ?? false) ? rows : null;
   }
 
@@ -274,7 +307,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
 
   /// The lyrics, while the wheel scrolls them rather than the song.
   LyricsPanelState? get _scrolledLyrics {
-    final LyricsPanelState? lyrics = _lyrics.currentState;
+    final LyricsPanelState? lyrics = _liveLyrics;
     return (lyrics?.scrolls ?? false) ? lyrics : null;
   }
 
@@ -324,6 +357,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     _settleTimer?.cancel();
     _startTimer?.cancel();
     _ticker.dispose();
+    _slide.dispose();
     _fraction.dispose();
     _shownPosition.dispose();
     super.dispose();
@@ -554,7 +588,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   /// it did.
   bool _hold() {
     // The options of the row highlighted in Up Next, if there is one.
-    final bool? held = _upNext.currentState?.hold(context);
+    final bool? held = _liveUpNext?.hold(context);
     if (held != null) {
       return held;
     }
@@ -588,9 +622,9 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
   void _select() {
     if (_scrubbing) {
       _endScrub();
-    } else if (_upNext.currentState?.select() ?? false) {
+    } else if (_liveUpNext?.select() ?? false) {
       // The highlighted song plays, or the press came too late for it.
-    } else if (_links.currentState?.select() ?? false) {
+    } else if (_liveLinks?.select() ?? false) {
       // The highlighted artist or album opens, or the press came too late.
     } else if (_hasPanels && _panels.length > 1) {
       final List<NowPlayingPanel> panels = _panels;
@@ -648,6 +682,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     final PlayerState? player = _player;
     if (panel != _builtPanel) {
       _builtPanel = panel;
+      _renewPanels();
       // The panel before is still there during this build, and what the wheel
       // does and reads comes from the one that is there.
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -811,7 +846,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
       // Two things moving at once would pull the eyes from the words.
       still:
           panel == NowPlayingPanel.lyrics &&
-          (_lyrics.currentState?.follows(player) ?? false),
+          (_liveLyrics?.follows(player) ?? false),
       names: <ScrollingName>[
         ScrollingName(
           player.trackName,
@@ -841,210 +876,461 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
         // Only read by the ticker, so no rebuild.
         _barWidth = width * MediaQuery.devicePixelRatioOf(context);
         final bool isOpen = panel != NowPlayingPanel.none;
-        final double height =
-            constraints.maxHeight - (panels.length > 1 ? PageDots.height : 0);
-        // The cover never crowds out the progress bar on a short screen, nor
-        // an open panel, down to a cover as high as the details beside it.
-        double art = math.min(
-          width * NowPlayingScreen.artFraction,
-          height - 90,
+        final List<NowPlayingPanel> tabs = panels.sublist(1);
+        // The tabs, and the line above them.
+        final double tabsHeight = tabs.isEmpty ? 0 : PanelTabs.height + 1;
+        final double height = constraints.maxHeight - tabsHeight;
+        final ({SongRoom room, _NameLines lines, double names}) fit = _fit(
+          context,
+          player,
+          panel: panel,
+          width: width,
+          height: height,
+          screenHeight: constraints.maxHeight,
+          showsArt: showsArt,
         );
-        // What the cover can't take is spread over the gaps, up to a limit.
-        double spare = 0;
-        final double? share = panel.share;
-        final double row = theme.listRowHeight;
-        // The height of the artists and the album, in whole rows.
-        double? links;
-        int linkRows(double room) => math.min(
-          math.max(
-            1,
-            _links.currentState?.rowCount(player) ??
-                ArtistsAndAlbumPanel.rowsAtFirst(player, _songLookup),
-          ),
-          math.max(1, ListScreen.rowsThatFit(room, row)),
+        final Object look = (constraints, theme, showsArt);
+        _slide.aim(
+          isOpen ? panel : null,
+          tab: isOpen ? tabs.indexOf(panel) : 0,
+          room: isOpen
+              ? fit.room
+              // What closes keeps its height on the way down.
+              : SongRoom(
+                  art: fit.room.art,
+                  spare: 0,
+                  panel: _slide.panelHeight,
+                ),
+          // Only for what the user sees change, not for another layout.
+          animate:
+              look == _look &&
+              !MediaQuery.disableAnimationsOf(context) &&
+              !MediaQuery.reduceMotionOf(context),
         );
-        if (share != null && showsArt) {
-          // Everything but the cover, the spare and the panel: the gaps, the
-          // bar, the times and the divider.
-          final double around =
-              12 +
-              10 +
-              theme.progressBarHeight * 2 +
-              2 +
-              _textHeight(context, theme.progressTimeTextStyle) +
-              6 +
-              1;
-          void fit(double room) {
-            art = math.min(
-              math.max(room, row * 2.4),
-              width * NowPlayingScreen.largeArtFraction,
-            );
-            spare = (room - art).clamp(0, 24);
-          }
-
-          double left() => height - around - art - spare;
-
-          fit(constraints.maxHeight * (1 - share) - around);
-          // A hair more than whole rows, so rounding never costs one.
-          final double missing = (left() / row).ceil() * row + 0.1 - left();
-          if (missing <= row / 3 && missing <= spare + row / 8) {
-            final double fromSpare = math.min(missing, spare);
-            spare -= fromSpare;
-            art -= missing - fromSpare;
-          }
-          if (panel == NowPlayingPanel.artistsAndAlbum) {
-            links = row * linkRows(left());
-            fit(height - links - around);
-          } else if (panel == NowPlayingPanel.lyrics) {
-            final double lines =
-                _lyrics.currentState?.leastHeight(
-                  context,
-                  player,
-                  constraints.maxWidth,
-                ) ??
-                0;
-            if (lines > left()) {
-              fit(height - lines - around);
-            }
-          }
-        } else if (panel == NowPlayingPanel.artistsAndAlbum) {
-          links = row * linkRows(constraints.maxHeight * share! - 1);
-        }
-        art = math.max(0, art);
-        _NameLines nameLines = (
-          title: isOpen && art < theme.listRowHeight * 3.4 ? 1 : 2,
-          artist: 1,
-          album: 1,
-        );
-        if (share != null && art > theme.listRowHeight * 3.4) {
-          // Beside a large cover, names have less width and more height. The
-          // first of these that fits it.
-          const List<_NameLines> choices = <_NameLines>[
-            (title: 3, artist: 2, album: 2),
-            (title: 3, artist: 2, album: 1),
-            (title: 2, artist: 2, album: 1),
-          ];
-          nameLines = choices.firstWhere(
-            (_NameLines lines) =>
-                _namesHeight(context, <(String, TextStyle, int)>[
-                  (player.trackName, theme.nowPlayingTitleStyle, lines.title),
-                  (labels.artist, theme.nowPlayingArtistStyle, lines.artist),
-                  (labels.album, theme.nowPlayingAlbumStyle, lines.album),
-                ], width - art - 12) <=
-                art,
-            orElse: () => (title: 2, artist: 1, album: 1),
-          );
-        }
-        final Widget about = details(nameLines);
-        final Widget track = Padding(
-          padding: EdgeInsets.fromLTRB(
-            NowPlayingScreen.margin,
-            isOpen ? 12 + spare / 3 : 0,
-            NowPlayingScreen.margin,
-            isOpen ? 6 + spare / 3 : 0,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              if (showsArt && art > 0)
-                Row(
-                  children: <Widget>[
-                    SizedBox.square(
-                      key: NowPlayingScreen.artKey,
-                      dimension: art,
-                      child: AlbumArt(imageRef: player.imageRef),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(child: about),
-                  ],
-                )
-              else
-                about,
-              SizedBox(height: isOpen ? 10 + spare / 3 : 18),
-              ProgressBar(
-                key: NowPlayingScreen.progressKey,
-                fraction: _fraction,
-                scrubbing: _scrubbing,
-              ),
-              const SizedBox(height: 2),
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      TrackProgress.elapsedText(_position),
-                      key: NowPlayingScreen.elapsedKey,
-                      textScaler: TextScaler.noScaling,
-                      style: theme.progressTimeTextStyle,
-                    ),
-                  ),
-                  if (player.isShuffling ?? false)
-                    ShuffleIcon(
-                      color: theme.progressTimeTextStyle.color!,
-                      // As high as the digits beside it.
-                      height: theme.progressTimeTextStyle.fontSize! * 0.7,
-                    ),
-                  Expanded(
-                    child: Text(
-                      TrackProgress.remainingText(_position, player.duration),
-                      key: NowPlayingScreen.remainingKey,
-                      textAlign: TextAlign.end,
-                      textScaler: TextScaler.noScaling,
-                      style: theme.progressTimeTextStyle,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        _look = look;
+        final PanelPage<NowPlayingPanel>? current = _slide.current;
+        current?.child = switch (current.panel) {
+          NowPlayingPanel.none => null,
+          NowPlayingPanel.upNext => _upNextPanelFor(_queue!),
+          NowPlayingPanel.artistsAndAlbum => _linksPanelFor(player),
+          NowPlayingPanel.lyrics => _lyricsPanelFor(player),
+        };
+        final Widget pages = Stack(
+          clipBehavior: Clip.none,
           children: <Widget>[
-            Expanded(
-              child: Column(
-                mainAxisAlignment: isOpen
-                    ? MainAxisAlignment.start
-                    : MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  // Rows that need little room leave the rest around the song.
-                  if (links == null)
-                    track
-                  else
-                    Expanded(child: Center(child: track)),
-                  if (isOpen)
-                    Container(height: 1, color: theme.titleBarDividerColor),
-                  if (links != null)
-                    SizedBox(height: links, child: _linksPanelFor(player))
-                  else if (isOpen)
-                    Expanded(
-                      // Its own layer: the gliding lines mustn't repaint the
-                      // rest of the screen.
-                      child: RepaintBoundary(
-                        child: panel == NowPlayingPanel.upNext
-                            ? _upNextPanelFor(_queue!)
-                            : _lyricsPanelFor(player),
-                      ),
+            for (final PanelPage<NowPlayingPanel> page in _slide.pages)
+              Positioned(
+                key: ValueKey<int>(page.place),
+                top: 0,
+                left: 0,
+                right: 0,
+                height: page.height,
+                child: _slide.move(
+                  page,
+                  // One sliding out stands still, and isn't there any more for
+                  // a screen reader.
+                  TickerMode(
+                    enabled: page == current,
+                    child: ExcludeSemantics(
+                      excluding: page != current,
+                      // Its own layer: neither the slide nor the gliding lines
+                      // may repaint the rest.
+                      child: RepaintBoundary(child: page.child),
                     ),
-                ],
-              ),
-            ),
-            if (panels.length > 1)
-              PageDots(
-                count: panels.length,
-                index: panels.indexOf(panel),
-                label: panel.label,
+                  ),
+                ),
               ),
           ],
+        );
+        final Widget about = details(fit.lines);
+        if (showsArt) {
+          _layNames(
+            player,
+            // Laid out once, in the room they end up with.
+            (child: about, width: width - fit.room.art - 12, height: fit.names),
+            fades: _slide.isMoving,
+          );
+        }
+        Widget? song;
+        PanelPose? built;
+        return AnimatedBuilder(
+          animation: _slide.animation,
+          builder: (BuildContext context, _) {
+            final PanelPose pose = _slide.pose;
+            if (song == null ||
+                built?.room != pose.room ||
+                built?.open != pose.open) {
+              song = _song(
+                player,
+                theme,
+                pose,
+                about: about,
+                showsArt: showsArt,
+              );
+              built = pose;
+            }
+            return Stack(
+              clipBehavior: Clip.hardEdge,
+              children: <Widget>[
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: height,
+                  child: CustomSingleChildLayout(
+                    delegate: _SongPlace(pose.open),
+                    child: song,
+                  ),
+                ),
+                if (tabs.isNotEmpty)
+                  Positioned(
+                    top: height - pose.open * pose.room.panel,
+                    left: 0,
+                    right: 0,
+                    height: tabsHeight + pose.room.panel,
+                    child: RepaintBoundary(
+                      child: ColoredBox(
+                        color: theme.screenBackground,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            Container(
+                              height: 1,
+                              color: theme.titleBarDividerColor,
+                            ),
+                            PanelTabs(
+                              names: <String>[
+                                for (final NowPlayingPanel panel in tabs)
+                                  panel.tab!,
+                              ],
+                              position: pose.tab,
+                              emphasis: pose.open,
+                              label: isOpen
+                                  ? '${panel.label}, '
+                                        '${tabs.indexOf(panel) + 1} '
+                                        'of ${tabs.length}'
+                                  : panel.label,
+                            ),
+                            Expanded(child: ClipRect(child: pages)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
         );
       },
     );
   }
+
+  // The size and the looks the screen was last laid out for.
+  Object? _look;
+
+  /// How the cover and [panel] share the [screenHeight], of which [height] is
+  /// left for them and what's around the cover, and how many lines the names
+  /// get beside it.
+  ({SongRoom room, _NameLines lines, double names}) _fit(
+    BuildContext context,
+    PlayerState player, {
+    required NowPlayingPanel panel,
+    required double width,
+    required double height,
+    required double screenHeight,
+    required bool showsArt,
+  }) {
+    final RotorTheme theme = RotorTheme.of(context);
+    final ({String artist, String album}) labels = NowPlayingScreen.labelsOf(
+      player,
+    );
+    double namesHeight(_NameLines lines, double width) =>
+        _namesHeight(context, <(String, TextStyle, int)>[
+          (player.trackName, theme.nowPlayingTitleStyle, lines.title),
+          (labels.artist, theme.nowPlayingArtistStyle, lines.artist),
+          (labels.album, theme.nowPlayingAlbumStyle, lines.album),
+        ], width);
+    if (panel == NowPlayingPanel.none) {
+      const _NameLines lines = (title: 2, artist: 1, album: 1);
+      // The cover never crowds out the progress bar on a short screen.
+      final double art = showsArt
+          ? math.max(
+              0,
+              math.min(width * NowPlayingScreen.artFraction, height - 90),
+            )
+          : 0;
+      return (
+        room: SongRoom(art: art, spare: 0, panel: 0),
+        lines: lines,
+        names: namesHeight(lines, width - art - 12),
+      );
+    }
+    final double row = theme.listRowHeight;
+    // Everything but the cover, the spare and the panel: the gaps, the bar and
+    // the times.
+    final double around =
+        _topGap +
+        _barGap +
+        theme.progressBarHeight * 2 +
+        _timesGap +
+        _textHeight(context, theme.progressTimeTextStyle) +
+        _bottomGap;
+    if (!showsArt) {
+      const _NameLines lines = (title: 2, artist: 1, album: 1);
+      final double names = namesHeight(lines, width);
+      return (
+        room: SongRoom(
+          art: 0,
+          spare: 0,
+          panel: math.max(row, height - around - names),
+        ),
+        lines: lines,
+        names: names,
+      );
+    }
+    // What the cover can't take is spread over the gaps, up to a limit.
+    late double art;
+    late double spare;
+    void fit(double room) {
+      art = math.min(
+        math.max(room, row * 2.4),
+        width * NowPlayingScreen.largeArtFraction,
+      );
+      spare = (room - art).clamp(0, 24);
+    }
+
+    double left() => height - around - art - spare;
+
+    fit(screenHeight * (1 - NowPlayingPanel.share) - around);
+    // A hair more than whole rows, so rounding never costs one.
+    final double missing = (left() / row).ceil() * row + 0.1 - left();
+    if (missing <= row * 0.4 && missing <= spare + row * 0.3) {
+      final double fromSpare = math.min(missing, spare);
+      spare -= fromSpare;
+      art -= missing - fromSpare;
+    }
+    if (panel == NowPlayingPanel.lyrics) {
+      final double lines =
+          _liveLyrics?.leastHeight(
+            context,
+            player,
+            width + NowPlayingScreen.margin * 2,
+          ) ??
+          0;
+      if (lines > left()) {
+        fit(height - lines - around);
+      }
+    }
+    _NameLines lines = (title: art < row * 3.4 ? 1 : 2, artist: 1, album: 1);
+    if (art > row * 3.4) {
+      // Beside a large cover, names have less width and more height. The first
+      // of these that fits it.
+      const List<_NameLines> choices = <_NameLines>[
+        (title: 3, artist: 2, album: 2),
+        (title: 3, artist: 2, album: 1),
+        (title: 2, artist: 2, album: 1),
+      ];
+      lines = choices.firstWhere(
+        (_NameLines lines) => namesHeight(lines, width - art - 12) <= art,
+        orElse: () => (title: 2, artist: 1, album: 1),
+      );
+    }
+    return (
+      room: SongRoom(art: art, spare: spare, panel: left()),
+      lines: lines,
+      names: namesHeight(lines, width - art - 12),
+    );
+  }
+
+  // The names beside the cover, each with an ID it keeps. While the panel opens
+  // or closes, they may have to break into other lines: then the ones before
+  // are there too, and fade out before the new ones fade in, as two texts in
+  // one place can't be read.
+  List<(int, _Names)> _names = const <(int, _Names)>[];
+  String? _namesOf;
+
+  // How far the fade is: from -1, with only the ones before, over 0, with
+  // none, to 1. Each slide goes on from where the last one left it.
+  double _namesAt = 1;
+  double _namesFrom = 1;
+  Object? _namesSlide;
+  int _namesId = 0;
+
+  void _layNames(PlayerState player, _Names names, {required bool fades}) {
+    final (int, _Names)? last = _names.lastOrNull;
+    final bool isSameSong = _namesOf == player.trackUri;
+    _namesOf = player.trackUri;
+    final bool isNewSlide = _namesSlide != _slide.animation;
+    _namesSlide = _slide.animation;
+    if (last == null || !isSameSong || !fades) {
+      _names = <(int, _Names)>[(last?.$1 ?? _namesId, names)];
+      _namesAt = _namesFrom = 1;
+      return;
+    }
+    if (isNewSlide) {
+      _namesFrom = _namesAt;
+    }
+    final (int, _Names) first = _names.first;
+    if (last.$2.height == names.height) {
+      _names = <(int, _Names)>[if (_names.length > 1) first, (last.$1, names)];
+      return;
+    }
+    if (_names.length > 1 && first.$2.height == names.height) {
+      // Back to the ones before.
+      _names = <(int, _Names)>[last, (first.$1, names)];
+      _namesFrom = -_namesAt;
+    } else if (_namesAt > 0) {
+      _names = <(int, _Names)>[last, (++_namesId, names)];
+      _namesFrom = -_namesAt;
+    } else {
+      // The last ones never showed.
+      _names = <(int, _Names)>[first, (++_namesId, names)];
+      _namesFrom = _namesAt;
+    }
+    _namesAt = _namesFrom;
+  }
+
+  Widget _namesLayer(int id, _Names names) {
+    final bool isCurrent = id == _names.last.$1;
+    _namesAt = _namesFrom + (1 - _namesFrom) * _slide.progress;
+    final double shown = (isCurrent ? _namesAt : -_namesAt).clamp(0, 1);
+    return TickerMode(
+      key: ValueKey<int>(id),
+      enabled: isCurrent,
+      child: ExcludeSemantics(
+        excluding: !isCurrent,
+        child: Opacity(
+          opacity: shown,
+          child: OverflowBox(
+            fit: OverflowBoxFit.deferToChild,
+            alignment: Alignment.centerLeft,
+            minWidth: names.width,
+            maxWidth: names.width,
+            child: names.child,
+          ),
+        ),
+      ),
+    );
+  }
+
+  // The gaps around the song with a panel open, and the one above the bar and
+  // below it. The closed screen only has the one above the bar.
+  static const double _topGap = 12;
+  static const double _barGap = 10;
+  static const double _closedBarGap = 18;
+  static const double _timesGap = 2;
+  static const double _bottomGap = 6;
+
+  /// The cover, [about] beside it, the bar and the times, as [pose] has them.
+  /// Unless it [showsArt], there's no cover.
+  Widget _song(
+    PlayerState player,
+    RotorTheme theme,
+    PanelPose pose, {
+    required Widget about,
+    required bool showsArt,
+  }) {
+    double gap(double closed, double open) =>
+        closed + (open + pose.room.spare / 3 - closed) * pose.open;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        NowPlayingScreen.margin,
+        gap(0, _topGap),
+        NowPlayingScreen.margin,
+        gap(0, _bottomGap),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          if (showsArt && pose.room.art > 0)
+            Row(
+              children: <Widget>[
+                SizedBox.square(
+                  key: NowPlayingScreen.artKey,
+                  dimension: pose.room.art,
+                  child: AlbumArt(imageRef: player.imageRef),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    alignment: Alignment.centerLeft,
+                    children: <Widget>[
+                      for (final (int id, _Names names) in _names)
+                        _namesLayer(id, names),
+                    ],
+                  ),
+                ),
+              ],
+            )
+          else
+            about,
+          SizedBox(height: gap(_closedBarGap, _barGap)),
+          ProgressBar(
+            key: NowPlayingScreen.progressKey,
+            fraction: _fraction,
+            scrubbing: _scrubbing,
+          ),
+          const SizedBox(height: _timesGap),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  TrackProgress.elapsedText(_position),
+                  key: NowPlayingScreen.elapsedKey,
+                  textScaler: TextScaler.noScaling,
+                  style: theme.progressTimeTextStyle,
+                ),
+              ),
+              if (player.isShuffling ?? false)
+                ShuffleIcon(
+                  color: theme.progressTimeTextStyle.color!,
+                  // As high as the digits beside it.
+                  height: theme.progressTimeTextStyle.fontSize! * 0.7,
+                ),
+              Expanded(
+                child: Text(
+                  TrackProgress.remainingText(_position, player.duration),
+                  key: NowPlayingScreen.remainingKey,
+                  textAlign: TextAlign.end,
+                  textScaler: TextScaler.noScaling,
+                  style: theme.progressTimeTextStyle,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Puts the song in the middle while the panel is closed, and at the top once
+/// it's [open].
+class _SongPlace extends SingleChildLayoutDelegate {
+  const _SongPlace(this.open);
+
+  final double open;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints.tightFor(width: constraints.maxWidth)
+          .copyWith(maxHeight: double.infinity);
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) =>
+      Offset(0, math.max(0, size.height - childSize.height) / 2 * (1 - open));
+
+  @override
+  bool shouldRelayout(_SongPlace oldDelegate) => open != oldDelegate.open;
 }
 
 /// The most lines each name gets beside the cover.
 typedef _NameLines = ({int title, int artist, int album});
+
+/// The names as laid out in a width, and how high that makes them.
+typedef _Names = ({Widget child, double width, double height});
 
 class _Empty extends StatelessWidget {
   const _Empty();
