@@ -131,6 +131,9 @@ class RotorRobot {
   Future<void> relaunch() async {
     await tester.pumpWidget(const SizedBox.shrink());
     await host.settle();
+    // Quitting ends both. Only now does the app say nothing more about them.
+    activity = null;
+    keepaliveRuns = false;
     await _open();
   }
 

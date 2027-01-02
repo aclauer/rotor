@@ -215,6 +215,7 @@ void main() {
       spotifyApp: spotifyApp,
       releaseSpotifyApp: ({required bool pauses}) =>
           steps.add('${pauses ? 'pause and ' : ''}release Spotify'),
+      showSpotifyApp: () async => steps.add('show Spotify'),
       rotor: RotorPlayback(
         player: page,
         web: web,
@@ -1056,6 +1057,18 @@ void main() {
     expect(await playback.fetchImage('https://example.com/x'), hasLength(1));
   });
 
+  testLoggedIn('what plays in the Spotify app is only asked for while it is in '
+      'charge', () async {
+    steps.clear();
+    await playback.showWhatPlays();
+    expect(steps, isNot(contains('show Spotify')));
+
+    settings.set(BoolSetting.playInRotor, false);
+    await pass(const Duration(seconds: 1));
+    await playback.showWhatPlays();
+    expect(steps, contains('show Spotify'));
+  });
+
   testLoggedIn('with the real Live Activity controller, nothing runs beside '
       'the page', () async {
     final FakeNowPlayingActivity activity = FakeNowPlayingActivity();
@@ -1084,6 +1097,7 @@ void main() {
       settings: settings,
       loggedIn: yes,
       inForeground: yes,
+      controls: yes,
     );
     final Timer checks = Timer.periodic(
       const Duration(milliseconds: 1),
