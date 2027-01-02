@@ -46,6 +46,9 @@ class FakePlayer {
   /// What the queue holds from the current song on.
   List<String> get upcoming => _queue.skip(_index).toList();
 
+  /// The song before the current one in the queue, if any.
+  String? get previousUri => _index > 0 ? _queue[_index - 1] : null;
+
   Json? get current => _queue.isEmpty ? null : catalog.tracks[_queue[_index]];
 
   String? get currentName => current?['name'] as String?;
@@ -121,11 +124,13 @@ class FakePlayer {
     _moveTo(_startOf(current));
   }
 
-  void previous() {
+  /// Goes back a song. With [restarts], one that has played for a while
+  /// starts over instead.
+  void previous({bool restarts = true}) {
     if (_queue.isEmpty) {
       return;
     }
-    if (position < restartsAfter && _index > 0) {
+    if ((!restarts || position < restartsAfter) && _index > 0) {
       _leave();
       _index--;
     }
