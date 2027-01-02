@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import 'package:rotor/src/battery/battery.dart';
@@ -12,6 +14,7 @@ import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/menu/menu_tree.dart';
 import 'package:rotor/src/navigation/device_shell.dart';
 import 'package:rotor/src/navigation/screen_stack.dart';
+import 'package:rotor/src/playback/counted_playback.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/screens/clock_screen.dart';
 import 'package:rotor/src/screens/screen_route.dart';
@@ -38,6 +41,7 @@ class RotorApp extends StatefulWidget {
     this.battery,
     this.lyrics,
     this.stopwatch,
+    this.nowPlayingRequests,
     super.key,
   });
 
@@ -83,6 +87,10 @@ class RotorApp extends StatefulWidget {
   /// its logs in [settings]. Read once, like [settings].
   final RotorStopwatch? stopwatch;
 
+  /// Asks to open Now Playing from outside the app, such as a tap on the
+  /// home screen widget. Read once, like [settings].
+  final Stream<void>? nowPlayingRequests;
+
   @override
   State<RotorApp> createState() => _RotorAppState();
 }
@@ -95,6 +103,8 @@ class _RotorAppState extends State<RotorApp> {
   late WheelFeedback _feedback;
   late final RotorStopwatch _stopwatch;
   BatteryMonitor? _battery;
+  CountedPlayback? _playback;
+  StreamSubscription<void>? _nowPlayingRequests;
 
   @override
   void initState() {
@@ -104,9 +114,31 @@ class _RotorAppState extends State<RotorApp> {
     _feedback = _createFeedback();
     _stopwatch = widget.stopwatch ?? RotorStopwatch(settings: _settings);
     _battery = _createBatteryMonitor();
+    _playback = _createPlayback();
+    // After the first frame, when there's a navigator to open it on.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _nowPlayingRequests = widget.nowPlayingRequests?.listen(
+          (_) => _openNowPlaying(),
+        );
+      }
+    });
     // Loads the clock's date formats after the first frame, so opening
     // Clock doesn't stutter and startup isn't slower.
     WidgetsBinding.instance.addPostFrameCallback((_) => warmUpClockFormats());
+  }
+
+  /// Opens Now Playing over the current screen, unless it's already there.
+  void _openNowPlaying() {
+    final Route<Object?>? top = _screens.top;
+    if (top is ScreenRoute && top.spec is NowPlayingSpec) {
+      return;
+    }
+    unawaited(
+      _navigatorKey.currentState?.push(
+        ScreenRoute<void>(const NowPlayingSpec()),
+      ),
+    );
   }
 
   WheelFeedback _createFeedback() => WheelFeedback(
@@ -114,6 +146,11 @@ class _RotorAppState extends State<RotorApp> {
     haptics: widget.haptics,
     sound: widget.clickSound,
   );
+
+  CountedPlayback? _createPlayback() => switch (widget.playback) {
+    final Playback playback => CountedPlayback(playback),
+    null => null,
+  };
 
   BatteryMonitor? _createBatteryMonitor() {
     final BatterySource? source = widget.battery;
@@ -127,6 +164,9 @@ class _RotorAppState extends State<RotorApp> {
         oldWidget.clickSound != widget.clickSound) {
       _feedback = _createFeedback();
     }
+    if (oldWidget.playback != widget.playback) {
+      _playback = _createPlayback();
+    }
     if (oldWidget.battery != widget.battery) {
       _battery?.dispose();
       _battery = _createBatteryMonitor();
@@ -135,6 +175,7 @@ class _RotorAppState extends State<RotorApp> {
 
   @override
   void dispose() {
+    unawaited(_nowPlayingRequests?.cancel());
     _battery?.dispose();
     // A stopwatch the app made itself is its own to dispose.
     if (widget.stopwatch == null) {
@@ -151,7 +192,7 @@ class _RotorAppState extends State<RotorApp> {
   Widget build(BuildContext context) {
     final RotorTheme theme = widget.theme;
     final RotorSpotify? spotify = widget.spotify;
-    final Playback? playback = widget.playback;
+    final Playback? playback = _playback;
     // The Large Text setting swaps in a bigger theme, so every screen gets
     // it through RotorTheme.of.
     Widget app = ListenableBuilder(

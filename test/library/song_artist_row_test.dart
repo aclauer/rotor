@@ -9,6 +9,7 @@ import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/permission_prompt.dart';
+import 'package:rotor/src/library/shuffle_list.dart';
 import 'package:rotor/src/library/song_artist_row.dart';
 import 'package:rotor/src/library/song_links.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
@@ -181,7 +182,11 @@ void main() {
     await choose(tester, 'Bob');
     expect(_title(tester), 'Bob');
     expect(library.calls['isInLibrary'], 2);
-    expect(_titles(tester), <String>[GetInfo.title, LibraryOptions.addTitle]);
+    expect(_titles(tester), <String>[
+      GetInfo.title,
+      ShuffleList.title,
+      LibraryOptions.addTitle,
+    ]);
     await choose(tester, LibraryOptions.addTitle);
     expect(library.libraryChanges, <String>['+spotify:artist:Bob']);
   });

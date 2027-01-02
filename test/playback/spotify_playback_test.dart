@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter/foundation.dart' show DebugPrintCallback, debugPrint;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart' hide test;
 
@@ -507,6 +508,68 @@ void main() {
       });
     });
 
+    test('a button in the background never connects or switches', () {
+      final DebugPrintCallback printed = debugPrint;
+      final List<String?> log = <String?>[];
+      debugPrint = (String? message, {int? wrapWidth}) => log.add(message);
+      addTearDown(() => debugPrint = printed);
+      inFakeTime((FakeAsync async) {
+        playback.dispose();
+        playback = make(staysConnectedInBackground: () => true);
+        playThenLeave(async, drop: false);
+        finish(async, playback.skipNext());
+        expect(remote.calls, <String>['skipNext']);
+        expect(errors, isEmpty);
+        remote.calls.clear();
+
+        // Gone, and only the command finds out.
+        remote.connected = false;
+        finish(async, playback.skipNext());
+        expect(remote.calls, <String>['skipNext']);
+        expect(connection(), PlaybackConnection.disconnected);
+        remote.calls.clear();
+
+        // Known to be gone.
+        finish(async, playback.togglePlayPause());
+        finish(async, playback.skipPrevious());
+        expect(remote.calls, isEmpty);
+        expect(connection(), PlaybackConnection.disconnected);
+        // Nothing to show once Rotor is opened again.
+        expect(errors, isEmpty);
+        expect(
+          log.where((String? line) => line!.contains('background')),
+          List<String>.filled(
+            3,
+            'Playback: a button in the background failed: ConnectionLost',
+          ),
+        );
+      });
+    });
+
+    test('refresh reports what plays, only while connected', () {
+      inFakeTime((FakeAsync async) {
+        finish(async, playback.refresh());
+        expect(remote.calls, isEmpty);
+
+        finish(
+          async,
+          playback.play(const PlayRequest.track('spotify:track:a')),
+        );
+        final DateTime? before = playback.state.value.player!.reportedAt;
+        async.elapse(const Duration(minutes: 10));
+        finish(async, playback.refresh());
+        expect(
+          playback.state.value.player!.reportedAt!.difference(before!),
+          greaterThanOrEqualTo(const Duration(minutes: 10)),
+        );
+
+        remote.failNext['playerState'] = SpotifyRemoteError.connectionLost;
+        finish(async, playback.refresh());
+        expect(connection(), PlaybackConnection.disconnected);
+        expect(errors, isEmpty);
+      });
+    });
+
     test('stays connected through a background the bridge stays for', () {
       inFakeTime((FakeAsync async) {
         bool stays = true;
@@ -790,6 +853,7 @@ void main() {
         remote.connectGate = gate;
 
         comeBack();
+        async.flushMicrotasks();
         // A command connects before the reconnect starts.
         final Future<void> skipped = playback.skipNext();
         async.flushMicrotasks();
@@ -1508,6 +1572,22 @@ void main() {
       expect(remote.shuffling, isTrue);
       expect(errors, isEmpty);
     });
+
+    for (final String uri in <String>[
+      'spotify:artist:a',
+      'spotify:playlist:a',
+      'spotify:album:a',
+    ]) {
+      test('plays $uri, or says so when Spotify refuses it', () async {
+        await playback.play(PlayRequest.shuffle(uri));
+        expect(remote.calls.skip(2), <String>['setShuffle true', 'play $uri']);
+        expect(errors, isEmpty);
+
+        remote.refusedUris.add(uri);
+        await playback.play(PlayRequest.shuffle(uri));
+        expect(errors, <PlaybackError>[const PlayRefused()]);
+      });
+    }
 
     test('plays the context again after a switch to Spotify', () async {
       remote.running = false;

@@ -10,6 +10,7 @@ import 'package:rotor/src/device/title_bar.dart';
 import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_options.dart';
 import 'package:rotor/src/library/permission_prompt.dart';
+import 'package:rotor/src/library/shuffle_list.dart';
 import 'package:rotor/src/library/song_artist_row.dart';
 import 'package:rotor/src/library/song_links.dart';
 import 'package:rotor/src/library/spotify_account.dart';
@@ -135,8 +136,15 @@ void main() {
   const int songs = 4;
   const int likedSongs = 5;
 
+  // All Albums on an artist's screen, below Shuffle.
+  const int allAlbums = 2;
+
   /// Selects the options' add or remove row, after Get Info.
   Future<void> change(WidgetTester tester) => open(tester, 1);
+
+  /// The same for an album or an artist, whose options have Shuffle in
+  /// between.
+  Future<void> changeAfterShuffle(WidgetTester tester) => open(tester, 2);
 
   /// On the screen that asks before removing, checks that Cancel comes
   /// first and highlighted, then selects Remove from Library.
@@ -206,8 +214,7 @@ void main() {
     await pressMenu(tester);
     await open(tester, artists);
     await open(tester, 0);
-    // All Albums.
-    await open(tester, 1);
+    await open(tester, allAlbums);
     await open(tester, 1);
     expect(_title(tester), 'Mocks');
 
@@ -248,11 +255,11 @@ void main() {
     await pressMenu(tester);
     await open(tester, artists);
     await open(tester, 0);
-    // All Albums.
-    await open(tester, 1);
+    await open(tester, allAlbums);
     await open(tester, 0);
-    expect(_titles(tester), <String>['Mocked', 'apple']);
+    expect(_titles(tester), <String>[ShuffleList.title, 'Mocked', 'apple']);
 
+    await highlight(tester, 1);
     await holdCenter(tester);
     expect(_titles(tester), <String>[
       GetInfo.title,
@@ -305,24 +312,28 @@ void main() {
     await pressMenu(tester);
     await open(tester, artists);
     await open(tester, 0);
-    // All Albums.
-    await open(tester, 1);
+    await open(tester, allAlbums);
     expect(_titles(tester), <String>['Stubs', 'Mocks']);
 
     await highlight(tester, 1);
     await holdCenter(tester);
     expect(_title(tester), 'Mocks');
-    expect(_titles(tester), <String>[GetInfo.title, LibraryOptions.addTitle]);
-    await change(tester);
+    expect(_titles(tester), <String>[
+      GetInfo.title,
+      ShuffleList.title,
+      LibraryOptions.addTitle,
+    ]);
+    await changeAfterShuffle(tester);
     await confirm(tester);
 
     await highlight(tester, 0);
     await holdCenter(tester);
     expect(_titles(tester), <String>[
       GetInfo.title,
+      ShuffleList.title,
       LibraryOptions.removeTitle,
     ]);
-    await change(tester);
+    await changeAfterShuffle(tester);
     await confirmRemove(tester);
     await confirm(tester);
 
@@ -541,12 +552,11 @@ void main() {
     await open(tester, 0);
     await open(tester, artists);
     await open(tester, 0);
-    // All Albums.
-    await open(tester, 1);
+    await open(tester, allAlbums);
     await highlight(tester, 1);
     await holdCenter(tester);
 
-    await change(tester);
+    await changeAfterShuffle(tester);
 
     expect(_titles(tester), <String>[LibraryOptions.addedTitle]);
     expect(library.libraryChanges, <String>['+spotify:album:alb2']);
@@ -772,10 +782,11 @@ void main() {
       expect(_selected(tester), 0);
       expect(_titles(tester), <String>[
         GetInfo.title,
+        ShuffleList.title,
         LibraryOptions.removeTitle,
       ]);
 
-      await change(tester);
+      await changeAfterShuffle(tester);
       expect(library.libraryChanges, isEmpty);
       await confirmRemove(tester);
       expect(library.libraryChanges, <String>['-spotify:artist:art1']);
@@ -792,7 +803,7 @@ void main() {
       await openArtists(tester);
       library.artistList.clear();
       await holdCenter(tester);
-      await highlight(tester, 1);
+      await highlight(tester, 2);
       library.gate = Completer<void>();
       await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
       await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
@@ -808,7 +819,7 @@ void main() {
     ) async {
       await openArtists(tester);
       await holdCenter(tester);
-      await highlight(tester, 1);
+      await highlight(tester, 2);
       await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
       await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
       await tester.pumpAndSettle();
@@ -835,7 +846,7 @@ void main() {
         await open(tester, 0);
         await open(tester, artists);
         await holdCenter(tester);
-        await change(tester);
+        await changeAfterShuffle(tester);
 
         final String note = LibraryOptions.unfollowNote('The Fakes');
         expect(note, "You'll stop following The Fakes in Spotify.");
@@ -873,12 +884,17 @@ void main() {
       await open(tester, 0);
       // Removed elsewhere meanwhile.
       library.artistList.clear();
-      await highlight(tester, 2);
+      // Every row leads there, the Shuffle row too.
+      await highlight(tester, 0);
       await holdCenter(tester);
       expect(_title(tester), 'The Fakes');
-      expect(_titles(tester), <String>[GetInfo.title, LibraryOptions.addTitle]);
+      expect(_titles(tester), <String>[
+        GetInfo.title,
+        ShuffleList.title,
+        LibraryOptions.addTitle,
+      ]);
 
-      await change(tester);
+      await changeAfterShuffle(tester);
       expect(library.libraryChanges, <String>['+spotify:artist:art1']);
       expect(_titles(tester), <String>[LibraryOptions.addedTitle]);
       await confirm(tester);
@@ -906,7 +922,7 @@ void main() {
         ..newScopes = <String>{SpotifyLibrary.followModifyScope};
       await holdCenter(tester);
 
-      await change(tester);
+      await changeAfterShuffle(tester);
       expect(_title(tester), LibraryOptions.artistPermissionTitle);
       expect(_titles(tester), <String>[
         PermissionPrompt.logInAgainTitle,
@@ -921,14 +937,14 @@ void main() {
 
       // The new login checks the artist again, and the user chooses.
       final int checks = library.calls['isInLibrary']!;
-      await change(tester);
+      await changeAfterShuffle(tester);
       await pressCenter(tester);
       expect(auth.logInCalls, 1);
       expect(_title(tester), 'The Fakes');
       expect(library.calls['isInLibrary'], checks + 1);
       expect(library.libraryChanges, isEmpty);
 
-      await change(tester);
+      await changeAfterShuffle(tester);
       await confirmRemove(tester);
       expect(library.libraryChanges, <String>['-spotify:artist:art1']);
     });

@@ -131,6 +131,9 @@ class RotorRobot {
   Future<void> relaunch() async {
     await tester.pumpWidget(const SizedBox.shrink());
     await host.settle();
+    // Quitting ends both. Only now does the app say nothing more about them.
+    activity = null;
+    keepaliveRuns = false;
     await _open();
   }
 
@@ -311,6 +314,30 @@ class RotorRobot {
   }
 
   Future<void> center() => _press(tester.getCenter(find.byType(ClickWheel)));
+
+  /// Presses the center button on Now Playing until its panel shows [panel].
+  Future<void> showPanel(NowPlayingPanel panel) async {
+    NowPlayingPanel shown() => tester
+        .state<NowPlayingScreenState>(find.byType(NowPlayingScreen))
+        .panel;
+    for (int i = 0; i < NowPlayingPanel.values.length; i++) {
+      if (shown() == panel) {
+        break;
+      }
+      await center();
+    }
+    expect(shown(), panel);
+  }
+
+  /// Presses the center button [times] in a row, without waiting for what it
+  /// opens.
+  Future<void> centerQuickly(int times) async {
+    for (int i = 0; i < times; i++) {
+      await tester.tapAt(tester.getCenter(find.byType(ClickWheel)));
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+  }
+
   Future<void> menu() => _press(wheelPoint(tester, -90));
   Future<void> next() => _press(wheelPoint(tester, 0));
   Future<void> playPause() => _press(wheelPoint(tester, 90));

@@ -15,6 +15,7 @@ import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/lyrics/lrclib.dart';
 import 'package:rotor/src/lyrics/lyrics_library.dart';
 import 'package:rotor/src/playback/connect_playback.dart';
+import 'package:rotor/src/playback/home_widget.dart';
 import 'package:rotor/src/playback/now_playing_activity.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/playback/playback_switch.dart';
@@ -26,11 +27,16 @@ import 'package:rotor/src/playback/web_player.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/settings/settings_store.dart';
+import 'package:rotor/src/similar/listenbrainz.dart';
+import 'package:rotor/src/similar/playable_songs.dart';
+import 'package:rotor/src/similar/similar_playback.dart';
+import 'package:rotor/src/similar/similar_songs.dart';
 import 'package:rotor/src/spotify/spotify_auth_service.dart';
 import 'package:rotor/src/spotify/spotify_config.dart';
 import 'package:rotor/src/spotify/spotify_devices.dart';
 import 'package:rotor/src/spotify/spotify_library.dart';
 import 'package:rotor/src/spotify/spotify_profile.dart';
+import 'package:rotor/src/spotify/spotify_queue.dart';
 import 'package:rotor/src/spotify/spotify_search.dart';
 import 'package:rotor/src/spotify/spotify_stats.dart';
 import 'package:rotor/src/spotify/spotify_web_api.dart';
@@ -73,6 +79,18 @@ Future<void> main() async {
     stats: SpotifyWebStats(api),
     art: art,
     devices: SpotifyWebDevices(api),
+    queue: SpotifyWebQueue(
+      api,
+      // Its own client: it never waits after a rate limit, so a song isn't
+      // added long after it was asked for, but it leaves a weak signal time
+      // to answer, since an unanswered song may have been added or not.
+      commands: SpotifyWebApi(
+        auth: auth,
+        httpClient: httpClient,
+        requestTimeout: const Duration(seconds: 5),
+        maxRateLimitRetries: 0,
+      ),
+    ),
     historyStore: SharedPreferencesHistoryStore(),
     albumOfTheDayStore: SharedPreferencesAlbumOfTheDayStore(),
   );
@@ -97,7 +115,7 @@ Future<void> main() async {
       spotifyApp.podcastSpeed = settings.podcastSpeed.value;
   followPodcastSpeed();
   settings.addListener(followPodcastSpeed);
-  unawaited(account.start());
+  final Future<void> loginLoaded = account.start();
   final ValueNotifier<bool> loggedIn = ValueNotifier<bool>(account.isLoggedIn);
   account.addListener(() => loggedIn.value = account.isLoggedIn);
   final LyricsLibrary lyrics = LyricsLibrary(
@@ -129,6 +147,7 @@ Future<void> main() async {
   final PlaybackSwitch playback = PlaybackSwitch(
     spotifyApp: spotifyApp,
     releaseSpotifyApp: spotifyApp.release,
+    showSpotifyApp: spotifyApp.showWhatPlays,
     rotor: RotorPlayback(
       player: WebViewWebPlayer(),
       web: devicePlayer,
@@ -174,6 +193,27 @@ Future<void> main() async {
     settings: settings,
     loggedIn: loggedIn,
     inForeground: inForeground,
+    controls: spotifyApp.hasCommands,
+  );
+  // What every button goes through, in the app and on the widget, so a press
+  // counts the same wherever it comes from.
+  final Playback pressed = SimilarPlayback(
+    playback,
+    source: ListenBrainzSource(httpClient),
+    playable: (List<SimilarSong> songs, Cancellation cancelled) =>
+        PlayableSongs.from(api, songs, cancelled),
+    albumSongs: (String uri) =>
+        PlayableSongs.ofAlbum(SpotifyWebLibrary(api), uri),
+    changes: Listenable.merge(<Listenable>[settings, account]),
+    isOn: () => settings[BoolSetting.similarSongs] && account.isLoggedIn,
+  );
+  final MethodChannelHomeWidget homeWidget = MethodChannelHomeWidget();
+  // Kept for the app's life, like the playback it follows.
+  HomeWidgetController(
+    playback: pressed,
+    widget: homeWidget,
+    loggedIn: loggedIn,
+    refresh: spotifyApp.refresh,
   );
   // Kept for the app's life, like the account they follow.
   final AppForeground foreground = AppForeground();
@@ -188,14 +228,20 @@ Future<void> main() async {
   runApp(
     RotorApp(
       spotify: spotify,
-      playback: playback,
+      playback: pressed,
       lyrics: lyrics,
       // Where the phone reports no battery, as in the iOS Simulator, the
       // title bar shows none.
       battery: PluginBatterySource(),
       settings: settings,
       clickSound: clickSound,
+      nowPlayingRequests: homeWidget.taps,
     ),
+  );
+  // Music may play in Spotify already. Asked after the first frame, so it
+  // doesn't slow startup, and once the login tells who is in charge.
+  WidgetsBinding.instance.addPostFrameCallback(
+    (_) => unawaited(loginLoaded.then((_) => playback.showWhatPlays())),
   );
   // Loads the sound and sets up the audio session after the first frame, so
   // it doesn't slow startup. Nobody turns the wheel that soon, so the first

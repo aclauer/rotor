@@ -26,6 +26,9 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "RotorNowPlayingActivity") {
       nowPlayingActivity.register(with: registrar)
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "RotorHomeWidget") {
+      HomeWidgetBridge.shared.register(with: registrar)
+    }
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "RotorBackgroundKeepalive") {
       BackgroundKeepalive.shared.register(with: registrar)
     }
@@ -38,12 +41,21 @@ import UIKit
     _ application: UIApplication,
     willFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    // Set before launch finishes: a Live Activity button can launch Rotor in
-    // the background just to run its intent.
+    // Set before launch finishes: a button of the Live Activity or the home
+    // screen widget can launch Rotor in the background just to run its intent.
     NowPlayingControls.togglePlayPause = { await SpotifyRemoteBridge.shared.activityTogglePlayPause() }
     NowPlayingControls.skipNext = { await SpotifyRemoteBridge.shared.activitySkipNext() }
+    HomeWidgetControls.run = { await HomeWidgetBridge.shared.run($0) }
     BackgroundKeepalive.shared.onStop = { SpotifyRemoteBridge.shared.disconnectIfInBackground() }
     return super.application(application, willFinishLaunchingWithOptions: launchOptions)
+  }
+
+  /// Rotor won't hear what plays any more, so the widget mustn't go on as if
+  /// it did. iOS doesn't always call this; the widget has its own limits for
+  /// when it doesn't.
+  override func applicationWillTerminate(_ application: UIApplication) {
+    HomeWidgetBridge.shared.finishWithLastPlayed()
+    super.applicationWillTerminate(application)
   }
 }
 

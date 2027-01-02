@@ -37,7 +37,7 @@ import 'package:rotor/src/spotify/spotify_devices.dart';
 ///
 /// Only [playChosen] tells that nothing can play here. What Rotor starts by
 /// itself, and the buttons, never lead to another player.
-class RotorPlayback implements Playback {
+class RotorPlayback implements GoesOn {
   RotorPlayback({
     required this._player,
     required this._web,
@@ -203,6 +203,9 @@ class RotorPlayback implements Playback {
   ({PlayRequest? request, int? presses})? _next;
   int _selection = 0;
   Future<void>? _starting;
+
+  /// A [goOn] whose list hasn't shown yet.
+  _GoingOn? _goingOn;
   _Watch? _watch;
 
   /// The selections sent in this run that a newer one replaced, whose tracks
@@ -278,6 +281,7 @@ class RotorPlayback implements Playback {
     _last = null;
     _request = null;
     _pausing = null;
+    _endGoingOn();
     _state.value = const PlaybackState();
     _changed();
     await _player.unload();
@@ -339,6 +343,110 @@ class RotorPlayback implements Playback {
     return gaveUp?.selection == selection ? gaveUp!.reason : null;
   }
 
+  /// One try, on the player as it is: it's neither loaded nor loaded again,
+  /// and nothing is reported.
+  ///
+  /// Nothing waits for it. When Spotify takes the list after all once the user
+  /// has pressed something, it's undone: see [_settleGoingOn].
+  @override
+  Future<bool> goOn(
+    PlayTrackList list, {
+    required bool Function() isWanted,
+  }) async {
+    final String? device = deviceId;
+    final int life = _life;
+    final int selection = _selection;
+    final int presses = _presses;
+    bool isStill() =>
+        !_disposed &&
+        life == _life &&
+        selection == _selection &&
+        presses == _presses &&
+        deviceId == device &&
+        isWanted();
+    if (device == null ||
+        !_hasItem ||
+        _starting != null ||
+        _checking != null ||
+        _goingOn != null ||
+        !isStill()) {
+      return false;
+    }
+    final _GoingOn goingOn = _goingOn = _GoingOn(list, _state.value.player);
+    WebPlayFailure? failure;
+    final bool plays =
+        await _web.play(
+          list,
+          deviceId: device,
+          isWanted: isStill,
+          onFailure: (WebPlayFailure value) => failure = value,
+        ) !=
+        null;
+    if (plays && life == _life && !goingOn.isReplaced) {
+      // What the buttons and a new load go by.
+      _request = list;
+    }
+    if (identical(_goingOn, goingOn)) {
+      // It may still show, also when Spotify didn't answer.
+      final Duration? left = plays
+          ? startTimeout
+          : switch (failure) {
+              WebPlayFailure.timedOut ||
+              WebPlayFailure.unreachable ||
+              WebPlayFailure.serverError => unansweredTimeout,
+              _ => null,
+            };
+      if (left == null) {
+        _endGoingOn();
+      } else {
+        goingOn.end = Timer(left, _endGoingOn);
+      }
+    }
+    return plays;
+  }
+
+  void _endGoingOn() {
+    _goingOn?.end?.cancel();
+    _goingOn = null;
+  }
+
+  /// Ends a [goOn] once its list shows. What the user pressed since decides:
+  /// after a pause, the music pauses again, and after anything else, what
+  /// played before the list plays on.
+  void _settleGoingOn() {
+    final _GoingOn? goingOn = _goingOn;
+    final WebPlayerState? state = _last;
+    if (goingOn == null || state == null || !_hasItem) {
+      return;
+    }
+    final String uri = goingOn.list.trackUri;
+    if (state.uri != uri && state.originalUri != uri) {
+      if (_starting == null || (_watch?.shows ?? false)) {
+        goingOn.before = _state.value.player;
+      }
+      return;
+    }
+    if (state.isPaused || _starting != null) {
+      return;
+    }
+    if (goingOn.isPaused) {
+      if (!state.isLoading) {
+        _endGoingOn();
+      }
+      unawaited(_send(_player.pause));
+    } else if (goingOn.isReplaced) {
+      _endGoingOn();
+      final PlayerState? before = goingOn.before;
+      unawaited(
+        _start(
+          before == null ? _request : _requestFrom(before, _positionOf(before)),
+        ),
+      );
+    } else if (!state.isLoading) {
+      _endGoingOn();
+    }
+  }
+
   /// Whether the phone has no network at all.
   Future<bool> isOffline() => _player.isOffline();
 
@@ -348,9 +456,11 @@ class RotorPlayback implements Playback {
     // sees. A selection that is starting counts as playing.
     final bool isPaused =
         _pausing ??
+        _goingOn?.isPaused ??
         (_starting == null && (_state.value.player?.isPaused ?? true));
     final bool pauses = !isPaused;
     _pausing = pauses;
+    _goingOn?.isPaused = pauses;
     return _press(() async {
       if (pauses) {
         // With nothing loaded any more, it's silent already.
@@ -359,7 +469,7 @@ class RotorPlayback implements Playback {
         await _playOn();
         _pausing = null;
       }
-    });
+    }, moves: false);
   }
 
   @override
@@ -400,9 +510,16 @@ class RotorPlayback implements Playback {
   Future<Uint8List?> fetchImage(String imageRef) => _loadImage(imageRef);
 
   /// Runs [command] after a selection that is still starting, unless the
-  /// player was unloaded meanwhile.
-  Future<void> _press(Future<void> Function() command) async {
+  /// player was unloaded meanwhile. With [moves], a list that [goOn] sent
+  /// isn't wanted any more.
+  Future<void> _press(
+    Future<void> Function() command, {
+    bool moves = true,
+  }) async {
     _presses++;
+    if (moves) {
+      _goingOn?.isReplaced = true;
+    }
     final int life = _life;
     await _checking;
     await _starting;
@@ -515,6 +632,14 @@ class RotorPlayback implements Playback {
   Future<void> _start(PlayRequest? request, {int? presses}) {
     _next = (request: request, presses: presses);
     _selection++;
+    if (request?.startUri == _goingOn?.list.trackUri) {
+      _endGoingOn();
+    } else {
+      _goingOn
+        ?..isReplaced = true
+        ..isPaused = false
+        ..before = null;
+    }
     _wanted = true;
     _changed();
     return _starting ??= _startNewest();
@@ -558,6 +683,7 @@ class RotorPlayback implements Playback {
       _replaced.clear();
       _watch = null;
       _starting = null;
+      _settleGoingOn();
     }
   }
 
@@ -1112,6 +1238,7 @@ class RotorPlayback implements Playback {
       ),
     );
     _watch?.see(state);
+    _settleGoingOn();
     if (state.isPaused || state.isLoading) {
       _provenTimer?.cancel();
       _provenTimer = null;
@@ -1123,10 +1250,10 @@ class RotorPlayback implements Playback {
     }
   }
 
-  /// Tells of a takeover, but not while a selection starts, as it may be what
-  /// comes next.
+  /// Tells of a takeover, but not while a selection or a [goOn] starts, as it
+  /// may be what comes next.
   void _tellTakeover() {
-    if (_starting != null) {
+    if (_starting != null || _goingOn != null) {
       _takeoverTimer = Timer(takeoverDelay, _tellTakeover);
     } else {
       _takeovers.add(null);
@@ -1352,4 +1479,25 @@ class _Watch {
             (request.queue?.uris ?? const <String>[]).any(isTrack),
     };
   }
+}
+
+/// A [RotorPlayback.goOn], from its start until its list shows.
+class _GoingOn {
+  _GoingOn(this.list, this.before);
+
+  final PlayTrackList list;
+
+  /// What the user's last ⏯ since asked for. Without one, it counts as
+  /// playing.
+  bool isPaused = false;
+
+  /// Whether the user has chosen something else or moved since.
+  bool isReplaced = false;
+
+  /// What played last before the list, or null until the song chosen since
+  /// shows.
+  PlayerState? before;
+
+  /// Ends the wait for the list.
+  Timer? end;
 }

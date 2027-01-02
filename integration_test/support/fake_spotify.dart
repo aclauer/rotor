@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:rotor/src/playback/spotify_remote.dart';
+import 'package:rotor/src/similar/listenbrainz.dart';
 
 import 'fake_catalog.dart';
 import 'fake_lrclib.dart';
@@ -72,6 +73,19 @@ class FakeSpotify {
   /// Every request, as `METHOD path`.
   final List<String> requests = <String>[];
 
+  // ListenBrainz, which finds similar songs.
+
+  /// Whether ListenBrainz knows the songs of the catalog. Then those by
+  /// other artists are similar to each of them.
+  bool knowsSimilarSongs = false;
+
+  /// What ListenBrainz was asked, as the path and the body.
+  final List<String> similarRequests = <String>[];
+
+  /// The Spotify ID ListenBrainz gives for the song [number] of the catalog:
+  /// another copy of it, which Spotify swaps for its own.
+  static String _copyId(int number) => 'copy${'$number'.padLeft(18, '0')}';
+
   final List<_Refusal> _refusals = <_Refusal>[];
   final List<(String, Duration)> _lateAnswers = <(String, Duration)>[];
 
@@ -93,6 +107,16 @@ class FakeSpotify {
   /// The device each play through the Web API asked for, null for the
   /// active one.
   final List<String?> webPlays = <String?>[];
+
+  /// How many plays were asked for so far, through App Remote or the Web API.
+  int get plays =>
+      webPlays.length +
+      remoteCalls
+          .where(
+            (String call) =>
+                call.startsWith('play') || call.startsWith('authorize'),
+          )
+          .length;
 
   static const String accessToken = 'made-up-access-token';
 
@@ -152,7 +176,18 @@ class FakeSpotify {
     sendEvent(<String, Object?>{'event': 'disconnected'});
   }
 
+  /// How long after a change the Spotify app reports it.
+  Duration reportDelay = Duration.zero;
+
   void _report() {
+    if (reportDelay == Duration.zero) {
+      _reportNow();
+    } else {
+      unawaited(_wait(reportDelay).then((_) => _reportNow()));
+    }
+  }
+
+  void _reportNow() {
     if (connected) {
       sendEvent(<String, Object?>{
         'event': 'playerState',
@@ -298,11 +333,15 @@ class FakeSpotify {
     player.start(uris, context: uri, startsAnywhere: true);
   }
 
-  /// The songs of the album, playlist, show or liked songs at [context], or
-  /// null if there is no such list.
+  /// The songs of the album, artist, playlist, show or liked songs at
+  /// [context], or null if there is no such list.
   List<String>? _urisIn(String context) {
     final List<Json>? items = switch (context.split(':')) {
       ['spotify', 'album', final String id] => catalog.albumSongs[id],
+      ['spotify', 'artist', final String id] => <Json>[
+        for (final Json song in catalog.songs)
+          if (_isBy(song, id)) song,
+      ],
       ['spotify', 'playlist', final String id] => catalog.playlistSongs[id],
       ['spotify', 'show', final String id] => catalog.episodes[id],
       ['spotify', 'user', FakeCatalog.userId, 'collection'] => <Json>[
@@ -357,6 +396,9 @@ class FakeSpotify {
     }
     if (url.host == 'lrclib.net') {
       return lrclib.answer(request);
+    }
+    if (url.host == ListenBrainzSource.host) {
+      return _similar(url.path, request.body);
     }
     if (url.host == 'accounts.spotify.com') {
       return _json(<String, Object?>{
@@ -445,6 +487,8 @@ class FakeSpotify {
               },
             },
         ]);
+      case ('GET', ['tracks', final String id]) when id.startsWith('copy'):
+        return _json(catalog.songs[int.parse(id.substring(4))]);
       case ('GET', ['tracks', final String id]):
         final Json? track = catalog.tracks['spotify:track:$id'];
         return track == null ? _refuse(404) : _json(track);
@@ -521,12 +565,37 @@ class FakeSpotify {
                   (Json device) => device['is_active'] == true,
                 ),
                 'is_playing': !player.paused,
+                'shuffle_state': player.shuffle,
                 'progress_ms': player.position.inMilliseconds,
                 'item': track,
                 'context': player.contextUri == null
                     ? null
                     : <String, Object?>{'uri': player.contextUri},
               });
+      case ('POST', ['me', 'player', 'queue']):
+        if (player.current == null) {
+          return _refuse(404, reason: 'NO_ACTIVE_DEVICE');
+        }
+        if (!premium) {
+          return _refuse(403, reason: 'PREMIUM_REQUIRED');
+        }
+        player.add(query['uri']!);
+        return http.Response('', 204);
+      case ('GET', ['me', 'player', 'queue']):
+        // Spotify always sends this many, and repeats a shorter queue, or
+        // the song playing when nothing follows it.
+        const int length = 20;
+        final Json? current = player.current;
+        final List<String> next = player.upcoming.skip(1).toList();
+        final List<Object?> queue = <Object?>[
+          if (current != null)
+            for (int i = 0; i < length; i++)
+              next.isEmpty ? current : catalog.tracks[next[i % next.length]],
+        ];
+        return _json(<String, Object?>{
+          'currently_playing': current,
+          'queue': queue,
+        });
       case ('GET', ['me', 'player', 'devices']):
         return _json(<String, Object?>{'devices': _devices()});
       case ('PUT', ['me', 'player']):
@@ -613,6 +682,49 @@ class FakeSpotify {
       at: at == null ? null : Duration(milliseconds: at),
     );
     return http.Response('', 204);
+  }
+
+  http.Response _similar(String path, String body) {
+    similarRequests.add('$path $body');
+    final List<Json> songs = catalog.songs;
+    final List<Json> asked = (jsonDecode(body) as List<Object?>).cast<Json>();
+    String artistOf(Json song) =>
+        FakeCatalog.nameOf((song['artists']! as List<Object?>).first! as Json);
+    List<Object?> rows = const <Object?>[];
+    if (path.startsWith('/acr-lookup')) {
+      rows = <Json>[
+        for (final (int index, Json name) in asked.indexed)
+          for (final (int i, Json song) in songs.indexed)
+            if (knowsSimilarSongs &&
+                FakeCatalog.nameOf(song) == name['recording_name'] &&
+                artistOf(song) == name['artist_credit_name'])
+              <String, Object?>{'index': index, 'recording_mbid': '$i'},
+      ];
+    } else if (path.startsWith('/similar-recordings')) {
+      final Object? id =
+          (asked.single['recording_mbids']! as List<Object?>).single;
+      final String artist = artistOf(songs[int.parse(id! as String)]);
+      rows = <Json>[
+        for (final (int i, Json song) in songs.indexed)
+          if (artistOf(song) != artist)
+            <String, Object?>{
+              'recording_mbid': '$i',
+              'recording_name': FakeCatalog.nameOf(song),
+              'artist_credit_name': artistOf(song),
+            },
+      ];
+    } else if (path.startsWith('/spotify-id-from-mbid')) {
+      rows = <Json>[
+        for (final Json row in asked)
+          <String, Object?>{
+            ...row,
+            'spotify_track_ids': <String>[
+              _copyId(int.parse(row['recording_mbid']! as String)),
+            ],
+          },
+      ];
+    }
+    return http.Response.bytes(utf8.encode(jsonEncode(rows)), 200);
   }
 
   http.Response _search(Uri url, Map<String, String> query) {

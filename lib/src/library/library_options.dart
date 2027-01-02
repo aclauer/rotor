@@ -1,17 +1,19 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
-
 import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_cache.dart';
 import 'package:rotor/src/library/library_sources.dart';
 import 'package:rotor/src/library/permission_prompt.dart';
+import 'package:rotor/src/library/shuffle_list.dart';
 import 'package:rotor/src/library/song_artist_row.dart';
 import 'package:rotor/src/library/song_links.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/menu/list_item.dart';
+import 'package:rotor/src/now_playing/now_playing_menu.dart';
+import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
@@ -25,7 +27,9 @@ import 'package:rotor/src/spotify/spotify_retry.dart';
 /// library or removes it. An artist in the library is one the user
 /// follows. A song also has rows that lead to its album and artists
 /// ([SongLinks]), and one that adds or removes its artist
-/// ([SongArtistRow]). The art panel shows the item's art, as on its row.
+/// ([SongArtistRow]). An artist or an album also has a row that shuffles it
+/// ([ShuffleList]), after [GetInfo]; a playlist has only that row. The art
+/// panel shows the item's art, as on its row.
 ///
 /// The rows show at once: [GetInfo.title] first, where the highlight
 /// starts, then [checkingTitle], which does nothing,
@@ -36,6 +40,10 @@ import 'package:rotor/src/spotify/spotify_retry.dart';
 /// the row says [addedTitle] or [removedTitle] for [confirmationDuration],
 /// and the screen goes back to the list. MENU goes back at any time without
 /// changing anything.
+///
+/// A song also has [upNextTitle], where there is a queue
+/// ([RotorSpotify.queue]). It works at once, without waiting for the check,
+/// and confirms with [addedToUpNextTitle] the same way.
 ///
 /// A login without permission to change the library, such as one made
 /// before Rotor asked for it, shows [logInAgainTitle] with the reason below
@@ -49,6 +57,10 @@ abstract final class LibraryOptions {
   static const String addedTitle = 'Added to Library';
   static const String removedTitle = 'Removed from Library';
   static const String logInAgainTitle = 'Log In Again';
+
+  /// The row that adds a song to what plays next, and its confirmation.
+  static const String upNextTitle = 'Add to Up Next';
+  static const String addedToUpNextTitle = 'Added to Up Next';
 
   /// The add or remove row while Spotify is asked whether the item is
   /// saved. Selecting it does nothing.
@@ -210,8 +222,8 @@ enum _Stage { checking, ready, changing, done, failed, infoOnly }
 /// The rows of the [LibraryOptions] screen for the item with Spotify URI
 /// [uri].
 ///
-/// An item that can't be saved ([LibraryOptions.canSave]) has only the
-/// [GetInfo] row, and Spotify isn't asked about it.
+/// An item that can't be saved ([LibraryOptions.canSave]), such as a
+/// playlist, has no row for that, and Spotify isn't asked about it.
 class LibraryOptionsSource extends ChangeNotifier implements ListSource {
   LibraryOptionsSource(
     this.spotify,
@@ -244,7 +256,7 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
 
   // The messages from before don't stay, nor hide a new one.
   void _artistStarts() {
-    _linkError = null;
+    _linkError = _queueError = null;
     if (_stage == _Stage.failed && !_checkFailed) {
       _stage = _Stage.ready;
       _error = null;
@@ -272,6 +284,9 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
   bool _linking = false;
   Object? _linkError;
 
+  // Whether a shuffle of the item is starting.
+  bool _shuffling = false;
+
   late ListRows _value;
   _Stage _stage = _Stage.checking;
   bool _saved = false;
@@ -283,6 +298,11 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
   // Whether the error came from checking, so trying again checks again.
   bool _checkFailed = false;
   late int _session;
+
+  // Whether the song is being added to Up Next or was, or why that failed.
+  bool _queueing = false;
+  bool _queued = false;
+  Object? _queueError;
   Timer? _confirmation;
   bool _disposed = false;
 
@@ -336,7 +356,7 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
 
   Future<void> _check() async {
     final int session = _session;
-    _linkError = null;
+    _linkError = _queueError = null;
     _set(_Stage.checking);
     try {
       final bool saved = await spotify.isInLibrary(uri);
@@ -355,8 +375,85 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
 
   // Whether the add or remove row can make its change now.
   bool get _canChange =>
+      !_shuffling &&
+      !_queueing &&
+      !_queued &&
       !(_artist?.isChanging ?? false) &&
       (_stage == _Stage.ready || (_stage == _Stage.failed && !_checkFailed));
+
+  bool get _canShuffle =>
+      ShuffleList.canShuffle(uri) &&
+      spotify.account.isLoggedIn &&
+      switch (info) {
+        AlbumInfo(album: SpotifyAlbum(:final int totalTracks)) =>
+          totalTracks > 1,
+        _ => true,
+      };
+
+  /// Shuffles the item, with Now Playing in place of the options, so MENU
+  /// goes back to where they were opened. It does nothing while the library
+  /// changes, so that shows how it ends, and no change starts meanwhile.
+  Future<void> _shuffle(BuildContext context) async {
+    if (_shuffling || !_canLeave) {
+      return;
+    }
+    _shuffling = true;
+    try {
+      await playAndOpenNowPlaying(
+        context,
+        PlayRequest.shuffle(uri),
+        closesScreen: true,
+      );
+    } finally {
+      _shuffling = false;
+    }
+  }
+
+  bool get _canQueue =>
+      spotify.queue != null && uri.startsWith('spotify:track:');
+
+  /// Adds the song to Up Next. A press while that runs, or once it's done,
+  /// does nothing, so the song is added once.
+  Future<void> _queue(BuildContext context) async {
+    if (!_canLeave) {
+      return;
+    }
+    final NavigatorState navigator = Navigator.of(context);
+    final ModalRoute<Object?>? route = ModalRoute.of(context);
+    final int session = spotify.account.session;
+    _queueing = true;
+    _queueError = _linkError = null;
+    _set(_stage, error: _error);
+    Object? failure;
+    try {
+      await spotify.addToUpNext(uri);
+    } on Exception catch (error) {
+      failure = error;
+    }
+    if (session != spotify.account.session) {
+      return;
+    }
+    _queueing = false;
+    _queued = failure == null;
+    _queueError = failure;
+    _set(_stage, error: _error);
+    if (_queued) {
+      _goBack(navigator, route);
+    }
+  }
+
+  /// Goes back to where the options were opened, once the confirmation has
+  /// shown.
+  void _goBack(NavigatorState navigator, ModalRoute<Object?>? route) {
+    if (_disposed) {
+      return;
+    }
+    _confirmation = Timer(LibraryOptions.confirmationDuration, () {
+      if (!_disposed && (route?.isCurrent ?? false)) {
+        navigator.pop();
+      }
+    });
+  }
 
   /// What selecting the add or remove row does: adds at once, or asks
   /// before removing. For an artist, it first makes sure the login may
@@ -408,7 +505,7 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
       return;
     }
     final int session = _session;
-    _linkError = null;
+    _linkError = _queueError = null;
     _set(_Stage.changing);
     try {
       await spotify.setInLibrary(uri, saved: save, item: info);
@@ -438,16 +535,14 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
   ) {
     _doneTitle = title;
     _set(_Stage.done);
-    _confirmation = Timer(LibraryOptions.confirmationDuration, () {
-      if (!_disposed && (route?.isCurrent ?? false)) {
-        navigator.pop();
-      }
-    });
+    _goBack(navigator, route);
   }
 
   void _accountChanged() {
     final SpotifyAccount account = spotify.account;
     if (account.session != _session) {
+      _queueing = _queued = false;
+      _queueError = null;
       _linking = false;
       _linkError = null;
       if (account.isLoggedIn) {
@@ -494,9 +589,16 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     onSelect: (_) => _retry(),
   );
 
-  /// The [GetInfo] row, if there is one.
-  List<ListItem> get _infoRow => <ListItem>[
+  /// The rows that change nothing: [GetInfo], if there is one, and
+  /// [ShuffleList] for an artist, a playlist, or an album not known to have
+  /// fewer than two songs.
+  List<ListItem> get _topRows => <ListItem>[
     if (info case final InfoSubject info) GetInfo.row(info, art: art),
+    if (_canShuffle)
+      ShuffleList.row(
+        uri,
+        onSelect: (BuildContext context) => unawaited(_shuffle(context)),
+      ),
   ];
 
   /// The rows that lead to the song's album and artists, or none for
@@ -558,7 +660,12 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
 
   // Whether nothing runs that the user should see the end of.
   bool get _canLeave =>
-      !_linking && _stage != _Stage.changing && !(_artist?.isChanging ?? false);
+      !_shuffling &&
+      !_queueing &&
+      !_queued &&
+      !_linking &&
+      _stage != _Stage.changing &&
+      !(_artist?.isChanging ?? false);
 
   /// The [SongArtistRow], last and away from the song's own row.
   ListItem? get _artistRow => _artist?.row(
@@ -589,7 +696,7 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     ScreenSpec? spec = screen(song);
     if (spec == null) {
       _linking = true;
-      _linkError = null;
+      _linkError = _queueError = null;
       _set(_stage, error: _error);
       Object? failure;
       try {
@@ -613,7 +720,18 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     }
   }
 
-  /// [items] followed by [_linkRows] and [_artistRow], with [error], or that
+  /// The row that adds the song to Up Next, or none. Never next to Get Info,
+  /// where the highlight starts: Spotify can't take a song off again.
+  List<ListItem> get _upNextRow => <ListItem>[
+    if (_canQueue)
+      ListItem(
+        title: LibraryOptions.upNextTitle,
+        onSelect: (BuildContext context) => unawaited(_queue(context)),
+      ),
+  ];
+
+  /// [items] followed by [_upNextRow], [_linkRows] and [_artistRow], with
+  /// [error], or that
   /// of one of those, below them.
   ListRows _withLinks(
     List<ListItem> items, {
@@ -624,10 +742,13 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
         isLoading ||
         _brief != null ||
         _linking ||
+        _queueing ||
         (_artist?.isChanging ?? false);
-    final Object? shown = loads ? null : _linkError ?? error ?? _artist?.error;
+    final Object? shown = loads
+        ? null
+        : _queueError ?? _linkError ?? error ?? _artist?.error;
     return ListRows(
-      items: <ListItem>[...items, ..._linkRows, ?_artistRow],
+      items: <ListItem>[...items, ..._upNextRow, ..._linkRows, ?_artistRow],
       isLoading: loads,
       error: shown,
       errorMessage: shown == null ? null : libraryErrorMessage(shown),
@@ -636,15 +757,25 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
 
   ListRows _rows() {
     final SpotifyAccount account = spotify.account;
+    if (_queued) {
+      return const ListRows(
+        items: <ListItem>[ListItem(title: LibraryOptions.addedToUpNextTitle)],
+      );
+    }
     switch (_stage) {
       case _Stage.infoOnly:
-        return ListRows(items: _infoRow);
+        final List<ListItem> rows = _topRows;
+        // A logout may leave no row.
+        const Object error = SpotifyNotLoggedIn();
+        return rows.isEmpty
+            ? ListRows(error: error, errorMessage: libraryErrorMessage(error))
+            : ListRows(items: rows);
       case _Stage.checking:
-        return _withLinks(<ListItem>[..._infoRow, _checking]);
+        return _withLinks(<ListItem>[..._topRows, _checking]);
       case _Stage.ready:
-        return _withLinks(<ListItem>[..._infoRow, _action]);
+        return _withLinks(<ListItem>[..._topRows, _action]);
       case _Stage.changing:
-        return _withLinks(<ListItem>[..._infoRow, _action], isLoading: true);
+        return _withLinks(<ListItem>[..._topRows, _action], isLoading: true);
       case _Stage.done:
         return ListRows(items: <ListItem>[ListItem(title: _doneTitle)]);
       case _Stage.failed:
@@ -669,7 +800,7 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
           // A failed change keeps its row, so selecting it tries again.
           // After a failed check, a row that checks again takes its place, so
           // no other row moves under the highlight.
-          <ListItem>[..._infoRow, if (_checkFailed) _tryAgain else _action],
+          <ListItem>[..._topRows, if (_checkFailed) _tryAgain else _action],
           error: error,
         );
     }

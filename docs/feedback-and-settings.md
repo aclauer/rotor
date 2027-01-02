@@ -45,7 +45,7 @@ dart run tool/click_sound.dart
 - the center button turns it the other way, then plays one tick that follows the new value: turning Click Sound on plays a click, and turning Haptics off plays only the click
 - a screen reader hears the value with the row, such as "Haptics, On"
 
-To add a setting, add a `BoolSetting` and a row to `MenuTree.settings`. Other rows go in the same list, such as Backlight, Sorting, [Podcasts](#podcast-speed), [Speakers](#speakers), and Spotify, which opens the account screen.
+To add a setting, add a `BoolSetting` and a row to `MenuTree.settings`. Other rows go in the same list, such as Backlight, Sorting, [Podcasts](#podcast-speed), [Similar Songs](similar-songs.md), [Speakers](#speakers), and Spotify, which opens the account screen.
 
 A setting with one of a set of values, such as Backlight, a list's order or the podcast speed, uses two interfaces in `rotor_settings.dart`: a `ChoiceSetting` names the current value (`labelIn`), and a `SettingChoice` is one value (`isChosenIn`, `chooseIn`). A row with `showsChoiceOf` shows the setting's current value as its detail and opens its choices; a row with `chooses` is one choice, with the shared check mark while it's current. The choice list opens with the highlight on the current choice, and the center button picks the highlighted one with one tick.
 

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/playback/playback.dart';
+import 'package:rotor/src/similar/song_name.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 
 void main() {
@@ -15,6 +16,10 @@ void main() {
     uri: uri,
     name: 'Song',
     duration: const Duration(minutes: 3),
+    artists: <SpotifyArtist>[
+      SpotifyArtist(id: 'a', uri: 'spotify:artist:a', name: 'One'),
+      SpotifyArtist(id: 'b', uri: 'spotify:artist:b', name: 'Two'),
+    ],
     album: withAlbum
         ? SpotifyAlbum(id: 'album', uri: 'spotify:album:album', name: 'Album')
         : null,
@@ -22,14 +27,22 @@ void main() {
     trackNumber: number,
   );
 
+  const SongName similarTo = SongName(
+    title: 'Song',
+    artists: <String>['One', 'Two'],
+  );
   PlayRequest inAlbum({int? index}) => PlayRequest.inContext(
     contextUri: 'spotify:album:album',
     trackUri: 'spotify:track:song',
     index: index,
     isIndexCertain: false,
     trackName: 'Song',
+    similarTo: similarTo,
   );
-  const PlayRequest alone = PlayRequest.track('spotify:track:song');
+  const PlayRequest alone = PlayRequest.track(
+    'spotify:track:song',
+    similarTo: similarTo,
+  );
 
   test('plays the album from the song', () {
     expect(SpotifyMenus.playInAlbum(song()), inAlbum(index: 3));
