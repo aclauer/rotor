@@ -199,6 +199,7 @@ class FakeWebPage {
         'durationMs': _spotify.player.duration.inMilliseconds,
         'paused': _spotify.player.paused,
         'loading': false,
+        'shuffling': _spotify.player.shuffle,
       },
     });
   }
