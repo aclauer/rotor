@@ -18,6 +18,7 @@ import 'package:rotor/src/screens/list_screen.dart';
 import 'package:rotor/src/search/search_screen.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/settings/settings_store.dart';
+import 'package:rotor/src/similar/song_name.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_models.dart';
 import 'package:rotor/src/theme/rotor_theme.dart';
@@ -112,6 +113,7 @@ PlayRequest _playsInAlbum(int i) => PlayRequest.inContext(
   index: i - 1,
   isIndexCertain: false,
   trackName: 'Mock Song $i',
+  similarTo: SongName(title: 'Mock Song $i', artists: const <String>['Singer']),
 );
 
 FakeSpotifySearch _catalog() => FakeSpotifySearch(

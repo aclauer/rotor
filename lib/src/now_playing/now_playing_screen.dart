@@ -602,9 +602,8 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
       _rows?.step(direction) ??
       _step(direction);
 
-  /// The ways to play [song] of Up Next and then [after]: see
-  /// [upNextRequests].
-  List<PlayRequest> _requests(SpotifyTrack song, List<SpotifyTrack?> after) {
+  /// How to play the entry at [index] of the Up Next list: see [upNextPlan].
+  UpNextPlan _plan(List<SpotifyTrack?> entries, int index) {
     final PlayerState? player = _player;
     final Playback? playback = _playback;
     final String? contextUri = player?.contextUri;
@@ -612,9 +611,10 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
     final ({List<SpotifyTrack> songs, bool areAll})? loaded = contextUri == null
         ? null
         : SpotifyScope.maybeOf(context)?.loadedSongsOf(contextUri);
-    return upNextRequests(
-      song: song,
-      after: after,
+    return upNextPlan(
+      entries: entries,
+      index: index,
+      added: SpotifyScope.maybeOf(context)?.queuedByRotor ?? const <String>[],
       contextUri: contextUri,
       alternativeContextUri: isLiked
           ? SpotifyMenus.likedSongsAlternativeUri
@@ -691,7 +691,7 @@ class NowPlayingScreenState extends State<NowPlayingScreen>
             key: _upNext,
             queue: queue,
             playback: _playback!,
-            requests: _requests,
+            plan: _plan,
             added: SpotifyScope.maybeOf(context)?.addedToUpNext,
             recentlyAdded: () =>
                 SpotifyScope.maybeOf(context)?.recentlyAddedToUpNext ??

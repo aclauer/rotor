@@ -25,6 +25,7 @@ import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/screens/screen_route.dart';
 import 'package:rotor/src/search/search_cache.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
+import 'package:rotor/src/similar/song_name.dart';
 import 'package:rotor/src/spotify/spotify_api_exception.dart';
 import 'package:rotor/src/spotify/spotify_auth.dart';
 import 'package:rotor/src/spotify/spotify_devices.dart';
@@ -101,8 +102,14 @@ class RotorSpotify {
     return _addedAt.keys.toSet();
   }
 
+  /// The URIs of the songs added to Up Next since the app started, in order.
+  /// Most may have played by now.
+  List<String> get queuedByRotor => List<String>.unmodifiable(_queuedByRotor);
+  final List<String> _queuedByRotor = <String>[];
+
   void _noteAdded(String uri) {
     _addedAt[uri] = clock();
+    _queuedByRotor.add(uri);
     _addedToUpNext.add(uri);
   }
 
@@ -871,16 +878,28 @@ abstract final class SpotifyMenus {
   ///
   /// The track starts by its URI. Its number tells its likely place on the
   /// first disc only, as Spotify numbers the tracks of each disc from 1. A
-  /// track without an album plays on its own.
+  /// track without an album plays on its own. Either way, similar music may
+  /// take the place of what follows ([PlayRequest.similarTo]).
   static PlayRequest playInAlbum(SpotifyTrack track) {
     final SpotifyAlbum? album = track.album;
     final int number = track.trackNumber ?? 0;
     final bool isPlaceKnown = number > 0 && (track.discNumber ?? 1) == 1;
-    if (album == null || !track.uri.startsWith('spotify:track:')) {
+    if (!track.uri.startsWith('spotify:track:')) {
       return PlayRequest.track(
         track.uri,
         resumeAt: track.resumePoint?.resumeAt,
       );
+    }
+    final SongName? similarTo = track.name.isEmpty || track.artists.isEmpty
+        ? null
+        : SongName(
+            title: track.name,
+            artists: <String>[
+              for (final SpotifyArtist artist in track.artists) artist.name,
+            ],
+          );
+    if (album == null) {
+      return PlayRequest.track(track.uri, similarTo: similarTo);
     }
     return PlayRequest.inContext(
       contextUri: album.uri,
@@ -888,6 +907,7 @@ abstract final class SpotifyMenus {
       index: isPlaceKnown ? number - 1 : null,
       isIndexCertain: false,
       trackName: track.name,
+      similarTo: similarTo,
     );
   }
 

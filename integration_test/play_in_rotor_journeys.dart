@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:rotor/src/device/status_icons.dart';
 import 'package:rotor/src/library/permission_prompt.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
+import 'package:rotor/src/now_playing/now_playing_screen.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/playback/rotor_playback.dart';
 import 'package:rotor/src/search/search_screen.dart';
@@ -210,6 +212,54 @@ void playInRotorJourneys() {
       await rotor.choose(song);
       return song;
     });
+  });
+
+  testWidgets('a song further down in Up Next plays at once, also shuffled', (
+    WidgetTester tester,
+  ) async {
+    final RotorRobot rotor = await install(tester);
+    List<String> following() => <String>[
+      for (final String uri in rotor.player.upcoming.skip(1))
+        nameOf(rotor.spotify.catalog.tracks[uri]),
+    ];
+
+    Future<void> playFourth() async {
+      await rotor.showPanel(NowPlayingPanel.upNext);
+      await rotor.waitUntil(
+        'the songs that follow',
+        () =>
+            rotor.rowTitles.length >= 4 &&
+            listEquals(
+              rotor.rowTitles,
+              following().take(rotor.rowTitles.length).toList(),
+            ),
+      );
+      final List<String> shown = following().take(20).toList();
+      final int plays = rotor.spotify.webPlays.length;
+      await rotor.turn(4);
+      expect(rotor.highlighted, shown[3]);
+      await rotor.center();
+      await rotor.seeNowPlaying(shown[3]);
+      await tester.pump(const Duration(seconds: 2));
+      expect(rotor.player.currentName, shown[3]);
+      expect(rotor.spotify.webPlays, hasLength(plays + 1));
+      final List<String> after = shown.sublist(4);
+      expect(following().take(after.length), after);
+      expectInRotor(rotor);
+    }
+
+    await playAlbumSong(rotor);
+    await playFourth();
+    await rotor.home();
+    final int plays = rotor.spotify.webPlays.length;
+    await rotor.choose('Shuffle Songs');
+    await rotor.seeScreen('Now Playing');
+    await rotor.waitUntil(
+      'a shuffled song',
+      () => rotor.spotify.webPlays.length > plays,
+    );
+    await rotor.seeNowPlaying(rotor.player.currentName!);
+    await playFourth();
   });
 
   testWidgets('the buttons and scrubbing control it', (

@@ -136,7 +136,7 @@ class ConnectSnapshot {
 /// Give it a [SpotifyWebApi] for playback, with a short timeout and no wait
 /// after a rate limit: with a patient one, a late answer holds up the
 /// commands after it.
-class ConnectPlayback implements Playback {
+class ConnectPlayback implements GoesOn {
   ConnectPlayback({
     required this._api,
     required this._playOn,
@@ -552,6 +552,48 @@ class ConnectPlayback implements Playback {
       }
       return playedOn;
     }, isWanted: isWanted);
+  }
+
+  /// The player is read right before, as what it last said may be seconds
+  /// old: a device that has stopped, or plays something else, is left alone.
+  @override
+  Future<bool> goOn(
+    PlayTrackList list, {
+    required bool Function() isWanted,
+  }) async {
+    final String? deviceId = _device.value?.id;
+    final String? track = _state.value.player?.trackUri;
+    final int selection = _selections;
+    final int session = _session;
+    bool isStill() =>
+        _following &&
+        session == _session &&
+        selection == _selections &&
+        isWanted();
+    if (deviceId == null || track == null || !_isPlaying || !isStill()) {
+      return false;
+    }
+    bool plays = false;
+    await _run(() async {
+      try {
+        final ConnectSnapshot? now = await read();
+        if (now == null ||
+            !now.isPlaying ||
+            now.device.id != deviceId ||
+            now.player?.trackUri != track ||
+            !isStill()) {
+          return null;
+        }
+        final bool Function(ConnectSnapshot snapshot) playedOn = _playedOn();
+        plays = await _playOn(list, deviceId, isWanted: isStill);
+        return plays ? playedOn : null;
+      } on Object catch (error) {
+        // Nobody asked for it, so nobody is told.
+        _noteRateLimit(error);
+        return null;
+      }
+    }, isWanted: isStill);
+    return plays;
   }
 
   @override

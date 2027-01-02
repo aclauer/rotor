@@ -15,6 +15,7 @@ import 'package:rotor/src/library/spotify_menus.dart';
 import 'package:rotor/src/lyrics/lrclib.dart';
 import 'package:rotor/src/lyrics/lyrics_library.dart';
 import 'package:rotor/src/playback/connect_playback.dart';
+import 'package:rotor/src/playback/home_widget.dart';
 import 'package:rotor/src/playback/now_playing_activity.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/playback/playback_switch.dart';
@@ -26,6 +27,10 @@ import 'package:rotor/src/playback/web_player.dart';
 import 'package:rotor/src/rotor_app.dart';
 import 'package:rotor/src/settings/rotor_settings.dart';
 import 'package:rotor/src/settings/settings_store.dart';
+import 'package:rotor/src/similar/listenbrainz.dart';
+import 'package:rotor/src/similar/playable_songs.dart';
+import 'package:rotor/src/similar/similar_playback.dart';
+import 'package:rotor/src/similar/similar_songs.dart';
 import 'package:rotor/src/spotify/spotify_auth_service.dart';
 import 'package:rotor/src/spotify/spotify_config.dart';
 import 'package:rotor/src/spotify/spotify_devices.dart';
@@ -190,6 +195,26 @@ Future<void> main() async {
     inForeground: inForeground,
     controls: spotifyApp.hasCommands,
   );
+  // What every button goes through, in the app and on the widget, so a press
+  // counts the same wherever it comes from.
+  final Playback pressed = SimilarPlayback(
+    playback,
+    source: ListenBrainzSource(httpClient),
+    playable: (List<SimilarSong> songs, Cancellation cancelled) =>
+        PlayableSongs.from(api, songs, cancelled),
+    albumSongs: (String uri) =>
+        PlayableSongs.ofAlbum(SpotifyWebLibrary(api), uri),
+    changes: Listenable.merge(<Listenable>[settings, account]),
+    isOn: () => settings[BoolSetting.similarSongs] && account.isLoggedIn,
+  );
+  final MethodChannelHomeWidget homeWidget = MethodChannelHomeWidget();
+  // Kept for the app's life, like the playback it follows.
+  HomeWidgetController(
+    playback: pressed,
+    widget: homeWidget,
+    loggedIn: loggedIn,
+    refresh: spotifyApp.refresh,
+  );
   // Kept for the app's life, like the account they follow.
   final AppForeground foreground = AppForeground();
   LibraryWarmer(spotify: spotify, foreground: foreground).start();
@@ -203,13 +228,14 @@ Future<void> main() async {
   runApp(
     RotorApp(
       spotify: spotify,
-      playback: playback,
+      playback: pressed,
       lyrics: lyrics,
       // Where the phone reports no battery, as in the iOS Simulator, the
       // title bar shows none.
       battery: PluginBatterySource(),
       settings: settings,
       clickSound: clickSound,
+      nowPlayingRequests: homeWidget.taps,
     ),
   );
   // Music may play in Spotify already. Asked after the first frame, so it

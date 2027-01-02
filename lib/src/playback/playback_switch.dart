@@ -100,7 +100,7 @@ class PlaysInRotor extends ChangeNotifier implements ValueListenable<bool> {
 /// other, and a selection is handed to its player there too. So a change
 /// that comes later, such as a logout, always finds the selection started
 /// and ends it, rather than the other way around.
-class PlaybackSwitch implements Playback {
+class PlaybackSwitch implements GoesOn {
   PlaybackSwitch({
     required this._spotifyApp,
     required this._releaseSpotifyApp,
@@ -279,6 +279,27 @@ class PlaybackSwitch implements Playback {
       return _newest = _spotifyApp.play(request);
     }
     return _newest = _play(request, selection);
+  }
+
+  /// Only the player in charge goes on, and it stays in charge whether or not
+  /// that works.
+  @override
+  Future<bool> goOn(
+    PlayTrackList list, {
+    required bool Function() isWanted,
+  }) async {
+    final Playback player = _active;
+    final int selection = _selections;
+    final int presses = _presses;
+    bool isStill() =>
+        identical(player, _active) &&
+        _changing == 0 &&
+        selection == _selections &&
+        presses == _presses &&
+        isWanted();
+    return player is GoesOn &&
+        isStill() &&
+        await player.goOn(list, isWanted: isStill);
   }
 
   Future<void> _play(PlayRequest request, int selection) async {

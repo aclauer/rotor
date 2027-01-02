@@ -731,8 +731,72 @@ void main() {
         );
         await playsInAlbum(rotor);
       });
+
+      testWidgets('also with Similar Songs off, when nothing is sent', (
+        WidgetTester tester,
+      ) async {
+        final RotorRobot rotor = await RotorRobot.install(
+          tester,
+          prepare: (FakeSpotify spotify) => spotify.knowsSimilarSongs = true,
+        );
+        await rotor.go(<String>['Settings', 'Similar Songs', 'After Search']);
+        await rotor.home();
+        await playsInAlbum(rotor);
+        expect(rotor.spotify.similarRequests, isEmpty);
+      });
     },
   );
+
+  testWidgets('similar songs follow a song from Search, and Previous goes back '
+      'to it', (WidgetTester tester) async {
+    final RotorRobot rotor = await RotorRobot.install(
+      tester,
+      prepare: (FakeSpotify spotify) => spotify.knowsSimilarSongs = true,
+    );
+    final Json chosen = rotor.spotify.catalog.albumSongs['album1']!.first;
+    await rotor.go(<String>['Music', 'Search']);
+    await rotor.seeScreen('Search');
+    await tester.enterText(find.byType(EditableText), nameOf(chosen));
+    // The field shows the same text, so only a row counts.
+    await rotor.waitUntil(
+      'the result',
+      () => rotor.rowTitles.contains(nameOf(chosen)),
+    );
+    // Right after new results show, a press does nothing.
+    await tester.pump(SearchScreen.replacedPause);
+    await rotor.choose(nameOf(chosen));
+    await rotor.seeNowPlaying(nameOf(chosen));
+    await rotor.waitUntil(
+      'the similar songs',
+      () =>
+          rotor.spotify.similarRequests.length == 3 &&
+          rotor.spotify.requests.contains('GET albums/album1/tracks'),
+    );
+    // The song plays on in its album meanwhile.
+    expect(rotor.player.contextUri, 'spotify:album:album1');
+    expect(rotor.player.currentName, nameOf(chosen));
+    // Only its title and artist were sent.
+    expect(
+      rotor.spotify.similarRequests.first,
+      '/acr-lookup/json [{"artist_credit_name":"The Paper Lanterns",'
+      '"recording_name":"${nameOf(chosen)}"}]',
+    );
+
+    rotor.player.skipToEnd();
+    await rotor.waitUntil(
+      'a song by another artist',
+      () =>
+          rotor.player.contextUri == null &&
+          rotor.player.currentName != nameOf(chosen),
+    );
+    final List<String> upcoming = rotor.player.upcoming;
+    expect(upcoming, isNot(contains(FakeCatalog.uriOf(chosen))));
+    expect(upcoming.toSet(), hasLength(upcoming.length));
+    await rotor.seeNowPlaying(rotor.player.currentName!);
+
+    await rotor.previous();
+    await rotor.seeNowPlaying(nameOf(chosen));
+  });
 
   testWidgets('typing on and pressing quickly in Search never plays a song of '
       'the last search', (WidgetTester tester) async {
@@ -2498,6 +2562,45 @@ void main() {
       await play(rotor, 5);
       expect(following(rotor), hasLength(left - 6));
       expect(rotor.player.contextUri, endsWith(':album3'));
+    });
+
+    testWidgets('songs queued elsewhere play once, whichever is chosen', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await open(tester);
+      await seeFollowing(rotor);
+      final List<String> album = following(rotor);
+      final List<Json> others = rotor.spotify.catalog.albumSongs['album1']!;
+      for (final Json song in others.take(3)) {
+        rotor.player.add(FakeCatalog.uriOf(song));
+      }
+      final List<String> queued = names(others.take(3).toList());
+      await rotor.showPanel(NowPlayingPanel.none);
+      await rotor.showPanel(NowPlayingPanel.upNext);
+      await seeFollowing(rotor);
+      expect(rotor.rowTitles.take(3), queued);
+
+      // Below them: they come right after it.
+      await rotor.turn(5);
+      expect(rotor.highlighted, album[1]);
+      int before = starts(rotor);
+      await rotor.center();
+      await rotor.seeNowPlaying(album[1]);
+      expect(starts(rotor), before + 1);
+      expect(following(rotor), <String>[...queued, ...album.skip(2)]);
+      await seeFollowing(rotor);
+      await rotor.seeNoMore(UpNextSource.startingDetail);
+      await rotor.waitUntil('no highlight', () => rotor.highlighted == null);
+
+      // One of them: those before it are passed.
+      await rotor.turn(2);
+      expect(rotor.highlighted, queued[1]);
+      before = starts(rotor);
+      await rotor.center();
+      await rotor.seeNowPlaying(queued[1]);
+      expect(starts(rotor), before + 2);
+      expect(following(rotor), <String>[queued[2], ...album.skip(2)]);
+      await seeFollowing(rotor);
     });
 
     /// Opens Up Next in the shuffled songs.

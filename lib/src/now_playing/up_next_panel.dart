@@ -36,7 +36,7 @@ class UpNextPanel extends StatefulWidget {
     required this.playback,
     this.added,
     this.recentlyAdded,
-    required this.requests,
+    required this.plan,
     this.onError,
     this.onChanged,
     super.key,
@@ -51,9 +51,8 @@ class UpNextPanel extends StatefulWidget {
   /// Answers the URIs of those added just before the panel opened.
   final Set<String> Function()? recentlyAdded;
 
-  /// See [UpNextJump.requests].
-  final List<PlayRequest> Function(SpotifyTrack song, List<SpotifyTrack?> after)
-  requests;
+  /// See [UpNextJump.plan].
+  final UpNextPlan Function(List<SpotifyTrack?> entries, int index) plan;
 
   /// Hears about each failed request.
   final void Function(Object error)? onError;
@@ -83,6 +82,11 @@ class UpNextPanelState extends State<UpNextPanel> with PanelRows<UpNextPanel> {
     added: widget.added,
     recentlyAdded: widget.recentlyAdded?.call() ?? const <String>{},
     onError: widget.onError,
+    onLost: () {
+      if (widget.playback case final CountedPlayback playback) {
+        playback.report(const SongsNotKept());
+      }
+    },
   );
   late final AppLifecycleListener _lifecycle;
 
@@ -207,7 +211,7 @@ class UpNextPanelState extends State<UpNextPanel> with PanelRows<UpNextPanel> {
         playback: playback,
         source: _source,
         mayGoOn: () => mounted && _source.isInFront,
-        requests: widget.requests,
+        plan: widget.plan,
       );
       _jump = jump;
       _jumpEnd = _run(jump, after: _jumpEnd);

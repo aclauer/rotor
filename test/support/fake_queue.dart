@@ -58,6 +58,9 @@ class FakeQueuePlayer extends FakePlayback implements SpotifyQueue {
   /// Whether ⏭ and a play report the song that plays.
   bool reportsSkips = true;
 
+  /// ⏭ waits for it, if set.
+  Completer<void>? skipGate;
+
   /// Whether a play changes nothing, as when Spotify hasn't started it yet.
   bool ignoresPlays = false;
 
@@ -94,6 +97,7 @@ class FakeQueuePlayer extends FakePlayback implements SpotifyQueue {
   @override
   Future<void> skipNext() async {
     await super.skipNext();
+    await skipGate?.future;
     if (error == null) {
       advance();
       if (reportsSkips) {
@@ -119,7 +123,10 @@ class FakeQueuePlayer extends FakePlayback implements SpotifyQueue {
             fakeTrack(uri.split(':').last),
         ];
         current = songs.first;
-        upcoming = songs.sublist(1);
+        upcoming = <SpotifyTrack?>[
+          ...upcoming.take(_queued),
+          ...songs.sublist(1),
+        ];
       case _:
         break;
     }

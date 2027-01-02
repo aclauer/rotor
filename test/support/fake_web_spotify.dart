@@ -57,6 +57,14 @@ class FakeWebSpotify extends FakeWebPlayer {
 
   bool isShuffling = false;
 
+  /// Whether starting something takes the songs the user queued off.
+  bool clearsQueue = false;
+
+  /// How many of the next skips are lost when they come before the song of the
+  /// one before plays.
+  int losesSkips = 0;
+  bool _isStarting = false;
+
   /// Whether the context can't be started by a song's URI.
   bool refusesUri = false;
 
@@ -124,8 +132,10 @@ class FakeWebSpotify extends FakeWebPlayer {
   /// [name] sounds once it has loaded, unless something else was asked for.
   void _start(String name) {
     final int play = ++_plays;
+    _isStarting = true;
     Timer(starts, () {
       if (play == _plays) {
+        _isStarting = false;
         _show(name);
       }
     });
@@ -134,6 +144,11 @@ class FakeWebSpotify extends FakeWebPlayer {
   @override
   Future<WebPlayerCommandResult> next() async {
     final WebPlayerCommandResult result = await super.next();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    if (_isStarting && losesSkips > 0) {
+      losesSkips--;
+      return result;
+    }
     if (queued.isNotEmpty) {
       _start(queued.removeAt(0));
     } else if (_upcoming.isNotEmpty) {
@@ -149,7 +164,11 @@ class FakeWebSpotify extends FakeWebPlayer {
     'name': name,
     'duration_ms': 180000,
     'artists': <Object>[
-      <String, Object>{'id': 'a', 'uri': 'spotify:artist:a', 'name': 'Artist'},
+      <String, Object>{
+        'id': 'a',
+        'uri': 'spotify:artist:a',
+        'name': 'Test Artist',
+      },
     ],
   };
 
@@ -206,6 +225,9 @@ class FakeWebSpotify extends FakeWebPlayer {
     }
     if (at >= songs.length) {
       return false;
+    }
+    if (clearsQueue) {
+      queued.clear();
     }
     _context = body['context_uri'] as String?;
     _upcoming = <String>[
