@@ -149,6 +149,7 @@ void main() {
       test('$name of a playlist in order, which goes on', () async {
         await open();
         await expectStarts(name);
+        expect(playback.state.value.player?.contextUri, isNotNull);
       });
     }
 
@@ -174,6 +175,7 @@ void main() {
         ]) {
           await open(as: part, all: false);
           await expectStarts('five');
+          expect(playback.state.value.player?.contextUri, isNotNull);
         }
       },
     );
@@ -227,6 +229,7 @@ void main() {
       await open(queued: <String>['q1', 'q2']);
       await expectStarts('q1');
       expect(spotify.following.take(2), <String>['q2', 'one']);
+      expect(playback.state.value.player?.contextUri, isNotNull);
     });
 
     test(
@@ -394,6 +397,7 @@ void main() {
           duration: Duration(minutes: 3),
           isPaused: false,
           contextUri: FakeWebSpotify.contextUri,
+          isShuffling: false,
         ),
       ),
     );

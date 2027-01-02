@@ -184,6 +184,7 @@ class WebPlayerState {
     required this.duration,
     required this.isPaused,
     this.isLoading = false,
+    this.isShuffling,
     this.type = WebPlayerItemType.song,
     this.canSeek = true,
     this.canSkipNext = true,
@@ -229,6 +230,10 @@ class WebPlayerState {
       duration: time('durationMs'),
       isPaused: map['paused'] == true,
       isLoading: map['loading'] == true,
+      isShuffling: switch (map['shuffling']) {
+        final bool value => value,
+        _ => null,
+      },
       type: switch (map['kind']) {
         'episode' => WebPlayerItemType.episode,
         'ad' => WebPlayerItemType.ad,
@@ -274,6 +279,9 @@ class WebPlayerState {
 
   /// Whether the player is still loading the track.
   final bool isLoading;
+
+  /// Whether what plays is shuffled, if the player says.
+  final bool? isShuffling;
   final WebPlayerItemType type;
 
   /// What Spotify allows now. An ad allows none of these.
@@ -295,6 +303,7 @@ class WebPlayerState {
       other.duration == duration &&
       other.isPaused == isPaused &&
       other.isLoading == isLoading &&
+      other.isShuffling == isShuffling &&
       other.type == type &&
       other.canSeek == canSeek &&
       other.canSkipNext == canSkipNext &&
@@ -321,6 +330,7 @@ class WebPlayerState {
     duration,
     isPaused,
     isLoading,
+    isShuffling,
     type,
     canSeek,
     canSkipNext,
