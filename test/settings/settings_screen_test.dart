@@ -755,6 +755,8 @@ void main() {
       'Classic Settings menu on an iPhone 17 Pro',
       skip: !kGoldensSupported,
       tags: kGoldenTag,
+      // With every row.
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
       (WidgetTester tester) async {
         store.values['click_sound'] = false;
         await launch(tester, devicePixelRatio: 2);
