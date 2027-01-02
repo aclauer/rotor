@@ -6,6 +6,7 @@ import 'package:rotor/src/art/item_art.dart';
 import 'package:rotor/src/library/get_info.dart';
 import 'package:rotor/src/library/library_sources.dart';
 import 'package:rotor/src/library/permission_prompt.dart';
+import 'package:rotor/src/library/song_artist_row.dart';
 import 'package:rotor/src/library/song_links.dart';
 import 'package:rotor/src/library/spotify_account.dart';
 import 'package:rotor/src/library/spotify_menus.dart';
@@ -20,7 +21,8 @@ import 'package:rotor/src/spotify/spotify_models.dart';
 /// the center button on its row: [GetInfo], and a row that adds it to the
 /// library or removes it. An artist in the library is one the user
 /// follows. A song also has rows that lead to its album and artists
-/// ([SongLinks]). The art panel shows the item's art, as on its row.
+/// ([SongLinks]), and one that adds or removes its artist
+/// ([SongArtistRow]). The art panel shows the item's art, as on its row.
 ///
 /// The rows show at once: [GetInfo.title] first, where the highlight
 /// starts, then [checkingTitle], which does nothing,
@@ -57,26 +59,48 @@ abstract final class LibraryOptions {
 
   /// Asks before removing an item from the library, as Log Out asks
   /// ([SpotifyMenus.confirmLogOut]): Cancel first, so a stray press of the
-  /// center button changes nothing, then [removeTitle], which goes back to
+  /// center button changes nothing, then [action], which goes back to
   /// the options and runs [remove]. MENU cancels. A [note] below the rows
   /// says what removing the item does, when that isn't plain from the title.
-  static ListSpec confirmRemove(VoidCallback remove, {String? note}) =>
-      ListSpec.source(
-        title: confirmRemoveTitle,
-        source: (_) => StaticListSource(<ListItem>[
-          ListItem(
-            title: SpotifyMenus.cancelTitle,
-            onSelect: (BuildContext context) => Navigator.of(context).pop(),
-          ),
-          ListItem(
-            title: removeTitle,
-            onSelect: (BuildContext context) {
-              Navigator.of(context).pop();
-              remove();
-            },
-          ),
-        ], note: note),
-      );
+  static ListSpec confirmRemove(
+    VoidCallback remove, {
+    String title = confirmRemoveTitle,
+    String action = removeTitle,
+    String? note,
+  }) => ListSpec.source(
+    title: title,
+    source: (_) => StaticListSource(<ListItem>[
+      ListItem(
+        title: SpotifyMenus.cancelTitle,
+        onSelect: (BuildContext context) => Navigator.of(context).pop(),
+      ),
+      ListItem(
+        title: action,
+        onSelect: (BuildContext context) {
+          Navigator.of(context).pop();
+          remove();
+        },
+      ),
+    ], note: note),
+  );
+
+  /// Whether the login may add and remove artists, asking for a new one if
+  /// it doesn't ([PermissionPrompt]). False after a new login too: it may be
+  /// another account, so what the screen shows has to be checked again.
+  static Future<bool> mayChangeArtists(
+    BuildContext context,
+    RotorSpotify spotify,
+  ) async {
+    final int session = spotify.account.session;
+    return await PermissionPrompt.ensure(
+          context,
+          account: spotify.account,
+          scopes: <String>{SpotifyLibrary.followModifyScope},
+          title: artistPermissionTitle,
+          reason: artistPermissionReason,
+        ) &&
+        session == spotify.account.session;
+  }
 
   /// What removing the artist named [name] does in Spotify, for the
   /// question that asks first.
@@ -198,11 +222,33 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     if (!LibraryOptions.canSave(uri)) {
       _stage = _Stage.infoOnly;
     }
+    if (info case SongInfo(:final SpotifyTrack track)) {
+      _artist = SongArtistRow(
+        spotify,
+        track,
+        onStart: _artistStarts,
+        openedFrom: openedFrom,
+      )..addListener(_artistChanged);
+    }
     _value = _rows();
     if (_stage == _Stage.checking) {
       unawaited(_check());
     }
   }
+
+  // The row for a song's artist, or null for another item.
+  SongArtistRow? _artist;
+
+  // The messages from before don't stay, nor hide a new one.
+  void _artistStarts() {
+    _linkError = null;
+    if (_stage == _Stage.failed && !_checkFailed) {
+      _stage = _Stage.ready;
+      _error = null;
+    }
+  }
+
+  void _artistChanged() => _set(_stage, error: _error);
 
   final RotorSpotify spotify;
 
@@ -228,6 +274,9 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
   bool _saved = false;
   Object? _error;
 
+  // What the row says once a change is done.
+  String _doneTitle = '';
+
   // Whether the error came from checking, so trying again checks again.
   bool _checkFailed = false;
   late int _session;
@@ -239,10 +288,19 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
 
   @override
   void request(int count) {
-    // Only a turn past the last row asks after an error: try again.
+    // Only a turn past the last row asks after an error: try again. Without
+    // one showing, such as during a change, the screen asks by itself.
+    if (_value.error != null) {
+      _retry();
+    }
+  }
+
+  /// Checks again whatever couldn't be checked.
+  void _retry() {
     if (_stage == _Stage.failed && _checkFailed) {
       unawaited(_check());
     }
+    _artist?.retry();
   }
 
   Future<void> _check() async {
@@ -251,12 +309,12 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     _set(_Stage.checking);
     try {
       final bool saved = await spotify.isInLibrary(uri);
-      if (session == _session) {
+      if (session == _session && _stage == _Stage.checking) {
         _saved = saved;
         _set(_Stage.ready);
       }
     } on Exception catch (error) {
-      if (session == _session) {
+      if (session == _session && _stage == _Stage.checking) {
         _checkFailed = true;
         _set(_Stage.failed, error: error);
       }
@@ -265,7 +323,8 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
 
   // Whether the add or remove row can make its change now.
   bool get _canChange =>
-      _stage == _Stage.ready || (_stage == _Stage.failed && !_checkFailed);
+      !(_artist?.isChanging ?? false) &&
+      (_stage == _Stage.ready || (_stage == _Stage.failed && !_checkFailed));
 
   /// What selecting the add or remove row does: adds at once, or asks
   /// before removing. For an artist, it first makes sure the login may
@@ -277,19 +336,10 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     final NavigatorState navigator = Navigator.of(context);
     final ModalRoute<Object?>? route = ModalRoute.of(context);
     if (LibraryOptions.isArtist(uri)) {
-      final int session = _session;
-      final bool allowed = await PermissionPrompt.ensure(
-        context,
-        account: spotify.account,
-        scopes: <String>{SpotifyLibrary.followModifyScope},
-        title: LibraryOptions.artistPermissionTitle,
-        reason: LibraryOptions.artistPermissionReason,
-      );
-      // After a new login the item is checked again, as it may be another
-      // account: the user chooses again from what that shows.
-      if (!allowed ||
+      // After a new login the item is checked again: the user chooses again
+      // from what that shows.
+      if (!await LibraryOptions.mayChangeArtists(context, spotify) ||
           _disposed ||
-          session != _session ||
           !_canChange ||
           !(route?.isCurrent ?? true)) {
         return;
@@ -326,6 +376,7 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
       return;
     }
     final int session = _session;
+    _linkError = null;
     _set(_Stage.changing);
     try {
       await spotify.setInLibrary(uri, saved: save, item: info);
@@ -340,6 +391,20 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
       return;
     }
     _saved = save;
+    _showDone(
+      navigator,
+      route,
+      save ? LibraryOptions.addedTitle : LibraryOptions.removedTitle,
+    );
+  }
+
+  /// Says [title] for a moment, then goes back.
+  void _showDone(
+    NavigatorState navigator,
+    ModalRoute<Object?>? route,
+    String title,
+  ) {
+    _doneTitle = title;
     _set(_Stage.done);
     _confirmation = Timer(LibraryOptions.confirmationDuration, () {
       if (!_disposed && (route?.isCurrent ?? false)) {
@@ -353,6 +418,9 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     if (account.session != _session) {
       _linking = false;
       _linkError = null;
+      if (account.isLoggedIn) {
+        _artist?.restart();
+      }
     }
     if (account.session != _session && _stage != _Stage.infoOnly) {
       _session = account.session;
@@ -390,7 +458,8 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
 
   ListItem get _tryAgain => ListItem(
     title: LibraryOptions.tryAgainTitle,
-    onSelect: (_) => unawaited(_check()),
+    // For the song's artist too, whose row then only keeps its place.
+    onSelect: (_) => _retry(),
   );
 
   /// The [GetInfo] row, if there is one.
@@ -455,6 +524,20 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
           if (artist.uri.isEmpty || artist.uri != openedFrom) artist,
       ];
 
+  // Whether nothing runs that the user should see the end of.
+  bool get _canLeave =>
+      !_linking && _stage != _Stage.changing && !(_artist?.isChanging ?? false);
+
+  /// The [SongArtistRow], last and away from the song's own row.
+  ListItem? get _artistRow => _artist?.row(
+    retriedElsewhere: _stage == _Stage.failed && _checkFailed,
+    enabled: () => _canLeave && _stage != _Stage.done,
+    onPick: (BuildContext context, ListSpec list) => unawaited(
+      Navigator.of(context).pushReplacement(ScreenRoute<void>(list)),
+    ),
+    onChanged: _showDone,
+  );
+
   /// Opens what [screen] answers for [song] in place of the options, so MENU
   /// goes back to where they were opened. When it answers null, as [song]
   /// lacks the IDs, it looks the song up first; meanwhile "Loading…" shows,
@@ -464,7 +547,7 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     SpotifyTrack song,
     ScreenSpec? Function(SpotifyTrack song) screen,
   ) async {
-    if (_linking || _stage == _Stage.changing) {
+    if (!_canLeave) {
       return;
     }
     final NavigatorState navigator = Navigator.of(context);
@@ -477,7 +560,7 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
       _set(_stage, error: _error);
       Object? failure;
       try {
-        spec = screen(await spotify.fullSong(song));
+        spec = screen(await _artist!.fullSong());
         failure = spec == null ? const SpotifyApiNotFound() : null;
       } on Exception catch (error) {
         failure = error;
@@ -497,17 +580,17 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     }
   }
 
-  /// [items] followed by [_linkRows], with [error], or that of a link, below
-  /// them.
+  /// [items] followed by [_linkRows] and [_artistRow], with [error], or that
+  /// of one of those, below them.
   ListRows _withLinks(
     List<ListItem> items, {
     bool isLoading = false,
     Object? error,
   }) {
-    final bool loads = isLoading || _linking;
-    final Object? shown = loads ? null : _linkError ?? error;
+    final bool loads = isLoading || _linking || (_artist?.isChanging ?? false);
+    final Object? shown = loads ? null : _linkError ?? error ?? _artist?.error;
     return ListRows(
-      items: <ListItem>[...items, ..._linkRows],
+      items: <ListItem>[...items, ..._linkRows, ?_artistRow],
       isLoading: loads,
       error: shown,
       errorMessage: shown == null ? null : libraryErrorMessage(shown),
@@ -526,15 +609,7 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
       case _Stage.changing:
         return _withLinks(<ListItem>[..._infoRow, _action], isLoading: true);
       case _Stage.done:
-        return ListRows(
-          items: <ListItem>[
-            ListItem(
-              title: _saved
-                  ? LibraryOptions.addedTitle
-                  : LibraryOptions.removedTitle,
-            ),
-          ],
-        );
+        return ListRows(items: <ListItem>[ListItem(title: _doneTitle)]);
       case _Stage.failed:
         final Object error = _error!;
         if (error is SpotifyPermissionMissing) {
@@ -568,6 +643,7 @@ class LibraryOptionsSource extends ChangeNotifier implements ListSource {
     _disposed = true;
     _confirmation?.cancel();
     spotify.account.removeListener(_accountChanged);
+    _artist?.dispose();
     super.dispose();
   }
 }
