@@ -1,6 +1,6 @@
 # Permission prompt
 
-A Spotify login keeps the permissions (scopes) it was made with. Rotor asks for all of `SpotifyScopes.all` at login, so an older login may lack one added since. That login keeps working; only a feature that needs the missing permission asks for a new one, through `PermissionPrompt` in `lib/src/library/permission_prompt.dart`. [Play in Rotor](../play-in-rotor.md) uses it.
+A Spotify login keeps the permissions (scopes) it was made with. Rotor asks for all of `SpotifyScopes.all` at login, so an older login may lack one added since. That login keeps working; only a feature that needs the missing permission asks for a new one, through `PermissionPrompt` in `lib/src/library/permission_prompt.dart`. Adding and removing artists uses it ([Library options](library-options.md)), and so does [Play in Rotor](../play-in-rotor.md).
 
 - **Asking.** A feature calls `PermissionPrompt.ensure` with the scopes it needs, a title and a reason in its own words. If the login has them (`SpotifyAccount.hasPermissions`, which reads the stored grant and never the network), it answers true at once and nothing shows. A login whose permissions aren't known counts as lacking them.
 - **The screen.** Log In Again and Not Now, with the reason below them (`ListRows.note`, which wraps, unlike the one-line message below a list). `ensure` answers true once a new login has the permissions, and the screen closes by itself. Not Now and MENU answer false; `ask` is the same but answers null for MENU, for a feature that treats going back differently.

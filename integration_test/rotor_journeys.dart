@@ -5,6 +5,7 @@ import 'package:integration_test/integration_test.dart';
 
 import 'package:rotor/src/click_wheel/click_wheel.dart';
 import 'package:rotor/src/device/status_icons.dart';
+import 'package:rotor/src/library/permission_prompt.dart';
 import 'package:rotor/src/lyrics/lrclib.dart';
 import 'package:rotor/src/lyrics/lyrics_library.dart';
 import 'package:rotor/src/lyrics/lyrics_panel.dart';
@@ -1229,6 +1230,102 @@ void main() {
       expect(find.text(ListScreen.retryHint), findsNothing);
     });
   }
+
+  group("An artist's options", () {
+    const String name = 'The Paper Lanterns';
+
+    String uriOf(RotorRobot rotor) => FakeCatalog.uriOf(
+      rotor.spotify.catalog.artists.values.firstWhere(
+        (Json artist) => FakeCatalog.nameOf(artist) == name,
+      ),
+    );
+
+    testWidgets('in Artists remove them, if sure, and they leave the list', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      final String uri = uriOf(rotor);
+      await rotor.go(<String>['Music', 'Artists']);
+      await rotor.highlight(name);
+
+      await rotor.holdCenter();
+      await rotor.seeScreen(name);
+      await rotor.see('Remove from Library');
+      expect(rotor.highlighted, 'Get Info');
+      await rotor.choose('Remove from Library');
+      await rotor.seeScreen('Remove from Library?');
+      expect(rotor.highlighted, 'Cancel');
+      await rotor.see("You'll stop following $name in Spotify.");
+      await rotor.center();
+      await rotor.seeScreen(name);
+      expect(rotor.spotify.isSaved(uri), isTrue);
+
+      await rotor.choose('Remove from Library');
+      await rotor.choose('Remove from Library');
+      await rotor.see('Removed from Library');
+      await rotor.seeScreen('Artists');
+      expect(rotor.spotify.isSaved(uri), isFalse);
+      expect(rotor.rowTitles, isNot(contains(name)));
+    });
+
+    testWidgets('open from their own menu, and add them back', (
+      WidgetTester tester,
+    ) async {
+      final RotorRobot rotor = await RotorRobot.install(tester);
+      final String uri = uriOf(rotor);
+      await rotor.go(<String>['Music', 'Artists', name]);
+      await rotor.highlight('All Albums');
+      rotor.spotify.removeElsewhere(uri);
+
+      await rotor.holdCenter();
+      // Adding asks nothing.
+      await rotor.choose('Add to Library');
+      await rotor.see('Added to Library');
+      await rotor.waitUntil(
+        "the artist's menu",
+        () => rotor.rowTitles.contains('All Albums'),
+      );
+      expect(rotor.spotify.isSaved(uri), isTrue);
+
+      await rotor.holdCenter();
+      await rotor.choose('Get Info');
+      await rotor.see('Followed');
+      await rotor.see('Yes');
+    });
+
+    testWidgets('ask for the permission a login lacks, and change nothing '
+        'by themselves', (WidgetTester tester) async {
+      final RotorRobot rotor = await RotorRobot.install(
+        tester,
+        without: <String>{'user-follow-modify'},
+      );
+      final String uri = uriOf(rotor);
+      await rotor.go(<String>['Music', 'Artists']);
+      await rotor.highlight(name);
+      await rotor.holdCenter();
+
+      await rotor.choose('Remove from Library');
+      await rotor.seeScreen('Artists');
+      expect(rotor.rowTitles, <String>[
+        PermissionPrompt.logInAgainTitle,
+        PermissionPrompt.notNowTitle,
+      ]);
+      await rotor.choose(PermissionPrompt.notNowTitle);
+      await rotor.seeScreen(name);
+
+      await rotor.choose('Remove from Library');
+      await rotor.choose(PermissionPrompt.logInAgainTitle);
+      await rotor.seeScreen(name);
+      await rotor.see('Remove from Library');
+      expect(rotor.spotify.isSaved(uri), isTrue);
+
+      await rotor.choose('Remove from Library');
+      await rotor.seeScreen('Remove from Library?');
+      await rotor.choose('Remove from Library');
+      await rotor.see('Removed from Library');
+      expect(rotor.spotify.isSaved(uri), isFalse);
+    });
+  });
 
   group('a song\'s options', () {
     testWidgets('show whole on a small screen with Large Text', (
