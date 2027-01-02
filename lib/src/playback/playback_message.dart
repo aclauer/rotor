@@ -30,6 +30,11 @@ class PlaybackMessage extends StatefulWidget {
   /// How long each message shows.
   final Duration duration;
 
+  /// Shows [message] in the bar above [context], as an error does.
+  static void show(BuildContext context, String message) => context
+      .findAncestorStateOfType<_PlaybackMessageState>()
+      ?._showMessage(message);
+
   @override
   State<PlaybackMessage> createState() => _PlaybackMessageState();
 }
@@ -62,14 +67,16 @@ class _PlaybackMessageState extends State<PlaybackMessage> {
   bool get _connecting =>
       _playback?.state.value.connection == PlaybackConnection.connecting;
 
-  void _show(PlaybackError error) {
+  void _show(PlaybackError error) => _showMessage(error.message);
+
+  void _showMessage(String message) {
     _timer?.cancel();
     _timer = Timer(widget.duration, () {
       if (mounted) {
         setState(() => _message = null);
       }
     });
-    setState(() => _message = error.message);
+    setState(() => _message = message);
   }
 
   @override
