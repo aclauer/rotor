@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:rotor/src/menu/list_item.dart';
 import 'package:rotor/src/playback/playback.dart';
 import 'package:rotor/src/screens/screen_route.dart';
+import 'package:rotor/src/settings/play_in_rotor.dart';
 
 /// Fixed rows where a row that opens Now Playing ([NowPlayingSpec]) shows
 /// only while Spotify has a track loaded, playing or paused. Hidden rows are
@@ -99,6 +100,9 @@ Future<void> playAndOpenNowPlaying(
   }
   final NavigatorState navigator = Navigator.of(context);
   final ModalRoute<Object?>? route = ModalRoute.of(context);
+  if (!await PlayInRotor.beforePlay(context, request)) {
+    return;
+  }
   bool failed = false;
   final StreamSubscription<PlaybackError> errors = playback.errors.listen(
     (_) => failed = true,
@@ -125,8 +129,8 @@ Future<void> playAndOpenNowPlaying(
     return;
   }
   // What Spotify may not have reported yet, as the track or the context:
-  // for a shuffle, any of its URIs, since a fallback may have played. A
-  // track in a context was already checked to start.
+  // for a shuffle, any of its URIs, since a fallback or its queue may have
+  // played. A track in a context was already checked to start.
   final Set<String> startingUris = switch (start.request) {
     PlayTrack(:final String uri) ||
     PlayContext(:final String uri) => <String>{uri},
@@ -135,8 +139,14 @@ Future<void> playAndOpenNowPlaying(
       :final String contextUri,
       :final String? alternativeContextUri,
       :final String? fallbackTrackUri,
+      :final ShuffleQueue? queue,
     ) =>
-      <String>{contextUri, ?alternativeContextUri, ?fallbackTrackUri},
+      <String>{
+        contextUri,
+        ?alternativeContextUri,
+        ?fallbackTrackUri,
+        ...?queue?.uris,
+      },
     PlayInContext() => const <String>{},
   };
   final Route<void> nowPlaying = ScreenRoute<void>(

@@ -163,6 +163,7 @@ void main() {
     final PlayShuffled request = playback.requests.single as PlayShuffled;
     expect(request.fallbackTrackUri, _liked[2].uri);
     expect(request.contextUri, SpotifyMenus.likedSongsUri(fakeProfile.id));
+    expect(request.queue, isNotNull);
     await finish(tester);
   });
 

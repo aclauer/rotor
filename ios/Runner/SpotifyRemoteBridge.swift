@@ -452,6 +452,7 @@ final class SpotifyRemoteBridge: NSObject {
       "contextTitle": state.contextTitle,
       "playbackSpeed": state.playbackSpeed,
       "canSeek": state.playbackRestrictions.canSeek,
+      "isShuffling": state.playbackOptions.isShuffling,
     ]
   }
 

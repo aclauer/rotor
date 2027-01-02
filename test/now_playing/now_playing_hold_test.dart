@@ -97,6 +97,8 @@ void main() {
       LibraryOptions.addTitle,
       SongLinks.albumTitle,
       SongLinks.artistTitle,
+      // This song can't be looked up.
+      LibraryOptions.tryAgainTitle,
     ]);
 
     await turnWheel(tester, 1);
@@ -168,7 +170,8 @@ void main() {
       await openNowPlaying(tester, _playing('spotify:track:drive'));
       library.tracks['drive'] = drive();
       await holdCenter(tester);
-      expect(library.calls['track'], isNull);
+      // Looked up once, for every row that needs it.
+      expect(library.calls['track'], 1);
 
       await choose(tester, SongLinks.albumTitle);
 
@@ -209,7 +212,7 @@ void main() {
       await choose(tester, SongLinks.artistTitle);
       expect(_title(tester), 'Midnight Drive');
       expect(find.text('offline'), findsOneWidget);
-      expect(_titles(tester), hasLength(4));
+      expect(_titles(tester), hasLength(5));
 
       library.errors.remove('track');
       await pressCenter(tester);
@@ -221,8 +224,8 @@ void main() {
     ) async {
       await openNowPlaying(tester, _playing('spotify:track:drive'));
       library.tracks['drive'] = drive();
-      await holdCenter(tester);
       final Completer<void> gate = library.gate = Completer<void>();
+      await holdCenter(tester);
       await choose(tester, SongLinks.albumTitle);
       expect(find.text(ListScreen.loadingMessage), findsOneWidget);
 

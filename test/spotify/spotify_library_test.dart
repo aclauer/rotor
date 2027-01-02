@@ -134,6 +134,19 @@ void main() {
       expect(pages.expand((SpotifyPage<SpotifyTrack> p) => p.items).length, 3);
     });
 
+    test('loads the page at an offset', () async {
+      final SpotifyLibrary lib = library(<String, http.Response Function()>{
+        'me/tracks?market=from_token&offset=3&limit=3': () =>
+            fixture('saved_tracks_page2'),
+      }, pageSize: 3);
+
+      final SpotifyPage<SpotifyTrack> page = await lib.savedTracksFrom(3);
+
+      expect(page.total, 6);
+      expect(page.items, isNotEmpty);
+      expect(page.items.first.position, greaterThanOrEqualTo(3));
+    });
+
     test('loads one song, also one that can\'t play here', () async {
       final SpotifyLibrary lib = library(<String, http.Response Function()>{
         'tracks/t1': () => http.Response(
@@ -944,6 +957,51 @@ void main() {
       );
       auth.scopes = null;
     });
+
+    test(
+      'an artist takes the same requests, with the follow permissions',
+      () async {
+        const String artist = 'spotify:artist:ar001';
+        final SpotifyWebLibrary lib = libraryAnswering(
+          () => http.Response('[true]', 200),
+        );
+        expect(await lib.isInLibrary(artist), isTrue);
+        await lib.addToLibrary(artist);
+        await lib.removeFromLibrary(artist);
+        expect(sent.map((http.Request r) => r.method), <String>[
+          'GET',
+          'PUT',
+          'DELETE',
+        ]);
+        expect(
+          sent.map((http.Request r) => r.url.queryParameters['uris']).toSet(),
+          <String>{artist},
+        );
+
+        final SpotifyWebLibrary refused = libraryAnswering(
+          () => http.Response(
+            '{"error":{"status":403,"message":"Forbidden"}}',
+            403,
+          ),
+        );
+        // The library permission doesn't cover artists.
+        auth.scopes = <String>{'user-library-modify', 'user-follow-read'};
+        await expectLater(
+          refused.addToLibrary(artist),
+          throwsA(isA<SpotifyPermissionMissing>()),
+        );
+        await expectLater(
+          refused.isInLibrary(artist),
+          throwsA(isA<SpotifyApiForbidden>()),
+        );
+        auth.scopes = <String>{SpotifyLibrary.followModifyScope};
+        await expectLater(
+          refused.removeFromLibrary(artist),
+          throwsA(isA<SpotifyApiForbidden>()),
+        );
+        auth.scopes = null;
+      },
+    );
 
     test('a 401 refreshes the token and retries the change', () async {
       int calls = 0;

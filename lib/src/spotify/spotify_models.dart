@@ -219,7 +219,13 @@ class SpotifyTrack {
   final int? trackNumber;
 
   /// This track at [position] in its list.
-  SpotifyTrack atPosition(int position) => SpotifyTrack(
+  SpotifyTrack atPosition(int position) => _copy(position, addedAt);
+
+  /// This track as a liked song added at [time]. Where it sits in the
+  /// liked songs isn't known until Spotify lists it.
+  SpotifyTrack savedAt(DateTime time) => _copy(null, time);
+
+  SpotifyTrack _copy(int? position, DateTime? addedAt) => SpotifyTrack(
     id: id,
     uri: uri,
     name: name,
